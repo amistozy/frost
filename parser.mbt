@@ -117,10 +117,10 @@ fn parse_program(source : String) -> Array[Stmt] raise FrostError {
 }
 
 ///|
-/// A statement is a binding, a named function declaration, or an expression.
-/// The same statement parser is used at the top level and inside blocks;
-/// evaluation decides whether a binding goes into the global environment or a
-/// block-local environment.
+/// A statement is a binding, a function definition, or an expression. The same
+/// statement parser is used at the top level and inside blocks; evaluation
+/// decides whether a binding goes into the global environment or a block-local
+/// environment.
 fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   let token = self.current()
   match token.kind {
@@ -128,15 +128,11 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
     In => raise self.error("`in` is no longer used; bind with `name = value;`")
     Fn =>
       match self.kind_at(1) {
-        Ident(name) => {
-          self.advance()
-          self.advance()
-          let params = self.parse_params()
-          let body = self.parse_expression()
-          let function = { expr: FnLit(name, params, body), line: token.line, }
-          Stmt::Bind(name, function)
-        }
-        _ => Stmt::Eval(self.parse_expression())
+        Ident(_) =>
+          raise self.error(
+            "named functions use `f(a) = expr`; `fn` is only for anonymous functions",
+          )
+        _ => self.parse_expression_statement()
       }
     While => raise self.error("`while` is not supported; use recursion instead")
     Ident(name) =>
@@ -149,9 +145,54 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
         }
         Stmt::Bind(name, value)
       } else {
-        Stmt::Eval(self.parse_expression())
+        self.parse_expression_statement()
       }
-    _ => Stmt::Eval(self.parse_expression())
+    _ => self.parse_expression_statement()
+  }
+}
+
+///|
+/// Parse an expression statement. A call followed by `=` is a function
+/// definition: `f(a, b) = expr`.
+fn Parser::parse_expression_statement(self : Parser) -> Stmt raise FrostError {
+  let expression = self.parse_expression()
+  if !self.check(Eq) {
+    return Stmt::Eval(expression)
+  }
+  match expression.expr {
+    Call(callee, arguments) =>
+      match callee.expr {
+        VarRef(name) => {
+          let params = []
+          for argument in arguments {
+            match argument.expr {
+              VarRef(param) =>
+                if params.contains(param) {
+                  raise self.error("duplicate parameter `\{param}`")
+                } else {
+                  params.push(param)
+                }
+              _ =>
+                raise self.error(
+                  "function parameters must be names, like `f(a, b) = expr`",
+                )
+            }
+          }
+          self.advance()
+          let body = self.parse_expression()
+          let function = {
+            expr: FnLit(name, params, body),
+            line: expression.line,
+          }
+          Stmt::Bind(name, function)
+        }
+        _ =>
+          raise self.error(
+            "function definition needs a simple name; write `f(a) = expr`",
+          )
+      }
+    _ =>
+      raise self.error("unexpected `=`; function definitions use `f(a) = expr`")
   }
 }
 

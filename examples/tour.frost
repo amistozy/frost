@@ -12,8 +12,8 @@ counts = #{"one": 1, "two": 2};
 with_three = put(counts, "three", 3);
 println([get(counts, "three"), get(with_three, "three")]);
 
-// Functions are values, and recursion works through the dynamic chain.
-fn fact(n) {
+// `f(a) = expr` defines a function.
+fact(n) = {
   if (n <= 1) 1 else n * fact(n - 1)
 };
 println(fact(6));
@@ -27,13 +27,13 @@ inner = {
 println([x, inner]);
 
 // Dynamic scope: f resolves x in the environment of its caller.
-fn f() x;
-fn g() {
+f() = x;
+g() = {
   x = "local";
   f()
 };
 println(g());
 
 // Recursion replaces loops.
-fn sum_to(n) if (n <= 0) 0 else n + sum_to(n - 1);
+sum_to(n) = if (n <= 0) 0 else n + sum_to(n - 1);
 println(sum_to(10));

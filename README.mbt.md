@@ -51,7 +51,7 @@ counts = #{"one": 1, "two": 2};
 with_three = put(counts, "three", 3);
 println([get(counts, "three"), get(with_three, "three")]); // [nil, 3]
 
-fn fact(n) {
+fact(n) = {
   if (n <= 1) 1 else n * fact(n - 1)
 };
 println(fact(6)); // 720
@@ -129,22 +129,22 @@ println(x);  // 1: the block had its own x
 - `name = value;` extends the current block's environment for the following
   statements. The binding is not visible outside the block.
 - At the top level, `name = value;` adds a binding to the interpreter's global
-  environment for later top-level items and later REPL inputs. `fn f(...)` is
-  sugar for `f = fn(...);` at the top level.
+  environment for later top-level items and later REPL inputs. `f(a) = expr;`
+  defines a named function; it is a binding like any other, so a definition
+  inside a block is local to that block.
+- `fn(a, b) expr` is an anonymous function value.
 - Shadowing is allowed and always local. There is no assignment operator.
 - Function bodies are expressions, usually blocks. Local bindings are ordinary
   `name = value;` statements in the function's block.
 - Expression statements sequence effects inside a block:
   `println("step"); result`.
-- Named `fn` declarations are bindings too; a `fn` inside a block is local to
-  that block.
 - The old `let` and `in` keywords are not part of the language; using them
   produces hints.
 
 ### Functions and dynamic scoping
 
 ```frost
-fn add(a, b) a + b;
+add(a, b) = a + b;
 double = fn(x) x * 2;
 println(add(1, 2));       // 3
 println(double(21));      // 42
@@ -159,8 +159,8 @@ resolve at the call site:
 
 ```frost
 x = "global";
-fn who() x;
-fn with_local() {
+who() = x;
+with_local() = {
   x = "local";
   who()
 };
@@ -187,8 +187,8 @@ add(2) // 5
 ```
 
 Top level functions can recurse because calls can reach the global binding of
-their name. A block-local `{ f = fn(...); f(...) }` also recurses as long as the
-call happens inside the block, where the binding is visible. There is no
+their name. A block-local `{ f(n) = ...; f(...) }` also recurses as long as the
+call happens inside the block, where the definition is visible. There is no
 tail-call optimization.
 
 ### Control flow
@@ -199,7 +199,7 @@ are written as recursive functions.
 ```frost
 label = if (n < 0) "negative" else if (n == 0) "zero" else "positive";
 
-fn sum_to(n) if (n <= 0) 0 else n + sum_to(n - 1);
+sum_to(n) = if (n <= 0) 0 else n + sum_to(n - 1);
 println(sum_to(10)); // 55
 ```
 

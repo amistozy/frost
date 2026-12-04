@@ -78,8 +78,8 @@ test "parser precedence shape" {
 }
 
 ///|
-test "function declarations desugar to a top level binding" {
-  let program = parse_program("fn add(a, b) a + b") catch {
+test "function definitions become bindings" {
+  let program = parse_program("add(a, b) = a + b") catch {
     error => fail(error.message())
   }
   match program[0] {
@@ -94,6 +94,19 @@ test "function declarations desugar to a top level binding" {
       }
     }
     Eval(_) => fail("expected a binding")
+  }
+}
+
+///|
+test "a call statement is not a function definition" {
+  let program = parse_program("f(a)") catch { error => fail(error.message()) }
+  match program[0] {
+    Eval(node) =>
+      match node.expr {
+        Call(_, _) => ()
+        _ => fail("expected a call expression")
+      }
+    Bind(_, _) => fail("expected a call expression statement")
   }
 }
 
@@ -153,7 +166,7 @@ fn incomplete_message(source : String) -> String raise {
 
 ///|
 test "top level statements are separated by semicolons" {
-  let program = parse_program("fn f() 1; f()") catch {
+  let program = parse_program("f() = 1; f()") catch {
     error => fail(error.message())
   }
   assert_eq(program.length(), 2)

@@ -19,7 +19,7 @@ fn usage() -> String {
     $|Language:
     $|  name = expr;               immutable binding (global at top level)
     $|  { stmt; stmt; expr }       block: new scope, value is last expression
-    $|  fn f(a, b) expr;           function binding
+    $|  f(a, b) = expr;            function binding
     $|  fn(a, b) expr              anonymous function
     $|  if (cond) a else b         conditional expression
     $|  [1, 2, 3]                  immutable list

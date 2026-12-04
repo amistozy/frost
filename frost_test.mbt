@@ -62,8 +62,8 @@ test "maps are persistent and ordered" {
 
 ///|
 test "dynamic scoping" {
-  assert_eq(run("x = 1; fn f() x; fn g() { x = 2; f() }; g()"), "=> 2")
-  assert_eq(run("x = 1; fn f() x; x = 2; f()"), "=> 2")
+  assert_eq(run("x = 1; f() = x; g() = { x = 2; f() }; g()"), "=> 2")
+  assert_eq(run("x = 1; f() = x; x = 2; f()"), "=> 2")
 }
 
 ///|
@@ -83,16 +83,16 @@ test "block expressions" {
   assert_eq(run("{}"), "=> nil")
   assert_eq(run("{ x = 1; }"), "=> nil")
   assert_eq(run("{ println(\"a\"); 3 }"), "a\n=> 3")
-  assert_eq(run("{ fn f(x) x + 1; f(2) }"), "=> 3")
-  assert_eq(run("fn f() { 1 } f()"), "=> 1")
-  assert_eq(run("fn f(a) { x = a + 1; x * 2 }; f(3)"), "=> 8")
+  assert_eq(run("{ f(x) = x + 1; f(2) }"), "=> 3")
+  assert_eq(run("f() = { 1 } f()"), "=> 1")
+  assert_eq(run("f(a) = { x = a + 1; x * 2 }; f(3)"), "=> 8")
   assert_eq(run("if (true) { 1 } else { 2 }"), "=> 1")
 }
 
 ///|
 test "recursion and higher order builtins" {
   assert_eq(
-    run("fn fact(n) if (n <= 1) 1 else n * fact(n - 1); fact(5)"),
+    run("fact(n) = if (n <= 1) 1 else n * fact(n - 1); fact(5)"),
     "=> 120",
   )
   assert_eq(run("map([1, 2, 3], fn(x) x * 2)"), "=> [2, 4, 6]")
@@ -158,7 +158,7 @@ fn incomplete_of(source : String) -> String raise {
 
 ///|
 test "top level statements are separated by semicolons" {
-  assert_eq(run("fn f() 1; f()"), "=> 1")
+  assert_eq(run("f() = 1; f()"), "=> 1")
   assert_eq(run("x = 1; y = 2; 3"), "=> 3")
 }
 
@@ -177,10 +177,7 @@ test "bindings and recursion" {
   assert_eq(run("{ x = 1; y = 2; x + y }"), "=> 3")
   assert_eq(run("if (1 < 2) \"yes\" else \"no\""), "=> \"yes\"")
   assert_eq(run("if (1 > 2) \"yes\""), "=> nil")
-  assert_eq(
-    run("fn sum(n) if (n <= 0) 0 else n + sum(n - 1); sum(10)"),
-    "=> 55",
-  )
+  assert_eq(run("sum(n) = if (n <= 0) 0 else n + sum(n - 1); sum(10)"), "=> 55")
   assert_eq(
     run("{ fact = fn(n) if (n <= 1) 1 else n * fact(n - 1); fact(5) }"),
     "=> 120",
@@ -210,10 +207,10 @@ test "function values and rebinding" {
 
 ///|
 test "dynamic scope follows the caller" {
-  assert_eq(run("fn make() { x = 1; fn() x }; f = make(); x = 2; f()"), "=> 2")
-  assert_eq(run("fn f() x; fn g() { x = 42; f() }; g()"), "=> 42")
+  assert_eq(run("make() = { x = 1; fn() x }; f = make(); x = 2; f()"), "=> 2")
+  assert_eq(run("f() = x; g() = { x = 42; f() }; g()"), "=> 42")
   assert_eq(
-    run("x = \"outer\"; fn f() x; { x = \"inner\"; f() }"),
+    run("x = \"outer\"; f() = x; { x = \"inner\"; f() }"),
     "=> \"inner\"",
   )
 }
@@ -284,7 +281,7 @@ test "runtime failures" {
   assert_true(runtime_error_of("1 / 0").contains("division by zero"))
   assert_true(runtime_error_of("1 + \"a\"").contains("`+` expects"))
   assert_true(
-    runtime_error_of("fn f(a, b) a; f(1)").contains(
+    runtime_error_of("f(a, b) = a; f(1)").contains(
       "expects 2 argument(s), got 1",
     ),
   )
@@ -309,12 +306,18 @@ test "syntax and incomplete errors" {
   assert_true(syntax_error_of("x = ;").contains("line 1"))
   assert_true(syntax_error_of("1 + * 2").contains("expected an expression"))
   assert_true(
-    syntax_error_of("fn f(x, x) x").contains("duplicate parameter `x`"),
+    syntax_error_of("f(x, x) = x").contains("duplicate parameter `x`"),
   )
+  assert_true(
+    syntax_error_of("fn f(x) x").contains(
+      "`fn` is only for anonymous functions",
+    ),
+  )
+  assert_true(syntax_error_of("f(1) = 2").contains("parameters must be names"))
   assert_true(incomplete_of("x = ").contains("end of input"))
   assert_true(incomplete_of("(1 + 2").contains("end of input"))
   assert_true(incomplete_of("{ x = 1;").contains("unclosed block"))
-  assert_true(incomplete_of("fn f() { 1").contains("unclosed block"))
+  assert_true(incomplete_of("f() = { 1").contains("unclosed block"))
   assert_true(syntax_error_of("x = 1 in x").contains("`in` is no longer used"))
   assert_true(syntax_error_of("let x = 1; x").contains("`let` is not needed"))
   assert_true(

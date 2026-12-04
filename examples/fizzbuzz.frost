@@ -1,7 +1,7 @@
 // FizzBuzz in Frost.
 // Run with: moon run cmd/main -- examples/fizzbuzz.frost
 
-fn label(i) {
+label(i) = {
   if (i % 15 == 0) {
     "FizzBuzz"
   } else if (i % 3 == 0) {
@@ -13,7 +13,7 @@ fn label(i) {
   }
 };
 
-fn loop(i) {
+loop(i) = {
   if (i <= 15) {
     println(label(i));
     loop(i + 1)
