@@ -1,0 +1,5 @@
+// import {
+//   "amistozy/frost" @lib,
+// }
+
+pkgtype(kind: "executable")
