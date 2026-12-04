@@ -121,21 +121,23 @@ fn eval(interp : Interpreter, env : Env, node : Node) -> Value raise FrostError 
           None => Value::nil()
         }
       }
-    Block(expressions) => {
-      // A block only sequences expressions. It does not introduce a scope;
-      // `name = value in body` is the sole binding construct.
+    Block(statements) => {
+      // A block introduces a scope by threading an extended environment
+      // through its statements. Bindings are visible to later statements in
+      // the block only; the outer environment is never mutated.
+      let mut block_env = env
       let mut result = Value::nil()
-      for expression in expressions {
-        result = eval(interp, env, expression)
+      for statement in statements {
+        match statement {
+          Bind(name, value_node) => {
+            let value = eval(interp, block_env, value_node)
+            block_env = block_env.bind(name, value)
+            result = Value::nil()
+          }
+          Eval(expression) => result = eval(interp, block_env, expression)
+        }
       }
       result
-    }
-    BindIn(name, value_node, body_node) => {
-      // The value sees the old environment; the body sees an extended copy.
-      // The old environment is untouched, so the binding disappears when the
-      // body finishes.
-      let value = eval(interp, env, value_node)
-      eval(interp, env.bind(name, value), body_node)
     }
     Unary(Neg, operand) => {
       let value = eval(interp, env, operand)

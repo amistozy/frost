@@ -17,18 +17,18 @@ fn usage() -> String {
     $|  frost --version      Show the version
     $|
     $|Language:
-    $|  name = expr;               top-level immutable binding
-    $|  name = expr in body        local binding; body sees the new environment
-    $|  fn f(a, b) expr;           top-level function binding
+    $|  name = expr;               immutable binding (global at top level)
+    $|  { stmt; stmt; expr }       block: new scope, value is last expression
+    $|  fn f(a, b) expr;           function binding
     $|  fn(a, b) expr              anonymous function
     $|  if (cond) a else b         conditional expression
-    $|  { expr; expr }             sequence expressions, same environment
     $|  [1, 2, 3]                  immutable list
     $|  #{"a": 1}                  immutable map
     $|
     $|Values are dynamically typed and immutable; functions are dynamically
     $|scoped, so free names resolve in the caller's environment. There is no
-    $|assignment and no mutable variable; bindings are introduced by `name = value`.
+    $|assignment and no mutable variable. Bindings use `name = value;`; a block
+    $|can introduce a local scope. There is no `let` and no `in`.
   text
 }
 

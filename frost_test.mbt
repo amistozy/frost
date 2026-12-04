@@ -62,28 +62,37 @@ test "maps are persistent and ordered" {
 
 ///|
 test "dynamic scoping" {
-  assert_eq(run("x = 1; fn f() x; fn g() x = 2 in f(); g()"), "=> 2")
+  assert_eq(run("x = 1; fn f() x; fn g() { x = 2; f() }; g()"), "=> 2")
   assert_eq(run("x = 1; fn f() x; x = 2; f()"), "=> 2")
 }
 
 ///|
-test "name = value in body scopes immutable bindings" {
-  assert_eq(run("x = 1; { x = 2 in x }"), "=> 2")
-  assert_eq(run("x = 1; { x = 2 in x }; x"), "=> 1")
-  assert_eq(run("x = 1; y = (x = 2 in x + 1); [x, y]"), "=> [1, 3]")
-  assert_eq(run("x = 1 in x = 2 in x"), "=> 2")
-  assert_eq(run("x = 1 in y = 2 in x + y"), "=> 3")
-  assert_eq(run("x = (y = 1 in y + 1) in x"), "=> 2")
-  assert_eq(run("x = 1 in { x = 2 in x; x }"), "=> 1")
+test "blocks scope immutable bindings" {
+  assert_eq(run("x = 1; { x = 2; x }"), "=> 2")
+  assert_eq(run("x = 1; { x = 2; x }; x"), "=> 1")
+  assert_eq(run("x = 1; y = { x = 2; x + 1 }; [x, y]"), "=> [1, 3]")
+  assert_eq(run("{ x = 1; y = 2; x + y }"), "=> 3")
+  assert_eq(run("{ x = 1; { x = 2; x }; x }"), "=> 1")
   assert_true(
-    runtime_error_of("y = 2 in y + 1; y").contains("undefined variable `y`"),
+    runtime_error_of("{ y = 2; y + 1 }; y").contains("undefined variable `y`"),
   )
+}
+
+///|
+test "block expressions" {
+  assert_eq(run("{}"), "=> nil")
+  assert_eq(run("{ x = 1; }"), "=> nil")
+  assert_eq(run("{ println(\"a\"); 3 }"), "a\n=> 3")
+  assert_eq(run("{ fn f(x) x + 1; f(2) }"), "=> 3")
+  assert_eq(run("fn f() { 1 } f()"), "=> 1")
+  assert_eq(run("fn f(a) { x = a + 1; x * 2 }; f(3)"), "=> 8")
+  assert_eq(run("if (true) { 1 } else { 2 }"), "=> 1")
 }
 
 ///|
 test "recursion and higher order builtins" {
   assert_eq(
-    run("fn fact(n) { if (n <= 1) 1 else n * fact(n - 1) }; fact(5)"),
+    run("fn fact(n) if (n <= 1) 1 else n * fact(n - 1); fact(5)"),
     "=> 120",
   )
   assert_eq(run("map([1, 2, 3], fn(x) x * 2)"), "=> [2, 4, 6]")
@@ -148,9 +157,9 @@ fn incomplete_of(source : String) -> String raise {
 }
 
 ///|
-test "a block statement needs no trailing semicolon" {
-  assert_eq(run("fn f() { 1 } f()"), "=> 1")
-  assert_eq(run("(if (true) { 1 } else { 2 }) + 10"), "=> 11")
+test "top level statements are separated by semicolons" {
+  assert_eq(run("fn f() 1; f()"), "=> 1")
+  assert_eq(run("x = 1; y = 2; 3"), "=> 3")
 }
 
 ///|
@@ -164,8 +173,8 @@ test "lexical details" {
 }
 
 ///|
-test "blocks and recursion" {
-  assert_eq(run("{ 1; 2; 3 }"), "=> 3")
+test "bindings and recursion" {
+  assert_eq(run("{ x = 1; y = 2; x + y }"), "=> 3")
   assert_eq(run("if (1 < 2) \"yes\" else \"no\""), "=> \"yes\"")
   assert_eq(run("if (1 > 2) \"yes\""), "=> nil")
   assert_eq(
@@ -173,7 +182,7 @@ test "blocks and recursion" {
     "=> 55",
   )
   assert_eq(
-    run("{ fact = fn(n) if (n <= 1) 1 else n * fact(n - 1) in fact(5) }"),
+    run("{ fact = fn(n) if (n <= 1) 1 else n * fact(n - 1); fact(5) }"),
     "=> 120",
   )
   assert_eq(run("1 + if (true) 10 else 20"), "=> 11")
@@ -191,7 +200,7 @@ test "short circuit evaluation" {
 test "function values and rebinding" {
   assert_eq(run("f = fn(x) x + 1; f(4)"), "=> 5")
   assert_eq(run("x = 1; x = x + 1; x"), "=> 2")
-  assert_eq(run("f = fn(a, b) a + b in f(2, 3)"), "=> 5")
+  assert_eq(run("{ f = fn(a, b) a + b; f(2, 3) }"), "=> 5")
   assert_eq(
     run("f = fn(x) x; [f == f, (fn(x) x) == (fn(x) x)]"),
     "=> [true, false]",
@@ -201,10 +210,10 @@ test "function values and rebinding" {
 
 ///|
 test "dynamic scope follows the caller" {
-  assert_eq(run("fn make() x = 1 in fn() x; f = make(); x = 2; f()"), "=> 2")
-  assert_eq(run("fn f() x; fn g() x = 42 in f(); g()"), "=> 42")
+  assert_eq(run("fn make() { x = 1; fn() x }; f = make(); x = 2; f()"), "=> 2")
+  assert_eq(run("fn f() x; fn g() { x = 42; f() }; g()"), "=> 42")
   assert_eq(
-    run("x = \"outer\"; fn f() x; { x = \"inner\" in f() }"),
+    run("x = \"outer\"; fn f() x; { x = \"inner\"; f() }"),
     "=> \"inner\"",
   )
 }
@@ -304,13 +313,14 @@ test "syntax and incomplete errors" {
   )
   assert_true(incomplete_of("x = ").contains("end of input"))
   assert_true(incomplete_of("(1 + 2").contains("end of input"))
-  assert_true(incomplete_of("if (true) { 1").contains("unclosed block"))
-  assert_true(incomplete_of("x = 1 in").contains("end of input"))
-  assert_true(syntax_error_of("let x = 1 in x").contains("`let` is not needed"))
+  assert_true(incomplete_of("{ x = 1;").contains("unclosed block"))
+  assert_true(incomplete_of("fn f() { 1").contains("unclosed block"))
+  assert_true(syntax_error_of("x = 1 in x").contains("`in` is no longer used"))
+  assert_true(syntax_error_of("let x = 1; x").contains("`let` is not needed"))
   assert_true(
     syntax_error_of("while (true) 1").contains("`while` is not supported"),
   )
-  assert_true(syntax_error_of("{ x = 1; 2 }").contains("expected `in`"))
+  assert_true(syntax_error_of("(x = 1)").contains("bindings are statements"))
 }
 
 ///|

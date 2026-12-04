@@ -2,9 +2,9 @@
 /// The environment is an immutable persistent map from names to values.
 ///
 /// There are no binding cells and no parent frames: `bind` returns a new
-/// environment and leaves the old one intact. `name = value in body` evaluates its
-/// body in the extended environment, so leaving a scope is just returning to the
-/// previous value. Because no environment is ever mutated, shadowing is local
+/// environment and leaves the old one intact. A block threads an extended
+/// environment through its statements, so leaving the block is just returning to
+/// the previous value. Because no environment is ever mutated, shadowing is local
 /// and automatically undone.
 ///
 /// Frost is still dynamically scoped: a function call extends the *caller's*

@@ -98,23 +98,47 @@ test "function declarations desugar to a top level binding" {
 }
 
 ///|
-test "name = value in body parses as a binding expression" {
-  let program = parse_program("x = 1 in x + 1") catch {
+test "a block holds binding and expression statements" {
+  let program = parse_program("{ x = 1; x + 1 }") catch {
     error => fail(error.message())
   }
   match program[0] {
     Eval(node) =>
       match node.expr {
-        BindIn(name, _, body) => {
-          assert_eq(name, "x")
-          match body.expr {
-            Binary(BinOp::Add, _, _) => ()
-            _ => fail("expected the binding body expression")
+        Block(statements) => {
+          assert_eq(statements.length(), 2)
+          match statements[0] {
+            Bind(name, _) => assert_eq(name, "x")
+            Eval(_) => fail("expected a binding statement")
+          }
+          match statements[1] {
+            Eval(expression) =>
+              match expression.expr {
+                Binary(BinOp::Add, _, _) => ()
+                _ => fail("expected the block result expression")
+              }
+            Bind(_, _) => fail("expected an expression statement")
           }
         }
-        _ => fail("expected BindIn")
+        _ => fail("expected a block")
       }
-    Bind(_, _) => fail("a binding with `in` is an expression, not a statement")
+    Bind(_, _) => fail("expected an expression statement")
+  }
+}
+
+///|
+test "top level x = 1; x + 1 is a definition then an expression" {
+  let program = parse_program("x = 1; x + 1") catch {
+    error => fail(error.message())
+  }
+  assert_eq(program.length(), 2)
+  match program[0] {
+    Bind(name, _) => assert_eq(name, "x")
+    Eval(_) => fail("expected a top level binding")
+  }
+  match program[1] {
+    Eval(_) => ()
+    Bind(_, _) => fail("expected an expression")
   }
 }
 
@@ -128,8 +152,8 @@ fn incomplete_message(source : String) -> String raise {
 }
 
 ///|
-test "a statement ending in a block needs no semicolon" {
-  let program = parse_program("fn f() { 1 } f()") catch {
+test "top level statements are separated by semicolons" {
+  let program = parse_program("fn f() 1; f()") catch {
     error => fail(error.message())
   }
   assert_eq(program.length(), 2)

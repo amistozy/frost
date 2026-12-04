@@ -5,8 +5,8 @@ interpreter written in [MoonBit](https://www.moonbitlang.com/). It is built
 around four deliberate design choices:
 
 - **An immutable environment map.** The environment is a persistent map from
-  names to values. `name = value in body` evaluates its body in a map extended
-  with the new binding and leaves the previous map untouched; there are no
+  names to values. A block evaluates its statements in a map extended by its
+  `name = value;` bindings and leaves the previous map untouched; there are no
   binding cells and no assignment.
 - **Dynamic typing.** Every value carries its type at runtime: `nil`, `bool`,
   `number`, `string`, `list`, `map` or `function`. Operations check operand
@@ -61,17 +61,18 @@ println(fact(6)); // 720
 
 ### Comments and layout
 
-`//` starts a line comment. Expressions in a block are separated by `;`; the
-semicolon before `}` is optional, and an expression that ends in a braced block
-does not need a trailing semicolon before the next expression. A block only
-sequences expressions in the same environment; use `name = value in body` when
-you want a new scope. Whitespace and newlines are not otherwise significant.
+`//` starts a line comment. Top-level statements and statements in a block are
+separated by `;`; the semicolon before `}` and after a statement that ends in a
+block may be omitted. A block is an expression: it creates a new scope and
+evaluates to its last expression (or `nil` when the last statement is a binding).
+`name = value;` binds in the current block. Whitespace and newlines are not
+otherwise significant.
 
 ### Values
 
 | Type | Examples | Notes |
 | --- | --- | --- |
-| `nil` | `nil` | The "no value" value; returned by top-level bindings, an `if` without `else`, and builtins such as `println`. |
+| `nil` | `nil` | The "no value" value; returned by top-level bindings, a block ending in a binding, an `if` without `else`, and builtins such as `println`. |
 | `bool` | `true`, `false` | Only `false` and `nil` are falsy. |
 | `number` | `42`, `3.5`, `1e3` | All numbers are IEEE-754 doubles, printed without a trailing `.0` when integral. |
 | `string` | `"hello"`, `"line\nbreak"` | Escapes: `\n`, `\t`, `\r`, `\\`, `\"`, `\'`. |
@@ -104,39 +105,41 @@ From loosest to tightest:
   boolean: `nil || 5` is `5`, `0 && 5` is `5`.
 - `!` negates truthiness; unary `-` negates a number.
 
-### Bindings: `name = value in body`
+### Bindings and blocks
 
-Frost has immutable bindings, not mutable variables. The local form is
-`name = value in body`: `value` is evaluated in the current environment, then
-`body` is evaluated in an environment extended with `name`.
+Frost has immutable bindings, not mutable variables. A block creates a scope;
+`name = value;` binds a name for the rest of that block.
 
 ```frost
 x = 1;
-y = (x = 2 in x + 1);
-println([x, y]); // [1, 3]
+{
+  x = 2;
+  println(x) // 2
+};
+println(x);  // 1: the block had its own x
 
-x = 99 in
-y = 2 in
-x + y            // 101
-
-println(x);      // 1: the binding above did not change the outer x
+{ x = 1; y = 2; x + y } // 3: the block's value is its last expression
 ```
 
-- The environment is an immutable persistent map. Binding a name returns a new
-  map; it never modifies the environment used by the surrounding expression.
-- A block `{ expr; expr }` only sequences expressions and returns its last value.
-  It does not create a scope; use `name = value in body` for that.
+- The environment is an immutable persistent map. A binding returns a new map;
+  it never modifies the environment used by the surrounding expression.
+- A block is an expression. Its statements run in a new environment, and the
+  value of its last expression is the value of the block. A block ending in a
+  binding (or an empty block) evaluates to `nil`.
+- `name = value;` extends the current block's environment for the following
+  statements. The binding is not visible outside the block.
 - At the top level, `name = value;` adds a binding to the interpreter's global
-  environment for later top-level items and later REPL inputs. It creates a new
-  environment rather than mutating an old one. `fn f(...)` is sugar for
-  `f = fn(...);` at the top level.
-- Shadowing (`x = ... in x = ... in ...`) is allowed and always local. There is
-  no assignment operator.
-- Function bodies are expressions, so local bindings inside a function are
-  written with `name = value in body` as well.
-- A binding expression used as another binding's value needs parentheses:
-  `x = (y = 1 in y) in x`. This keeps the extent of `in` unambiguous.
-- The old `let` keyword is not part of the syntax; using it produces a hint.
+  environment for later top-level items and later REPL inputs. `fn f(...)` is
+  sugar for `f = fn(...);` at the top level.
+- Shadowing is allowed and always local. There is no assignment operator.
+- Function bodies are expressions, usually blocks. Local bindings are ordinary
+  `name = value;` statements in the function's block.
+- Expression statements sequence effects inside a block:
+  `println("step"); result`.
+- Named `fn` declarations are bindings too; a `fn` inside a block is local to
+  that block.
+- The old `let` and `in` keywords are not part of the language; using them
+  produces hints.
 
 ### Functions and dynamic scoping
 
@@ -149,15 +152,18 @@ println(add);             // <fn add(2)>
 ```
 
 Functions are values, so they can be passed to `map`, `filter` and `reduce`.
-Applying a function evaluates its body expression and returns that value; a block
-body returns the value of its last expression. There is no definition environment
-stored in a closure. Instead, a call extends the **caller's** environment with
-the parameters, so free names resolve at the call site:
+Applying a function evaluates its body expression (usually a block) and returns
+that value. There is no definition environment stored in a closure. Instead, a
+call extends the **caller's** environment with the parameters, so free names
+resolve at the call site:
 
 ```frost
 x = "global";
 fn who() x;
-fn with_local() x = "local" in who();
+fn with_local() {
+  x = "local";
+  who()
+};
 println(who());        // "global"
 println(with_local()); // "local"
 ```
@@ -181,9 +187,9 @@ add(2) // 5
 ```
 
 Top level functions can recurse because calls can reach the global binding of
-their name. A local `f = fn(...) ... in f(...)` also recurses as long as the
-call happens inside the binding body, where the extended environment is visible.
-There is no tail-call optimization.
+their name. A block-local `{ f = fn(...); f(...) }` also recurses as long as the
+call happens inside the block, where the binding is visible. There is no
+tail-call optimization.
 
 ### Control flow
 

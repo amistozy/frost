@@ -3,8 +3,8 @@
 ///
 /// Expressions are parsed with the usual precedence ladder:
 /// `||` < `&&` < equality < comparison < additive < multiplicative < unary <
-/// call < primary. Blocks are expressions and statements are separated by
-/// semicolons; a trailing semicolon before `}` is optional.
+/// call < primary. A block parses statements until `}`; the same statement
+/// parser is used at the top level and inside blocks.
 priv struct Parser {
   tokens : Array[Token]
   mut pos : Int32
@@ -32,8 +32,8 @@ fn Parser::check(self : Parser, expected : TokenKind) -> Bool {
 
 ///|
 /// Whether the token just consumed was `}`. A statement that ends with a
-/// braced block (`fn f() { ... }`, `if (...) { ... }`, `while (...) { ... }`)
-/// may be followed directly by the next statement without a semicolon.
+/// braced block may be followed directly by the next statement without a
+/// semicolon.
 fn Parser::ended_with_block(self : Parser) -> Bool {
   let index = self.pos - 1
   if index >= 0 && index < self.tokens.length() {
@@ -98,45 +98,34 @@ fn Parser::expect(
 }
 
 ///|
-fn Parser::expect_ident(
-  self : Parser,
-  what : String,
-) -> String raise FrostError {
-  let token = self.current()
-  match token.kind {
-    Ident(name) => {
-      self.advance()
-      name
-    }
-    Eof => raise self.incomplete("expected \{what}, found end of input")
-    _ => raise self.error("expected \{what}, found \{token.kind.describe()}")
-  }
-}
-
-///|
-/// Parse a whole program into top level items. Top level `name = value;` and
-/// `fn` bindings extend the interpreter's global environment for later items and
-/// later `eval` calls; local binding is `name = value in body`.
+/// Parse a whole program into top level statements. Top level `name = value;`
+/// and `fn` declarations extend the interpreter's global environment for later
+/// items and later `eval` calls.
 fn parse_program(source : String) -> Array[Stmt] raise FrostError {
   let tokens = tokenize(source)
   let parser = { tokens, pos: 0, }
   let statements = []
   while !parser.check(Eof) {
-    statements.push(parser.parse_top_statement())
+    statements.push(parser.parse_statement())
     if parser.check(Semicolon) {
       parser.advance()
     } else if !parser.check(Eof) && !parser.ended_with_block() {
-      raise parser.error("expected `;` after statement")
+      raise parser.error("expected `;` between statements")
     }
   }
   statements
 }
 
 ///|
-fn Parser::parse_top_statement(self : Parser) -> Stmt raise FrostError {
+/// A statement is a binding, a named function declaration, or an expression.
+/// The same statement parser is used at the top level and inside blocks;
+/// evaluation decides whether a binding goes into the global environment or a
+/// block-local environment.
+fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   let token = self.current()
   match token.kind {
-    Let => raise self.error("`let` is not needed; write `name = value in body`")
+    Let => raise self.error("`let` is not needed; bind with `name = value;`")
+    In => raise self.error("`in` is no longer used; bind with `name = value;`")
     Fn =>
       match self.kind_at(1) {
         Ident(name) => {
@@ -156,12 +145,9 @@ fn Parser::parse_top_statement(self : Parser) -> Stmt raise FrostError {
         self.advance()
         let value = self.parse_expression()
         if self.check(In) {
-          self.advance()
-          let body = self.parse_expression()
-          Stmt::Eval({ expr: BindIn(name, value, body), line: token.line, })
-        } else {
-          Stmt::Bind(name, value)
+          raise self.error("`in` is no longer used; bind with `name = value;`")
         }
+        Stmt::Bind(name, value)
       } else {
         Stmt::Eval(self.parse_expression())
       }
@@ -170,30 +156,28 @@ fn Parser::parse_top_statement(self : Parser) -> Stmt raise FrostError {
 }
 
 ///|
-/// A block sequences expressions in the current environment. It does not create
-/// a scope; scoping comes from `name = value in body`.
+/// A block is an expression. It evaluates its statements in a new environment
+/// and returns the value of the last expression, or `nil` when the last
+/// statement is a binding or the block is empty.
 fn Parser::parse_block(self : Parser) -> Node raise FrostError {
   let start = self.expect_token(LBrace, "`{`")
-  let expressions = []
+  let statements = []
   while !self.check(RBrace) {
     if self.check(Eof) {
       raise self.incomplete("unclosed block; expected `}`")
     }
-    expressions.push(self.parse_expression())
-    if self.check(Eq) {
-      raise self.error("only a name can be bound; write `name = value in body`")
-    }
+    statements.push(self.parse_statement())
     if self.check(Semicolon) {
       self.advance()
     } else if !self.check(RBrace) && !self.ended_with_block() {
       if self.check(Eof) {
         raise self.incomplete("unclosed block; expected `}`")
       }
-      raise self.error("expected `;` or `}` after expression")
+      raise self.error("expected `;` or `}` after statement")
     }
   }
   self.expect(RBrace, "`}`")
-  { expr: Block(expressions), line: start.line, }
+  { expr: Block(statements), line: start.line, }
 }
 
 ///|
@@ -357,7 +341,9 @@ fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
     }
     Ident(name) =>
       if self.kind_at(1).is_same(Eq) {
-        self.parse_binding_expression()
+        raise self.error(
+          "bindings are statements; put `name = value;` inside a block",
+        )
       } else {
         self.advance()
         { expr: VarRef(name), line: token.line, }
@@ -373,7 +359,8 @@ fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
     LBrace => self.parse_block()
     If => self.parse_if()
     Fn => self.parse_fn_literal()
-    Let => raise self.error("`let` is not needed; write `name = value in body`")
+    Let => raise self.error("`let` is not needed; bind with `name = value;`")
+    In => raise self.error("`in` is no longer used; bind with `name = value;`")
     While => raise self.error("`while` is not supported; use recursion instead")
     Eof => raise self.incomplete("expected an expression, found end of input")
     _ =>
@@ -436,27 +423,6 @@ fn Parser::parse_if(self : Parser) -> Node raise FrostError {
     None
   }
   { expr: If(condition, then_branch, else_branch), line: start.line, }
-}
-
-///|
-/// `name = value in body`: evaluate `value` in the current environment and
-/// `body` in an extended immutable environment.
-fn Parser::parse_binding_expression(self : Parser) -> Node raise FrostError {
-  let start = self.current()
-  let name = self.expect_ident("a binding name")
-  self.expect(Eq, "`=` after binding name")
-  let value = self.parse_expression()
-  if !self.check(In) {
-    if self.check(Eof) {
-      raise self.incomplete("expected `in` after a binding")
-    }
-    raise self.error(
-      "expected `in` after a binding; write `name = value in body`",
-    )
-  }
-  self.advance()
-  let body = self.parse_expression()
-  { expr: BindIn(name, value, body), line: start.line, }
 }
 
 ///|

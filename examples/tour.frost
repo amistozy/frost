@@ -18,15 +18,20 @@ fn fact(n) {
 };
 println(fact(6));
 
-// `name = value in body` binds locally and returns to the previous
-// environment when the body finishes.
+// A block creates a scope for `name = value;` bindings.
 x = "global";
-inner = (x = "local" in x);
+inner = {
+  x = "local";
+  x
+};
 println([x, inner]);
 
 // Dynamic scope: f resolves x in the environment of its caller.
 fn f() x;
-fn g() x = "local" in f();
+fn g() {
+  x = "local";
+  f()
+};
 println(g());
 
 // Recursion replaces loops.

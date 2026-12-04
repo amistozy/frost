@@ -12,12 +12,10 @@ priv struct Node {
 ///
 /// Notes on the shape:
 ///
-/// * `BindIn` is the only binding expression: `name = value in body`. It
-///   evaluates its value in the current environment, then evaluates its body in
-///   an extended immutable environment. There is no assignment node because
-///   variables are immutable.
-/// * `Block` sequences expressions in the same environment. It does not create
-///   a scope; scoping comes from `name = value in body`.
+/// * `Block` is an expression that evaluates a sequence of statements in a new
+///   environment and returns the value of its last expression. `name = value;`
+///   is a statement that extends the current environment for the rest of the
+///   block. There is no assignment node because variables are immutable.
 /// * `FnLit` carries a name only for diagnostics; the name is not part of the
 ///   function's meaning because Frost uses dynamic scope.
 /// * `And` / `Or` are separate nodes because they short-circuit and return one
@@ -33,8 +31,7 @@ priv enum Expr {
   FnLit(String, Array[String], Node)
   Call(Node, Array[Node])
   If(Node, Node, Node?)
-  Block(Array[Node])
-  BindIn(String, Node, Node)
+  Block(Array[Stmt])
   Unary(UnOp, Node)
   Binary(BinOp, Node, Node)
   And(Node, Node)
@@ -42,12 +39,11 @@ priv enum Expr {
 }
 
 ///|
-/// A top level program item.
+/// A program or block statement.
 ///
-/// Top level `name = value;` and named `fn` declarations extend the
-/// interpreter's global environment for later items and later `eval` calls.
-/// Local binding uses `name = value in body` and never touches the global
-/// environment.
+/// At the top level, `Bind` extends the interpreter's global environment for
+/// later items and later `eval` calls. Inside a block, `Bind` extends the
+/// block's local environment for the rest of that block.
 priv enum Stmt {
   Bind(String, Node)
   Eval(Node)
