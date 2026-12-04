@@ -1,0 +1,505 @@
+///|
+/// The lexical categories of Frost.
+///
+/// Frost is expression oriented: every construct, including `let`, `while`
+/// and block, evaluates to a value. The token set is deliberately small so the
+/// whole language fits in a few readable files.
+priv enum TokenKind {
+  Number(Double)
+  Str(String)
+  Ident(String)
+  // Reserved only so the parser can explain the removed `let` syntax.
+  Let
+  Fn
+  If
+  Else
+  While
+  In
+  True
+  False
+  Nil
+  LParen
+  RParen
+  LBrace
+  RBrace
+  LBracket
+  RBracket
+  HashBrace
+  Comma
+  Semicolon
+  Colon
+  Plus
+  Minus
+  Star
+  Slash
+  Percent
+  Eq
+  EqEq
+  NotEq
+  Lt
+  Le
+  Gt
+  Ge
+  AndAnd
+  OrOr
+  Bang
+  Eof
+}
+
+///|
+/// A token together with the position of its first character. Positions are
+/// one based and are used for both syntax and runtime diagnostics.
+priv struct Token {
+  kind : TokenKind
+  line : Int32
+  col : Int32
+}
+
+///|
+/// Human readable description used in parser errors.
+fn TokenKind::describe(self : TokenKind) -> String {
+  match self {
+    Number(_) => "a number"
+    Str(_) => "a string"
+    Ident(name) => "identifier `\{name}`"
+    Let => "`let`"
+    Fn => "`fn`"
+    If => "`if`"
+    Else => "`else`"
+    While => "`while`"
+    In => "`in`"
+    True => "`true`"
+    False => "`false`"
+    Nil => "`nil`"
+    LParen => "`(`"
+    RParen => "`)`"
+    LBrace => "`{`"
+    RBrace => "`}`"
+    LBracket => "`[`"
+    RBracket => "`]`"
+    HashBrace => "`#{`"
+    Comma => "`,`"
+    Semicolon => "`;`"
+    Colon => "`:`"
+    Plus => "`+`"
+    Minus => "`-`"
+    Star => "`*`"
+    Slash => "`/`"
+    Percent => "`%`"
+    Eq => "`=`"
+    EqEq => "`==`"
+    NotEq => "`!=`"
+    Lt => "`<`"
+    Le => "`<=`"
+    Gt => "`>`"
+    Ge => "`>=`"
+    AndAnd => "`&&`"
+    OrOr => "`||`"
+    Bang => "`!`"
+    Eof => "end of input"
+  }
+}
+
+///|
+/// Compare a token with an expected punctuation/keyword token. The payload
+/// carrying tokens (numbers, strings, identifiers) never match here; callers
+/// inspect those with pattern matching instead.
+fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
+  match (self, other) {
+    (Let, Let) => true
+    (Fn, Fn) => true
+    (If, If) => true
+    (Else, Else) => true
+    (While, While) => true
+    (In, In) => true
+    (True, True) => true
+    (False, False) => true
+    (Nil, Nil) => true
+    (LParen, LParen) => true
+    (RParen, RParen) => true
+    (LBrace, LBrace) => true
+    (RBrace, RBrace) => true
+    (LBracket, LBracket) => true
+    (RBracket, RBracket) => true
+    (HashBrace, HashBrace) => true
+    (Comma, Comma) => true
+    (Semicolon, Semicolon) => true
+    (Colon, Colon) => true
+    (Plus, Plus) => true
+    (Minus, Minus) => true
+    (Star, Star) => true
+    (Slash, Slash) => true
+    (Percent, Percent) => true
+    (Eq, Eq) => true
+    (EqEq, EqEq) => true
+    (NotEq, NotEq) => true
+    (Lt, Lt) => true
+    (Le, Le) => true
+    (Gt, Gt) => true
+    (Ge, Ge) => true
+    (AndAnd, AndAnd) => true
+    (OrOr, OrOr) => true
+    (Bang, Bang) => true
+    (Eof, Eof) => true
+    _ => false
+  }
+}
+
+///|
+priv struct Lexer {
+  src : String
+  mut pos : Int32
+  mut line : Int32
+  mut col : Int32
+}
+
+///|
+fn Lexer::new(src : String) -> Lexer {
+  { src, pos: 0, line: 1, col: 1, }
+}
+
+///|
+/// Current code unit, or `0` at end of input. Frost's syntax is ASCII, so
+/// code-unit level scanning is enough outside string literals.
+fn Lexer::peek(self : Lexer) -> UInt16 {
+  if self.pos < self.src.length() {
+    self.src[self.pos]
+  } else {
+    0
+  }
+}
+
+///|
+fn Lexer::peek_at(self : Lexer, offset : Int32) -> UInt16 {
+  let index = self.pos + offset
+  if index < self.src.length() {
+    self.src[index]
+  } else {
+    0
+  }
+}
+
+///|
+fn Lexer::advance(self : Lexer) -> Unit {
+  if self.pos < self.src.length() {
+    if self.src[self.pos] == '\n' {
+      self.line += 1
+      self.col = 1
+    } else {
+      self.col += 1
+    }
+    self.pos += 1
+  }
+}
+
+///|
+fn is_digit(c : UInt16) -> Bool {
+  c >= '0' && c <= '9'
+}
+
+///|
+fn is_ident_start(c : UInt16) -> Bool {
+  (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+}
+
+///|
+fn is_ident_continue(c : UInt16) -> Bool {
+  is_ident_start(c) || is_digit(c)
+}
+
+///|
+fn Lexer::scan_ident(self : Lexer) -> TokenKind {
+  let start = self.pos
+  while is_ident_continue(self.peek()) {
+    self.advance()
+  }
+  let text = self.src[start:self.pos].to_owned()
+  match text {
+    "let" => Let
+    "fn" => Fn
+    "if" => If
+    "else" => Else
+    "while" => While
+    "in" => In
+    "true" => True
+    "false" => False
+    "nil" => Nil
+    _ => Ident(text)
+  }
+}
+
+///|
+fn Lexer::scan_number(self : Lexer) -> TokenKind raise FrostError {
+  let start_line = self.line
+  let start_col = self.col
+  let start = self.pos
+  while is_digit(self.peek()) {
+    self.advance()
+  }
+  if self.peek() == '.' && is_digit(self.peek_at(1)) {
+    self.advance()
+    while is_digit(self.peek()) {
+      self.advance()
+    }
+  }
+  if self.peek() == 'e' || self.peek() == 'E' {
+    let mut next = self.pos + 1
+    if next < self.src.length() &&
+      (self.src[next] == '+' || self.src[next] == '-') {
+      next += 1
+    }
+    if next < self.src.length() && is_digit(self.src[next]) {
+      self.advance()
+      if self.peek() == '+' || self.peek() == '-' {
+        self.advance()
+      }
+      while is_digit(self.peek()) {
+        self.advance()
+      }
+    }
+  }
+  let text = self.src[start:self.pos]
+  let value : Double = @string.parse_double(text) catch {
+    _ => raise syntax_at(start_line, start_col, "malformed number `\{text}`")
+  }
+  Number(value)
+}
+
+///|
+fn Lexer::scan_string(self : Lexer) -> TokenKind raise FrostError {
+  let start_line = self.line
+  let start_col = self.col
+  self.advance()
+  let buffer = StringBuilder()
+  let mut chunk_start = self.pos
+  while self.pos < self.src.length() {
+    let c = self.peek()
+    if c == '"' {
+      buffer.write_substring(self.src, chunk_start, self.pos - chunk_start)
+      self.advance()
+      return Str(buffer.to_string())
+    } else if c == '\\' {
+      buffer.write_substring(self.src, chunk_start, self.pos - chunk_start)
+      let escape_line = self.line
+      let escape_col = self.col
+      self.advance()
+      let escaped = self.peek()
+      if escaped == '\n' || escaped == 0 {
+        raise IncompleteInput(
+          "line \{start_line}, column \{start_col}: unterminated string literal",
+        )
+      }
+      match escaped {
+        'n' => buffer.write_char('\n')
+        't' => buffer.write_char('\t')
+        'r' => buffer.write_char('\r')
+        '\\' => buffer.write_char('\\')
+        '"' => buffer.write_char('"')
+        '\'' => buffer.write_char('\'')
+        _ => {
+          let found : Char = match escaped.to_char() {
+            Some(ch) => ch
+            None => '?'
+          }
+          raise syntax_at(
+            escape_line,
+            escape_col,
+            "unknown escape sequence `\\\{found}`",
+          )
+        }
+      }
+      self.advance()
+      chunk_start = self.pos
+    } else if c == '\n' {
+      raise syntax_at(
+        start_line, start_col, "unterminated string literal (use `\\n` for a newline)",
+      )
+    } else {
+      self.advance()
+    }
+  }
+  raise IncompleteInput(
+    "line \{start_line}, column \{start_col}: unterminated string literal",
+  )
+}
+
+///|
+fn Lexer::advance_if(self : Lexer, expected : UInt16) -> Bool {
+  if self.peek() == expected {
+    self.advance()
+    true
+  } else {
+    false
+  }
+}
+
+///|
+fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
+  let line = self.line
+  let col = self.col
+  let c = self.peek()
+  match c {
+    '"' => self.scan_string()
+    '(' => {
+      self.advance()
+      LParen
+    }
+    ')' => {
+      self.advance()
+      RParen
+    }
+    '{' => {
+      self.advance()
+      LBrace
+    }
+    '}' => {
+      self.advance()
+      RBrace
+    }
+    '[' => {
+      self.advance()
+      LBracket
+    }
+    ']' => {
+      self.advance()
+      RBracket
+    }
+    ',' => {
+      self.advance()
+      Comma
+    }
+    ';' => {
+      self.advance()
+      Semicolon
+    }
+    ':' => {
+      self.advance()
+      Colon
+    }
+    '+' => {
+      self.advance()
+      Plus
+    }
+    '-' => {
+      self.advance()
+      Minus
+    }
+    '*' => {
+      self.advance()
+      Star
+    }
+    '/' => {
+      self.advance()
+      Slash
+    }
+    '%' => {
+      self.advance()
+      Percent
+    }
+    '#' => {
+      self.advance()
+      if self.advance_if('{') {
+        HashBrace
+      } else {
+        raise syntax_at(line, col, "expected `#{` to start a map literal")
+      }
+    }
+    '=' => {
+      self.advance()
+      if self.advance_if('=') {
+        EqEq
+      } else {
+        Eq
+      }
+    }
+    '!' => {
+      self.advance()
+      if self.advance_if('=') {
+        NotEq
+      } else {
+        Bang
+      }
+    }
+    '<' => {
+      self.advance()
+      if self.advance_if('=') {
+        Le
+      } else {
+        Lt
+      }
+    }
+    '>' => {
+      self.advance()
+      if self.advance_if('=') {
+        Ge
+      } else {
+        Gt
+      }
+    }
+    '&' => {
+      self.advance()
+      if self.advance_if('&') {
+        AndAnd
+      } else {
+        raise syntax_at(line, col, "unexpected `&`; did you mean `&&`?")
+      }
+    }
+    '|' => {
+      self.advance()
+      if self.advance_if('|') {
+        OrOr
+      } else {
+        raise syntax_at(line, col, "unexpected `|`; did you mean `||`?")
+      }
+    }
+    _ => {
+      let found : Char = match c.to_char() {
+        Some(ch) => ch
+        None => '?'
+      }
+      raise syntax_at(line, col, "unexpected character `\{found}`")
+    }
+  }
+}
+
+///|
+/// Turn Frost source into tokens. The returned array always ends with `Eof`.
+fn tokenize(src : String) -> Array[Token] raise FrostError {
+  let lexer = Lexer::new(src)
+  let tokens = []
+  for ;; {
+    lexer.skip_trivia()
+    let line = lexer.line
+    let col = lexer.col
+    let c = lexer.peek()
+    if c == 0 {
+      tokens.push({ kind: Eof, line, col, })
+      break
+    }
+    let kind = if is_digit(c) {
+      lexer.scan_number()
+    } else if is_ident_start(c) {
+      lexer.scan_ident()
+    } else {
+      lexer.scan_punct()
+    }
+    tokens.push({ kind, line, col, })
+  }
+  tokens
+}
+
+///|
+fn Lexer::skip_trivia(self : Lexer) -> Unit {
+  for ;; {
+    let c = self.peek()
+    if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
+      self.advance()
+    } else if c == '/' && self.peek_at(1) == '/' {
+      while self.peek() != '\n' && self.peek() != 0 {
+        self.advance()
+      }
+    } else {
+      break
+    }
+  }
+}

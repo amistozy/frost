@@ -1,0 +1,500 @@
+///|
+/// Recursive-descent parser for Frost.
+///
+/// Expressions are parsed with the usual precedence ladder:
+/// `||` < `&&` < equality < comparison < additive < multiplicative < unary <
+/// call < primary. Blocks are expressions and statements are separated by
+/// semicolons; a trailing semicolon before `}` is optional.
+priv struct Parser {
+  tokens : Array[Token]
+  mut pos : Int32
+}
+
+///|
+fn Parser::current(self : Parser) -> Token {
+  self.tokens[self.pos]
+}
+
+///|
+fn Parser::kind_at(self : Parser, offset : Int32) -> TokenKind {
+  let index = self.pos + offset
+  if index < self.tokens.length() {
+    self.tokens[index].kind
+  } else {
+    Eof
+  }
+}
+
+///|
+fn Parser::check(self : Parser, expected : TokenKind) -> Bool {
+  self.current().kind.is_same(expected)
+}
+
+///|
+/// Whether the token just consumed was `}`. A statement that ends with a
+/// braced block (`fn f() { ... }`, `if (...) { ... }`, `while (...) { ... }`)
+/// may be followed directly by the next statement without a semicolon.
+fn Parser::ended_with_block(self : Parser) -> Bool {
+  let index = self.pos - 1
+  if index >= 0 && index < self.tokens.length() {
+    self.tokens[index].kind.is_same(RBrace)
+  } else {
+    false
+  }
+}
+
+///|
+fn Parser::advance_token(self : Parser) -> Token {
+  let token = self.current()
+  if !token.kind.is_same(Eof) {
+    self.pos += 1
+  }
+  token
+}
+
+///|
+/// Consume one token, ignoring it.
+fn Parser::advance(self : Parser) -> Unit {
+  ignore(self.advance_token())
+}
+
+///|
+fn Parser::error(self : Parser, message : String) -> FrostError {
+  let token = self.current()
+  syntax_at(token.line, token.col, message)
+}
+
+///|
+fn Parser::incomplete(self : Parser, message : String) -> FrostError {
+  let token = self.current()
+  IncompleteInput("line \{token.line}, column \{token.col}: \{message}")
+}
+
+///|
+fn Parser::expect_token(
+  self : Parser,
+  expected : TokenKind,
+  what : String,
+) -> Token raise FrostError {
+  if self.check(expected) {
+    self.advance_token()
+  } else if self.check(Eof) {
+    raise self.incomplete("expected \{what}, found end of input")
+  } else {
+    raise self.error(
+      "expected \{what}, found \{self.current().kind.describe()}",
+    )
+  }
+}
+
+///|
+/// Consume an expected token, ignoring it.
+fn Parser::expect(
+  self : Parser,
+  expected : TokenKind,
+  what : String,
+) -> Unit raise FrostError {
+  ignore(self.expect_token(expected, what))
+}
+
+///|
+fn Parser::expect_ident(
+  self : Parser,
+  what : String,
+) -> String raise FrostError {
+  let token = self.current()
+  match token.kind {
+    Ident(name) => {
+      self.advance()
+      name
+    }
+    Eof => raise self.incomplete("expected \{what}, found end of input")
+    _ => raise self.error("expected \{what}, found \{token.kind.describe()}")
+  }
+}
+
+///|
+/// Parse a whole program into top level items. Top level `name = value;` and
+/// `fn` bindings extend the interpreter's global environment for later items and
+/// later `eval` calls; local binding is `name = value in body`.
+fn parse_program(source : String) -> Array[Stmt] raise FrostError {
+  let tokens = tokenize(source)
+  let parser = { tokens, pos: 0, }
+  let statements = []
+  while !parser.check(Eof) {
+    statements.push(parser.parse_top_statement())
+    if parser.check(Semicolon) {
+      parser.advance()
+    } else if !parser.check(Eof) && !parser.ended_with_block() {
+      raise parser.error("expected `;` after statement")
+    }
+  }
+  statements
+}
+
+///|
+fn Parser::parse_top_statement(self : Parser) -> Stmt raise FrostError {
+  let token = self.current()
+  match token.kind {
+    Let => raise self.error("`let` is not needed; write `name = value in body`")
+    Fn =>
+      match self.kind_at(1) {
+        Ident(name) => {
+          self.advance()
+          self.advance()
+          let params = self.parse_params()
+          let body = self.parse_expression()
+          let function = { expr: FnLit(name, params, body), line: token.line, }
+          Stmt::Bind(name, function)
+        }
+        _ => Stmt::Eval(self.parse_expression())
+      }
+    While => raise self.error("`while` is not supported; use recursion instead")
+    Ident(name) =>
+      if self.kind_at(1).is_same(Eq) {
+        self.advance()
+        self.advance()
+        let value = self.parse_expression()
+        if self.check(In) {
+          self.advance()
+          let body = self.parse_expression()
+          Stmt::Eval({ expr: BindIn(name, value, body), line: token.line, })
+        } else {
+          Stmt::Bind(name, value)
+        }
+      } else {
+        Stmt::Eval(self.parse_expression())
+      }
+    _ => Stmt::Eval(self.parse_expression())
+  }
+}
+
+///|
+/// A block sequences expressions in the current environment. It does not create
+/// a scope; scoping comes from `name = value in body`.
+fn Parser::parse_block(self : Parser) -> Node raise FrostError {
+  let start = self.expect_token(LBrace, "`{`")
+  let expressions = []
+  while !self.check(RBrace) {
+    if self.check(Eof) {
+      raise self.incomplete("unclosed block; expected `}`")
+    }
+    expressions.push(self.parse_expression())
+    if self.check(Eq) {
+      raise self.error("only a name can be bound; write `name = value in body`")
+    }
+    if self.check(Semicolon) {
+      self.advance()
+    } else if !self.check(RBrace) && !self.ended_with_block() {
+      if self.check(Eof) {
+        raise self.incomplete("unclosed block; expected `}`")
+      }
+      raise self.error("expected `;` or `}` after expression")
+    }
+  }
+  self.expect(RBrace, "`}`")
+  { expr: Block(expressions), line: start.line, }
+}
+
+///|
+fn Parser::parse_expression(self : Parser) -> Node raise FrostError {
+  self.parse_or()
+}
+
+///|
+fn Parser::parse_or(self : Parser) -> Node raise FrostError {
+  let mut left = self.parse_and()
+  while self.check(OrOr) {
+    let token = self.advance_token()
+    let right = self.parse_and()
+    left = { expr: Or(left, right), line: token.line, }
+  }
+  left
+}
+
+///|
+fn Parser::parse_and(self : Parser) -> Node raise FrostError {
+  let mut left = self.parse_equality()
+  while self.check(AndAnd) {
+    let token = self.advance_token()
+    let right = self.parse_equality()
+    left = { expr: And(left, right), line: token.line, }
+  }
+  left
+}
+
+///|
+fn Parser::parse_equality(self : Parser) -> Node raise FrostError {
+  let mut left = self.parse_comparison()
+  while self.check(EqEq) || self.check(NotEq) {
+    let token = self.advance_token()
+    let op = if token.kind.is_same(EqEq) { BinOp::Eq } else { Ne }
+    let right = self.parse_comparison()
+    left = { expr: Binary(op, left, right), line: token.line, }
+  }
+  left
+}
+
+///|
+fn Parser::parse_comparison(self : Parser) -> Node raise FrostError {
+  let mut left = self.parse_sum()
+  while self.check(Lt) || self.check(Le) || self.check(Gt) || self.check(Ge) {
+    let token = self.advance_token()
+    let op = if token.kind.is_same(Lt) {
+      BinOp::Lt
+    } else if token.kind.is_same(Le) {
+      BinOp::Le
+    } else if token.kind.is_same(Gt) {
+      BinOp::Gt
+    } else {
+      BinOp::Ge
+    }
+    let right = self.parse_sum()
+    left = { expr: Binary(op, left, right), line: token.line, }
+  }
+  left
+}
+
+///|
+fn Parser::parse_sum(self : Parser) -> Node raise FrostError {
+  let mut left = self.parse_product()
+  while self.check(Plus) || self.check(Minus) {
+    let token = self.advance_token()
+    let op = if token.kind.is_same(Plus) { Add } else { Sub }
+    let right = self.parse_product()
+    left = { expr: Binary(op, left, right), line: token.line, }
+  }
+  left
+}
+
+///|
+fn Parser::parse_product(self : Parser) -> Node raise FrostError {
+  let mut left = self.parse_unary()
+  while self.check(Star) || self.check(Slash) || self.check(Percent) {
+    let token = self.advance_token()
+    let op = if token.kind.is_same(Star) {
+      Mul
+    } else if token.kind.is_same(Slash) {
+      Div
+    } else {
+      Mod
+    }
+    let right = self.parse_unary()
+    left = { expr: Binary(op, left, right), line: token.line, }
+  }
+  left
+}
+
+///|
+fn Parser::parse_unary(self : Parser) -> Node raise FrostError {
+  let token = self.current()
+  if self.check(Minus) {
+    self.advance()
+    let operand = self.parse_unary()
+    { expr: Unary(Neg, operand), line: token.line, }
+  } else if self.check(Bang) {
+    self.advance()
+    let operand = self.parse_unary()
+    { expr: Unary(Not, operand), line: token.line, }
+  } else {
+    self.parse_call()
+  }
+}
+
+///|
+fn Parser::parse_call(self : Parser) -> Node raise FrostError {
+  let mut expression = self.parse_primary()
+  while self.check(LParen) {
+    let line = expression.line
+    let arguments = self.parse_arguments()
+    expression = { expr: Call(expression, arguments), line, }
+  }
+  expression
+}
+
+///|
+fn Parser::parse_arguments(self : Parser) -> Array[Node] raise FrostError {
+  self.expect(LParen, "`(`")
+  let arguments = []
+  while !self.check(RParen) {
+    if self.check(Eof) {
+      raise self.incomplete("unclosed argument list; expected `)`")
+    }
+    arguments.push(self.parse_expression())
+    if self.check(Comma) {
+      self.advance()
+    } else if !self.check(RParen) {
+      raise self.error("expected `,` or `)` in argument list")
+    }
+  }
+  self.expect(RParen, "`)`")
+  arguments
+}
+
+///|
+fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
+  let token = self.current()
+  match token.kind {
+    Number(value) => {
+      self.advance()
+      { expr: NumberLit(value), line: token.line, }
+    }
+    Str(value) => {
+      self.advance()
+      { expr: StringLit(value), line: token.line, }
+    }
+    True => {
+      self.advance()
+      { expr: BoolLit(true), line: token.line, }
+    }
+    False => {
+      self.advance()
+      { expr: BoolLit(false), line: token.line, }
+    }
+    Nil => {
+      self.advance()
+      { expr: NilLit, line: token.line, }
+    }
+    Ident(name) =>
+      if self.kind_at(1).is_same(Eq) {
+        self.parse_binding_expression()
+      } else {
+        self.advance()
+        { expr: VarRef(name), line: token.line, }
+      }
+    LParen => {
+      self.advance()
+      let inner = self.parse_expression()
+      self.expect(RParen, "`)`")
+      inner
+    }
+    LBracket => self.parse_list_literal()
+    HashBrace => self.parse_map_literal()
+    LBrace => self.parse_block()
+    If => self.parse_if()
+    Fn => self.parse_fn_literal()
+    Let => raise self.error("`let` is not needed; write `name = value in body`")
+    While => raise self.error("`while` is not supported; use recursion instead")
+    Eof => raise self.incomplete("expected an expression, found end of input")
+    _ =>
+      raise self.error("expected an expression, found \{token.kind.describe()}")
+  }
+}
+
+///|
+fn Parser::parse_list_literal(self : Parser) -> Node raise FrostError {
+  let start = self.expect_token(LBracket, "`[`")
+  let items = []
+  while !self.check(RBracket) {
+    if self.check(Eof) {
+      raise self.incomplete("unclosed list literal; expected `]`")
+    }
+    items.push(self.parse_expression())
+    if self.check(Comma) {
+      self.advance()
+    } else if !self.check(RBracket) {
+      raise self.error("expected `,` or `]` in list literal")
+    }
+  }
+  self.expect(RBracket, "`]`")
+  { expr: ListLit(items), line: start.line, }
+}
+
+///|
+fn Parser::parse_map_literal(self : Parser) -> Node raise FrostError {
+  let start = self.expect_token(HashBrace, "`#{`")
+  let entries = []
+  while !self.check(RBrace) {
+    if self.check(Eof) {
+      raise self.incomplete("unclosed map literal; expected `}`")
+    }
+    let key = self.parse_expression()
+    self.expect(Colon, "`:` between map key and value")
+    let value = self.parse_expression()
+    entries.push((key, value))
+    if self.check(Comma) {
+      self.advance()
+    } else if !self.check(RBrace) {
+      raise self.error("expected `,` or `}` in map literal")
+    }
+  }
+  self.expect(RBrace, "`}`")
+  { expr: MapLit(entries), line: start.line, }
+}
+
+///|
+fn Parser::parse_if(self : Parser) -> Node raise FrostError {
+  let start = self.expect_token(If, "`if`")
+  self.expect(LParen, "`(` after `if`")
+  let condition = self.parse_expression()
+  self.expect(RParen, "`)` after `if` condition")
+  let then_branch = self.parse_expression()
+  let else_branch = if self.check(Else) {
+    self.advance()
+    Some(self.parse_expression())
+  } else {
+    None
+  }
+  { expr: If(condition, then_branch, else_branch), line: start.line, }
+}
+
+///|
+/// `name = value in body`: evaluate `value` in the current environment and
+/// `body` in an extended immutable environment.
+fn Parser::parse_binding_expression(self : Parser) -> Node raise FrostError {
+  let start = self.current()
+  let name = self.expect_ident("a binding name")
+  self.expect(Eq, "`=` after binding name")
+  let value = self.parse_expression()
+  if !self.check(In) {
+    if self.check(Eof) {
+      raise self.incomplete("expected `in` after a binding")
+    }
+    raise self.error(
+      "expected `in` after a binding; write `name = value in body`",
+    )
+  }
+  self.advance()
+  let body = self.parse_expression()
+  { expr: BindIn(name, value, body), line: start.line, }
+}
+
+///|
+fn Parser::parse_fn_literal(self : Parser) -> Node raise FrostError {
+  let start = self.expect_token(Fn, "`fn`")
+  let params = self.parse_params()
+  let body = self.parse_expression()
+  { expr: FnLit("", params, body), line: start.line, }
+}
+
+///|
+fn Parser::parse_params(self : Parser) -> Array[String] raise FrostError {
+  self.expect(LParen, "`(` after `fn`")
+  let params = []
+  while !self.check(RParen) {
+    if self.check(Eof) {
+      raise self.incomplete("unclosed parameter list; expected `)`")
+    }
+    let token = self.current()
+    match token.kind {
+      Ident(name) => {
+        if params.contains(name) {
+          raise self.error("duplicate parameter `\{name}`")
+        }
+        params.push(name)
+        self.advance()
+      }
+      _ =>
+        raise self.error(
+          "expected a parameter name, found \{token.kind.describe()}",
+        )
+    }
+    if self.check(Comma) {
+      self.advance()
+    } else if !self.check(RParen) {
+      raise self.error("expected `,` or `)` in parameter list")
+    }
+  }
+  self.expect(RParen, "`)`")
+  params
+}

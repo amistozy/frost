@@ -1,0 +1,34 @@
+// A short tour of Frost.
+// Run with: moon run cmd/main -- examples/tour.frost
+
+println("Hello, Frost!");
+
+// Lists and maps are immutable; builtins return new values.
+numbers = [1, 2, 3, 4, 5];
+println(map(numbers, fn(x) x * 2));
+println(filter(numbers, fn(x) x % 2 == 1));
+
+counts = #{"one": 1, "two": 2};
+with_three = put(counts, "three", 3);
+println([get(counts, "three"), get(with_three, "three")]);
+
+// Functions are values, and recursion works through the dynamic chain.
+fn fact(n) {
+  if (n <= 1) 1 else n * fact(n - 1)
+};
+println(fact(6));
+
+// `name = value in body` binds locally and returns to the previous
+// environment when the body finishes.
+x = "global";
+inner = (x = "local" in x);
+println([x, inner]);
+
+// Dynamic scope: f resolves x in the environment of its caller.
+fn f() x;
+fn g() x = "local" in f();
+println(g());
+
+// Recursion replaces loops.
+fn sum_to(n) if (n <= 0) 0 else n + sum_to(n - 1);
+println(sum_to(10));

@@ -1,0 +1,34 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "amistozy/frost"
+
+// Values
+
+// Errors
+pub suberror FrostError {
+  SyntaxError(String)
+  RuntimeError(String)
+  IncompleteInput(String)
+}
+pub fn FrostError::is_incomplete(Self) -> Bool
+pub fn FrostError::message(Self) -> String
+
+// Types and methods
+pub struct Interpreter {
+  // private fields
+}
+pub fn Interpreter::eval(Self, String) -> Value raise FrostError
+pub fn Interpreter::new() -> Self
+pub fn Interpreter::take_output(Self) -> String
+
+pub struct Value {
+  // private fields
+}
+pub fn Value::display(Self) -> String
+pub fn Value::is_nil(Self) -> Bool
+pub fn Value::is_truthy(Self) -> Bool
+pub fn Value::repr(Self) -> String
+pub fn Value::type_name(Self) -> String
+
+// Type aliases
+
+// Traits

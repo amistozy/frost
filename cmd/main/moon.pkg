@@ -1,5 +1,11 @@
-// import {
-//   "amistozy/frost" @lib,
-// }
+import {
+  "amistozy/frost",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+}
+
+supported_targets = "+wasm"
 
 pkgtype(kind: "executable")

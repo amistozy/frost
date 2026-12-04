@@ -19,8 +19,8 @@ repository = ""
 
 license = "Apache-2.0"
 
-keywords = [ ]
+keywords = [ "interpreter", "language", "dynamic-scoping", "immutable" ]
 
 preferred_target = "wasm"
 
-description = ""
+description = "Frost: a small dynamically typed, dynamically scoped language with immutable persistent data structures"

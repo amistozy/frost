@@ -1,3 +1,323 @@
-// Blackbox tests run against the package's public API. Use `@frost` to import.
-// Prefer high-level behaviors over implementation details.
-// Run `moon test` to execute and `moon test --update` to refresh snapshots.
+// Blackbox tests for Frost. The tests intentionally go through the public API
+// only: parse and evaluate source, then inspect the rendered value and captured
+// output.
+
+///|
+fn run(source : String) -> String raise @frost.FrostError {
+  let interpreter = @frost.Interpreter::new()
+  let value = interpreter.eval(source)
+  let output = interpreter.take_output()
+  "\{output}=> \{value.repr()}"
+}
+
+///|
+test "arithmetic and precedence" {
+  assert_eq(run("1 + 2 * 3"), "=> 7")
+  assert_eq(run("(1 + 2) * 3"), "=> 9")
+  assert_eq(run("10 / 4"), "=> 2.5")
+  assert_eq(run("10 % 4"), "=> 2")
+  assert_eq(run("-2 * -3"), "=> 6")
+  assert_eq(run("1 + 2 * 3 == 7 && 2 < 3"), "=> true")
+}
+
+///|
+test "strings and output" {
+  assert_eq(run("\"Hello, \" + \"Frost\""), "=> \"Hello, Frost\"")
+  assert_eq(run("println(\"hi\"); 40 + 2"), "hi\n=> 42")
+  assert_eq(run("print(\"a\"); print(\"b\"); nil"), "ab=> nil")
+  assert_eq(run("str(12)"), "=> \"12\"")
+  assert_eq(run("repr(\"hi\")"), "=> \"\\\"hi\\\"\"")
+  assert_eq(run("println(); 1"), "\n=> 1")
+  assert_eq(
+    run("[type(nil), type(1), type(\"\"), type([]), type(#{}), type(fn() 1)]"),
+    "=> [\"nil\", \"number\", \"string\", \"list\", \"map\", \"function\"]",
+  )
+}
+
+///|
+test "lists are persistent" {
+  assert_eq(run("xs = [1, 2, 3]; cons(0, xs)"), "=> [0, 1, 2, 3]")
+  assert_eq(
+    run("xs = [1, 2, 3]; [length(xs), first(xs), rest(xs)]"),
+    "=> [3, 1, [2, 3]]",
+  )
+  assert_eq(run("append([1, 2], [3, 4])"), "=> [1, 2, 3, 4]")
+  assert_eq(run("reverse([1, 2, 3])"), "=> [3, 2, 1]")
+}
+
+///|
+test "maps are persistent and ordered" {
+  assert_eq(
+    run(
+      "m = #{\"a\": 1}; n = put(m, \"b\", 2); [get(m, \"b\"), get(n, \"b\"), length(m), length(n)]",
+    ),
+    "=> [nil, 2, 1, 2]",
+  )
+  assert_eq(
+    run("#{\"b\": 2, \"a\": 1, 1: \"one\", true: \"yes\"}"),
+    "=> #{true: \"yes\", 1: \"one\", \"a\": 1, \"b\": 2}",
+  )
+  assert_eq(run("keys(#{ \"b\": 2, \"a\": 1 })"), "=> [\"a\", \"b\"]")
+}
+
+///|
+test "dynamic scoping" {
+  assert_eq(run("x = 1; fn f() x; fn g() x = 2 in f(); g()"), "=> 2")
+  assert_eq(run("x = 1; fn f() x; x = 2; f()"), "=> 2")
+}
+
+///|
+test "name = value in body scopes immutable bindings" {
+  assert_eq(run("x = 1; { x = 2 in x }"), "=> 2")
+  assert_eq(run("x = 1; { x = 2 in x }; x"), "=> 1")
+  assert_eq(run("x = 1; y = (x = 2 in x + 1); [x, y]"), "=> [1, 3]")
+  assert_eq(run("x = 1 in x = 2 in x"), "=> 2")
+  assert_eq(run("x = 1 in y = 2 in x + y"), "=> 3")
+  assert_eq(run("x = (y = 1 in y + 1) in x"), "=> 2")
+  assert_eq(run("x = 1 in { x = 2 in x; x }"), "=> 1")
+  assert_true(
+    runtime_error_of("y = 2 in y + 1; y").contains("undefined variable `y`"),
+  )
+}
+
+///|
+test "recursion and higher order builtins" {
+  assert_eq(
+    run("fn fact(n) { if (n <= 1) 1 else n * fact(n - 1) }; fact(5)"),
+    "=> 120",
+  )
+  assert_eq(run("map([1, 2, 3], fn(x) x * 2)"), "=> [2, 4, 6]")
+  assert_eq(run("filter([1, 2, 3, 4], fn(x) x % 2 == 0)"), "=> [2, 4]")
+  assert_eq(run("reduce([1, 2, 3, 4], 0, fn(acc, x) acc + x)"), "=> 10")
+}
+
+///|
+test "truthiness" {
+  assert_eq(run("if (nil) 1 else 2"), "=> 2")
+  assert_eq(run("if (false) 1 else 2"), "=> 2")
+  assert_eq(run("if (0) 1 else 2"), "=> 1")
+  assert_eq(run("if ([]) 1 else 2"), "=> 1")
+  assert_eq(run("nil || 5"), "=> 5")
+  assert_eq(run("0 && 5"), "=> 5")
+}
+
+///|
+fn runtime_error_of(source : String) -> String raise {
+  let interpreter = @frost.Interpreter::new()
+  let value = interpreter.eval(source) catch {
+    @frost.RuntimeError(message) => return message
+    @frost.SyntaxError(message) =>
+      fail("expected a runtime error, got syntax: \{message}")
+    @frost.IncompleteInput(message) =>
+      fail("expected a runtime error, got incomplete: \{message}")
+  }
+  fail("expected a runtime error, got \{value.repr()}")
+}
+
+///|
+test "runtime errors carry positions" {
+  let message = runtime_error_of("x = 1;\nnope + 1")
+  assert_true(message.contains("line 2"))
+  assert_true(message.contains("undefined variable `nope`"))
+}
+
+///|
+fn syntax_error_of(source : String) -> String raise {
+  let interpreter = @frost.Interpreter::new()
+  let value = interpreter.eval(source) catch {
+    @frost.SyntaxError(message) => return message
+    @frost.RuntimeError(message) =>
+      fail("expected a syntax error, got runtime: \{message}")
+    @frost.IncompleteInput(message) =>
+      fail("expected a syntax error, got incomplete: \{message}")
+  }
+  fail("expected a syntax error, got \{value.repr()}")
+}
+
+///|
+fn incomplete_of(source : String) -> String raise {
+  let interpreter = @frost.Interpreter::new()
+  let value = interpreter.eval(source) catch {
+    @frost.IncompleteInput(message) => return message
+    @frost.SyntaxError(message) =>
+      fail("expected incomplete input, got syntax: \{message}")
+    @frost.RuntimeError(message) =>
+      fail("expected incomplete input, got runtime: \{message}")
+  }
+  fail("expected incomplete input, got \{value.repr()}")
+}
+
+///|
+test "a block statement needs no trailing semicolon" {
+  assert_eq(run("fn f() { 1 } f()"), "=> 1")
+  assert_eq(run("(if (true) { 1 } else { 2 }) + 10"), "=> 11")
+}
+
+///|
+test "lexical details" {
+  assert_eq(run("// a comment\n1 + 1"), "=> 2")
+  assert_eq(run("1e3 + 2"), "=> 1002")
+  assert_eq(run("[1, 2, 3,]"), "=> [1, 2, 3]")
+  assert_eq(run("#{ \"a\": 1, }"), "=> #{\"a\": 1}")
+  assert_eq(run("\"line\\nbreak\""), "=> \"line\\nbreak\"")
+  assert_eq(run("\"tab\\there\""), "=> \"tab\\there\"")
+}
+
+///|
+test "blocks and recursion" {
+  assert_eq(run("{ 1; 2; 3 }"), "=> 3")
+  assert_eq(run("if (1 < 2) \"yes\" else \"no\""), "=> \"yes\"")
+  assert_eq(run("if (1 > 2) \"yes\""), "=> nil")
+  assert_eq(
+    run("fn sum(n) if (n <= 0) 0 else n + sum(n - 1); sum(10)"),
+    "=> 55",
+  )
+  assert_eq(
+    run("{ fact = fn(n) if (n <= 1) 1 else n * fact(n - 1) in fact(5) }"),
+    "=> 120",
+  )
+  assert_eq(run("1 + if (true) 10 else 20"), "=> 11")
+}
+
+///|
+test "short circuit evaluation" {
+  assert_eq(run("false && (1 / 0)"), "=> false")
+  assert_eq(run("true || (1 / 0)"), "=> true")
+  assert_eq(run("true && 7"), "=> 7")
+  assert_eq(run("false || 7"), "=> 7")
+}
+
+///|
+test "function values and rebinding" {
+  assert_eq(run("f = fn(x) x + 1; f(4)"), "=> 5")
+  assert_eq(run("x = 1; x = x + 1; x"), "=> 2")
+  assert_eq(run("f = fn(a, b) a + b in f(2, 3)"), "=> 5")
+  assert_eq(
+    run("f = fn(x) x; [f == f, (fn(x) x) == (fn(x) x)]"),
+    "=> [true, false]",
+  )
+  assert_eq(run("k = 10; map([1, 2], fn(x) x + k)"), "=> [11, 12]")
+}
+
+///|
+test "dynamic scope follows the caller" {
+  assert_eq(run("fn make() x = 1 in fn() x; f = make(); x = 2; f()"), "=> 2")
+  assert_eq(run("fn f() x; fn g() x = 42 in f(); g()"), "=> 42")
+  assert_eq(
+    run("x = \"outer\"; fn f() x; { x = \"inner\" in f() }"),
+    "=> \"inner\"",
+  )
+}
+
+///|
+test "string builtins" {
+  assert_eq(run("length(\"你好\")"), "=> 2")
+  assert_eq(run("substring(\"你好世界\", 1, 3)"), "=> \"好世\"")
+  assert_eq(run("join(split(\"a,b,c\", \",\"), \"-\")"), "=> \"a-b-c\"")
+  assert_eq(run("trim(\"  hi  \")"), "=> \"hi\"")
+  assert_eq(run("[upper(\"aBc\"), lower(\"aBc\")]"), "=> [\"ABC\", \"abc\"]")
+  assert_eq(run("starts_with(\"frost\", \"fr\")"), "=> true")
+  assert_eq(run("ends_with(\"frost\", \"st\")"), "=> true")
+  assert_eq(
+    run("[parse_number(\"2.5\"), parse_number(\" 7 \"), parse_number(\"x\")]"),
+    "=> [2.5, 7, nil]",
+  )
+  assert_eq(run("contains(\"frost\", \"os\")"), "=> true")
+}
+
+///|
+test "numeric helpers and range" {
+  assert_eq(run("[range(-2, 2), range(3, 1)]"), "=> [[-2, -1, 0, 1], []]")
+  assert_eq(run("[abs(-3), min(2, 5), max(2, 5)]"), "=> [3, 2, 5]")
+}
+
+///|
+test "map operations" {
+  assert_eq(
+    run(
+      "m = #{\"a\": 1}; n = remove(put(m, \"b\", 2), \"a\"); [has(n, \"a\"), has(n, \"b\"), keys(n), values(n)]",
+    ),
+    "=> [false, true, [\"b\"], [2]]",
+  )
+  assert_eq(run("get(#{ 1: \"one\" }, 1.0)"), "=> \"one\"")
+  assert_eq(run("get(#{ 0: \"zero\" }, -0.0)"), "=> \"zero\"")
+  assert_eq(run("length(remove(#{ \"a\": 1, \"b\": 2 }, \"a\"))"), "=> 1")
+}
+
+///|
+test "dynamic scope has no captured environment" {
+  assert_true(
+    runtime_error_of("f = fn(x) fn(y) x + y; f(2)(3)").contains(
+      "undefined variable `x`",
+    ),
+  )
+  assert_eq(run("f = fn(x) (fn(y) x + y)(3); f(2)"), "=> 5")
+}
+
+///|
+test "immutable data structures" {
+  assert_eq(
+    run("xs = [1, 2]; ys = append(xs, [3]); [xs, ys]"),
+    "=> [[1, 2], [1, 2, 3]]",
+  )
+  assert_eq(
+    run("m = #{\"a\": [1]}; n = put(m, \"b\", [2]); [m, n]"),
+    "=> [#{\"a\": [1]}, #{\"a\": [1], \"b\": [2]}]",
+  )
+  assert_eq(
+    run("xs = [1]; ys = cons(0, xs); [first(xs), first(ys)]"),
+    "=> [1, 0]",
+  )
+}
+
+///|
+test "runtime failures" {
+  assert_true(runtime_error_of("1 / 0").contains("division by zero"))
+  assert_true(runtime_error_of("1 + \"a\"").contains("`+` expects"))
+  assert_true(
+    runtime_error_of("fn f(a, b) a; f(1)").contains(
+      "expects 2 argument(s), got 1",
+    ),
+  )
+  assert_true(runtime_error_of("first([])").contains("empty list"))
+  assert_true(runtime_error_of("nth([1], 3)").contains("out of range"))
+  assert_true(
+    runtime_error_of("assert(false, \"boom\")").contains(
+      "assertion failed: boom",
+    ),
+  )
+  assert_true(runtime_error_of("get(#{}, [1])").contains("map keys must be"))
+  assert_true(
+    runtime_error_of("inf = 1e308 * 10; get(#{}, inf - inf)").contains(
+      "NaN cannot be used as a map key",
+    ),
+  )
+  assert_true(runtime_error_of("-\"a\"").contains("`-` expects a number"))
+}
+
+///|
+test "syntax and incomplete errors" {
+  assert_true(syntax_error_of("x = ;").contains("line 1"))
+  assert_true(syntax_error_of("1 + * 2").contains("expected an expression"))
+  assert_true(
+    syntax_error_of("fn f(x, x) x").contains("duplicate parameter `x`"),
+  )
+  assert_true(incomplete_of("x = ").contains("end of input"))
+  assert_true(incomplete_of("(1 + 2").contains("end of input"))
+  assert_true(incomplete_of("if (true) { 1").contains("unclosed block"))
+  assert_true(incomplete_of("x = 1 in").contains("end of input"))
+  assert_true(syntax_error_of("let x = 1 in x").contains("`let` is not needed"))
+  assert_true(
+    syntax_error_of("while (true) 1").contains("`while` is not supported"),
+  )
+  assert_true(syntax_error_of("{ x = 1; 2 }").contains("expected `in`"))
+}
+
+///|
+test "interpreter state persists across eval calls" {
+  let interpreter = @frost.Interpreter::new()
+  ignore(interpreter.eval("x = 1"))
+  ignore(interpreter.eval("println(\"first\")"))
+  assert_eq(interpreter.take_output(), "first\n")
+  assert_eq(interpreter.eval("x + 1").repr(), "2")
+}

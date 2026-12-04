@@ -1,0 +1,160 @@
+///|
+/// A first-class Frost value.
+///
+/// The representation is deliberately hidden: user programs can only build
+/// values through the language, and library users inspect results through
+/// `display`, `repr` and `type_name`. The variants live in the interpreter so
+/// future additions do not break the public API.
+pub struct Value {
+  priv repr : ValueRepr
+}
+
+///|
+priv enum ValueRepr {
+  VNil
+  VBool(Bool)
+  VNumber(Double)
+  VString(String)
+  VList(FList)
+  VMap(PMap)
+  VFunction(Func)
+}
+
+///|
+priv enum FuncKind {
+  Closure(Array[String], Node)
+  Builtin
+}
+
+///|
+/// Functions are values. A closure stores only its parameter names and body:
+/// because Frost uses dynamic scope, there is no captured definition
+/// environment. The id gives functions identity for `==`.
+priv struct Func {
+  id : Int32
+  name : String
+  kind : FuncKind
+}
+
+///|
+fn Value::nil() -> Value {
+  { repr: VNil, }
+}
+
+///|
+fn Value::boolean(value : Bool) -> Value {
+  { repr: VBool(value), }
+}
+
+///|
+fn Value::number(value : Double) -> Value {
+  { repr: VNumber(value), }
+}
+
+///|
+fn Value::string(value : String) -> Value {
+  { repr: VString(value), }
+}
+
+///|
+fn Value::list(value : FList) -> Value {
+  { repr: VList(value), }
+}
+
+///|
+fn Value::map(value : PMap) -> Value {
+  { repr: VMap(value), }
+}
+
+///|
+fn Value::function(value : Func) -> Value {
+  { repr: VFunction(value), }
+}
+
+///|
+/// The name Frost uses for a value's type in diagnostics and via `type`.
+pub fn Value::type_name(self : Value) -> String {
+  match self.repr {
+    VNil => "nil"
+    VBool(_) => "bool"
+    VNumber(_) => "number"
+    VString(_) => "string"
+    VList(_) => "list"
+    VMap(_) => "map"
+    VFunction(_) => "function"
+  }
+}
+
+///|
+/// Frost's truth rule: only `false` and `nil` are false. Empty collections and
+/// zero are truthy, which keeps conditions explicit.
+pub fn Value::is_truthy(self : Value) -> Bool {
+  match self.repr {
+    VNil => false
+    VBool(value) => value
+    _ => true
+  }
+}
+
+///|
+/// Rendering used by `println` and `str`: strings appear without quotes,
+/// collections render their elements with `repr`.
+pub fn Value::display(self : Value) -> String {
+  match self.repr {
+    VString(text) => text
+    _ => self.repr()
+  }
+}
+
+///|
+/// Unambiguous rendering used inside collections, by `repr`, and by the REPL.
+pub fn Value::repr(self : Value) -> String {
+  match self.repr {
+    VNil => "nil"
+    VBool(value) => if value { "true" } else { "false" }
+    VNumber(value) => value.to_string()
+    VString(text) => text.escape(quote=true)
+    VList(items) => items.repr()
+    VMap(entries) => entries.repr()
+    VFunction(function) => function.repr()
+  }
+}
+
+///|
+fn Func::repr(self : Func) -> String {
+  match self.kind {
+    Closure(params, _) =>
+      if self.name == "" {
+        "<fn(\{params.length()})>"
+      } else {
+        "<fn \{self.name}(\{params.length()})>"
+      }
+    Builtin => "<builtin \{self.name}>"
+  }
+}
+
+///|
+/// Structural equality. Lists and maps compare by value; functions compare by
+/// identity.
+fn value_equal(first : Value, second : Value) -> Bool {
+  match (first.repr, second.repr) {
+    (VNil, VNil) => true
+    (VBool(a), VBool(b)) => a == b
+    (VNumber(a), VNumber(b)) => a == b
+    (VString(a), VString(b)) => a == b
+    (VList(a), VList(b)) => flist_equal(a, b)
+    (VMap(a), VMap(b)) => pmap_equal(a, b)
+    (VFunction(a), VFunction(b)) => a.id == b.id
+    _ => false
+  }
+}
+
+///|
+/// Whether this value is `nil`. Useful for hosts that print results only when
+/// there is a result to show (the REPL and `-e`).
+pub fn Value::is_nil(self : Value) -> Bool {
+  match self.repr {
+    VNil => true
+    _ => false
+  }
+}

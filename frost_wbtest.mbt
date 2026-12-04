@@ -1,3 +1,254 @@
-// Whitebox tests run within the package scope.
-// Use them to validate internal helpers or invariants.
-// Keep them focused; public behavior belongs in `_test.mbt`.
+// Whitebox tests for the lexer, parser, persistent map and immutable environment.
+
+///|
+fn tokenize_error(source : String) -> String raise {
+  let tokens = tokenize(source) catch {
+    SyntaxError(message) => return message
+    RuntimeError(message) => fail("expected a syntax error, got \{message}")
+    IncompleteInput(message) => fail("expected a syntax error, got \{message}")
+  }
+  fail("expected a lexer error, got \{tokens.length()} tokens")
+}
+
+///|
+test "lexer positions and keywords" {
+  let tokens = tokenize("x = 42;\n// comment\nx") catch {
+    error => fail(error.message())
+  }
+  assert_eq(tokens.length(), 6)
+  match tokens[0].kind {
+    Ident(name) => assert_eq(name, "x")
+    _ => fail("expected an identifier")
+  }
+  match tokens[1].kind {
+    Eq => ()
+    _ => fail("expected `=`")
+  }
+  match tokens[2].kind {
+    Number(value) => assert_eq(value, 42.0)
+    _ => fail("expected a number")
+  }
+  assert_eq(tokens[4].line, 3)
+  match tokens[5].kind {
+    Eof => ()
+    _ => fail("expected end of input")
+  }
+  let keyword = tokenize("in") catch { error => fail(error.message()) }
+  match keyword[0].kind {
+    In => ()
+    _ => fail("expected the `in` keyword")
+  }
+}
+
+///|
+test "lexer string escapes" {
+  let tokens = tokenize("\"a\\nb\\t\\\\\\\"\"") catch {
+    error => fail(error.message())
+  }
+  match tokens[0].kind {
+    Str(text) => assert_eq(text, "a\nb\t\\\"")
+    _ => fail("expected a string")
+  }
+}
+
+///|
+test "lexer rejects unknown escapes" {
+  let message = tokenize_error("\"\\q\"")
+  assert_true(message.contains("unknown escape sequence"))
+  assert_true(message.contains("column 2"))
+}
+
+///|
+test "parser precedence shape" {
+  let program = parse_program("1 + 2 * 3") catch {
+    error => fail(error.message())
+  }
+  match program[0] {
+    Eval(node) =>
+      match node.expr {
+        Binary(BinOp::Add, _, right) =>
+          match right.expr {
+            Binary(BinOp::Mul, _, _) => ()
+            _ => fail("expected multiplication on the right")
+          }
+        _ => fail("expected addition at the root")
+      }
+    Bind(_, _) => fail("expected an expression statement")
+  }
+}
+
+///|
+test "function declarations desugar to a top level binding" {
+  let program = parse_program("fn add(a, b) a + b") catch {
+    error => fail(error.message())
+  }
+  match program[0] {
+    Bind(name, value) => {
+      assert_eq(name, "add")
+      match value.expr {
+        FnLit(fn_name, params, _) => {
+          assert_eq(fn_name, "add")
+          assert_eq(params, ["a", "b"])
+        }
+        _ => fail("expected a function literal")
+      }
+    }
+    Eval(_) => fail("expected a binding")
+  }
+}
+
+///|
+test "name = value in body parses as a binding expression" {
+  let program = parse_program("x = 1 in x + 1") catch {
+    error => fail(error.message())
+  }
+  match program[0] {
+    Eval(node) =>
+      match node.expr {
+        BindIn(name, _, body) => {
+          assert_eq(name, "x")
+          match body.expr {
+            Binary(BinOp::Add, _, _) => ()
+            _ => fail("expected the binding body expression")
+          }
+        }
+        _ => fail("expected BindIn")
+      }
+    Bind(_, _) => fail("a binding with `in` is an expression, not a statement")
+  }
+}
+
+///|
+fn incomplete_message(source : String) -> String raise {
+  let program = parse_program(source) catch {
+    IncompleteInput(message) => return message
+    error => fail("expected incomplete input, got \{error.message()}")
+  }
+  fail("expected incomplete input, got \{program.length()} statements")
+}
+
+///|
+test "a statement ending in a block needs no semicolon" {
+  let program = parse_program("fn f() { 1 } f()") catch {
+    error => fail(error.message())
+  }
+  assert_eq(program.length(), 2)
+}
+
+///|
+test "parser reports incomplete input" {
+  let message = incomplete_message("(1 + 2")
+  assert_true(message.contains("end of input"))
+}
+
+///|
+test "persistent list operations" {
+  let empty : FList = FNil
+  let items = flist_from_array([
+    Value::number(1.0),
+    Value::number(2.0),
+    Value::number(3.0),
+  ])
+  assert_eq(flist_length(items), 3)
+  assert_eq(items.repr(), "[1, 2, 3]")
+  match flist_get(items, 1) {
+    Some(value) => assert_eq(value.repr(), "2")
+    None => fail("expected an element")
+  }
+  match flist_get(items, 3) {
+    Some(_) => fail("expected no element")
+    None => ()
+  }
+  let appended = flist_append(items, flist_from_array([Value::number(4.0)]))
+  assert_eq(appended.repr(), "[1, 2, 3, 4]")
+  assert_eq(flist_rev(items).repr(), "[3, 2, 1]")
+  assert_eq(empty.repr(), "[]")
+}
+
+///|
+test "persistent map stress" {
+  let mut map = PMEmpty
+  let mut index = 0
+  while index < 1000 {
+    let key = index * 37 % 1000
+    map = pmap_put(
+      map,
+      KNumber(key.to_double()),
+      Value::number(key.to_double()),
+    )
+    index += 1
+  }
+  assert_eq(pmap_size(map), 1000)
+  // AVL balance keeps the height logarithmic.
+  assert_true(pmap_height(map) < 32)
+  index = 0
+  while index < 1000 {
+    match pmap_get(map, KNumber(index.to_double())) {
+      Some(value) => assert_eq(value.repr(), index.to_string())
+      None => fail("missing key \{index}")
+    }
+    index += 1
+  }
+  index = 0
+  while index < 1000 {
+    if index % 2 == 0 {
+      map = pmap_remove(map, KNumber(index.to_double()))
+    }
+    index += 1
+  }
+  assert_eq(pmap_size(map), 500)
+  let entries = pmap_entries(map)
+  assert_eq(entries[0].0.repr(), "1")
+  assert_eq(entries[499].0.repr(), "999")
+  match pmap_get(map, KNumber(2.0)) {
+    Some(_) => fail("key 2 should have been removed")
+    None => ()
+  }
+}
+
+///|
+test "key ordering is total and deterministic" {
+  assert_true(KNil.compare(KBool(false)) < 0)
+  assert_true(KBool(false).compare(KBool(true)) < 0)
+  assert_true(KBool(true).compare(KNumber(0.0)) < 0)
+  assert_true(KNumber(1.0).compare(KNumber(1.0)) == 0)
+  assert_true(KNumber(2.0).compare(KString("a")) < 0)
+  assert_true(KString("a").compare(KString("b")) < 0)
+}
+
+///|
+test "environment is an immutable persistent map" {
+  let empty = Env::empty()
+  let one = empty.bind("x", Value::number(1.0))
+  match empty.lookup("x") {
+    Some(_) =>
+      fail("binding into a new environment must not change the old one")
+    None => ()
+  }
+  match one.lookup("x") {
+    Some(value) => assert_eq(value.repr(), "1")
+    None => fail("expected x in the extended environment")
+  }
+  let two = one.bind("x", Value::number(2.0))
+  match one.lookup("x") {
+    Some(value) => assert_eq(value.repr(), "1")
+    None => fail("shadowing must leave the previous environment intact")
+  }
+  match two.lookup("x") {
+    Some(value) => assert_eq(value.repr(), "2")
+    None => fail("expected the shadowing binding")
+  }
+  let both = two.bind("y", Value::number(3.0))
+  match both.lookup("x") {
+    Some(value) => assert_eq(value.repr(), "2")
+    None => fail("expected x to remain")
+  }
+  match both.lookup("y") {
+    Some(value) => assert_eq(value.repr(), "3")
+    None => fail("expected y")
+  }
+  match empty.lookup("missing") {
+    Some(_) => fail("unexpected binding")
+    None => ()
+  }
+}

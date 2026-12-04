@@ -1,1 +1,318 @@
-# amistozy/frost
+# Frost
+
+Frost is a small, expression-oriented programming language and tree-walking
+interpreter written in [MoonBit](https://www.moonbitlang.com/). It is built
+around four deliberate design choices:
+
+- **An immutable environment map.** The environment is a persistent map from
+  names to values. `name = value in body` evaluates its body in a map extended
+  with the new binding and leaves the previous map untouched; there are no
+  binding cells and no assignment.
+- **Dynamic typing.** Every value carries its type at runtime: `nil`, `bool`,
+  `number`, `string`, `list`, `map` or `function`. Operations check operand
+  types and report errors with source positions.
+- **Dynamic scoping.** A function does not capture its definition environment.
+  Calling one extends the **caller's** environment with the parameters, so free
+  names are resolved at the call site.
+- **Immutable bindings and data.** Lists are persistent linked lists and maps
+  are persistent AVL trees. `cons`, `append`, `put` and `remove` return new
+  values and share untouched structure. There is no variable assignment; every
+  binding is immutable.
+
+## Quick start
+
+```text
+moon run cmd/main -- examples/tour.frost    # run a script
+moon run cmd/main -- -e "1 + 2 * 3"         # evaluate an expression
+moon run cmd/main                            # start the REPL
+moon test                                    # run the test suite
+```
+
+The REPL keeps top level bindings between inputs, accepts multi-line programs,
+and supports `:help` and `:quit`.
+
+```text
+frost> greet = fn(name) "Hello, " + name;
+frost> greet("Frost")
+"Hello, Frost"
+frost> map([1, 2, 3], fn(x) x * x)
+[1, 4, 9]
+```
+
+## A first program
+
+```frost
+// Lists and maps are immutable; builtins return new values.
+numbers = [1, 2, 3, 4, 5];
+println(map(numbers, fn(x) x * 2));
+println(filter(numbers, fn(x) x % 2 == 1));
+
+counts = #{"one": 1, "two": 2};
+with_three = put(counts, "three", 3);
+println([get(counts, "three"), get(with_three, "three")]); // [nil, 3]
+
+fn fact(n) {
+  if (n <= 1) 1 else n * fact(n - 1)
+};
+println(fact(6)); // 720
+```
+
+## Language guide
+
+### Comments and layout
+
+`//` starts a line comment. Expressions in a block are separated by `;`; the
+semicolon before `}` is optional, and an expression that ends in a braced block
+does not need a trailing semicolon before the next expression. A block only
+sequences expressions in the same environment; use `name = value in body` when
+you want a new scope. Whitespace and newlines are not otherwise significant.
+
+### Values
+
+| Type | Examples | Notes |
+| --- | --- | --- |
+| `nil` | `nil` | The "no value" value; returned by top-level bindings, an `if` without `else`, and builtins such as `println`. |
+| `bool` | `true`, `false` | Only `false` and `nil` are falsy. |
+| `number` | `42`, `3.5`, `1e3` | All numbers are IEEE-754 doubles, printed without a trailing `.0` when integral. |
+| `string` | `"hello"`, `"line\nbreak"` | Escapes: `\n`, `\t`, `\r`, `\\`, `\"`, `\'`. |
+| `list` | `[1, 2, 3]` | Persistent singly linked list. |
+| `map` | `#{"a": 1, 2: "b"}` | Persistent ordered map; keys are `nil`, bool, number or string. |
+| `function` | `fn(x) x + 1`, `map` | First-class; builtins are function values too. |
+
+Lists and maps print deterministically. Map entries are ordered by
+`nil < bool < number < string`, and strings compare lexicographically:
+
+```frost
+println(#{"b": 2, "a": 1, 1: "one", true: "yes"});
+// prints: #{true: "yes", 1: "one", "a": 1, "b": 2}
+```
+
+### Operators
+
+From loosest to tightest:
+
+```text
+||    &&    == !=    < <= > >=    + -    * / %    ! - (unary)    call
+```
+
+- `+` adds two numbers, concatenates two strings, or appends two lists.
+- `-`, `*`, `/` and `%` require numbers. Division by zero is an error.
+- `==` and `!=` compare structurally: lists and maps compare by value, functions
+  by identity.
+- `<`, `<=`, `>`, `>=` compare two numbers or two strings.
+- `&&` and `||` short-circuit and return one of their operands, not a coerced
+  boolean: `nil || 5` is `5`, `0 && 5` is `5`.
+- `!` negates truthiness; unary `-` negates a number.
+
+### Bindings: `name = value in body`
+
+Frost has immutable bindings, not mutable variables. The local form is
+`name = value in body`: `value` is evaluated in the current environment, then
+`body` is evaluated in an environment extended with `name`.
+
+```frost
+x = 1;
+y = (x = 2 in x + 1);
+println([x, y]); // [1, 3]
+
+x = 99 in
+y = 2 in
+x + y            // 101
+
+println(x);      // 1: the binding above did not change the outer x
+```
+
+- The environment is an immutable persistent map. Binding a name returns a new
+  map; it never modifies the environment used by the surrounding expression.
+- A block `{ expr; expr }` only sequences expressions and returns its last value.
+  It does not create a scope; use `name = value in body` for that.
+- At the top level, `name = value;` adds a binding to the interpreter's global
+  environment for later top-level items and later REPL inputs. It creates a new
+  environment rather than mutating an old one. `fn f(...)` is sugar for
+  `f = fn(...);` at the top level.
+- Shadowing (`x = ... in x = ... in ...`) is allowed and always local. There is
+  no assignment operator.
+- Function bodies are expressions, so local bindings inside a function are
+  written with `name = value in body` as well.
+- A binding expression used as another binding's value needs parentheses:
+  `x = (y = 1 in y) in x`. This keeps the extent of `in` unambiguous.
+- The old `let` keyword is not part of the syntax; using it produces a hint.
+
+### Functions and dynamic scoping
+
+```frost
+fn add(a, b) a + b;
+double = fn(x) x * 2;
+println(add(1, 2));       // 3
+println(double(21));      // 42
+println(add);             // <fn add(2)>
+```
+
+Functions are values, so they can be passed to `map`, `filter` and `reduce`.
+Applying a function evaluates its body expression and returns that value; a block
+body returns the value of its last expression. There is no definition environment
+stored in a closure. Instead, a call extends the **caller's** environment with
+the parameters, so free names resolve at the call site:
+
+```frost
+x = "global";
+fn who() x;
+fn with_local() x = "local" in who();
+println(who());        // "global"
+println(with_local()); // "local"
+```
+
+This is dynamic scoping. It also means a function returned from a call cannot see
+the caller's locals later; only the environment at the time of the call is
+available:
+
+```frost
+make_adder = fn(x) fn(y) x + y;
+add2 = make_adder(2);
+add2(3)   // runtime error: undefined variable `x`
+```
+
+Calling the inner function immediately works because the inner call extends the
+outer call's environment, which still binds `x`:
+
+```frost
+add = fn(x) (fn(y) x + y)(3);
+add(2) // 5
+```
+
+Top level functions can recurse because calls can reach the global binding of
+their name. A local `f = fn(...) ... in f(...)` also recurses as long as the
+call happens inside the binding body, where the extended environment is visible.
+There is no tail-call optimization.
+
+### Control flow
+
+`if` is an expression; a missing `else` yields `nil`. There is no `while`; loops
+are written as recursive functions.
+
+```frost
+label = if (n < 0) "negative" else if (n == 0) "zero" else "positive";
+
+fn sum_to(n) if (n <= 0) 0 else n + sum_to(n - 1);
+println(sum_to(10)); // 55
+```
+
+### Strings and collections
+
+```frost
+println(length("你好"));                 // 2 (Unicode code points)
+println(substring("你好世界", 1, 3));    // "好世"
+println(join(split("a,b,c", ","), "-")); // "a-b-c"
+println([upper("aBc"), trim("  hi  ")]); // ["ABC", "hi"]
+
+xs = [1, 2, 3];
+println(cons(0, xs));       // [0, 1, 2, 3]
+println(reverse(xs));       // [3, 2, 1]
+println(nth(xs, 1));        // 2
+println(contains(xs, 2));   // true
+
+m = #{"a": 1};
+n = put(m, "b", 2);
+println([get(m, "b"), get(n, "b")]); // [nil, 2]
+println([keys(n), values(n)]);       // [["a", "b"], [1, 2]]
+```
+
+### Builtins
+
+| Builtin | Arity | Description |
+| --- | --- | --- |
+| `print(v)` | 1 | Write the display form of `v` (strings unquoted). |
+| `println(v?)` | 0–1 | Like `print`, then a newline. |
+| `str(v)` | 1 | Display form as a string. |
+| `repr(v)` | 1 | Unambiguous form as a string (strings quoted). |
+| `type(v)` | 1 | Type name. |
+| `length(v)` | 1 | Length of a string (code points), list or map. |
+| `cons(x, xs)` | 2 | Prepend to a list. |
+| `first(xs)` | 1 | First element; error on `[]`. |
+| `rest(xs)` | 1 | All but the first element; error on `[]`. |
+| `nth(xs, i)` | 2 | Zero-based element; error when out of range. |
+| `append(a, b)` | 2 | Concatenate two lists. |
+| `reverse(xs)` | 1 | Reverse a list. |
+| `map(xs, f)` | 2 | Apply `f` to each element. |
+| `filter(xs, f)` | 2 | Keep elements where `f` is truthy. |
+| `reduce(xs, init, f)` | 3 | Left fold with `f(acc, item)`. |
+| `range(start, end)` | 2 | Integer list from `start` up to `end` (exclusive). |
+| `contains(coll, x)` | 2 | Membership in a list or substring in a string. |
+| `get(m, k)` | 2 | Map lookup; `nil` when missing. |
+| `put(m, k, v)` | 3 | New map with `k` bound to `v`. |
+| `remove(m, k)` | 2 | New map without `k`. |
+| `has(m, k)` | 2 | Whether the map has a key. |
+| `keys(m)`, `values(m)` | 1 | Elements in key order. |
+| `split(s, sep)` | 2 | Split a string. |
+| `join(xs, sep)` | 2 | Join a list of strings. |
+| `trim(s)`, `upper(s)`, `lower(s)` | 1 | String transformations. |
+| `substring(s, start, end)` | 3 | Character-indexed slice. |
+| `starts_with(s, p)`, `ends_with(s, p)` | 2 | Prefix / suffix test. |
+| `parse_number(s)` | 1 | Parse a number, or `nil` on failure. |
+| `abs(n)`, `min(a, b)`, `max(a, b)` | 1/2 | Numeric helpers. |
+| `assert(cond, message)` | 2 | Raise a runtime error when `cond` is falsy. |
+| `error(message)` | 1 | Raise a runtime error. |
+
+### Errors
+
+Syntax errors report line and column. Runtime errors report the line of the
+expression that failed:
+
+```text
+frost: runtime error: line 1: undefined variable `nope`
+frost: syntax error: line 1, column 9: expected an expression, found `;`
+```
+
+`FrostError` has three variants: `SyntaxError`, `RuntimeError` and
+`IncompleteInput`. The REPL uses `IncompleteInput` to keep reading a multi-line
+program instead of reporting an error.
+
+## Implementation
+
+Frost is a tree-walking interpreter. The library package is:
+
+| File | Purpose |
+| --- | --- |
+| `token.mbt` | Lexer: tokens, positions, string escapes, comments. |
+| `ast.mbt` | Expression tree with source lines. |
+| `parser.mbt` | Recursive-descent parser with the precedence ladder above. |
+| `value.mbt` | Runtime values, display/repr, structural equality. |
+| `list.mbt` | Persistent singly linked list. |
+| `map.mbt` | Persistent AVL map keyed by a total order over scalar values. |
+| `env.mbt` | Immutable persistent environment map: bind and lookup. |
+| `eval.mbt` | Evaluator, function application, operators. |
+| `builtins.mbt` | Builtin functions. |
+| `error.mbt` | `FrostError` and diagnostic helpers. |
+| `cmd/main/main.mbt` | CLI: script, `-e`, stdin and REPL modes. |
+
+The public API is small:
+
+```moonbit nocheck
+let interpreter = @frost.Interpreter::new()
+let value = interpreter.eval("x = 1; x + 1")
+println(value.repr())        // 2
+println(interpreter.take_output())
+```
+
+`Interpreter` owns the current global environment, a function-identity counter
+and an output buffer. Top level bindings replace the global environment with an
+extended immutable map; they never mutate an existing environment. `print` and
+`println` append to the output buffer instead of writing to the process directly,
+which keeps evaluation deterministic for tests and lets the CLI place program
+output correctly around prompts and errors.
+
+The persistent map is an AVL tree. Insertion and removal copy only the root-to-
+leaf path, sharing every untouched subtree; the whitebox tests insert, look up and
+remove 1000 keys and check that the height stays logarithmic.
+
+## Development
+
+```text
+moon check --deny-warn
+moon test
+moon fmt
+moon info
+```
+
+The CI workflow runs `moon check --deny-warn`, checks that `moon fmt` produces no
+diff, and runs `moon test --target all`.
