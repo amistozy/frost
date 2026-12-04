@@ -125,9 +125,9 @@ fn Func::repr(self : Func) -> String {
   match self.kind {
     Closure(params, _) =>
       if self.name == "" {
-        "<fn(\{params.length()})>"
+        "<function(\{params.length()})>"
       } else {
-        "<fn \{self.name}(\{params.length()})>"
+        "<function \{self.name}(\{params.length()})>"
       }
     Builtin => "<builtin \{self.name}>"
   }

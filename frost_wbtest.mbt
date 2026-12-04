@@ -33,10 +33,17 @@ test "lexer positions and keywords" {
     Eof => ()
     _ => fail("expected end of input")
   }
-  let keyword = tokenize("in") catch { error => fail(error.message()) }
-  match keyword[0].kind {
-    In => ()
-    _ => fail("expected the `in` keyword")
+  for word in ["let", "fn", "in", "while"] {
+    let keyword = tokenize(word) catch { error => fail(error.message()) }
+    match keyword[0].kind {
+      Ident(name) => assert_eq(name, word)
+      _ => fail("expected an ordinary identifier")
+    }
+  }
+  let arrow = tokenize("x -> x") catch { error => fail(error.message()) }
+  match arrow[1].kind {
+    Arrow => ()
+    _ => fail("expected `->`")
   }
 }
 
@@ -107,6 +114,146 @@ test "a call statement is not a function definition" {
         _ => fail("expected a call expression")
       }
     Bind(_, _) => fail("expected a call expression statement")
+  }
+}
+
+///|
+test "blocks in argument position and trailing lambdas become thunks" {
+  let block_argument = parse_program("f({ 1 })") catch {
+    error => fail(error.message())
+  }
+  match block_argument[0] {
+    Eval(node) =>
+      match node.expr {
+        Call(_, arguments) => {
+          assert_eq(arguments.length(), 1)
+          match arguments[0].expr {
+            FnLit(_, params, body) => {
+              assert_eq(params.length(), 0)
+              match body.expr {
+                Block(_) => ()
+                _ => fail("expected a block body")
+              }
+            }
+            _ => fail("expected a zero-argument lambda")
+          }
+        }
+        _ => fail("expected a call")
+      }
+    Bind(_, _) => fail("expected a call")
+  }
+  let trailing = parse_program("f(1) { 2 }") catch {
+    error => fail(error.message())
+  }
+  match trailing[0] {
+    Eval(node) =>
+      match node.expr {
+        Call(_, arguments) => {
+          assert_eq(arguments.length(), 2)
+          match arguments[1].expr {
+            FnLit(_, params, _) => assert_eq(params.length(), 0)
+            _ => fail("expected a trailing lambda")
+          }
+        }
+        _ => fail("expected a call")
+      }
+    Bind(_, _) => fail("expected a call")
+  }
+  let no_parens = parse_program("f { 2 }") catch {
+    error => fail(error.message())
+  }
+  match no_parens[0] {
+    Eval(node) =>
+      match node.expr {
+        Call(_, arguments) => {
+          assert_eq(arguments.length(), 1)
+          match arguments[0].expr {
+            FnLit(_, _, _) => ()
+            _ => fail("expected a trailing lambda")
+          }
+        }
+        _ => fail("expected a call")
+      }
+    Bind(_, _) => fail("expected a call")
+  }
+  let block_value = parse_program("x = { 1 }") catch {
+    error => fail(error.message())
+  }
+  match block_value[0] {
+    Bind(_, value) =>
+      match value.expr {
+        Block(_) => ()
+        _ => fail("expected an ordinary block value")
+      }
+    Eval(_) => fail("expected a binding")
+  }
+}
+
+///|
+test "parameterized lambdas and multiple trailing lambdas parse" {
+  let lambda_value = parse_program("inc = { x -> x + 1 }") catch {
+    error => fail(error.message())
+  }
+  match lambda_value[0] {
+    Bind(_, value) =>
+      match value.expr {
+        FnLit(_, params, _) => assert_eq(params, ["x"])
+        _ => fail("expected a parameterized lambda")
+      }
+    Eval(_) => fail("expected a binding")
+  }
+  let multiple = parse_program("f() { 1 } { 2 }") catch {
+    error => fail(error.message())
+  }
+  match multiple[0] {
+    Eval(node) =>
+      match node.expr {
+        Call(_, arguments) => {
+          assert_eq(arguments.length(), 2)
+          match arguments[0].expr {
+            FnLit(_, params, _) => assert_eq(params.length(), 0)
+            _ => fail("expected the first trailing lambda")
+          }
+          match arguments[1].expr {
+            FnLit(_, params, _) => assert_eq(params.length(), 0)
+            _ => fail("expected the second trailing lambda")
+          }
+        }
+        _ => fail("expected a call")
+      }
+    Bind(_, _) => fail("expected a call")
+  }
+  let parameterized = parse_program("f() { x -> x } { y, z -> y }") catch {
+    error => fail(error.message())
+  }
+  match parameterized[0] {
+    Eval(node) =>
+      match node.expr {
+        Call(_, arguments) => {
+          assert_eq(arguments.length(), 2)
+          match arguments[0].expr {
+            FnLit(_, params, _) => assert_eq(params, ["x"])
+            _ => fail("expected the first parameterized lambda")
+          }
+          match arguments[1].expr {
+            FnLit(_, params, _) => assert_eq(params, ["y", "z"])
+            _ => fail("expected the second parameterized lambda")
+          }
+        }
+        _ => fail("expected a call")
+      }
+    Bind(_, _) => fail("expected a call")
+  }
+  let zero_params = parse_program("thunk = { -> 1 }") catch {
+    error => fail(error.message())
+  }
+  match zero_params[0] {
+    Bind(_, value) =>
+      match value.expr {
+        FnLit(_, params, _) => assert_eq(params.length(), 0)
+        _ => fail("expected a zero-parameter lambda")
+      }
+    Eval(_) => fail("expected a binding")
   }
 }
 

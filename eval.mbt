@@ -45,9 +45,9 @@ pub fn Interpreter::take_output(self : Interpreter) -> String {
 }
 
 ///|
-/// Parse and evaluate a program. Top level `name = value;` and `fn` bindings
-/// extend the interpreter's immutable global environment for later items and later `eval`
-/// calls, which is what makes the REPL stateful.
+/// Parse and evaluate a program. Top level bindings and function definitions
+/// extend the interpreter's immutable global environment for later items and
+/// later `eval` calls, which is what makes the REPL stateful.
 pub fn Interpreter::eval(
   self : Interpreter,
   source : String,

@@ -5,8 +5,8 @@ println("Hello, Frost!");
 
 // Lists and maps are immutable; builtins return new values.
 numbers = [1, 2, 3, 4, 5];
-println(map(numbers, fn(x) x * 2));
-println(filter(numbers, fn(x) x % 2 == 1));
+println(map(numbers) { x -> x * 2 });
+println(filter(numbers) { x -> x % 2 == 1 });
 
 counts = #{"one": 1, "two": 2};
 with_three = put(counts, "three", 3);
@@ -17,6 +17,17 @@ fact(n) = {
   if (n <= 1) 1 else n * fact(n - 1)
 };
 println(fact(6));
+
+// A trailing block is a zero-argument lambda.
+run_twice(thunk) = {
+  thunk();
+  thunk()
+};
+run_twice { println("block lambda") };
+
+// Multiple trailing lambdas are appended in order.
+pair(f, g) = [f(), g()];
+println(pair { 1 } { 2 });
 
 // A block creates a scope for `name = value;` bindings.
 x = "global";

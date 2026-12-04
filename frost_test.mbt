@@ -29,7 +29,7 @@ test "strings and output" {
   assert_eq(run("repr(\"hi\")"), "=> \"\\\"hi\\\"\"")
   assert_eq(run("println(); 1"), "\n=> 1")
   assert_eq(
-    run("[type(nil), type(1), type(\"\"), type([]), type(#{}), type(fn() 1)]"),
+    run("[type(nil), type(1), type(\"\"), type([]), type(#{}), type({ -> 1 })]"),
     "=> [\"nil\", \"number\", \"string\", \"list\", \"map\", \"function\"]",
   )
 }
@@ -90,14 +90,57 @@ test "block expressions" {
 }
 
 ///|
+test "block arguments and trailing lambdas" {
+  assert_eq(run("apply0(thunk) = thunk(); apply0({ 41 + 1 })"), "=> 42")
+  assert_eq(run("apply0(thunk) = thunk(); apply0() { 41 + 1 }"), "=> 42")
+  assert_eq(run("apply0(thunk) = thunk(); apply0 { 41 + 1 }"), "=> 42")
+  assert_eq(run("apply0(thunk) = thunk(); 1 + apply0() { 41 }"), "=> 42")
+  assert_eq(run("pick(thunk, a) = thunk() + a; pick({ 40 }, 2)"), "=> 42")
+  assert_eq(run("apply1(a, thunk) = a + thunk(); apply1(1) { 41 }"), "=> 42")
+  assert_eq(run("apply0(thunk) = thunk(); apply0({ -> 41 + 1 })"), "=> 42")
+  assert_eq(
+    run("apply0(thunk) = thunk(); apply0({ apply0({ 1 + 1 }) })"),
+    "=> 2",
+  )
+  assert_eq(run("id(x) = x; type(id([{ 1 }]))"), "=> \"list\"")
+  assert_eq(run("x = { 41 + 1 }; x"), "=> 42")
+  assert_eq(run("if (true) { 41 + 1 } else 0"), "=> 42")
+}
+
+///|
+test "parameterized block lambdas" {
+  assert_eq(run("inc = { x -> x + 1 }; inc(2)"), "=> 3")
+  assert_eq(run("add = { x, y -> x + y }; add(2, 3)"), "=> 5")
+  assert_eq(run("thunk = { -> 41 + 1 }; thunk()"), "=> 42")
+  assert_eq(run("f = { x -> y = x + 1; y * 2 }; f(3)"), "=> 8")
+  assert_eq(run("map([1, 2, 3]) { x -> x * 2 }"), "=> [2, 4, 6]")
+  assert_eq(run("filter([1, 2, 3, 4]) { x -> x % 2 == 0 }"), "=> [2, 4]")
+  assert_eq(run("reduce([1, 2, 3], 0) { acc, x -> acc + x }"), "=> 6")
+  assert_eq(run("map([1, 2], { x -> x * 3 })"), "=> [3, 6]")
+}
+
+///|
+test "multiple trailing lambdas" {
+  assert_eq(run("pair(f, g) = [f(), g()]; pair { 1 } { 2 }"), "=> [1, 2]")
+  assert_eq(
+    run("both(f, g) = [f(1), g(2)]; both { x -> x + 1 } { y -> y * 10 }"),
+    "=> [2, 20]",
+  )
+  assert_eq(
+    run("mix(f, g) = [f(), g(3)]; mix { 1 } { x -> x + 1 }"),
+    "=> [1, 4]",
+  )
+}
+
+///|
 test "recursion and higher order builtins" {
   assert_eq(
     run("fact(n) = if (n <= 1) 1 else n * fact(n - 1); fact(5)"),
     "=> 120",
   )
-  assert_eq(run("map([1, 2, 3], fn(x) x * 2)"), "=> [2, 4, 6]")
-  assert_eq(run("filter([1, 2, 3, 4], fn(x) x % 2 == 0)"), "=> [2, 4]")
-  assert_eq(run("reduce([1, 2, 3, 4], 0, fn(acc, x) acc + x)"), "=> 10")
+  assert_eq(run("map([1, 2, 3]) { x -> x * 2 }"), "=> [2, 4, 6]")
+  assert_eq(run("filter([1, 2, 3, 4]) { x -> x % 2 == 0 }"), "=> [2, 4]")
+  assert_eq(run("reduce([1, 2, 3, 4], 0) { acc, x -> acc + x }"), "=> 10")
 }
 
 ///|
@@ -163,6 +206,14 @@ test "top level statements are separated by semicolons" {
 }
 
 ///|
+test "former keywords are ordinary identifiers" {
+  assert_eq(
+    run("let = 1; fn = 2; in = 3; while = 4; [let, fn, in, while]"),
+    "=> [1, 2, 3, 4]",
+  )
+}
+
+///|
 test "lexical details" {
   assert_eq(run("// a comment\n1 + 1"), "=> 2")
   assert_eq(run("1e3 + 2"), "=> 1002")
@@ -179,7 +230,7 @@ test "bindings and recursion" {
   assert_eq(run("if (1 > 2) \"yes\""), "=> nil")
   assert_eq(run("sum(n) = if (n <= 0) 0 else n + sum(n - 1); sum(10)"), "=> 55")
   assert_eq(
-    run("{ fact = fn(n) if (n <= 1) 1 else n * fact(n - 1); fact(5) }"),
+    run("{ fact(n) = if (n <= 1) 1 else n * fact(n - 1); fact(5) }"),
     "=> 120",
   )
   assert_eq(run("1 + if (true) 10 else 20"), "=> 11")
@@ -195,19 +246,19 @@ test "short circuit evaluation" {
 
 ///|
 test "function values and rebinding" {
-  assert_eq(run("f = fn(x) x + 1; f(4)"), "=> 5")
+  assert_eq(run("f = { x -> x + 1 }; f(4)"), "=> 5")
   assert_eq(run("x = 1; x = x + 1; x"), "=> 2")
-  assert_eq(run("{ f = fn(a, b) a + b; f(2, 3) }"), "=> 5")
+  assert_eq(run("{ f = { a, b -> a + b }; f(2, 3) }"), "=> 5")
   assert_eq(
-    run("f = fn(x) x; [f == f, (fn(x) x) == (fn(x) x)]"),
+    run("f = { x -> x }; [f == f, ({ x -> x }) == ({ x -> x })]"),
     "=> [true, false]",
   )
-  assert_eq(run("k = 10; map([1, 2], fn(x) x + k)"), "=> [11, 12]")
+  assert_eq(run("k = 10; map([1, 2]) { x -> x + k }"), "=> [11, 12]")
 }
 
 ///|
 test "dynamic scope follows the caller" {
-  assert_eq(run("make() = { x = 1; fn() x }; f = make(); x = 2; f()"), "=> 2")
+  assert_eq(run("make() = { x = 1; { -> x } }; f = make(); x = 2; f()"), "=> 2")
   assert_eq(run("f() = x; g() = { x = 42; f() }; g()"), "=> 42")
   assert_eq(
     run("x = \"outer\"; f() = x; { x = \"inner\"; f() }"),
@@ -253,11 +304,11 @@ test "map operations" {
 ///|
 test "dynamic scope has no captured environment" {
   assert_true(
-    runtime_error_of("f = fn(x) fn(y) x + y; f(2)(3)").contains(
+    runtime_error_of("f = { x -> { y -> x + y } }; f(2)(3)").contains(
       "undefined variable `x`",
     ),
   )
-  assert_eq(run("f = fn(x) (fn(y) x + y)(3); f(2)"), "=> 5")
+  assert_eq(run("f = { x -> ({ y -> x + y })(3) }; f(2)"), "=> 5")
 }
 
 ///|
@@ -308,21 +359,15 @@ test "syntax and incomplete errors" {
   assert_true(
     syntax_error_of("f(x, x) = x").contains("duplicate parameter `x`"),
   )
-  assert_true(
-    syntax_error_of("fn f(x) x").contains(
-      "`fn` is only for anonymous functions",
-    ),
-  )
   assert_true(syntax_error_of("f(1) = 2").contains("parameters must be names"))
+  assert_true(
+    syntax_error_of("{ x, x -> x }").contains("duplicate parameter `x`"),
+  )
   assert_true(incomplete_of("x = ").contains("end of input"))
   assert_true(incomplete_of("(1 + 2").contains("end of input"))
   assert_true(incomplete_of("{ x = 1;").contains("unclosed block"))
+  assert_true(incomplete_of("{ x ->").contains("unclosed block"))
   assert_true(incomplete_of("f() = { 1").contains("unclosed block"))
-  assert_true(syntax_error_of("x = 1 in x").contains("`in` is no longer used"))
-  assert_true(syntax_error_of("let x = 1; x").contains("`let` is not needed"))
-  assert_true(
-    syntax_error_of("while (true) 1").contains("`while` is not supported"),
-  )
   assert_true(syntax_error_of("(x = 1)").contains("bindings are statements"))
 }
 

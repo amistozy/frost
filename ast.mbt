@@ -16,8 +16,10 @@ priv struct Node {
 ///   environment and returns the value of its last expression. `name = value;`
 ///   is a statement that extends the current environment for the rest of the
 ///   block. There is no assignment node because variables are immutable.
-/// * `FnLit` carries a name only for diagnostics; the name is not part of the
-///   function's meaning because Frost uses dynamic scope.
+/// * `FnLit` is the internal representation of function values, produced by
+///   `f(a) = ...` definitions and `{ x -> ... }` lambdas. Its name is only for
+///   diagnostics; the name is not part of the function's meaning because Frost
+///   uses dynamic scope.
 /// * `And` / `Or` are separate nodes because they short-circuit and return one
 ///   of their operands rather than a coerced boolean.
 priv enum Expr {

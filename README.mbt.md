@@ -32,10 +32,10 @@ The REPL keeps top level bindings between inputs, accepts multi-line programs,
 and supports `:help` and `:quit`.
 
 ```text
-frost> greet = fn(name) "Hello, " + name;
+frost> greet(name) = "Hello, " + name;
 frost> greet("Frost")
 "Hello, Frost"
-frost> map([1, 2, 3], fn(x) x * x)
+frost> map([1, 2, 3]) { x -> x * x }
 [1, 4, 9]
 ```
 
@@ -44,8 +44,8 @@ frost> map([1, 2, 3], fn(x) x * x)
 ```frost
 // Lists and maps are immutable; builtins return new values.
 numbers = [1, 2, 3, 4, 5];
-println(map(numbers, fn(x) x * 2));
-println(filter(numbers, fn(x) x % 2 == 1));
+println(map(numbers) { x -> x * 2 });
+println(filter(numbers) { x -> x % 2 == 1 });
 
 counts = #{"one": 1, "two": 2};
 with_three = put(counts, "three", 3);
@@ -65,8 +65,8 @@ println(fact(6)); // 720
 separated by `;`; the semicolon before `}` and after a statement that ends in a
 block may be omitted. A block is an expression: it creates a new scope and
 evaluates to its last expression (or `nil` when the last statement is a binding).
-`name = value;` binds in the current block. Whitespace and newlines are not
-otherwise significant.
+A block that starts with `params ->` is a lambda instead. `name = value;` binds
+in the current block. Whitespace and newlines are not otherwise significant.
 
 ### Values
 
@@ -78,7 +78,7 @@ otherwise significant.
 | `string` | `"hello"`, `"line\nbreak"` | Escapes: `\n`, `\t`, `\r`, `\\`, `\"`, `\'`. |
 | `list` | `[1, 2, 3]` | Persistent singly linked list. |
 | `map` | `#{"a": 1, 2: "b"}` | Persistent ordered map; keys are `nil`, bool, number or string. |
-| `function` | `fn(x) x + 1`, `map` | First-class; builtins are function values too. |
+| `function` | `{ x -> x + 1 }`, `map` | First-class; builtins are function values too. |
 
 Lists and maps print deterministically. Map entries are ordered by
 `nil < bool < number < string`, and strings compare lexicographically:
@@ -125,30 +125,29 @@ println(x);  // 1: the block had its own x
   it never modifies the environment used by the surrounding expression.
 - A block is an expression. Its statements run in a new environment, and the
   value of its last expression is the value of the block. A block ending in a
-  binding (or an empty block) evaluates to `nil`.
+  binding (or an empty block) evaluates to `nil`. A block starting with lambda
+  parameters and `->` is a function value instead; see below.
 - `name = value;` extends the current block's environment for the following
   statements. The binding is not visible outside the block.
 - At the top level, `name = value;` adds a binding to the interpreter's global
   environment for later top-level items and later REPL inputs. `f(a) = expr;`
   defines a named function; it is a binding like any other, so a definition
   inside a block is local to that block.
-- `fn(a, b) expr` is an anonymous function value.
+- `{ x, y -> expr }` is a lambda value; see the trailing-lambda section.
 - Shadowing is allowed and always local. There is no assignment operator.
 - Function bodies are expressions, usually blocks. Local bindings are ordinary
   `name = value;` statements in the function's block.
 - Expression statements sequence effects inside a block:
   `println("step"); result`.
-- The old `let` and `in` keywords are not part of the language; using them
-  produces hints.
 
 ### Functions and dynamic scoping
 
 ```frost
 add(a, b) = a + b;
-double = fn(x) x * 2;
+double = { x -> x * 2 };
 println(add(1, 2));       // 3
 println(double(21));      // 42
-println(add);             // <fn add(2)>
+println(add);             // <function add(2)>
 ```
 
 Functions are values, so they can be passed to `map`, `filter` and `reduce`.
@@ -173,7 +172,7 @@ the caller's locals later; only the environment at the time of the call is
 available:
 
 ```frost
-make_adder = fn(x) fn(y) x + y;
+make_adder = { x -> { y -> x + y } };
 add2 = make_adder(2);
 add2(3)   // runtime error: undefined variable `x`
 ```
@@ -182,7 +181,7 @@ Calling the inner function immediately works because the inner call extends the
 outer call's environment, which still binds `x`:
 
 ```frost
-add = fn(x) (fn(y) x + y)(3);
+add = { x -> ({ y -> x + y })(3) };
 add(2) // 5
 ```
 
@@ -191,10 +190,62 @@ their name. A block-local `{ f(n) = ...; f(...) }` also recurses as long as the
 call happens inside the block, where the definition is visible. There is no
 tail-call optimization.
 
+### Trailing lambdas and block arguments
+
+A block with `->` parameters is a lambda value, anywhere it appears:
+
+```frost
+inc = { x -> x + 1 };
+inc(2); // 3
+
+add = { x, y -> x + y };
+add(2, 3); // 5
+
+thunk = { -> 41 + 1 };
+thunk(); // 42
+```
+
+A plain block used directly as a call argument becomes a zero-argument lambda:
+
+```frost
+apply0(thunk) = thunk();
+apply0({ 41 + 1 }); // 42
+```
+
+Calls accept any number of trailing lambdas:
+
+```frost
+pair(f, g) = [f(), g()];
+pair { 1 } { 2 }; // [1, 2]
+
+both(f, g) = [f(1), g(2)];
+both { x -> x + 1 } { y -> y * 10 }; // [2, 20]
+```
+
+Parameterized trailing lambdas work with the higher-order builtins:
+
+```frost
+map([1, 2, 3]) { x -> x * 2 };          // [2, 4, 6]
+filter([1, 2, 3, 4]) { x -> x % 2 == 0 }; // [2, 4]
+reduce([1, 2, 3], 0) { acc, x -> acc + x }; // 6
+```
+
+- `{ x, y -> body }` is an ordinary lambda value; it is not executed as a block.
+- A plain `{ ... }` is still an ordinary block expression. In direct argument
+  position, including a trailing block, it becomes a zero-argument lambda.
+- `f(args) { ... }` appends each trailing lambda to the argument list in order.
+  Repeat blocks for multiple trailing lambdas: `f(a) { 1 } { 2 }`.
+- `f { ... }` is the no-parentheses form when the trailing lambdas are the only
+  arguments.
+- Only direct block arguments are converted. `x = { ... }; f(x)` first evaluates
+  the block and passes its value.
+- Use `;` when a block statement should follow a call instead of being a trailing
+  lambda.
+
 ### Control flow
 
-`if` is an expression; a missing `else` yields `nil`. There is no `while`; loops
-are written as recursive functions.
+`if` is an expression; a missing `else` yields `nil`. Loops are written as
+recursive functions.
 
 ```frost
 label = if (n < 0) "negative" else if (n == 0) "zero" else "positive";

@@ -1,20 +1,15 @@
 ///|
 /// The lexical categories of Frost.
 ///
-/// Frost is expression oriented: every construct, including `let`, `while`
-/// and block, evaluates to a value. The token set is deliberately small so the
-/// whole language fits in a few readable files.
+/// Frost is expression oriented: blocks, bindings, lambdas and function
+/// definitions all evaluate to values. The token set is deliberately small so
+/// the whole language fits in a few readable files.
 priv enum TokenKind {
   Number(Double)
   Str(String)
   Ident(String)
-  // Reserved only so the parser can explain the removed `let` syntax.
-  Let
-  Fn
   If
   Else
-  While
-  In
   True
   False
   Nil
@@ -43,6 +38,7 @@ priv enum TokenKind {
   AndAnd
   OrOr
   Bang
+  Arrow
   Eof
 }
 
@@ -62,12 +58,8 @@ fn TokenKind::describe(self : TokenKind) -> String {
     Number(_) => "a number"
     Str(_) => "a string"
     Ident(name) => "identifier `\{name}`"
-    Let => "`let`"
-    Fn => "`fn`"
     If => "`if`"
     Else => "`else`"
-    While => "`while`"
-    In => "`in`"
     True => "`true`"
     False => "`false`"
     Nil => "`nil`"
@@ -96,6 +88,7 @@ fn TokenKind::describe(self : TokenKind) -> String {
     AndAnd => "`&&`"
     OrOr => "`||`"
     Bang => "`!`"
+    Arrow => "`->`"
     Eof => "end of input"
   }
 }
@@ -106,12 +99,8 @@ fn TokenKind::describe(self : TokenKind) -> String {
 /// inspect those with pattern matching instead.
 fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
   match (self, other) {
-    (Let, Let) => true
-    (Fn, Fn) => true
     (If, If) => true
     (Else, Else) => true
-    (While, While) => true
-    (In, In) => true
     (True, True) => true
     (False, False) => true
     (Nil, Nil) => true
@@ -140,6 +129,7 @@ fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
     (AndAnd, AndAnd) => true
     (OrOr, OrOr) => true
     (Bang, Bang) => true
+    (Arrow, Arrow) => true
     (Eof, Eof) => true
     _ => false
   }
@@ -215,12 +205,8 @@ fn Lexer::scan_ident(self : Lexer) -> TokenKind {
   }
   let text = self.src[start:self.pos].to_owned()
   match text {
-    "let" => Let
-    "fn" => Fn
     "if" => If
     "else" => Else
-    "while" => While
-    "in" => In
     "true" => True
     "false" => False
     "nil" => Nil
@@ -382,7 +368,11 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
     }
     '-' => {
       self.advance()
-      Minus
+      if self.advance_if('>') {
+        Arrow
+      } else {
+        Minus
+      }
     }
     '*' => {
       self.advance()

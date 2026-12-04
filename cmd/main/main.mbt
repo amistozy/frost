@@ -20,7 +20,10 @@ fn usage() -> String {
     $|  name = expr;               immutable binding (global at top level)
     $|  { stmt; stmt; expr }       block: new scope, value is last expression
     $|  f(a, b) = expr;            function binding
-    $|  fn(a, b) expr              anonymous function
+    $|  { -> body }                lambda with no parameters
+    $|  { x, y -> body }           lambda with parameters
+    $|  f(args) {..} {..}          trailing lambdas, appended in order
+    $|  f({ body })                block argument becomes a lambda
     $|  if (cond) a else b         conditional expression
     $|  [1, 2, 3]                  immutable list
     $|  #{"a": 1}                  immutable map
@@ -28,7 +31,7 @@ fn usage() -> String {
     $|Values are dynamically typed and immutable; functions are dynamically
     $|scoped, so free names resolve in the caller's environment. There is no
     $|assignment and no mutable variable. Bindings use `name = value;`; a block
-    $|can introduce a local scope. There is no `let` and no `in`.
+    $|can introduce a local scope.
   text
 }
 

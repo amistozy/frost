@@ -98,8 +98,8 @@ fn Parser::expect(
 }
 
 ///|
-/// Parse a whole program into top level statements. Top level `name = value;`
-/// and `fn` declarations extend the interpreter's global environment for later
+/// Parse a whole program into top level statements. Top level bindings and
+/// function definitions extend the interpreter's global environment for later
 /// items and later `eval` calls.
 fn parse_program(source : String) -> Array[Stmt] raise FrostError {
   let tokens = tokenize(source)
@@ -124,25 +124,11 @@ fn parse_program(source : String) -> Array[Stmt] raise FrostError {
 fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   let token = self.current()
   match token.kind {
-    Let => raise self.error("`let` is not needed; bind with `name = value;`")
-    In => raise self.error("`in` is no longer used; bind with `name = value;`")
-    Fn =>
-      match self.kind_at(1) {
-        Ident(_) =>
-          raise self.error(
-            "named functions use `f(a) = expr`; `fn` is only for anonymous functions",
-          )
-        _ => self.parse_expression_statement()
-      }
-    While => raise self.error("`while` is not supported; use recursion instead")
     Ident(name) =>
       if self.kind_at(1).is_same(Eq) {
         self.advance()
         self.advance()
         let value = self.parse_expression()
-        if self.check(In) {
-          raise self.error("`in` is no longer used; bind with `name = value;`")
-        }
         Stmt::Bind(name, value)
       } else {
         self.parse_expression_statement()
@@ -197,11 +183,78 @@ fn Parser::parse_expression_statement(self : Parser) -> Stmt raise FrostError {
 }
 
 ///|
-/// A block is an expression. It evaluates its statements in a new environment
-/// and returns the value of the last expression, or `nil` when the last
-/// statement is a binding or the block is empty.
-fn Parser::parse_block(self : Parser) -> Node raise FrostError {
-  let start = self.expect_token(LBrace, "`{`")
+/// After `{`, detect a lambda parameter list followed by `->`. `{ -> ... }` is
+/// a zero-parameter lambda; otherwise the list is `name (, name)* ->`.
+fn Parser::looks_like_lambda_params(self : Parser) -> Bool {
+  let mut index = self.pos
+  if index >= self.tokens.length() {
+    return false
+  }
+  match self.tokens[index].kind {
+    Arrow => return true
+    Ident(_) => ()
+    _ => return false
+  }
+  while true {
+    index += 1
+    if index >= self.tokens.length() {
+      return false
+    }
+    match self.tokens[index].kind {
+      Arrow => return true
+      Comma => {
+        index += 1
+        if index >= self.tokens.length() {
+          return false
+        }
+        match self.tokens[index].kind {
+          Ident(_) => ()
+          _ => return false
+        }
+      }
+      _ => return false
+    }
+  }
+  false
+}
+
+///|
+fn Parser::parse_lambda_params(self : Parser) -> Array[String] raise FrostError {
+  let params = []
+  if self.check(Arrow) {
+    self.advance()
+    return params
+  }
+  while true {
+    let token = self.current()
+    match token.kind {
+      Ident(name) =>
+        if params.contains(name) {
+          raise self.error("duplicate parameter `\{name}`")
+        } else {
+          params.push(name)
+          self.advance()
+        }
+      _ =>
+        raise self.error(
+          "expected a lambda parameter name, found \{token.kind.describe()}",
+        )
+    }
+    if self.check(Comma) {
+      self.advance()
+    } else {
+      break
+    }
+  }
+  self.expect(Arrow, "`->` after lambda parameters")
+  params
+}
+
+///|
+fn Parser::parse_block_body(
+  self : Parser,
+  start : Token,
+) -> Node raise FrostError {
   let statements = []
   while !self.check(RBrace) {
     if self.check(Eof) {
@@ -219,6 +272,20 @@ fn Parser::parse_block(self : Parser) -> Node raise FrostError {
   }
   self.expect(RBrace, "`}`")
   { expr: Block(statements), line: start.line, }
+}
+
+///|
+/// A block is either an ordinary block expression or, when it starts with a
+/// lambda parameter list and `->`, a function value.
+fn Parser::parse_block(self : Parser) -> Node raise FrostError {
+  let start = self.expect_token(LBrace, "`{`")
+  if self.looks_like_lambda_params() {
+    let params = self.parse_lambda_params()
+    let body = self.parse_block_body(start)
+    { expr: FnLit("", params, body), line: start.line, }
+  } else {
+    self.parse_block_body(start)
+  }
 }
 
 ///|
@@ -327,6 +394,27 @@ fn Parser::parse_unary(self : Parser) -> Node raise FrostError {
 }
 
 ///|
+/// Turn a block into a lambda. A plain block gets zero parameters; a block
+/// already parsed as a parameterized lambda is returned as-is.
+fn lambda_from_block(node : Node) -> Node {
+  match node.expr {
+    Block(_) => { expr: FnLit("", [], node), line: node.line, }
+    _ => node
+  }
+}
+
+///|
+/// Only a name or an existing call can take a trailing lambda. This keeps
+/// `f { ... }` and `f(a) { ... }` unambiguous without turning arbitrary
+/// expressions followed by a block into calls.
+fn can_take_trailing_lambda(expression : Node) -> Bool {
+  match expression.expr {
+    VarRef(_) | Call(_, _) => true
+    _ => false
+  }
+}
+
+///|
 fn Parser::parse_call(self : Parser) -> Node raise FrostError {
   let mut expression = self.parse_primary()
   while self.check(LParen) {
@@ -334,7 +422,33 @@ fn Parser::parse_call(self : Parser) -> Node raise FrostError {
     let arguments = self.parse_arguments()
     expression = { expr: Call(expression, arguments), line, }
   }
+  // Trailing lambdas: each following block is appended to the call's argument
+  // list. A block with `->` parameters becomes a parameterized lambda; a plain
+  // block becomes a zero-argument lambda.
+  while self.check(LBrace) && can_take_trailing_lambda(expression) {
+    let block = self.parse_block()
+    let lambda = lambda_from_block(block)
+    match expression.expr {
+      VarRef(_) =>
+        expression = {
+          expr: Call(expression, [lambda]),
+          line: expression.line,
+        }
+      Call(callee, arguments) => {
+        arguments.push(lambda)
+        expression = { expr: Call(callee, arguments), line: expression.line, }
+      }
+      _ => ()
+    }
+  }
   expression
+}
+
+///|
+/// A direct block argument becomes a lambda: a plain block is a zero-argument
+/// lambda, and `{ x -> ... }` keeps its parameters.
+fn Parser::parse_argument(self : Parser) -> Node raise FrostError {
+  lambda_from_block(self.parse_expression())
 }
 
 ///|
@@ -345,7 +459,7 @@ fn Parser::parse_arguments(self : Parser) -> Array[Node] raise FrostError {
     if self.check(Eof) {
       raise self.incomplete("unclosed argument list; expected `)`")
     }
-    arguments.push(self.parse_expression())
+    arguments.push(self.parse_argument())
     if self.check(Comma) {
       self.advance()
     } else if !self.check(RParen) {
@@ -399,10 +513,6 @@ fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
     HashBrace => self.parse_map_literal()
     LBrace => self.parse_block()
     If => self.parse_if()
-    Fn => self.parse_fn_literal()
-    Let => raise self.error("`let` is not needed; bind with `name = value;`")
-    In => raise self.error("`in` is no longer used; bind with `name = value;`")
-    While => raise self.error("`while` is not supported; use recursion instead")
     Eof => raise self.incomplete("expected an expression, found end of input")
     _ =>
       raise self.error("expected an expression, found \{token.kind.describe()}")
@@ -464,44 +574,4 @@ fn Parser::parse_if(self : Parser) -> Node raise FrostError {
     None
   }
   { expr: If(condition, then_branch, else_branch), line: start.line, }
-}
-
-///|
-fn Parser::parse_fn_literal(self : Parser) -> Node raise FrostError {
-  let start = self.expect_token(Fn, "`fn`")
-  let params = self.parse_params()
-  let body = self.parse_expression()
-  { expr: FnLit("", params, body), line: start.line, }
-}
-
-///|
-fn Parser::parse_params(self : Parser) -> Array[String] raise FrostError {
-  self.expect(LParen, "`(` after `fn`")
-  let params = []
-  while !self.check(RParen) {
-    if self.check(Eof) {
-      raise self.incomplete("unclosed parameter list; expected `)`")
-    }
-    let token = self.current()
-    match token.kind {
-      Ident(name) => {
-        if params.contains(name) {
-          raise self.error("duplicate parameter `\{name}`")
-        }
-        params.push(name)
-        self.advance()
-      }
-      _ =>
-        raise self.error(
-          "expected a parameter name, found \{token.kind.describe()}",
-        )
-    }
-    if self.check(Comma) {
-      self.advance()
-    } else if !self.check(RParen) {
-      raise self.error("expected `,` or `)` in parameter list")
-    }
-  }
-  self.expect(RParen, "`)`")
-  params
 }
