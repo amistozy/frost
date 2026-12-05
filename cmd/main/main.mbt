@@ -23,6 +23,7 @@ fn usage() -> String {
     $|  f(a, b) = expr;            function binding
     $|  f(a, b = 1) = expr;        parameters with defaults
     $|  f(b = 1)                   call with a named argument
+    $|  f $ x                      apply to the rest: f(x)
     $|  { -> body }                lambda with no parameters
     $|  { x, y -> body }           lambda with parameters
     $|  f(args) {..} {..}          trailing lambdas, appended in order

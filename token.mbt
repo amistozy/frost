@@ -40,6 +40,7 @@ priv enum TokenKind {
   OrOr
   Bang
   Arrow
+  Dollar
   Eof
 }
 
@@ -91,6 +92,7 @@ fn TokenKind::describe(self : TokenKind) -> String {
     OrOr => "`||`"
     Bang => "`!`"
     Arrow => "`->`"
+    Dollar => "`$`"
     Eof => "end of input"
   }
 }
@@ -133,6 +135,7 @@ fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
     (OrOr, OrOr) => true
     (Bang, Bang) => true
     (Arrow, Arrow) => true
+    (Dollar, Dollar) => true
     (Eof, Eof) => true
     _ => false
   }
@@ -391,6 +394,10 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
     '%' => {
       self.advance()
       Percent
+    }
+    '$' => {
+      self.advance()
+      Dollar
     }
     '#' => {
       self.advance()

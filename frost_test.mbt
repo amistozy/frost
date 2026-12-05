@@ -502,3 +502,17 @@ test "named arguments bind first, then positionals fill the rest" {
     ),
   )
 }
+
+///|
+test "the dollar operator applies to the rest of the expression" {
+  assert_eq(run("inc(x) = x + 1; inc $ 41"), "=> 42")
+  assert_eq(run("inc(x) = x + 1; inc $ inc $ 40"), "=> 42")
+  assert_eq(run("f(a) = a; f $ 1 + 2 * 3"), "=> 7")
+  assert_eq(run("println $ [1, 2, 3].map { x -> x + 1 }"), "[2, 3, 4]\n=> nil")
+  assert_eq(run("f(g) = g(2); f $ { x -> x * 3 }"), "=> 6")
+  assert_eq(run("f(g) = g(); f $ { 41 + 1 }"), "=> 42")
+  assert_true(runtime_error_of("1 $ 2").contains("cannot call a value"))
+  assert_eq(run("add(a, b) = a + b; add(1) $ 2"), "=> 3")
+  assert_eq(run("f(a, b) = [a, b]; f(1) $ 2 + 3"), "=> [1, 5]")
+  assert_eq(run("f(a, b) = a + b; 1.f() $ 2"), "=> 3")
+}

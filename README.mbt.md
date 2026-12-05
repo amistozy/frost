@@ -93,9 +93,13 @@ println(#{"b": 2, "a": 1, 1: "one", true: "yes"});
 From loosest to tightest:
 
 ```text
-||    &&    == !=    < <= > >=    + -    * / %    ! - (unary)    call
+$    ||    &&    == !=    < <= > >=    + -    * / %    ! - (unary)    call
 ```
 
+- `f $ x` applies `f` to everything on its right. `$` binds loosest and is right
+  associative, so `f $ g $ x` is `f(g(x))` and `f $ 1 + 2` is `f(3)`. When the
+  left side is already a call, the argument is appended: `f(a) $ b` is
+  `f(a, b)`.
 - `+` adds two numbers, concatenates two strings, or appends two lists.
 - `-`, `*`, `/` and `%` require numbers. Division by zero is an error.
 - `==` and `!=` compare structurally: lists and maps compare by value, functions

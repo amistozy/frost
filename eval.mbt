@@ -214,6 +214,11 @@ fn eval(interp : Interpreter, env : Env, node : Node) -> Value raise FrostError 
         eval(interp, env, right_node)
       }
     }
+    Apply(function_node, argument_node) => {
+      let callee = eval(interp, env, function_node)
+      let argument = eval(interp, env, argument_node)
+      apply(interp, env, callee, [{ name: None, value: argument, }], node.line)
+    }
   }
 }
 

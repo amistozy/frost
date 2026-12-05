@@ -27,6 +27,9 @@ priv struct Node {
 ///   apart from `f(a) = expr`.
 /// * `And` / `Or` are separate nodes because they short-circuit and return one
 ///   of their operands rather than a coerced boolean.
+/// * `Apply` is the low-precedence application `f $ x`: one ordinary call with
+///   one positional argument, kept apart from `Call` so that `f $ x = value`
+///   is not mistaken for a definition of `f`.
 priv enum Expr {
   NilLit
   BoolLit(Bool)
@@ -44,6 +47,7 @@ priv enum Expr {
   Binary(BinOp, Node, Node)
   And(Node, Node)
   Or(Node, Node)
+  Apply(Node, Node)
 }
 
 ///|

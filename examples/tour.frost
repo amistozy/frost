@@ -51,6 +51,9 @@ println([area(2, 3), side]);
 // Parameters can carry defaults and be passed by name.
 greet(name, greeting = "Hello") = greeting + ", " + name;
 println(greet("Frost"));
+
+// `f $ x` passes everything on the right as one argument.
+println $ [1, 2, 3].map { x -> x * 2 };
 println(greet(greeting = "Hi", name = "Frost"));
 println([3, 1, 2].reverse());
 println("frost".upper());

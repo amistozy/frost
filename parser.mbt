@@ -405,7 +405,35 @@ fn Parser::parse_block(self : Parser) -> Node raise FrostError {
 
 ///|
 fn Parser::parse_expression(self : Parser) -> Node raise FrostError {
-  self.parse_or()
+  self.parse_dollar()
+}
+
+///|
+/// `f $ x` applies `f` to everything to its right: `$` binds loosest and is
+/// right associative, so `f $ g $ x` is `f(g(x))`. When the left side is
+/// already a call, the argument is appended to it instead, so `f(a) $ b` means
+/// `f(a, b)`. Like a direct argument, a block on the right becomes a
+/// zero-argument lambda.
+fn Parser::parse_dollar(self : Parser) -> Node raise FrostError {
+  let left = self.parse_or()
+  if self.check(Dollar) {
+    let token = self.advance_token()
+    let right = lambda_from_block(self.parse_dollar())
+    let argument : Arg[Node] = { name: None, value: right, }
+    match left.expr {
+      Call(callee, arguments) => {
+        arguments.push(argument)
+        return { expr: Call(callee, arguments), line: left.line, }
+      }
+      MethodCall(receiver, name, arguments) => {
+        arguments.push(argument)
+        return { expr: MethodCall(receiver, name, arguments), line: left.line, }
+      }
+      _ => ()
+    }
+    return { expr: Apply(left, right), line: token.line, }
+  }
+  left
 }
 
 ///|

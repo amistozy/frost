@@ -554,3 +554,21 @@ test "a definition with defaults parses into a parameter list" {
     BindMany(_) | Eval(_) => fail("expected a binding")
   }
 }
+
+///|
+test "the dollar operator parses as Apply" {
+  let program = parse_program("f $ x + 1") catch {
+    error => fail(error.message())
+  }
+  match program[0] {
+    Eval(node) =>
+      match node.expr {
+        Apply(callee, argument) => {
+          assert_true(callee.expr is VarRef("f"))
+          assert_true(argument.expr is Binary(BinOp::Add, _, _))
+        }
+        _ => fail("expected an Apply node")
+      }
+    Bind(_, _) | BindMany(_) => fail("expected an expression statement")
+  }
+}
