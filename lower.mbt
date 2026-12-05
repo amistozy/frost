@@ -38,7 +38,7 @@ fn lower_expr(expr : Expr) -> CoreExpr {
     NumberLit(value) => CNumberLit(value)
     StringLit(value) => CStringLit(value)
     VarRef(name) => CVarRef(name)
-    ListLit(items) => CListLit(items.map(lower_node))
+    VectorLit(items) => CVectorLit(items.map(lower_node))
     MapLit(entries) =>
       CMapLit(
         entries.map(entry => {

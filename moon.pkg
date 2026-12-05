@@ -1,4 +1,5 @@
 import {
   "moonbitlang/core/immut/sorted_map",
+  "moonbitlang/core/immut/vector",
   "moonbitlang/core/string",
 }

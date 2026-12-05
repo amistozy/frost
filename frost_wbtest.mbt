@@ -334,27 +334,25 @@ test "parser reports incomplete input" {
 }
 
 ///|
-test "persistent list operations" {
-  let empty : FList = FNil
-  let items = flist_from_array([
+test "persistent vector operations" {
+  let empty : FVector = @vector.empty()
+  let items = fvector_from_array([
     Value::number(1.0),
     Value::number(2.0),
     Value::number(3.0),
   ])
-  assert_eq(flist_length(items), 3)
-  assert_eq(items.repr(), "[1, 2, 3]")
-  if flist_get(items, 1) is Some(value) {
-    assert_eq(value.repr(), "2")
-  } else {
-    fail("expected an element")
-  }
-  if flist_get(items, 3) is Some(_) {
-    fail("expected no element")
-  }
-  let appended = flist_append(items, flist_from_array([Value::number(4.0)]))
-  assert_eq(appended.repr(), "[1, 2, 3, 4]")
-  assert_eq(flist_rev(items).repr(), "[3, 2, 1]")
-  assert_eq(empty.repr(), "[]")
+  assert_eq(items.length(), 3)
+  assert_eq(fvector_repr(items), "[1, 2, 3]")
+  assert_true(items.get(1) is Some(value) && value.repr() == "2")
+  assert_true(items.get(3) is None)
+  let appended = items.concat(fvector_from_array([Value::number(4.0)]))
+  assert_eq(fvector_repr(appended), "[1, 2, 3, 4]")
+  assert_eq(fvector_repr(items.rev()), "[3, 2, 1]")
+  assert_eq(fvector_repr(empty), "[]")
+  // Persistence: extending a vector leaves the receiver alone.
+  let pushed = items.push(Value::number(4.0))
+  assert_eq(items.length(), 3)
+  assert_eq(pushed.length(), 4)
 }
 
 ///|
@@ -512,8 +510,8 @@ test "method calls parse as MethodCall nodes" {
           assert_eq(name_pos.column(), 5)
           assert_eq(arguments.length(), 1)
           match receiver.expr {
-            ListLit(_) => ()
-            _ => fail("expected a list receiver")
+            VectorLit(_) => ()
+            _ => fail("expected a vector receiver")
           }
         }
         _ => fail("expected a method call")
@@ -525,17 +523,18 @@ test "method calls parse as MethodCall nodes" {
 }
 
 ///|
-test "list iteration yields elements head to tail" {
-  let items = flist_from_array([
+test "vector iteration yields elements in order" {
+  let items = fvector_from_array([
     Value::number(1.0),
     Value::number(2.0),
     Value::number(3.0),
   ])
   assert_eq(items.iter().count(), 3)
   assert_eq(items.iter().collect().map(value => value.repr()), ["1", "2", "3"])
-  assert_true(flist_contains(items, Value::number(2.0)))
-  assert_false(flist_contains(items, Value::number(4.0)))
-  assert_eq(FNil.iter().count(), 0)
+  assert_true(items.contains(Value::number(2.0)))
+  assert_false(items.contains(Value::number(4.0)))
+  let empty : FVector = @vector.empty()
+  assert_eq(empty.iter().count(), 0)
 }
 
 ///|

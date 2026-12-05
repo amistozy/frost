@@ -30,26 +30,26 @@ test "strings and output" {
   assert_eq(run("println(); 1"), "\n=> 1")
   assert_eq(
     run("[type(nil), type(1), type(\"\"), type([]), type(#{}), type({ -> 1 })]"),
-    "=> [\"nil\", \"number\", \"string\", \"list\", \"map\", \"function\"]",
+    "=> [\"nil\", \"number\", \"string\", \"vector\", \"map\", \"function\"]",
   )
 }
 
 ///|
-test "lists are persistent" {
-  assert_eq(run("xs = [1, 2, 3]; cons(0, xs)"), "=> [0, 1, 2, 3]")
+test "vectors are persistent" {
+  assert_eq(run("xs = [1, 2, 3]; concat([0], xs)"), "=> [0, 1, 2, 3]")
   assert_eq(
-    run("xs = [1, 2, 3]; [length(xs), first(xs), rest(xs)]"),
+    run("xs = [1, 2, 3]; [length(xs), get(xs, 0), drop(xs, 1)]"),
     "=> [3, 1, [2, 3]]",
   )
-  assert_eq(run("append([1, 2], [3, 4])"), "=> [1, 2, 3, 4]")
-  assert_eq(run("reverse([1, 2, 3])"), "=> [3, 2, 1]")
+  assert_eq(run("concat([1, 2], [3, 4])"), "=> [1, 2, 3, 4]")
+  assert_eq(run("rev([1, 2, 3])"), "=> [3, 2, 1]")
 }
 
 ///|
 test "maps are persistent and ordered" {
   assert_eq(
     run(
-      "m = #{\"a\": 1}; n = put(m, \"b\", 2); [get(m, \"b\"), get(n, \"b\"), length(m), length(n)]",
+      "m = #{\"a\": 1}; n = set(m, \"b\", 2); [get(m, \"b\"), get(n, \"b\"), length(m), length(n)]",
     ),
     "=> [nil, 2, 1, 2]",
   )
@@ -102,7 +102,7 @@ test "block arguments and trailing lambdas" {
     run("apply0(thunk) = thunk(); apply0({ apply0({ 1 + 1 }) })"),
     "=> 2",
   )
-  assert_eq(run("id(x) = x; type(id([{ 1 }]))"), "=> \"list\"")
+  assert_eq(run("id(x) = x; type(id([{ 1 }]))"), "=> \"vector\"")
   assert_eq(run("x = { 41 + 1 }; x"), "=> 42")
   assert_eq(run("if (true) { 41 + 1 } else 0"), "=> 42")
 }
@@ -115,7 +115,7 @@ test "parameterized block lambdas" {
   assert_eq(run("f = { x -> y = x + 1; y * 2 }; f(3)"), "=> 8")
   assert_eq(run("map([1, 2, 3]) { x -> x * 2 }"), "=> [2, 4, 6]")
   assert_eq(run("filter([1, 2, 3, 4]) { x -> x % 2 == 0 }"), "=> [2, 4]")
-  assert_eq(run("reduce([1, 2, 3], 0) { acc, x -> acc + x }"), "=> 6")
+  assert_eq(run("fold([1, 2, 3], 0) { acc, x -> acc + x }"), "=> 6")
   assert_eq(run("map([1, 2], { x -> x * 3 })"), "=> [3, 6]")
 }
 
@@ -140,7 +140,7 @@ test "recursion and higher order builtins" {
   )
   assert_eq(run("map([1, 2, 3]) { x -> x * 2 }"), "=> [2, 4, 6]")
   assert_eq(run("filter([1, 2, 3, 4]) { x -> x % 2 == 0 }"), "=> [2, 4]")
-  assert_eq(run("reduce([1, 2, 3, 4], 0) { acc, x -> acc + x }"), "=> 10")
+  assert_eq(run("fold([1, 2, 3, 4], 0) { acc, x -> acc + x }"), "=> 10")
 }
 
 ///|
@@ -292,7 +292,7 @@ test "numeric helpers and range" {
 test "map operations" {
   assert_eq(
     run(
-      "m = #{\"a\": 1}; n = remove(put(m, \"b\", 2), \"a\"); [has(n, \"a\"), has(n, \"b\"), keys(n), values(n)]",
+      "m = #{\"a\": 1}; n = remove(set(m, \"b\", 2), \"a\"); [contains(n, \"a\"), contains(n, \"b\"), keys(n), values(n)]",
     ),
     "=> [false, true, [\"b\"], [2]]",
   )
@@ -314,15 +314,15 @@ test "dynamic scope has no captured environment" {
 ///|
 test "immutable data structures" {
   assert_eq(
-    run("xs = [1, 2]; ys = append(xs, [3]); [xs, ys]"),
+    run("xs = [1, 2]; ys = concat(xs, [3]); [xs, ys]"),
     "=> [[1, 2], [1, 2, 3]]",
   )
   assert_eq(
-    run("m = #{\"a\": [1]}; n = put(m, \"b\", [2]); [m, n]"),
+    run("m = #{\"a\": [1]}; n = set(m, \"b\", [2]); [m, n]"),
     "=> [#{\"a\": [1]}, #{\"a\": [1], \"b\": [2]}]",
   )
   assert_eq(
-    run("xs = [1]; ys = cons(0, xs); [first(xs), first(ys)]"),
+    run("xs = [1]; ys = concat([0], xs); [get(xs, 0), get(ys, 0)]"),
     "=> [1, 0]",
   )
 }
@@ -331,8 +331,8 @@ test "immutable data structures" {
 test "runtime failures" {
   assert_true(runtime_error_of("1 / 0").contains("division by zero"))
   assert_true(runtime_error_of("1 + \"a\"").contains("`+` expects"))
-  assert_true(runtime_error_of("first([])").contains("empty list"))
-  assert_true(runtime_error_of("nth([1], 3)").contains("out of range"))
+  assert_true(runtime_error_of("set([], 0, 1)").contains("out of range"))
+  assert_true(runtime_error_of("set([1], 3, 1)").contains("out of range"))
   assert_true(
     runtime_error_of("assert(false, \"boom\")").contains(
       "assertion failed: boom",
@@ -439,12 +439,12 @@ test "function definitions join a binding list" {
 ///|
 test "values print and compare through the standard traits" {
   let interpreter = @frost.Interpreter::new()
-  let list = interpreter.eval("[1, [2], #{\"a\": 3}]")
+  let nested = interpreter.eval("[1, [2], #{\"a\": 3}]")
   let same = interpreter.eval("[1, [2], #{\"a\": 3}]")
   let other = interpreter.eval("[1, [2], #{\"a\": 4}]")
-  assert_true(list == same)
-  assert_true(list != other)
-  assert_eq("\{list}", "[1, [2], #{\"a\": 3}]")
+  assert_true(nested == same)
+  assert_true(nested != other)
+  assert_eq("\{nested}", "[1, [2], #{\"a\": 3}]")
   assert_eq("\{interpreter.eval("\"text\"")}", "text")
 }
 
@@ -454,7 +454,7 @@ test "method calls pass the receiver as the first argument" {
   assert_eq(run("\"abc\".upper()"), "=> \"ABC\"")
   assert_eq(run("[1, 2].length"), "=> 2")
   assert_eq(run("#{\"a\": 1}.get(\"a\")"), "=> 1")
-  assert_eq(run("[1, 2].append([3]).reverse()"), "=> [3, 2, 1]")
+  assert_eq(run("[1, 2].concat([3]).rev()"), "=> [3, 2, 1]")
   assert_eq(run("add(a, b) = a + b; 1.add(2)"), "=> 3")
   assert_eq(run("twice(x) = x * 2; 1 + 2.twice()"), "=> 5")
   assert_true(runtime_error_of("1.nope()").contains("undefined method `nope`"))
@@ -579,4 +579,18 @@ test "the one line message stays one line" {
   let message = rendered_error("(1 + 2")
   assert_true(message.has_prefix("incomplete input: "))
   assert_false(message.contains("\n"))
+}
+
+///|
+test "indexing is sugar for get" {
+  assert_eq(run("[10, 20, 30][1]"), "=> 20")
+  assert_eq(run("xs = [1, 2]; xs[0] + xs[1]"), "=> 3")
+  assert_eq(run("[[1, 2], [3]][0][1]"), "=> 2")
+  // Like `get`, a missing index or key is `nil` rather than an error.
+  assert_eq(run("[1, 2][2]"), "=> nil")
+  assert_eq(run("[1, 2][-1]"), "=> nil")
+  // A map can be indexed by key too.
+  assert_eq(run("m = #{\"a\": 1}; m[\"a\"]"), "=> 1")
+  assert_eq(run("m = #{\"a\": 1}; m[\"b\"]"), "=> nil")
+  assert_true(runtime_error_of("1[0]").contains("`get` expects"))
 }

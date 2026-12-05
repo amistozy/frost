@@ -556,7 +556,7 @@ fn can_take_trailing_lambda(expression : Node) -> Bool {
 /// Parse the postfix operations of a call in one loop: argument lists, UFCS
 /// method calls and trailing lambdas. Keeping them in one loop is what lets a
 /// trailing lambda be followed by another method call:
-/// `[1].map { x -> x }.reverse()`.
+/// `[1].map { x -> x }.rev()`.
 fn Parser::parse_call(self : Parser) -> Node raise FrostError {
   let mut expression = self.parse_primary()
   while true {
@@ -566,6 +566,19 @@ fn Parser::parse_call(self : Parser) -> Node raise FrostError {
       expression = { expr: Call(expression, arguments), pos, }
     } else if self.check(Dot) {
       expression = self.parse_method_call(expression)
+    } else if self.check(LBracket) {
+      // `xs[i]` is sugar for `xs.get(i)`, so it follows the same rules: a
+      // missing index or key is `nil`, and the name `get` resolves like any
+      // other method name at the call site.
+      let bracket = self.advance_token()
+      let index = self.parse_expression()
+      self.expect(RBracket, "`]`")
+      expression = {
+        expr: MethodCall(expression, "get", bracket.position(), [
+          { name: None, value: index, },
+        ]),
+        pos: expression.pos,
+      }
     } else if self.check(LBrace) && can_take_trailing_lambda(expression) {
       expression = self.parse_trailing_lambda(expression)
     } else {
@@ -728,17 +741,17 @@ fn Parser::parse_list_literal(self : Parser) -> Node raise FrostError {
   let items = []
   while !self.check(RBracket) {
     if self.check(Eof) {
-      raise self.incomplete("unclosed list literal; expected `]`")
+      raise self.incomplete("unclosed vector literal; expected `]`")
     }
     items.push(self.parse_expression())
     if self.check(Comma) {
       self.advance()
     } else if !self.check(RBracket) {
-      raise self.error("expected `,` or `]` in list literal")
+      raise self.error("expected `,` or `]` in vector literal")
     }
   }
   self.expect(RBracket, "`]`")
-  { expr: ListLit(items), pos: start.position(), }
+  { expr: VectorLit(items), pos: start.position(), }
 }
 
 ///|

@@ -128,12 +128,12 @@ fn eval_core(
       } else {
         raise eval_error(node.pos, "undefined variable `\{name}`")
       }
-    CListLit(items) => {
+    CVectorLit(items) => {
       let values = []
       for item in items {
         values.push(eval_core(interp, env, item))
       }
-      Value::list(flist_from_array(values))
+      Value::vector(fvector_from_array(values))
     }
     CMapLit(entries) => {
       let mut map = empty_map()
@@ -516,11 +516,11 @@ fn eval_binary(
       match (left.repr, right.repr) {
         (VNumber(a), VNumber(b)) => Value::number(a + b)
         (VString(a), VString(b)) => Value::string(a + b)
-        (VList(a), VList(b)) => Value::list(flist_append(a, b))
+        (VVector(a), VVector(b)) => Value::vector(a.concat(b))
         _ =>
           raise eval_error(
             position,
-            "`+` expects two numbers, two strings, or two lists, got \{left.type_name()} and \{right.type_name()}",
+            "`+` expects two numbers, two strings, or two vectors, got \{left.type_name()} and \{right.type_name()}",
           )
       }
     Sub => {

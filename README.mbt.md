@@ -9,16 +9,16 @@ around four deliberate design choices:
   `name = value;` bindings and leaves the previous map untouched; there are no
   binding cells and no assignment.
 - **Dynamic typing.** Every value carries its type at runtime: `nil`, `bool`,
-  `number`, `string`, `list`, `map` or `function`. Operations check operand
+  `number`, `string`, `vector`, `map` or `function`. Operations check operand
   types and report errors with source positions.
 - **Dynamic scoping.** A function does not capture its definition environment.
   Calling one extends the **caller's** environment with the parameters, so free
   names are resolved at the call site.
-- **Immutable bindings and data.** Lists are persistent linked lists; maps are
-  the standard library's persistent sorted map (`@immut/sorted_map`), keyed by
-  Frost's own ordering. `cons`, `append`, `put` and `remove` return new values
-  and share untouched structure. There is no variable assignment; every binding
-  is immutable.
+- **Immutable bindings and data.** Vectors are the standard library's
+  persistent vector (`@immut/vector`); maps are its persistent sorted map
+  (`@immut/sorted_map`), keyed by Frost's own ordering. `cons`, `append`, `put`
+  and `remove` return new values and share untouched structure. There is no
+  variable assignment; every binding is immutable.
 
 ## Quick start
 
@@ -43,13 +43,13 @@ frost> map([1, 2, 3]) { x -> x * x }
 ## A first program
 
 ```frost
-// Lists and maps are immutable; builtins return new values.
+// Vectors and maps are immutable; builtins return new values.
 numbers = [1, 2, 3, 4, 5];
 println(map(numbers) { x -> x * 2 });
 println(filter(numbers) { x -> x % 2 == 1 });
 
 counts = #{"one": 1, "two": 2};
-with_three = put(counts, "three", 3);
+with_three = set(counts, "three", 3);
 println([get(counts, "three"), get(with_three, "three")]); // [nil, 3]
 
 fact(n) = {
@@ -77,11 +77,11 @@ in the current block. Whitespace and newlines are not otherwise significant.
 | `bool` | `true`, `false` | Only `false` and `nil` are falsy. |
 | `number` | `42`, `3.5`, `1e3` | All numbers are IEEE-754 doubles, printed without a trailing `.0` when integral. |
 | `string` | `"hello"`, `"line\nbreak"` | Escapes: `\n`, `\t`, `\r`, `\\`, `\"`, `\'`. |
-| `list` | `[1, 2, 3]` | Persistent singly linked list. |
+| `vector` | `[1, 2, 3]` | Persistent indexed sequence; `xs[i]` reads one element, `cons` and `append` return new vectors. |
 | `map` | `#{"a": 1, 2: "b"}` | Persistent ordered map; keys are `nil`, bool, number or string. |
 | `function` | `{ x -> x + 1 }`, `map` | First-class; builtins are function values too. |
 
-Lists and maps print deterministically. Map entries are ordered by
+Vectors and maps print deterministically. Map entries are ordered by
 `nil < bool < number < string`, and strings compare lexicographically:
 
 ```frost
@@ -94,16 +94,19 @@ println(#{"b": 2, "a": 1, 1: "one", true: "yes"});
 From loosest to tightest:
 
 ```text
-$    ||    &&    == !=    < <= > >=    + -    * / %    ! - (unary)    call
+$    ||    &&    == !=    < <= > >=    + -    * / %    ! - (unary)    call, index
 ```
 
 - `f $ x` applies `f` to everything on its right. `$` binds loosest and is right
   associative, so `f $ g $ x` is `f(g(x))` and `f $ 1 + 2` is `f(3)`. When the
   left side is already a call, the argument is appended: `f(a) $ b` is
   `f(a, b)`.
-- `+` adds two numbers, concatenates two strings, or appends two lists.
+- `xs[i]` is sugar for `get(xs, i)` and binds tightest, like a call. It works on
+  vectors (by index) and maps (by key); a missing index or key is `nil`, just
+  like `get`, and a non-collection on the left is a runtime error.
+- `+` adds two numbers, concatenates two strings, or appends two vectors.
 - `-`, `*`, `/` and `%` require numbers. Division by zero is an error.
-- `==` and `!=` compare structurally: lists and maps compare by value, functions
+- `==` and `!=` compare structurally: vectors and maps compare by value, functions
   by identity.
 - `<`, `<=`, `>`, `>=` compare two numbers or two strings.
 - `&&` and `||` short-circuit and return one of their operands, not a coerced
@@ -278,7 +281,7 @@ Parameterized trailing lambdas work with the higher-order builtins:
 ```frost
 map([1, 2, 3]) { x -> x * 2 };          // [2, 4, 6]
 filter([1, 2, 3, 4]) { x -> x % 2 == 0 }; // [2, 4]
-reduce([1, 2, 3], 0) { acc, x -> acc + x }; // 6
+fold([1, 2, 3], 0) { acc, x -> acc + x }; // 6
 ```
 
 - `{ x, y -> body }` is an ordinary lambda value; it is not executed as a block.
@@ -307,8 +310,8 @@ add(a, b) = a + b;
 println(1.add(2));                    // 3
 ```
 
-Calls chain left to right, so `[1, 2].append([3]).reverse()` is
-`reverse(append([1, 2], [3]))`. A method name that is not bound is a runtime
+Calls chain left to right, so `[1, 2].concat([3]).rev()` is
+`rev(concat([1, 2], [3]))`. A method name that is not bound is a runtime
 error (`undefined method `nope``), and `value.name` may not take `=` on the left
 of a definition: `f(a) = expr` still needs a plain name.
 
@@ -341,13 +344,14 @@ println(join(split("a,b,c", ","), "-")); // "a-b-c"
 println([upper("aBc"), trim("  hi  ")]); // ["ABC", "hi"]
 
 xs = [1, 2, 3];
-println(cons(0, xs));       // [0, 1, 2, 3]
-println(reverse(xs));       // [3, 2, 1]
-println(nth(xs, 1));        // 2
+println(xs[1]);             // 2: sugar for get(xs, 1)
+println(get(xs, 0));        // 1
+println(concat([0], xs));   // [0, 1, 2, 3]
+println(rev(xs));           // [3, 2, 1]
 println(contains(xs, 2));   // true
 
 m = #{"a": 1};
-n = put(m, "b", 2);
+n = set(m, "b", 2);
 println([get(m, "b"), get(n, "b")]); // [nil, 2]
 println([keys(n), values(n)]);       // [["a", "b"], [1, 2]]
 ```
@@ -361,25 +365,26 @@ println([keys(n), values(n)]);       // [["a", "b"], [1, 2]]
 | `str(v)` | 1 | Display form as a string. |
 | `repr(v)` | 1 | Unambiguous form as a string (strings quoted). |
 | `type(v)` | 1 | Type name. |
-| `length(v)` | 1 | Length of a string (code points), list or map. |
-| `cons(x, xs)` | 2 | Prepend to a list. |
-| `first(xs)` | 1 | First element; error on `[]`. |
-| `rest(xs)` | 1 | All but the first element; error on `[]`. |
-| `nth(xs, i)` | 2 | Zero-based element; error when out of range. |
-| `append(a, b)` | 2 | Concatenate two lists. |
-| `reverse(xs)` | 1 | Reverse a list. |
+| `length(v)` | 1 | Length of a string (code points), vector or map. |
+| `is_empty(v)` | 1 | Whether a string, vector or map is empty. |
+| `get(xs, i)` / `get(m, k)` | 2 | Element or value, `nil` when missing. `xs[i]` is sugar for `get`. |
+| `push(xs, x)` | 2 | Vector with `x` appended. |
+| `pop(xs)` / `peek(xs)` | 1 | Vector without its last element / its last element; `nil` when empty. |
+| `concat(a, b)` | 2 | Concatenate two vectors (also `a + b`). |
+| `slice(xs, start, end)` | 3 | Elements `[start, end)`. |
+| `take(xs, n)` / `drop(xs, n)` | 2 | First `n` / all but the first `n` elements. |
+| `rev(xs)` | 1 | Reverse a vector. |
+| `make(n, x)` / `makei(n, f)` / `singleton(x)` | 1–2 | Build a vector of `n` copies, from an index function, or one element. |
 | `map(xs, f)` | 2 | Apply `f` to each element. |
 | `filter(xs, f)` | 2 | Keep elements where `f` is truthy. |
-| `reduce(xs, init, f)` | 3 | Left fold with `f(acc, item)`. |
-| `range(start, end)` | 2 | Integer list from `start` up to `end` (exclusive). |
-| `contains(coll, x)` | 2 | Membership in a list or substring in a string. |
-| `get(m, k)` | 2 | Map lookup; `nil` when missing. |
-| `put(m, k, v)` | 3 | New map with `k` bound to `v`. |
+| `fold(xs, init, f)` | 3 | Left fold with `f(acc, item)`; on a map `f(acc, key, value)`. |
+| `range(start, end)` | 2 | Integer vector from `start` up to `end` (exclusive). |
+| `contains(coll, x)` | 2 | Element in a vector, key in a map, or substring in a string. |
+| `set(xs, i, x)` / `set(m, k, v)` | 3 | New vector with `i` replaced / new map with `k` bound to `v`. |
 | `remove(m, k)` | 2 | New map without `k`. |
-| `has(m, k)` | 2 | Whether the map has a key. |
 | `keys(m)`, `values(m)` | 1 | Elements in key order. |
 | `split(s, sep)` | 2 | Split a string. |
-| `join(xs, sep)` | 2 | Join a list of strings. |
+| `join(xs, sep)` | 2 | Join a vector of strings. |
 | `trim(s)`, `upper(s)`, `lower(s)` | 1 | String transformations. |
 | `substring(s, start, end)` | 3 | Character-indexed slice. |
 | `starts_with(s, p)`, `ends_with(s, p)` | 2 | Prefix / suffix test. |
@@ -429,7 +434,7 @@ IR, and walks the IR. The library package is:
 | `ir.mbt` | Core IR: one call node for every spelling; the callee is an expression or a method name. |
 | `position.mbt` | Where a diagnostic points: line, column, and the quoted source line a caret goes under. |
 | `value.mbt` | Runtime values, display/repr, structural equality, `Show`/`Eq` impls. |
-| `list.mbt` | Persistent singly linked list. |
+| `vector.mbt` | Persistent indexed sequence and its rendering. |
 | `map.mbt` | Frost's order over scalar keys, and the map operations built on the standard library's persistent map. |
 | `env.mbt` | Immutable persistent environment map: bind and lookup. |
 | `eval.mbt` | Evaluator for the core IR, function application, operators. |
@@ -458,7 +463,7 @@ println(interpreter.take_output())
 ```
 
 `Value` implements the standard `Show` and `Eq` traits: interpolating a value
-renders it the way `str` does, and `==` is Frost's structural equality (lists
+renders it the way `str` does, and `==` is Frost's structural equality (vectors
 and maps by value, functions by identity). `FrostError` implements `Show` with
 `message`, the one line summary; a host that holds the source calls
 `render(source)` to get that line followed by the quoted source line and the

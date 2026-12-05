@@ -37,7 +37,7 @@ priv enum Expr {
   NumberLit(Double)
   StringLit(String)
   VarRef(String)
-  ListLit(Array[Node])
+  VectorLit(Array[Node])
   MapLit(Array[(Node, Node)])
   FnLit(String, Array[Param], Node)
   Call(Node, Array[Arg[Node]])

@@ -17,7 +17,7 @@ priv enum CoreExpr {
   CNumberLit(Double)
   CStringLit(String)
   CVarRef(String)
-  CListLit(Array[CoreNode])
+  CVectorLit(Array[CoreNode])
   CMapLit(Array[(CoreNode, CoreNode)])
   CFnLit(String, Array[CoreParam], CoreNode)
   CCall(Callee, Array[Arg[CoreNode]])

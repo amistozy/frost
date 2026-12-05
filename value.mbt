@@ -15,7 +15,7 @@ priv enum ValueRepr {
   VBool(Bool)
   VNumber(Double)
   VString(String)
-  VList(FList)
+  VVector(FVector)
   VMap(PMap)
   VFunction(Func)
 }
@@ -76,8 +76,8 @@ fn Value::string(value : String) -> Value {
 }
 
 ///|
-fn Value::list(value : FList) -> Value {
-  { repr: VList(value), }
+fn Value::vector(value : FVector) -> Value {
+  { repr: VVector(value), }
 }
 
 ///|
@@ -98,7 +98,7 @@ pub fn Value::type_name(self : Value) -> String {
     VBool(_) => "bool"
     VNumber(_) => "number"
     VString(_) => "string"
-    VList(_) => "list"
+    VVector(_) => "vector"
     VMap(_) => "map"
     VFunction(_) => "function"
   }
@@ -131,7 +131,7 @@ pub fn Value::repr(self : Value) -> String {
     VBool(value) => if value { "true" } else { "false" }
     VNumber(value) => value.to_string()
     VString(text) => text.escape(quote=true)
-    VList(items) => items.repr()
+    VVector(items) => fvector_repr(items)
     VMap(entries) => map_repr(entries)
     VFunction(function) => function.repr()
   }
@@ -151,7 +151,7 @@ fn Func::repr(self : Func) -> String {
 }
 
 ///|
-/// Structural equality: lists and maps compare by value, functions by
+/// Structural equality: vectors and maps compare by value, functions by
 /// identity. `==` on two values runs this implementation.
 pub impl Eq for Value with fn equal(self, other) {
   match (self.repr, other.repr) {
@@ -159,7 +159,7 @@ pub impl Eq for Value with fn equal(self, other) {
     (VBool(a), VBool(b)) => a == b
     (VNumber(a), VNumber(b)) => a == b
     (VString(a), VString(b)) => a == b
-    (VList(a), VList(b)) => flist_equal(a, b)
+    (VVector(a), VVector(b)) => a == b
     (VMap(a), VMap(b)) => pmap_equal(a, b)
     (VFunction(a), VFunction(b)) => a.id == b.id
     _ => false

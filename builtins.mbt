@@ -21,21 +21,26 @@ fn install_builtins(interp : Interpreter) -> Unit {
     ("repr", builtin_repr),
     ("type", builtin_type),
     ("length", builtin_length),
-    ("cons", builtin_cons),
-    ("first", builtin_first),
-    ("rest", builtin_rest),
-    ("nth", builtin_nth),
-    ("append", builtin_append),
-    ("reverse", builtin_reverse),
+    ("is_empty", builtin_is_empty),
+    ("get", builtin_get),
+    ("push", builtin_push),
+    ("pop", builtin_pop),
+    ("peek", builtin_peek),
+    ("concat", builtin_concat),
+    ("slice", builtin_slice),
+    ("take", builtin_take),
+    ("drop", builtin_drop),
+    ("rev", builtin_rev),
+    ("make", builtin_make),
+    ("makei", builtin_makei),
+    ("singleton", builtin_singleton),
     ("map", builtin_map),
     ("filter", builtin_filter),
-    ("reduce", builtin_reduce),
+    ("fold", builtin_fold),
     ("range", builtin_range),
     ("contains", builtin_contains),
-    ("get", builtin_get),
-    ("put", builtin_put),
+    ("set", builtin_set),
     ("remove", builtin_remove),
-    ("has", builtin_has),
     ("keys", builtin_keys),
     ("values", builtin_values),
     ("split", builtin_split),
@@ -80,17 +85,17 @@ fn expect_arity(
 }
 
 ///|
-fn expect_list(
+fn expect_vector(
   value : Value,
   name : String,
   pos : Position,
-) -> FList raise FrostError {
+) -> FVector raise FrostError {
   match value.repr {
-    VList(items) => items
+    VVector(items) => items
     _ =>
       raise eval_error(
         pos,
-        "`\{name}` expects a list, got \{value.type_name()}",
+        "`\{name}` expects a vector, got \{value.type_name()}",
       )
   }
 }
@@ -252,136 +257,261 @@ fn builtin_length(call : BuiltinCall) -> Value raise FrostError {
   expect_arity("length", arguments, 1, pos)
   match arguments[0].repr {
     VString(text) => Value::number(text.char_length().to_double())
-    VList(items) => Value::number(flist_length(items).to_double())
+    VVector(items) => Value::number(items.length().to_double())
     VMap(entries) => Value::number(pmap_size(entries).to_double())
     _ =>
       raise eval_error(
         pos,
-        "`length` expects a string, list or map, got \{arguments[0].type_name()}",
+        "`length` expects a string, vector or map, got \{arguments[0].type_name()}",
       )
   }
 }
 
 ///|
-fn builtin_cons(call : BuiltinCall) -> Value raise FrostError {
+/// `get` follows the standard library: an index or key that is not there is
+/// `nil`, not an error.
+fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
   let { arguments, pos, .. } = call
-  expect_arity("cons", arguments, 2, pos)
-  let items = expect_list(arguments[1], "cons", pos)
-  Value::list(FCons(arguments[0], items))
-}
-
-///|
-fn builtin_first(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, pos, .. } = call
-  expect_arity("first", arguments, 1, pos)
-  match expect_list(arguments[0], "first", pos) {
-    FNil => raise eval_error(pos, "`first` of an empty list")
-    FCons(head, _) => head
+  expect_arity("get", arguments, 2, pos)
+  match arguments[0].repr {
+    VVector(items) => {
+      let index = expect_integer(arguments[1], "get", pos)
+      if items.get(index) is Some(value) {
+        value
+      } else {
+        Value::nil()
+      }
+    }
+    VMap(entries) => {
+      let key = key_of(arguments[1], pos)
+      if pmap_get(entries, key) is Some(value) {
+        value
+      } else {
+        Value::nil()
+      }
+    }
+    _ =>
+      raise eval_error(
+        pos,
+        "`get` expects a vector or map, got \{arguments[0].type_name()}",
+      )
   }
 }
 
 ///|
-fn builtin_rest(call : BuiltinCall) -> Value raise FrostError {
+fn builtin_push(call : BuiltinCall) -> Value raise FrostError {
   let { arguments, pos, .. } = call
-  expect_arity("rest", arguments, 1, pos)
-  match expect_list(arguments[0], "rest", pos) {
-    FNil => raise eval_error(pos, "`rest` of an empty list")
-    FCons(_, tail) => Value::list(tail)
+  expect_arity("push", arguments, 2, pos)
+  let items = expect_vector(arguments[0], "push", pos)
+  Value::vector(items.push(arguments[1]))
+}
+
+///|
+fn builtin_pop(call : BuiltinCall) -> Value raise FrostError {
+  let { arguments, pos, .. } = call
+  expect_arity("pop", arguments, 1, pos)
+  let items = expect_vector(arguments[0], "pop", pos)
+  if items.pop() is Some(rest) {
+    Value::vector(rest)
+  } else {
+    Value::nil()
   }
 }
 
 ///|
-fn builtin_nth(call : BuiltinCall) -> Value raise FrostError {
+fn builtin_peek(call : BuiltinCall) -> Value raise FrostError {
   let { arguments, pos, .. } = call
-  expect_arity("nth", arguments, 2, pos)
-  let items = expect_list(arguments[0], "nth", pos)
-  let index = expect_index(arguments[1], "nth", pos)
-  if flist_get(items, index) is Some(value) {
+  expect_arity("peek", arguments, 1, pos)
+  let items = expect_vector(arguments[0], "peek", pos)
+  if items.peek() is Some(value) {
     value
   } else {
-    raise eval_error(
-      pos,
-      "`nth` index \{index} is out of range for a list of length \{flist_length(items)}",
-    )
+    Value::nil()
   }
 }
 
 ///|
-fn builtin_append(call : BuiltinCall) -> Value raise FrostError {
+fn builtin_concat(call : BuiltinCall) -> Value raise FrostError {
   let { arguments, pos, .. } = call
-  expect_arity("append", arguments, 2, pos)
-  let first = expect_list(arguments[0], "append", pos)
-  let second = expect_list(arguments[1], "append", pos)
-  Value::list(flist_append(first, second))
+  expect_arity("concat", arguments, 2, pos)
+  let first = expect_vector(arguments[0], "concat", pos)
+  let second = expect_vector(arguments[1], "concat", pos)
+  Value::vector(first.concat(second))
 }
 
 ///|
-fn builtin_reverse(call : BuiltinCall) -> Value raise FrostError {
+fn builtin_slice(call : BuiltinCall) -> Value raise FrostError {
   let { arguments, pos, .. } = call
-  expect_arity("reverse", arguments, 1, pos)
-  Value::list(flist_rev(expect_list(arguments[0], "reverse", pos)))
+  expect_arity("slice", arguments, 3, pos)
+  let items = expect_vector(arguments[0], "slice", pos)
+  let start = expect_integer(arguments[1], "slice", pos)
+  let end = expect_integer(arguments[2], "slice", pos)
+  if start < 0 || start > end || end > items.length() {
+    raise eval_error(
+      pos,
+      "`slice` range \{start}..\{end} is out of bounds for a vector of length \{items.length()}",
+    )
+  }
+  Value::vector(items.slice(start, end))
+}
+
+///|
+fn builtin_take(call : BuiltinCall) -> Value raise FrostError {
+  let { arguments, pos, .. } = call
+  expect_arity("take", arguments, 2, pos)
+  let items = expect_vector(arguments[0], "take", pos)
+  let count = expect_integer(arguments[1], "take", pos)
+  Value::vector(items.take(count))
+}
+
+///|
+fn builtin_drop(call : BuiltinCall) -> Value raise FrostError {
+  let { arguments, pos, .. } = call
+  expect_arity("drop", arguments, 2, pos)
+  let items = expect_vector(arguments[0], "drop", pos)
+  let count = expect_integer(arguments[1], "drop", pos)
+  Value::vector(items.drop(count))
+}
+
+///|
+fn builtin_rev(call : BuiltinCall) -> Value raise FrostError {
+  let { arguments, pos, .. } = call
+  expect_arity("rev", arguments, 1, pos)
+  Value::vector(expect_vector(arguments[0], "rev", pos).rev())
+}
+
+///|
+fn builtin_is_empty(call : BuiltinCall) -> Value raise FrostError {
+  let { arguments, pos, .. } = call
+  expect_arity("is_empty", arguments, 1, pos)
+  match arguments[0].repr {
+    VString(text) => Value::boolean(text.is_empty())
+    VVector(items) => Value::boolean(items.is_empty())
+    VMap(entries) => Value::boolean(entries.is_empty())
+    _ =>
+      raise eval_error(
+        pos,
+        "`is_empty` expects a string, vector or map, got \{arguments[0].type_name()}",
+      )
+  }
+}
+
+///|
+fn builtin_make(call : BuiltinCall) -> Value raise FrostError {
+  let { arguments, pos, .. } = call
+  expect_arity("make", arguments, 2, pos)
+  let count = expect_index(arguments[0], "make", pos)
+  if count > 1_000_000 {
+    raise eval_error(
+      pos,
+      "`make` would create \{count} items; the limit is 1000000",
+    )
+  }
+  Value::vector(@vector.make(count, arguments[1]))
+}
+
+///|
+fn builtin_makei(call : BuiltinCall) -> Value raise FrostError {
+  let { interp, caller, arguments, pos, } = call
+  expect_arity("makei", arguments, 2, pos)
+  let count = expect_index(arguments[0], "makei", pos)
+  expect_function(arguments[1], "makei", pos)
+  if count > 1_000_000 {
+    raise eval_error(
+      pos,
+      "`makei` would create \{count} items; the limit is 1000000",
+    )
+  }
+  let function = arguments[1]
+  Value::vector(
+    @vector.makei(count, index => {
+      apply(
+        interp,
+        caller,
+        function,
+        [{ name: None, value: Value::number(index.to_double()), }],
+        pos,
+      )
+    }),
+  )
+}
+
+///|
+fn builtin_singleton(call : BuiltinCall) -> Value raise FrostError {
+  let { arguments, pos, .. } = call
+  expect_arity("singleton", arguments, 1, pos)
+  Value::vector(@vector.singleton(arguments[0]))
 }
 
 ///|
 fn builtin_map(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, arguments, pos, } = call
   expect_arity("map", arguments, 2, pos)
-  let items = expect_list(arguments[0], "map", pos)
+  let items = expect_vector(arguments[0], "map", pos)
   expect_function(arguments[1], "map", pos)
   let function = arguments[1]
-  // Walk the persistent list directly: copying it into an array first would
-  // cost one allocation per element for nothing.
-  let mapped = []
-  for item in items {
-    mapped.push(
-      apply(interp, caller, function, [{ name: None, value: item, }], pos),
-    )
-  }
-  Value::list(flist_from_array(mapped))
+  // `Vector::map` accepts a raising callback, so the interpreter can apply a
+  // Frost function without the loop and the result array `Iter::map` would
+  // need.
+  Value::vector(
+    items.map(item => {
+      apply(interp, caller, function, [{ name: None, value: item, }], pos)
+    }),
+  )
 }
 
 ///|
 fn builtin_filter(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, arguments, pos, } = call
   expect_arity("filter", arguments, 2, pos)
-  let items = expect_list(arguments[0], "filter", pos)
+  let items = expect_vector(arguments[0], "filter", pos)
   expect_function(arguments[1], "filter", pos)
   let function = arguments[1]
-  let kept = []
-  for item in items {
-    let keep = apply(
-      interp,
-      caller,
-      function,
-      [{ name: None, value: item, }],
-      pos,
-    ).is_truthy()
-    if keep {
-      kept.push(item)
-    }
-  }
-  Value::list(flist_from_array(kept))
+  Value::vector(
+    items.filter(item => {
+      apply(interp, caller, function, [{ name: None, value: item, }], pos).is_truthy()
+    }),
+  )
 }
 
 ///|
-fn builtin_reduce(call : BuiltinCall) -> Value raise FrostError {
+fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, arguments, pos, } = call
-  expect_arity("reduce", arguments, 3, pos)
-  let items = expect_list(arguments[0], "reduce", pos)
+  expect_arity("fold", arguments, 3, pos)
   let initial = arguments[1]
-  expect_function(arguments[2], "reduce", pos)
+  expect_function(arguments[2], "fold", pos)
   let function = arguments[2]
-  let mut accumulator = initial
-  for item in items {
-    accumulator = apply(
-      interp,
-      caller,
-      function,
-      [{ name: None, value: accumulator, }, { name: None, value: item, }],
-      pos,
-    )
+  match arguments[0].repr {
+    VVector(items) =>
+      items.fold(init=initial, (accumulator, item) => {
+        apply(
+          interp,
+          caller,
+          function,
+          [{ name: None, value: accumulator, }, { name: None, value: item, }],
+          pos,
+        )
+      })
+    VMap(entries) =>
+      entries.fold(init=initial, (accumulator, key, value) => {
+        apply(
+          interp,
+          caller,
+          function,
+          [
+            { name: None, value: accumulator, },
+            { name: None, value: key.to_value(), },
+            { name: None, value, },
+          ],
+          pos,
+        )
+      })
+    _ =>
+      raise eval_error(
+        pos,
+        "`fold` expects a vector or map, got \{arguments[0].type_name()}",
+      )
   }
-  accumulator
 }
 
 ///|
@@ -397,13 +527,11 @@ fn builtin_range(call : BuiltinCall) -> Value raise FrostError {
       "`range` would create \{length} items; the limit is 1000000",
     )
   }
-  let mut items = FNil
-  let mut current = end
-  while current > start {
-    current -= 1
-    items = FCons(Value::number(current.to_double()), items)
-  }
-  Value::list(items)
+  let count = if length > 0 { length.to_int() } else { 0 }
+  let items = @vector.makei(count, index => {
+    Value::number((start + index).to_double())
+  })
+  Value::vector(items)
 }
 
 ///|
@@ -411,7 +539,11 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
   let { arguments, pos, .. } = call
   expect_arity("contains", arguments, 2, pos)
   match arguments[0].repr {
-    VList(items) => Value::boolean(flist_contains(items, arguments[1]))
+    VVector(items) => Value::boolean(items.contains(arguments[1]))
+    VMap(entries) => {
+      let key = key_of(arguments[1], pos)
+      Value::boolean(entries.contains(key))
+    }
     VString(text) => {
       let needle = expect_string(arguments[1], "contains", pos)
       Value::boolean(text.contains(needle.to_string_view()))
@@ -419,31 +551,38 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
     _ =>
       raise eval_error(
         pos,
-        "`contains` expects a list or string as its first argument, got \{arguments[0].type_name()}",
+        "`contains` expects a vector, map or string as its first argument, got \{arguments[0].type_name()}",
       )
   }
 }
 
 ///|
-fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
+/// `set` updates one place in a collection: an index of a vector or a key of
+/// a map, like the standard library's `Vector::set` and `SortedMap::insert`.
+fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
   let { arguments, pos, .. } = call
-  expect_arity("get", arguments, 2, pos)
-  let entries = expect_map(arguments[0], "get", pos)
-  let key = key_of(arguments[1], pos)
-  if pmap_get(entries, key) is Some(value) {
-    value
-  } else {
-    Value::nil()
+  expect_arity("set", arguments, 3, pos)
+  match arguments[0].repr {
+    VVector(items) => {
+      let index = expect_index(arguments[1], "set", pos)
+      if index >= items.length() {
+        raise eval_error(
+          pos,
+          "`set` index \{index} is out of range for a vector of length \{items.length()}",
+        )
+      }
+      Value::vector(items.set(index, arguments[2]))
+    }
+    VMap(entries) => {
+      let key = key_of(arguments[1], pos)
+      Value::map(pmap_put(entries, key, arguments[2]))
+    }
+    _ =>
+      raise eval_error(
+        pos,
+        "`set` expects a vector or map, got \{arguments[0].type_name()}",
+      )
   }
-}
-
-///|
-fn builtin_put(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, pos, .. } = call
-  expect_arity("put", arguments, 3, pos)
-  let entries = expect_map(arguments[0], "put", pos)
-  let key = key_of(arguments[1], pos)
-  Value::map(pmap_put(entries, key, arguments[2]))
 }
 
 ///|
@@ -456,15 +595,6 @@ fn builtin_remove(call : BuiltinCall) -> Value raise FrostError {
 }
 
 ///|
-fn builtin_has(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, pos, .. } = call
-  expect_arity("has", arguments, 2, pos)
-  let entries = expect_map(arguments[0], "has", pos)
-  let key = key_of(arguments[1], pos)
-  Value::boolean(pmap_get(entries, key) is Some(_))
-}
-
-///|
 fn builtin_keys(call : BuiltinCall) -> Value raise FrostError {
   let { arguments, pos, .. } = call
   expect_arity("keys", arguments, 1, pos)
@@ -474,7 +604,7 @@ fn builtin_keys(call : BuiltinCall) -> Value raise FrostError {
   for key in entries.keys() {
     keys.push(key.to_value())
   }
-  Value::list(flist_from_array(keys))
+  Value::vector(fvector_from_array(keys))
 }
 
 ///|
@@ -486,7 +616,7 @@ fn builtin_values(call : BuiltinCall) -> Value raise FrostError {
   for value in entries.values() {
     values.push(value)
   }
-  Value::list(flist_from_array(values))
+  Value::vector(fvector_from_array(values))
 }
 
 ///|
@@ -502,17 +632,17 @@ fn builtin_split(call : BuiltinCall) -> Value raise FrostError {
     .split(separator.to_string_view())
     .map(part => Value::string(part.to_owned()))
     .collect()
-  Value::list(flist_from_array(parts))
+  Value::vector(fvector_from_array(parts))
 }
 
 ///|
 fn builtin_join(call : BuiltinCall) -> Value raise FrostError {
   let { arguments, pos, .. } = call
   expect_arity("join", arguments, 2, pos)
-  let items = expect_list(arguments[0], "join", pos)
+  let items = expect_vector(arguments[0], "join", pos)
   let separator = expect_string(arguments[1], "join", pos)
-  // One pass over the list into the result, instead of an array of the pieces
-  // and a second pass to join them.
+  // One pass over the vector into the result, instead of an array of the
+  // pieces and a second pass to join them.
   let builder = StringBuilder()
   let mut first = true
   for item in items {

@@ -30,7 +30,8 @@ fn usage() -> String {
     $|  f({ body })                block argument becomes a lambda
     $|  value.f(args)              method call: f(value, args)
     $|  if (cond) a else b         conditional expression
-    $|  [1, 2, 3]                  immutable list
+    $|  [1, 2, 3]                  immutable vector
+    $|  xs[0]                      sugar for get(xs, 0)
     $|  #{"a": 1}                  immutable map
     $|
     $|Values are dynamically typed and immutable; functions are dynamically
