@@ -41,13 +41,28 @@ priv struct Func {
 }
 
 ///|
+/// `Value` is immutable, so the constants can be shared: every `nil`, `true`
+/// and `false` the interpreter produces is one of these three values.
+let nil_value : Value = { repr: VNil, }
+
+///|
+let true_value : Value = { repr: VBool(true), }
+
+///|
+let false_value : Value = { repr: VBool(false), }
+
+///|
 fn Value::nil() -> Value {
-  { repr: VNil, }
+  nil_value
 }
 
 ///|
 fn Value::boolean(value : Bool) -> Value {
-  { repr: VBool(value), }
+  if value {
+    true_value
+  } else {
+    false_value
+  }
 }
 
 ///|

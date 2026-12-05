@@ -517,3 +517,17 @@ test "method calls parse as MethodCall nodes" {
   // `1.` is an unfinished method call, so the REPL keeps reading.
   assert_true(incomplete_message("1.").contains("method name"))
 }
+
+///|
+test "list iteration yields elements head to tail" {
+  let items = flist_from_array([
+    Value::number(1.0),
+    Value::number(2.0),
+    Value::number(3.0),
+  ])
+  assert_eq(items.iter().count(), 3)
+  assert_eq(items.iter().collect().map(value => value.repr()), ["1", "2", "3"])
+  assert_true(flist_contains(items, Value::number(2.0)))
+  assert_false(flist_contains(items, Value::number(4.0)))
+  assert_eq(FNil.iter().count(), 0)
+}

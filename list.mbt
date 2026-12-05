@@ -126,20 +126,24 @@ fn flist_equal(first : FList, second : FList) -> Bool {
 }
 
 ///|
-fn flist_contains(self : FList, needle : Value) -> Bool {
+/// Iterate from head to tail. The list is walked lazily, so the standard `Iter`
+/// helpers work on Frost lists without building an array first.
+fn FList::iter(self : FList) -> Iter[Value] {
   let mut current = self
-  while true {
+  Iter(fn() {
     match current {
-      FNil => return false
-      FCons(head, tail) =>
-        if head == needle {
-          return true
-        } else {
-          current = tail
-        }
+      FNil => None
+      FCons(head, tail) => {
+        current = tail
+        Some(head)
+      }
     }
-  }
-  false
+  })
+}
+
+///|
+fn flist_contains(self : FList, needle : Value) -> Bool {
+  self.iter().any(value => value == needle)
 }
 
 ///|

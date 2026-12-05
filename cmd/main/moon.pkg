@@ -1,5 +1,6 @@
 import {
   "amistozy/frost",
+  "moonbitlang/core/argparse",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/stdio",
   "moonbitlang/core/encoding/utf8",

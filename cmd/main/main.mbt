@@ -171,32 +171,58 @@ async fn run_repl() -> Unit {
 }
 
 ///|
+/// The command line: `frost [-e SOURCE] [FILE|-]`, plus `--help` and
+/// `--version`. `@argparse` parses the arguments; the two informational flags
+/// are answered before parsing so the text stays Frost's own.
 fn main {
   let args = @env.args()[1:]
-  if args.length() == 0 {
-    run_repl()
-  } else if args[0] == "--help" || args[0] == "-h" {
+  if args.length() > 0 && (args[0] == "--help" || args[0] == "-h") {
     write_stdout(usage())
-  } else if args[0] == "--version" || args[0] == "-V" {
+    return
+  }
+  if args.length() > 0 && (args[0] == "--version" || args[0] == "-V") {
     write_stdout("frost \{version()}\n")
-  } else if args[0] == "-e" {
-    if args.length() != 2 {
-      write_stderr("frost: -e needs exactly one source string\n")
+    return
+  }
+  let command = @argparse.Command(
+    "frost",
+    about="A small dynamically scoped language",
+    options=[
+      @argparse.OptionArg(
+        "eval",
+        short='e',
+        about="Evaluate SOURCE and print its value",
+      ),
+    ],
+    positionals=[
+      @argparse.PositionArg(
+        "input",
+        about="Script file, or `-` to read standard input",
+      ),
+    ],
+    disable_help_flag=true,
+    disable_version_flag=true,
+  )
+  let matches = command.parse(argv=args) catch {
+    error => {
+      write_stderr("frost: \{error}\n")
       @env.exit(1)
     }
-    run_source(args[1], true)
-  } else if args[0] == "-" {
-    if args.length() != 1 {
-      write_stderr("frost: `-` does not take additional arguments\n")
+  }
+  let source = matches.values.get("eval")
+  let input = matches.values.get("input")
+  if source is Some([text, ..]) {
+    if input is Some(_) {
+      write_stderr("frost: -e does not take a file argument\n")
       @env.exit(1)
     }
-    let source = read_stdin()
-    run_source(source, false)
-  } else if args.length() == 1 {
-    run_file(args[0])
+    run_source(text, true)
+  } else if input is Some(["-", ..]) {
+    let text = read_stdin()
+    run_source(text, false)
+  } else if input is Some([path, ..]) {
+    run_file(path)
   } else {
-    write_stderr("frost: too many arguments\n\n")
-    write_stderr(usage())
-    @env.exit(1)
+    run_repl()
   }
 }
