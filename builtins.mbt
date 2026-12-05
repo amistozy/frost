@@ -58,15 +58,16 @@ fn install_builtins(interp : Interpreter) -> Unit {
     ("assert", builtin_assert),
     ("error", builtin_error),
   ]
-  let mut env = interp.global
-  for entry in builtins {
+  // One persistent-map build for the whole table, instead of one insertion
+  // per builtin into the environment.
+  let bindings = builtins.map(entry => {
     let (name, body) = entry
-    env = env.bind(
+    (
       name,
       Value::function({ id: interp.fresh_id(), name, kind: Builtin(body), }),
     )
-  }
-  interp.global = env
+  })
+  interp.global = Env::from_bindings(bindings)
 }
 
 ///|
@@ -677,15 +678,20 @@ fn builtin_substring(call : BuiltinCall) -> Value raise FrostError {
   let text = expect_string(arguments[0], "substring", pos)
   let start = expect_index(arguments[1], "substring", pos)
   let end = expect_index(arguments[2], "substring", pos)
-  let characters = text.to_array()
-  let length = characters.length()
+  let length = text.char_length()
   if start > end || end > length {
     raise eval_error(
       pos,
       "`substring` range \{start}..\{end} is out of bounds for length \{length}",
     )
   }
-  Value::string(String::from_array(characters[start:end]))
+  // Both ends are code-point indices, while a slice is taken in UTF-16 code
+  // units; the offset scan skips a surrogate pair as one character, so the
+  // whole string never has to be copied into an array. The bounds check above
+  // means `None` can only mean "the end of the string".
+  let start_offset = text.offset_of_nth_char(start).unwrap_or(text.length())
+  let end_offset = text.offset_of_nth_char(end).unwrap_or(text.length())
+  Value::string(text[start_offset:end_offset].to_owned())
 }
 
 ///|

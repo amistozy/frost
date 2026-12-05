@@ -96,8 +96,6 @@ fn prepend_argument(
   arguments : Array[Arg[Node]],
 ) -> Array[Arg[CoreNode]] {
   let lowered : Array[Arg[CoreNode]] = [{ name: None, value: receiver, }]
-  for argument in arguments {
-    lowered.push({ name: argument.name, value: lower_node(argument.value), })
-  }
+  lowered.append(lower_arguments(arguments))
   lowered
 }

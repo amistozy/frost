@@ -137,34 +137,43 @@ async fn run_repl() -> Unit {
   write_stdout(
     "Frost \{version()} — dynamic scope, immutable data. Type :quit to exit.\n",
   )
-  let mut buffer = ""
+  let buffer = StringBuilder()
+  let mut pending = false
   while true {
-    let prompt = if buffer == "" { "frost> " } else { "   ... " }
+    let prompt = if pending { "   ... " } else { "frost> " }
     let line = read_line(prompt)
     if line is Some(text) {
       let trimmed = text.trim().to_owned()
-      if buffer == "" && (trimmed == ":quit" || trimmed == ":q") {
+      if !pending && (trimmed == ":quit" || trimmed == ":q") {
         break
       }
-      if buffer == "" && trimmed == ":help" {
+      if !pending && trimmed == ":help" {
         write_stdout(repl_help())
         continue
       }
-      if buffer == "" && (trimmed == ":clear" || trimmed == ":cls") {
+      if !pending && (trimmed == ":clear" || trimmed == ":cls") {
         // ANSI: erase the screen, then park the cursor in its top left
         // corner so the next prompt starts there.
         write_stdout("\u{1b}[2J\u{1b}[H")
         continue
       }
-      if buffer == "" && trimmed == "" {
+      if !pending && trimmed == "" {
         continue
       }
-      buffer = if buffer == "" { text } else { buffer + "\n" + text }
-      let (value, error_message, incomplete) = eval_capture(interpreter, buffer)
+      if pending {
+        buffer.write_char('\n')
+      }
+      buffer.write_string(text)
+      pending = true
+      let (value, error_message, incomplete) = eval_capture(
+        interpreter,
+        buffer.to_string(),
+      )
       if incomplete {
         continue
       }
-      buffer = ""
+      pending = false
+      buffer.reset()
       let output = interpreter.take_output()
       if output != "" {
         write_stdout(output)

@@ -465,6 +465,21 @@ test "environment is an immutable persistent map" {
   if empty.lookup("missing") is Some(_) {
     fail("unexpected binding")
   }
+  // `from_bindings` builds an environment from a whole table in one pass.
+  let built = Env::from_bindings([
+    ("b", Value::number(2.0)),
+    ("a", Value::number(1.0)),
+  ])
+  if built.lookup("a") is Some(value) {
+    assert_eq(value.repr(), "1")
+  } else {
+    fail("expected a")
+  }
+  if built.lookup("b") is Some(value) {
+    assert_eq(value.repr(), "2")
+  } else {
+    fail("expected b")
+  }
 }
 
 ///|

@@ -20,6 +20,14 @@ fn Env::empty() -> Env {
 }
 
 ///|
+/// Build an environment from entries that are already computed. The standard
+/// map turns the iterator into a tree in one pass, so installing a whole table
+/// of bindings costs one build rather than one insertion per name.
+fn Env::from_bindings(bindings : Array[(String, Value)]) -> Env {
+  { bindings: @sorted_map.from_iter(bindings.iter()), }
+}
+
+///|
 /// Return a new environment with `name` bound to `value`. The receiver is
 /// unchanged; an existing binding with the same name is shadowed.
 fn Env::bind(self : Env, name : String, value : Value) -> Env {

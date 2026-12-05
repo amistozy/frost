@@ -83,21 +83,14 @@ pub fn FrostError::render(self : FrostError, source : String) -> String {
 /// line so that both lines advance alike in a terminal; every other character
 /// before the column becomes a space.
 fn snippet(source : String, position : Position) -> String? {
-  let lines : Array[StringView] = source.split("\n").collect()
   let index = position.line - 1
-  guard index >= 0 && index < lines.length() else { return None }
-  let mut line = lines[index]
-  if line.has_suffix("\r") {
-    line = line[:line.length() - 1]
-  }
+  guard index >= 0 else { return None }
+  guard source.split("\n").nth(index) is Some(line) else { return None }
+  let line = line.strip_suffix("\r").unwrap_or(line)
   let digits = position.line.to_string().length()
   let caret = StringBuilder()
   caret.write_string("  ")
-  let mut padding = 0
-  while padding < digits {
-    caret.write_char(' ')
-    padding += 1
-  }
+  caret.write_string(" ".repeat(digits))
   caret.write_string(" | ")
   let prefix_length = if position.column > 1 { position.column - 1 } else { 0 }
   for character in line[:prefix_length] {

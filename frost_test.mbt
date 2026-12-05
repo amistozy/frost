@@ -270,6 +270,13 @@ test "dynamic scope follows the caller" {
 test "string builtins" {
   assert_eq(run("length(\"你好\")"), "=> 2")
   assert_eq(run("substring(\"你好世界\", 1, 3)"), "=> \"好世\"")
+  // A surrogate pair is one code point, one character for `length`, and one
+  // unit for `substring`, so the slice never splits it.
+  assert_eq(run("substring(\"a🤣b\", 1, 2)"), "=> \"🤣\"")
+  assert_eq(
+    run("[substring(\"\", 0, 0), substring(\"ab\", 1, 1)]"),
+    "=> [\"\", \"\"]",
+  )
   assert_eq(run("join(split(\"a,b,c\", \",\"), \"-\")"), "=> \"a-b-c\"")
   assert_eq(run("trim(\"  hi  \")"), "=> \"hi\"")
   assert_eq(run("[upper(\"aBc\"), lower(\"aBc\")]"), "=> [\"ABC\", \"abc\"]")
