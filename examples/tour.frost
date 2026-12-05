@@ -46,6 +46,10 @@ println(w * h);
 area(w, h) = w * h, side = 6;
 println([area(2, 3), side]);
 
+// UFCS: `value.f(args)` calls `f(value, args)`.
+println([3, 1, 2].reverse());
+println("frost".upper());
+
 // Dynamic scope: f resolves x in the environment of its caller.
 f() = x;
 g() = {

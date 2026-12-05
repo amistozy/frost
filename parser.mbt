@@ -497,39 +497,86 @@ fn lambda_from_block(node : Node) -> Node {
 /// expressions followed by a block into calls.
 fn can_take_trailing_lambda(expression : Node) -> Bool {
   match expression.expr {
-    VarRef(_) | Call(_, _) => true
+    VarRef(_) | Call(_, _) | MethodCall(_, _, _) => true
     _ => false
   }
 }
 
 ///|
+/// Parse the postfix operations of a call in one loop: argument lists, UFCS
+/// method calls and trailing lambdas. Keeping them in one loop is what lets a
+/// trailing lambda be followed by another method call:
+/// `[1].map { x -> x }.reverse()`.
 fn Parser::parse_call(self : Parser) -> Node raise FrostError {
   let mut expression = self.parse_primary()
-  while self.check(LParen) {
-    let line = expression.line
-    let arguments = self.parse_arguments()
-    expression = { expr: Call(expression, arguments), line, }
-  }
-  // Trailing lambdas: each following block is appended to the call's argument
-  // list. A block with `->` parameters becomes a parameterized lambda; a plain
-  // block becomes a zero-argument lambda.
-  while self.check(LBrace) && can_take_trailing_lambda(expression) {
-    let block = self.parse_block()
-    let lambda = lambda_from_block(block)
-    match expression.expr {
-      VarRef(_) =>
-        expression = {
-          expr: Call(expression, [lambda]),
-          line: expression.line,
-        }
-      Call(callee, arguments) => {
-        arguments.push(lambda)
-        expression = { expr: Call(callee, arguments), line: expression.line, }
-      }
-      _ => ()
+  while true {
+    if self.check(LParen) {
+      let line = expression.line
+      let arguments = self.parse_arguments()
+      expression = { expr: Call(expression, arguments), line, }
+    } else if self.check(Dot) {
+      expression = self.parse_method_call(expression)
+    } else if self.check(LBrace) && can_take_trailing_lambda(expression) {
+      expression = self.parse_trailing_lambda(expression)
+    } else {
+      break
     }
   }
   expression
+}
+
+///|
+/// Append the block that follows a call as its last argument: a block with
+/// `->` parameters stays a parameterized lambda, a plain block becomes a
+/// zero-argument lambda.
+fn Parser::parse_trailing_lambda(
+  self : Parser,
+  expression : Node,
+) -> Node raise FrostError {
+  let block = self.parse_block()
+  let lambda = lambda_from_block(block)
+  match expression.expr {
+    VarRef(_) => { expr: Call(expression, [lambda]), line: expression.line, }
+    Call(callee, arguments) => {
+      arguments.push(lambda)
+      { expr: Call(callee, arguments), line: expression.line, }
+    }
+    MethodCall(receiver, name, arguments) => {
+      arguments.push(lambda)
+      { expr: MethodCall(receiver, name, arguments), line: expression.line, }
+    }
+    _ => expression
+  }
+}
+
+///|
+/// `receiver.name(arguments)` is the UFCS form of a call: it means
+/// `name(receiver, arguments)`, with `name` looked up in the environment at the
+/// call site. The parentheses may be omitted for a zero-argument call, so
+/// `xs.length` means `length(xs)`; a block that follows becomes the last
+/// argument, which is what makes `xs.map { x -> x * 2 }` work.
+fn Parser::parse_method_call(
+  self : Parser,
+  receiver : Node,
+) -> Node raise FrostError {
+  self.advance()
+  let token = self.current()
+  match token.kind {
+    Ident(name) => {
+      self.advance()
+      let arguments : Array[Node] = if self.check(LParen) {
+        self.parse_arguments()
+      } else {
+        []
+      }
+      { expr: MethodCall(receiver, name, arguments), line: receiver.line, }
+    }
+    Eof => raise self.incomplete("expected a method name after `.`")
+    _ =>
+      raise self.error(
+        "expected a method name after `.`, found \{token.kind.describe()}",
+      )
+  }
 }
 
 ///|

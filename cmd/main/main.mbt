@@ -25,6 +25,7 @@ fn usage() -> String {
     $|  { x, y -> body }           lambda with parameters
     $|  f(args) {..} {..}          trailing lambdas, appended in order
     $|  f({ body })                block argument becomes a lambda
+    $|  value.f(args)              method call: f(value, args)
     $|  if (cond) a else b         conditional expression
     $|  [1, 2, 3]                  immutable list
     $|  #{"a": 1}                  immutable map

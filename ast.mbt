@@ -21,6 +21,10 @@ priv struct Node {
 ///   `f(a) = ...` definitions and `{ x -> ... }` lambdas. Its name is only for
 ///   diagnostics; the name is not part of the function's meaning because Frost
 ///   uses dynamic scope.
+/// * `MethodCall` is `receiver.name(arguments)`. The UFCS form of a call means
+///   `name(receiver, arguments)` and resolves `name` at the call site like any
+///   other variable, so it is a distinct node only so a definition can tell it
+///   apart from `f(a) = expr`.
 /// * `And` / `Or` are separate nodes because they short-circuit and return one
 ///   of their operands rather than a coerced boolean.
 priv enum Expr {
@@ -33,6 +37,7 @@ priv enum Expr {
   MapLit(Array[(Node, Node)])
   FnLit(String, Array[String], Node)
   Call(Node, Array[Node])
+  MethodCall(Node, String, Array[Node])
   If(Node, Node, Node?)
   Block(Array[Stmt])
   Unary(UnOp, Node)

@@ -139,6 +139,19 @@ fn eval(interp : Interpreter, env : Env, node : Node) -> Value raise FrostError 
       }
       apply(interp, env, callee, arguments, node.line)
     }
+    MethodCall(receiver_node, name, argument_nodes) => {
+      let receiver = eval(interp, env, receiver_node)
+      let callee = if env.lookup(name) is Some(value) {
+        value
+      } else {
+        raise eval_error(node.line, "undefined method `\{name}`")
+      }
+      let arguments = [receiver]
+      for argument in argument_nodes {
+        arguments.push(eval(interp, env, argument))
+      }
+      apply(interp, env, callee, arguments, node.line)
+    }
     If(condition, then_branch, else_branch) =>
       if eval(interp, env, condition).is_truthy() {
         eval(interp, env, then_branch)

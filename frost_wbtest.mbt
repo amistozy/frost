@@ -493,3 +493,27 @@ test "a binding list may hold function definitions" {
     BindMany(_) | Eval(_) => fail("expected a single binding")
   }
 }
+
+///|
+test "method calls parse as MethodCall nodes" {
+  let program = parse_program("[1].map(f)") catch {
+    error => fail(error.message())
+  }
+  match program[0] {
+    Eval(node) =>
+      match node.expr {
+        MethodCall(receiver, name, arguments) => {
+          assert_eq(name, "map")
+          assert_eq(arguments.length(), 1)
+          match receiver.expr {
+            ListLit(_) => ()
+            _ => fail("expected a list receiver")
+          }
+        }
+        _ => fail("expected a method call")
+      }
+    Bind(_, _) | BindMany(_) => fail("expected an expression statement")
+  }
+  // `1.` is an unfinished method call, so the REPL keeps reading.
+  assert_true(incomplete_message("1.").contains("method name"))
+}

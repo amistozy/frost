@@ -452,3 +452,15 @@ test "values print and compare through the standard traits" {
   assert_eq("\{list}", "[1, [2], #{\"a\": 3}]")
   assert_eq("\{interpreter.eval("\"text\"")}", "text")
 }
+
+///|
+test "method calls pass the receiver as the first argument" {
+  assert_eq(run("[1, 2, 3].map { x -> x * 2 }"), "=> [2, 4, 6]")
+  assert_eq(run("\"abc\".upper()"), "=> \"ABC\"")
+  assert_eq(run("[1, 2].length"), "=> 2")
+  assert_eq(run("#{\"a\": 1}.get(\"a\")"), "=> 1")
+  assert_eq(run("[1, 2].append([3]).reverse()"), "=> [3, 2, 1]")
+  assert_eq(run("add(a, b) = a + b; 1.add(2)"), "=> 3")
+  assert_eq(run("twice(x) = x * 2; 1 + 2.twice()"), "=> 5")
+  assert_true(runtime_error_of("1.nope()").contains("undefined method `nope`"))
+}

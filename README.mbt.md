@@ -258,6 +258,25 @@ reduce([1, 2, 3], 0) { acc, x -> acc + x }; // 6
 - Use `;` when a block statement should follow a call instead of being a trailing
   lambda.
 
+### Method calls (UFCS)
+
+`value.name(arguments)` calls `name` with the receiver as its first argument, so
+it means exactly `name(value, arguments)`. The name is looked up like any other
+variable at the call site, so builtins and user functions both work this way:
+
+```frost
+println([1, 2, 3].map { x -> x * 2 }); // [2, 4, 6]
+println("abc".upper());               // "ABC"
+println([1, 2].length);               // 2: no parentheses needed
+add(a, b) = a + b;
+println(1.add(2));                    // 3
+```
+
+Calls chain left to right, so `[1, 2].append([3]).reverse()` is
+`reverse(append([1, 2], [3]))`. A method name that is not bound is a runtime
+error (`undefined method `nope``), and `value.name` may not take `=` on the left
+of a definition: `f(a) = expr` still needs a plain name.
+
 ### Control flow
 
 `if` is an expression; a missing `else` yields `nil`. Loops are written as
