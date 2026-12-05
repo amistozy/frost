@@ -108,7 +108,9 @@ From loosest to tightest:
 ### Bindings and blocks
 
 Frost has immutable bindings, not mutable variables. A block creates a scope;
-`name = value;` binds a name for the rest of that block.
+`name = value;` binds a name for the rest of that block, and one statement can
+bind several names at once: `a = 1, b = 2;`. An element may also be a function
+definition: `f(x) = x * 2, n = 3;`.
 
 ```frost
 x = 1;
@@ -119,6 +121,8 @@ x = 1;
 println(x);  // 1: the block had its own x
 
 { x = 1; y = 2; x + y } // 3: the block's value is its last expression
+{ a = 1, b = 2; a + b } // 3: one statement binds both names
+{ f(x) = x * 2, n = 3; f(n) } // 6: a definition can join the list
 ```
 
 - The environment is an immutable persistent map. A binding returns a new map;
@@ -129,16 +133,28 @@ println(x);  // 1: the block had its own x
   parameters and `->` is a function value instead; see below.
 - `name = value;` extends the current block's environment for the following
   statements. The binding is not visible outside the block.
+- `a = 1, b = 2;` binds several names in one statement, and an element may also
+  be a function definition: `f(x) = x * 2, g(y) = y + 1;`. Every right-hand
+  side is evaluated in the environment the statement started in, before any of
+  the names is bound, so a name in the list is not visible to the other
+  right-hand sides; it means what `let a = 1 and b = 2 in ...` means in OCaml.
+  A name may not appear twice in one list.
 - At the top level, `name = value;` adds a binding to the interpreter's global
   environment for later top-level items and later REPL inputs. `f(a) = expr;`
   defines a named function; it is a binding like any other, so a definition
-  inside a block is local to that block.
+  inside a block is local to that block, and either form may sit in a binding
+  list.
 - `{ x, y -> expr }` is a lambda value; see the trailing-lambda section.
 - Shadowing is allowed and always local. There is no assignment operator.
 - Function bodies are expressions, usually blocks. Local bindings are ordinary
   `name = value;` statements in the function's block.
 - Expression statements sequence effects inside a block:
   `println("step"); result`.
+
+```frost
+x = 10;
+{ x = 1, y = x; y } // 10: `y = x` uses the outer `x`, not its sibling
+```
 
 ### Functions and dynamic scoping
 

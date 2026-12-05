@@ -37,6 +37,15 @@ inner = {
 };
 println([x, inner]);
 
+// One statement can bind several names: `a = 1, b = 2;`. Both values are
+// computed in the surrounding environment, before either name exists.
+w = 2, h = 3;
+println(w * h);
+
+// A binding list may also hold function definitions.
+area(w, h) = w * h, side = 6;
+println([area(2, 3), side]);
+
 // Dynamic scope: f resolves x in the environment of its caller.
 f() = x;
 g() = {

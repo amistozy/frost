@@ -379,3 +379,64 @@ test "interpreter state persists across eval calls" {
   assert_eq(interpreter.take_output(), "first\n")
   assert_eq(interpreter.eval("x + 1").repr(), "2")
 }
+
+///|
+test "a binding list binds several names in one statement" {
+  assert_eq(run("x = 1, y = 2; x + y"), "=> 3")
+  assert_eq(run("a = 1, b = 2, c = 3; a + b + c"), "=> 6")
+  assert_eq(run("{ w = 2, h = 3; w * h }"), "=> 6")
+  assert_eq(run("{ x = 1, y = 2 }"), "=> nil")
+  // Every value is evaluated before any of the names is bound, so a
+  // right-hand side sees the environment the statement started in.
+  assert_eq(run("x = 10; { x = 1, y = x; y }"), "=> 10")
+  assert_eq(
+    runtime_error_of("{ a = 1, b = a; b }"),
+    "line 1: undefined variable `a`",
+  )
+  // The names are local to the block, like a single binding.
+  assert_true(
+    runtime_error_of("{ a = 1, b = 2; a }; a").contains(
+      "undefined variable `a`",
+    ),
+  )
+  // A top level list binds into the global environment.
+  assert_eq(run("x = 1, y = 2; { z = x * y; z }"), "=> 2")
+}
+
+///|
+test "a binding list rejects duplicates and stray commas" {
+  assert_true(
+    syntax_error_of("x = 1, x = 2; x").contains(
+      "duplicate binding `x` in one statement",
+    ),
+  )
+  assert_true(
+    syntax_error_of("x = 1, 2; x").contains("expected a binding after `,`"),
+  )
+  assert_true(
+    syntax_error_of("x = 1, y 2; x").contains("expected `=` after `y`"),
+  )
+  assert_true(
+    incomplete_of("x = 1,").contains("expected another binding after `,`"),
+  )
+}
+
+///|
+test "function definitions join a binding list" {
+  assert_eq(run("f(x) = x * 2, g = 10; f(g)"), "=> 20")
+  assert_eq(run("f(x) = x + 1, g(x) = x * 2; g(f(1))"), "=> 4")
+  assert_eq(run("{ f(x) = x + 1, y = 2; f(y) }"), "=> 3")
+  // A definition is a value like any other: the list cannot call the function
+  // it is defining.
+  assert_true(
+    runtime_error_of("f(x) = x, y = f(1); y").contains("undefined variable `f`"),
+  )
+  assert_true(
+    syntax_error_of("f(x) = x, f = 1; f(1)").contains("duplicate binding `f`"),
+  )
+  assert_true(
+    syntax_error_of("f(x) = x, g 2; g").contains(
+      "expected `=` after `g` in a binding list",
+    ),
+  )
+}

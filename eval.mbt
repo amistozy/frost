@@ -61,10 +61,36 @@ pub fn Interpreter::eval(
         self.global = self.global.bind(name, value)
         result = Value::nil()
       }
+      BindMany(bindings) => {
+        self.global = bind_all(self, self.global, bindings)
+        result = Value::nil()
+      }
       Eval(node) => result = eval(self, self.global, node)
     }
   }
   result
+}
+
+///|
+/// Evaluate a binding statement in `env` and return the extended environment.
+/// Every initializer is evaluated before any name is bound, so `x = 1, y = x`
+/// reads the `x` that was in scope before the statement, and `f(a) = a, g = f`
+/// does not find the `f` being defined. That is the `let ... and ...` meaning
+/// of a binding list, not two separate statements.
+fn bind_all(
+  interp : Interpreter,
+  env : Env,
+  bindings : Array[Binding],
+) -> Env raise FrostError {
+  let values = []
+  for binding in bindings {
+    values.push(eval(interp, env, binding.value))
+  }
+  let mut extended = env
+  for index, binding in bindings {
+    extended = extended.bind(binding.name, values[index])
+  }
+  extended
 }
 
 ///|
@@ -132,6 +158,10 @@ fn eval(interp : Interpreter, env : Env, node : Node) -> Value raise FrostError 
           Bind(name, value_node) => {
             let value = eval(interp, block_env, value_node)
             block_env = block_env.bind(name, value)
+            result = Value::nil()
+          }
+          BindMany(bindings) => {
+            block_env = bind_all(interp, block_env, bindings)
             result = Value::nil()
           }
           Eval(expression) => result = eval(interp, block_env, expression)

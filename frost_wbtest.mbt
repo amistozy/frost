@@ -80,7 +80,7 @@ test "parser precedence shape" {
           }
         _ => fail("expected addition at the root")
       }
-    Bind(_, _) => fail("expected an expression statement")
+    Bind(_, _) | BindMany(_) => fail("expected an expression statement")
   }
 }
 
@@ -100,6 +100,7 @@ test "function definitions become bindings" {
         _ => fail("expected a function literal")
       }
     }
+    BindMany(_) => fail("expected a single binding")
     Eval(_) => fail("expected a binding")
   }
 }
@@ -113,7 +114,7 @@ test "a call statement is not a function definition" {
         Call(_, _) => ()
         _ => fail("expected a call expression")
       }
-    Bind(_, _) => fail("expected a call expression statement")
+    Bind(_, _) | BindMany(_) => fail("expected a call expression statement")
   }
 }
 
@@ -140,7 +141,7 @@ test "blocks in argument position and trailing lambdas become thunks" {
         }
         _ => fail("expected a call")
       }
-    Bind(_, _) => fail("expected a call")
+    Bind(_, _) | BindMany(_) => fail("expected a call")
   }
   let trailing = parse_program("f(1) { 2 }") catch {
     error => fail(error.message())
@@ -157,7 +158,7 @@ test "blocks in argument position and trailing lambdas become thunks" {
         }
         _ => fail("expected a call")
       }
-    Bind(_, _) => fail("expected a call")
+    Bind(_, _) | BindMany(_) => fail("expected a call")
   }
   let no_parens = parse_program("f { 2 }") catch {
     error => fail(error.message())
@@ -174,7 +175,7 @@ test "blocks in argument position and trailing lambdas become thunks" {
         }
         _ => fail("expected a call")
       }
-    Bind(_, _) => fail("expected a call")
+    Bind(_, _) | BindMany(_) => fail("expected a call")
   }
   let block_value = parse_program("x = { 1 }") catch {
     error => fail(error.message())
@@ -185,6 +186,7 @@ test "blocks in argument position and trailing lambdas become thunks" {
         Block(_) => ()
         _ => fail("expected an ordinary block value")
       }
+    BindMany(_) => fail("expected a single binding")
     Eval(_) => fail("expected a binding")
   }
 }
@@ -200,6 +202,7 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
         FnLit(_, params, _) => assert_eq(params, ["x"])
         _ => fail("expected a parameterized lambda")
       }
+    BindMany(_) => fail("expected a single binding")
     Eval(_) => fail("expected a binding")
   }
   let multiple = parse_program("f() { 1 } { 2 }") catch {
@@ -221,7 +224,7 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
         }
         _ => fail("expected a call")
       }
-    Bind(_, _) => fail("expected a call")
+    Bind(_, _) | BindMany(_) => fail("expected a call")
   }
   let parameterized = parse_program("f() { x -> x } { y, z -> y }") catch {
     error => fail(error.message())
@@ -242,7 +245,7 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
         }
         _ => fail("expected a call")
       }
-    Bind(_, _) => fail("expected a call")
+    Bind(_, _) | BindMany(_) => fail("expected a call")
   }
   let zero_params = parse_program("thunk = { -> 1 }") catch {
     error => fail(error.message())
@@ -253,6 +256,7 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
         FnLit(_, params, _) => assert_eq(params.length(), 0)
         _ => fail("expected a zero-parameter lambda")
       }
+    BindMany(_) => fail("expected a single binding")
     Eval(_) => fail("expected a binding")
   }
 }
@@ -269,6 +273,7 @@ test "a block holds binding and expression statements" {
           assert_eq(statements.length(), 2)
           match statements[0] {
             Bind(name, _) => assert_eq(name, "x")
+            BindMany(_) => fail("expected a single binding")
             Eval(_) => fail("expected a binding statement")
           }
           match statements[1] {
@@ -277,12 +282,12 @@ test "a block holds binding and expression statements" {
                 Binary(BinOp::Add, _, _) => ()
                 _ => fail("expected the block result expression")
               }
-            Bind(_, _) => fail("expected an expression statement")
+            Bind(_, _) | BindMany(_) => fail("expected an expression statement")
           }
         }
         _ => fail("expected a block")
       }
-    Bind(_, _) => fail("expected an expression statement")
+    Bind(_, _) | BindMany(_) => fail("expected an expression statement")
   }
 }
 
@@ -294,11 +299,12 @@ test "top level x = 1; x + 1 is a definition then an expression" {
   assert_eq(program.length(), 2)
   match program[0] {
     Bind(name, _) => assert_eq(name, "x")
+    BindMany(_) => fail("expected a single binding")
     Eval(_) => fail("expected a top level binding")
   }
   match program[1] {
     Eval(_) => ()
-    Bind(_, _) => fail("expected an expression")
+    Bind(_, _) | BindMany(_) => fail("expected an expression")
   }
 }
 
@@ -434,5 +440,54 @@ test "environment is an immutable persistent map" {
   match empty.lookup("missing") {
     Some(_) => fail("unexpected binding")
     None => ()
+  }
+}
+
+///|
+test "a binding list parses into one statement" {
+  let program = parse_program("a = 1, b = 2") catch {
+    error => fail(error.message())
+  }
+  assert_eq(program.length(), 1)
+  match program[0] {
+    BindMany(bindings) => {
+      assert_eq(bindings.length(), 2)
+      assert_eq(bindings[0].name, "a")
+      assert_eq(bindings[1].name, "b")
+    }
+    Bind(_, _) | Eval(_) => fail("expected a binding list")
+  }
+  let single = parse_program("a = 1") catch { error => fail(error.message()) }
+  match single[0] {
+    Bind(name, _) => assert_eq(name, "a")
+    BindMany(_) | Eval(_) => fail("expected a single binding")
+  }
+}
+
+///|
+test "a binding list may hold function definitions" {
+  let program = parse_program("f(x) = x * 2, y = 1") catch {
+    error => fail(error.message())
+  }
+  match program[0] {
+    BindMany(bindings) => {
+      assert_eq(bindings.length(), 2)
+      assert_eq(bindings[0].name, "f")
+      match bindings[0].value.expr {
+        FnLit(name, params, _) => {
+          assert_eq(name, "f")
+          assert_eq(params, ["x"])
+        }
+        _ => fail("expected a function value")
+      }
+      assert_eq(bindings[1].name, "y")
+    }
+    Bind(_, _) | Eval(_) => fail("expected a binding list")
+  }
+  // A single function definition stays a plain Bind statement.
+  let single = parse_program("f() = 1") catch { error => fail(error.message()) }
+  match single[0] {
+    Bind(name, _) => assert_eq(name, "f")
+    BindMany(_) | Eval(_) => fail("expected a single binding")
   }
 }

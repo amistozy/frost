@@ -117,34 +117,125 @@ fn parse_program(source : String) -> Array[Stmt] raise FrostError {
 }
 
 ///|
-/// A statement is a binding, a function definition, or an expression. The same
-/// statement parser is used at the top level and inside blocks; evaluation
-/// decides whether a binding goes into the global environment or a block-local
-/// environment.
+/// A statement is a binding, a function definition, an expression, or a
+/// binding list such as `a = 1, f(x) = x * 2, b = 2`. The same statement parser
+/// is used at the top level and inside blocks; evaluation decides whether a
+/// binding goes into the global environment or a block-local environment.
 fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   let token = self.current()
-  match token.kind {
-    Ident(name) =>
-      if self.kind_at(1).is_same(Eq) {
-        self.advance()
-        self.advance()
-        let value = self.parse_expression()
-        Stmt::Bind(name, value)
-      } else {
-        self.parse_expression_statement()
-      }
-    _ => self.parse_expression_statement()
+  // `name = value` is the one binding that does not start with an expression:
+  // its left side would parse as a variable reference and leave `=` dangling.
+  if token.kind is Ident(name) && self.kind_at(1).is_same(Eq) {
+    self.advance()
+    self.advance()
+    let first = self.parse_binding_value(name, None, token.line)
+    return self.parse_binding_tail(first)
   }
-}
-
-///|
-/// Parse an expression statement. A call followed by `=` is a function
-/// definition: `f(a, b) = expr`.
-fn Parser::parse_expression_statement(self : Parser) -> Stmt raise FrostError {
   let expression = self.parse_expression()
   if !self.check(Eq) {
     return Stmt::Eval(expression)
   }
+  let first = self.parse_function_binding(expression)
+  self.parse_binding_tail(first)
+}
+
+///|
+/// Parse the value of one binding. `params` is `Some` for a function
+/// definition, whose body becomes a function value, and `None` for
+/// `name = value`.
+fn Parser::parse_binding_value(
+  self : Parser,
+  name : String,
+  params : Array[String]?,
+  line : Int32,
+) -> Binding raise FrostError {
+  let body = self.parse_expression()
+  let value = match params {
+    Some(names) => { expr: FnLit(name, names, body), line, }
+    None => body
+  }
+  { name, value, }
+}
+
+///|
+/// Continue a binding statement after its first binding. Each `,` starts
+/// another `name = value` or `f(a) = expr` element, and a statement with more
+/// than one element becomes `BindMany`.
+fn Parser::parse_binding_tail(
+  self : Parser,
+  first : Binding,
+) -> Stmt raise FrostError {
+  let bindings = [first]
+  while self.check(Comma) {
+    self.advance()
+    let start = self.current()
+    let element = self.parse_binding_element()
+    for binding in bindings {
+      if binding.name == element.name {
+        raise syntax_at(
+          start.line,
+          start.col,
+          "duplicate binding `\{element.name}` in one statement",
+        )
+      }
+    }
+    bindings.push(element)
+  }
+  if bindings.length() == 1 {
+    Stmt::Bind(first.name, first.value)
+  } else {
+    Stmt::BindMany(bindings)
+  }
+}
+
+///|
+/// Parse one element of a binding list, after its `,` has been consumed.
+fn Parser::parse_binding_element(self : Parser) -> Binding raise FrostError {
+  let token = self.current()
+  match token.kind {
+    Eof => raise self.incomplete("expected another binding after `,`")
+    Ident(name) =>
+      if self.kind_at(1).is_same(Eq) {
+        self.advance()
+        self.advance()
+        self.parse_binding_value(name, None, token.line)
+      } else {
+        self.parse_list_function_binding(token)
+      }
+    _ => self.parse_list_function_binding(token)
+  }
+}
+
+///|
+/// Parse a function definition that shares its statement with other bindings,
+/// such as the `f(a) = expr` in `f(a) = expr, g = 1`.
+fn Parser::parse_list_function_binding(
+  self : Parser,
+  start : Token,
+) -> Binding raise FrostError {
+  let expression = self.parse_expression()
+  if self.check(Eq) {
+    return self.parse_function_binding(expression)
+  }
+  match expression.expr {
+    VarRef(name) =>
+      raise syntax_at(
+        start.line,
+        start.col,
+        "expected `=` after `\{name}` in a binding list",
+      )
+    _ => raise syntax_at(start.line, start.col, "expected a binding after `,`")
+  }
+}
+
+///|
+/// Parse `f(a, b) = expr`, whose `f(a, b)` part is already parsed and whose `=`
+/// has not been consumed. A zero-parameter definition `f() = expr` is a call
+/// with no arguments, so it takes this path too.
+fn Parser::parse_function_binding(
+  self : Parser,
+  expression : Node,
+) -> Binding raise FrostError {
   match expression.expr {
     Call(callee, arguments) =>
       match callee.expr {
@@ -165,12 +256,7 @@ fn Parser::parse_expression_statement(self : Parser) -> Stmt raise FrostError {
             }
           }
           self.advance()
-          let body = self.parse_expression()
-          let function = {
-            expr: FnLit(name, params, body),
-            line: expression.line,
-          }
-          Stmt::Bind(name, function)
+          self.parse_binding_value(name, Some(params), expression.line)
         }
         _ =>
           raise self.error(
