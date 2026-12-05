@@ -467,5 +467,10 @@ moon fmt
 moon info
 ```
 
-The CI workflow runs `moon check --deny-warn`, checks that `moon fmt` produces no
-diff, and runs `moon test --target all`.
+`.github/workflows/stable_check.yml` runs on every push to `main`, on every pull
+request and on demand, on Ubuntu, macOS and Windows. Each job installs the latest
+toolchain, fetches the package registry, then runs `moon check --deny-warn`,
+`moon fmt` followed by `git diff --exit-code` (so any formatting difference
+fails the build), `moon test --target all`, `moon test --target all --release`,
+and finally the tour script through the CLI, which the library tests do not
+cover.
