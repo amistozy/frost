@@ -60,10 +60,7 @@ fn lower_expr(expr : Expr) -> CoreExpr {
         { name: None, value: lower_node(argument), },
       ])
     If(condition, then_branch, else_branch) => {
-      let else_node = match else_branch {
-        Some(branch) => Some(lower_node(branch))
-        None => None
-      }
+      let else_node = else_branch.map(lower_node)
       CIf(lower_node(condition), lower_node(then_branch), else_node)
     }
     Block(statements) => CBlock(statements.map(lower_stmt))
@@ -77,10 +74,7 @@ fn lower_expr(expr : Expr) -> CoreExpr {
 ///|
 fn lower_params(params : Array[Param]) -> Array[CoreParam] {
   params.map(param => {
-    let default = match param.default {
-      Some(node) => Some(lower_node(node))
-      None => None
-    }
+    let default = param.default.map(lower_node)
     { name: param.name, default, }
   })
 }

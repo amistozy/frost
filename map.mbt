@@ -23,7 +23,7 @@ fn Key::rank(self : Key) -> Int32 {
 /// Total order over keys: nil < bool < number < string, with a natural order
 /// inside each type. Numbers compare numerically, so `1` and `1.0` are the same
 /// key. Strings compare lexicographically by code unit.
-fn Key::compare(self : Key, other : Key) -> Int32 {
+impl Compare for Key with fn compare(self, other) {
   let difference = self.rank() - other.rank()
   if difference != 0 {
     return difference
@@ -41,7 +41,7 @@ fn Key::compare(self : Key, other : Key) -> Int32 {
 /// Two keys are equal exactly when they compare equal, so `1` and `1.0` are
 /// the same key and entries can be compared with `==`.
 impl Eq for Key with fn equal(self, other) {
-  self.compare(other) == 0
+  Compare::compare(self, other) == 0
 }
 
 ///|
@@ -85,209 +85,61 @@ fn key_of(value : Value, pos : Position) -> Key raise FrostError {
 }
 
 ///|
-/// Persistent AVL tree keyed by `Key`. Nodes are never mutated: insertion and
-/// removal copy the path from the root to the changed leaf and share every
-/// untouched subtree.
-priv enum PMap {
-  PMEmpty
-  PMNode(Int32, Key, Value, PMap, PMap)
-}
+/// Frost map values: the standard library's persistent sorted map, keyed by the
+/// total order above. It shares untouched subtrees on insertion and removal and
+/// iterates in key order, so Frost only supplies the key type and names the
+/// operations after its own value.
+type PMap = @sorted_map.SortedMap[Key, Value]
 
 ///|
-fn pmap_height(self : PMap) -> Int32 {
-  match self {
-    PMEmpty => 0
-    PMNode(height, _, _, _, _) => height
-  }
-}
-
-///|
-fn pmap_make(key : Key, value : Value, left : PMap, right : PMap) -> PMap {
-  let left_height = pmap_height(left)
-  let right_height = pmap_height(right)
-  let height = if left_height > right_height {
-    left_height + 1
-  } else {
-    right_height + 1
-  }
-  PMNode(height, key, value, left, right)
-}
-
-///|
-fn pmap_balance(key : Key, value : Value, left : PMap, right : PMap) -> PMap {
-  let balance = pmap_height(left) - pmap_height(right)
-  if balance > 1 {
-    match left {
-      PMNode(_, left_key, left_value, left_left, left_right) =>
-        if pmap_height(left_left) >= pmap_height(left_right) {
-          pmap_make(
-            left_key,
-            left_value,
-            left_left,
-            pmap_make(key, value, left_right, right),
-          )
-        } else {
-          match left_right {
-            PMNode(_, middle_key, middle_value, middle_left, middle_right) =>
-              pmap_make(
-                middle_key,
-                middle_value,
-                pmap_make(left_key, left_value, left_left, middle_left),
-                pmap_make(key, value, middle_right, right),
-              )
-            PMEmpty => pmap_make(key, value, left, right)
-          }
-        }
-      PMEmpty => pmap_make(key, value, left, right)
-    }
-  } else if balance < -1 {
-    match right {
-      PMNode(_, right_key, right_value, right_left, right_right) =>
-        if pmap_height(right_right) >= pmap_height(right_left) {
-          pmap_make(
-            right_key,
-            right_value,
-            pmap_make(key, value, left, right_left),
-            right_right,
-          )
-        } else {
-          match right_left {
-            PMNode(_, middle_key, middle_value, middle_left, middle_right) =>
-              pmap_make(
-                middle_key,
-                middle_value,
-                pmap_make(key, value, left, middle_left),
-                pmap_make(right_key, right_value, middle_right, right_right),
-              )
-            PMEmpty => pmap_make(key, value, left, right)
-          }
-        }
-      PMEmpty => pmap_make(key, value, left, right)
-    }
-  } else {
-    pmap_make(key, value, left, right)
-  }
+/// The empty map.
+fn empty_map() -> PMap {
+  @sorted_map.SortedMap::empty()
 }
 
 ///|
 /// Return a map with `key` bound to `value`, reusing all untouched subtrees.
 fn pmap_put(self : PMap, key : Key, value : Value) -> PMap {
-  match self {
-    PMEmpty => PMNode(1, key, value, PMEmpty, PMEmpty)
-    PMNode(_, node_key, node_value, left, right) => {
-      let order = key.compare(node_key)
-      if order == 0 {
-        PMNode(pmap_height(self), node_key, value, left, right)
-      } else if order < 0 {
-        pmap_balance(node_key, node_value, pmap_put(left, key, value), right)
-      } else {
-        pmap_balance(node_key, node_value, left, pmap_put(right, key, value))
-      }
-    }
-  }
+  self.insert(key, value)
 }
 
 ///|
 fn pmap_get(self : PMap, key : Key) -> Value? {
-  let mut current = self
-  while true {
-    match current {
-      PMEmpty => return None
-      PMNode(_, node_key, node_value, left, right) => {
-        let order = key.compare(node_key)
-        if order == 0 {
-          return Some(node_value)
-        } else if order < 0 {
-          current = left
-        } else {
-          current = right
-        }
-      }
-    }
-  }
-  None
-}
-
-///|
-fn pmap_remove_min(self : PMap) -> (Key, Value, PMap)? {
-  match self {
-    PMEmpty => None
-    PMNode(_, key, value, PMEmpty, right) => Some((key, value, right))
-    PMNode(_, key, value, left, right) =>
-      match pmap_remove_min(left) {
-        Some((min_key, min_value, new_left)) =>
-          Some((min_key, min_value, pmap_balance(key, value, new_left, right)))
-        None => None
-      }
-  }
+  self.get(key)
 }
 
 ///|
 fn pmap_remove(self : PMap, key : Key) -> PMap {
-  match self {
-    PMEmpty => PMEmpty
-    PMNode(_, node_key, node_value, left, right) => {
-      let order = key.compare(node_key)
-      if order < 0 {
-        pmap_balance(node_key, node_value, pmap_remove(left, key), right)
-      } else if order > 0 {
-        pmap_balance(node_key, node_value, left, pmap_remove(right, key))
-      } else {
-        match left {
-          PMEmpty => right
-          _ =>
-            match right {
-              PMEmpty => left
-              _ =>
-                match pmap_remove_min(right) {
-                  Some((min_key, min_value, new_right)) =>
-                    pmap_balance(min_key, min_value, left, new_right)
-                  None => left
-                }
-            }
-        }
-      }
-    }
-  }
+  self.remove(key)
 }
 
 ///|
 fn pmap_size(self : PMap) -> Int32 {
-  match self {
-    PMEmpty => 0
-    PMNode(_, _, _, left, right) => 1 + pmap_size(left) + pmap_size(right)
-  }
-}
-
-///|
-fn pmap_collect(self : PMap, entries : Array[(Key, Value)]) -> Unit {
-  match self {
-    PMEmpty => ()
-    PMNode(_, key, value, left, right) => {
-      pmap_collect(left, entries)
-      entries.push((key, value))
-      pmap_collect(right, entries)
-    }
-  }
-}
-
-///|
-/// Entries in key order, which makes map printing deterministic.
-fn pmap_entries(self : PMap) -> Array[(Key, Value)] {
-  let entries = []
-  pmap_collect(self, entries)
-  entries
+  self.length()
 }
 
 ///|
 fn pmap_equal(first : PMap, second : PMap) -> Bool {
-  pmap_entries(first) == pmap_entries(second)
+  first.equal(second)
 }
 
 ///|
-fn PMap::repr(self : PMap) -> String {
-  let entries = pmap_entries(self).map(entry => {
-    "\{entry.0.repr()}: \{entry.1.repr()}"
-  })
-  "#{\{entries.join(", ")}}"
+/// Frost syntax for a map: `#{"a": 1}`. Entries render in key order, straight
+/// from the map's own iterator.
+fn map_repr(self : PMap) -> String {
+  let builder = StringBuilder()
+  builder.write_string("#{")
+  let mut first = true
+  for entry in self {
+    if !first {
+      builder.write_string(", ")
+    }
+    first = false
+    let (key, value) = entry
+    builder.write_string(key.repr())
+    builder.write_string(": ")
+    builder.write_string(value.repr())
+  }
+  builder.write_char('}')
+  builder.to_string()
 }

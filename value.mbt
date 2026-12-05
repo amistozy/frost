@@ -132,7 +132,7 @@ pub fn Value::repr(self : Value) -> String {
     VNumber(value) => value.to_string()
     VString(text) => text.escape(quote=true)
     VList(items) => items.repr()
-    VMap(entries) => entries.repr()
+    VMap(entries) => map_repr(entries)
     VFunction(function) => function.repr()
   }
 }

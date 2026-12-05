@@ -359,7 +359,7 @@ test "persistent list operations" {
 
 ///|
 test "persistent map stress" {
-  let mut map = PMEmpty
+  let mut map = empty_map()
   let mut index = 0
   while index < 1000 {
     let key = index * 37 % 1000
@@ -371,8 +371,10 @@ test "persistent map stress" {
     index += 1
   }
   assert_eq(pmap_size(map), 1000)
-  // AVL balance keeps the height logarithmic.
-  assert_true(pmap_height(map) < 32)
+  // A map is persistent: binding into it leaves the receiver alone.
+  let extended = pmap_put(map, KNumber(1000.0), Value::number(1000.0))
+  assert_eq(pmap_size(map), 1000)
+  assert_eq(pmap_size(extended), 1001)
   index = 0
   while index < 1000 {
     if pmap_get(map, KNumber(index.to_double())) is Some(value) {
@@ -390,7 +392,7 @@ test "persistent map stress" {
     index += 1
   }
   assert_eq(pmap_size(map), 500)
-  let entries = pmap_entries(map)
+  let entries = map.to_array()
   assert_eq(entries[0].0.repr(), "1")
   assert_eq(entries[499].0.repr(), "999")
   if pmap_get(map, KNumber(2.0)) is Some(_) {
@@ -400,12 +402,12 @@ test "persistent map stress" {
 
 ///|
 test "key ordering is total and deterministic" {
-  assert_true(KNil.compare(KBool(false)) < 0)
-  assert_true(KBool(false).compare(KBool(true)) < 0)
-  assert_true(KBool(true).compare(KNumber(0.0)) < 0)
-  assert_true(KNumber(1.0).compare(KNumber(1.0)) == 0)
-  assert_true(KNumber(2.0).compare(KString("a")) < 0)
-  assert_true(KString("a").compare(KString("b")) < 0)
+  assert_true(Compare::compare(KNil, KBool(false)) < 0)
+  assert_true(Compare::compare(KBool(false), KBool(true)) < 0)
+  assert_true(Compare::compare(KBool(true), KNumber(0.0)) < 0)
+  assert_true(Compare::compare(KNumber(1.0), KNumber(1.0)) == 0)
+  assert_true(Compare::compare(KNumber(2.0), KString("a")) < 0)
+  assert_true(Compare::compare(KString("a"), KString("b")) < 0)
 }
 
 ///|

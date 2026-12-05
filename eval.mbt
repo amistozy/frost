@@ -136,7 +136,7 @@ fn eval_core(
       Value::list(flist_from_array(values))
     }
     CMapLit(entries) => {
-      let mut map = PMEmpty
+      let mut map = empty_map()
       for entry in entries {
         let (key_node, value_node) = entry
         let key = key_of(eval_core(interp, env, key_node), key_node.pos)
@@ -395,16 +395,16 @@ fn apply(
             }
           }
           Builtin(builtin) => {
-            let values = current_arguments.map(argument => {
+            let values : Array[Value] = []
+            for argument in current_arguments {
               if argument.name is Some(name) {
                 raise eval_error(
                   current_position,
                   "builtin `\{function.name}` does not take the named argument `\{name}`",
                 )
-              } else {
-                argument.value
               }
-            })
+              values.push(argument.value)
+            }
             result = Some(
               builtin({
                 interp,
@@ -433,6 +433,10 @@ fn apply(
 /// scoped, so the body can still read it). The remaining parameters then take
 /// the positional arguments in order, fall back to their default, or become
 /// `nil`; extra positional arguments are ignored.
+///
+/// A call without named arguments — almost every call — binds its positionals
+/// straight away, skipping the bookkeeping the named path needs, because this
+/// runs once per call and its allocations are paid by every program.
 fn bind_arguments(
   interp : Interpreter,
   caller : Env,
@@ -440,7 +444,29 @@ fn bind_arguments(
   arguments : Array[Arg[Value]],
   position : Position,
 ) -> Env raise FrostError {
+  let mut positional_only = true
+  for argument in arguments {
+    if argument.name is Some(_) {
+      positional_only = false
+      break
+    }
+  }
   let mut call_env = caller
+  if positional_only {
+    let mut next = 0
+    for param in params {
+      if next < arguments.length() {
+        call_env = call_env.bind(param.name, arguments[next].value)
+        next += 1
+      } else if param.default is Some(default_node) {
+        let value = eval_core(interp, call_env, default_node)
+        call_env = call_env.bind(param.name, value)
+      } else {
+        call_env = call_env.bind(param.name, Value::nil())
+      }
+    }
+    return call_env
+  }
   let bound : Array[Bool] = Array::make(params.length(), false)
   let positionals : Array[Value] = []
   let named : Array[String] = []

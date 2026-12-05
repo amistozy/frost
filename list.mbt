@@ -35,22 +35,6 @@ fn flist_length(self : FList) -> Int32 {
 }
 
 ///|
-fn flist_to_array(self : FList) -> Array[Value] {
-  let items = []
-  let mut current = self
-  while true {
-    match current {
-      FNil => break
-      FCons(head, tail) => {
-        items.push(head)
-        current = tail
-      }
-    }
-  }
-  items
-}
-
-///|
 fn flist_rev(self : FList) -> FList {
   let mut result = FNil
   let mut current = self
@@ -147,9 +131,19 @@ fn flist_contains(self : FList, needle : Value) -> Bool {
 }
 
 ///|
-/// Frost syntax for a list: `[1, 2]`. Rendering goes through the standard
-/// array helpers so the separator and element rendering live in one place.
+/// Frost syntax for a list: `[1, 2]`. The elements render with `repr`, since a
+/// list has to keep a string element distinct from the text it holds.
 fn FList::repr(self : FList) -> String {
-  let items = flist_to_array(self).map(item => item.repr())
-  "[\{items.join(", ")}]"
+  let builder = StringBuilder()
+  builder.write_char('[')
+  let mut first = true
+  for item in self {
+    if !first {
+      builder.write_string(", ")
+    }
+    first = false
+    builder.write_string(item.repr())
+  }
+  builder.write_char(']')
+  builder.to_string()
 }

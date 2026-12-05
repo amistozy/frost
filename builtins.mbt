@@ -329,9 +329,14 @@ fn builtin_map(call : BuiltinCall) -> Value raise FrostError {
   let items = expect_list(arguments[0], "map", pos)
   expect_function(arguments[1], "map", pos)
   let function = arguments[1]
-  let mapped = flist_to_array(items).map(item => {
-    apply(interp, caller, function, [{ name: None, value: item, }], pos)
-  })
+  // Walk the persistent list directly: copying it into an array first would
+  // cost one allocation per element for nothing.
+  let mapped = []
+  for item in items {
+    mapped.push(
+      apply(interp, caller, function, [{ name: None, value: item, }], pos),
+    )
+  }
   Value::list(flist_from_array(mapped))
 }
 
@@ -342,9 +347,19 @@ fn builtin_filter(call : BuiltinCall) -> Value raise FrostError {
   let items = expect_list(arguments[0], "filter", pos)
   expect_function(arguments[1], "filter", pos)
   let function = arguments[1]
-  let kept = flist_to_array(items).filter(item => {
-    apply(interp, caller, function, [{ name: None, value: item, }], pos).is_truthy()
-  })
+  let kept = []
+  for item in items {
+    let keep = apply(
+      interp,
+      caller,
+      function,
+      [{ name: None, value: item, }],
+      pos,
+    ).is_truthy()
+    if keep {
+      kept.push(item)
+    }
+  }
   Value::list(flist_from_array(kept))
 }
 
@@ -356,15 +371,17 @@ fn builtin_reduce(call : BuiltinCall) -> Value raise FrostError {
   let initial = arguments[1]
   expect_function(arguments[2], "reduce", pos)
   let function = arguments[2]
-  flist_to_array(items).fold(init=initial, (accumulator, item) => {
-    apply(
+  let mut accumulator = initial
+  for item in items {
+    accumulator = apply(
       interp,
       caller,
       function,
       [{ name: None, value: accumulator, }, { name: None, value: item, }],
       pos,
     )
-  })
+  }
+  accumulator
 }
 
 ///|
@@ -452,7 +469,11 @@ fn builtin_keys(call : BuiltinCall) -> Value raise FrostError {
   let { arguments, pos, .. } = call
   expect_arity("keys", arguments, 1, pos)
   let entries = expect_map(arguments[0], "keys", pos)
-  let keys = pmap_entries(entries).map(entry => entry.0.to_value())
+  // The map's own key iterator, rather than an array of pairs.
+  let keys = []
+  for key in entries.keys() {
+    keys.push(key.to_value())
+  }
   Value::list(flist_from_array(keys))
 }
 
@@ -461,7 +482,10 @@ fn builtin_values(call : BuiltinCall) -> Value raise FrostError {
   let { arguments, pos, .. } = call
   expect_arity("values", arguments, 1, pos)
   let entries = expect_map(arguments[0], "values", pos)
-  let values = pmap_entries(entries).map(entry => entry.1)
+  let values = []
+  for value in entries.values() {
+    values.push(value)
+  }
   Value::list(flist_from_array(values))
 }
 
@@ -487,8 +511,18 @@ fn builtin_join(call : BuiltinCall) -> Value raise FrostError {
   expect_arity("join", arguments, 2, pos)
   let items = expect_list(arguments[0], "join", pos)
   let separator = expect_string(arguments[1], "join", pos)
-  let texts = flist_to_array(items).map(item => expect_string(item, "join", pos))
-  Value::string(texts.join(separator.to_string_view()))
+  // One pass over the list into the result, instead of an array of the pieces
+  // and a second pass to join them.
+  let builder = StringBuilder()
+  let mut first = true
+  for item in items {
+    if !first {
+      builder.write_string(separator)
+    }
+    first = false
+    builder.write_string(expect_string(item, "join", pos))
+  }
+  Value::string(builder.to_string())
 }
 
 ///|

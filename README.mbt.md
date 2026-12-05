@@ -14,10 +14,11 @@ around four deliberate design choices:
 - **Dynamic scoping.** A function does not capture its definition environment.
   Calling one extends the **caller's** environment with the parameters, so free
   names are resolved at the call site.
-- **Immutable bindings and data.** Lists are persistent linked lists and maps
-  are persistent AVL trees. `cons`, `append`, `put` and `remove` return new
-  values and share untouched structure. There is no variable assignment; every
-  binding is immutable.
+- **Immutable bindings and data.** Lists are persistent linked lists; maps are
+  the standard library's persistent sorted map (`@immut/sorted_map`), keyed by
+  Frost's own ordering. `cons`, `append`, `put` and `remove` return new values
+  and share untouched structure. There is no variable assignment; every binding
+  is immutable.
 
 ## Quick start
 
@@ -429,7 +430,7 @@ IR, and walks the IR. The library package is:
 | `position.mbt` | Where a diagnostic points: line, column, and the quoted source line a caret goes under. |
 | `value.mbt` | Runtime values, display/repr, structural equality, `Show`/`Eq` impls. |
 | `list.mbt` | Persistent singly linked list. |
-| `map.mbt` | Persistent AVL map keyed by a total order over scalar values. |
+| `map.mbt` | Frost's order over scalar keys, and the map operations built on the standard library's persistent map. |
 | `env.mbt` | Immutable persistent environment map: bind and lookup. |
 | `eval.mbt` | Evaluator for the core IR, function application, operators. |
 | `builtins.mbt` | Builtin functions. |
@@ -471,9 +472,13 @@ extended immutable map; they never mutate an existing environment. `print` and
 which keeps evaluation deterministic for tests and lets the CLI place program
 output correctly around prompts and errors.
 
-The persistent map is an AVL tree. Insertion and removal copy only the root-to-
-leaf path, sharing every untouched subtree; the whitebox tests insert, look up and
-remove 1000 keys and check that the height stays logarithmic.
+Maps are `@immut/sorted_map.SortedMap` values: insertion and removal copy only
+the root-to-leaf path and share every untouched subtree, and iteration runs in
+key order. Frost contributes the key type — `Key` implements `Compare` with the
+order `nil < bool < number < string` — and names the operations after its own
+values. The whitebox tests insert, look up and remove 1000 keys, check that
+iteration is ordered, and check that binding into a map leaves the receiver
+unchanged.
 
 ## Development
 

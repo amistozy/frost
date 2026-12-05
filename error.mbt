@@ -71,9 +71,10 @@ pub fn FrostError::render(self : FrostError, source : String) -> String {
     RuntimeError(position, _) => position
     IncompleteInput(_) => return text
   }
-  match snippet(source, position) {
-    Some(rendered) => "\{text}\n\{rendered}"
-    None => text
+  if snippet(source, position) is Some(rendered) {
+    "\{text}\n\{rendered}"
+  } else {
+    text
   }
 }
 

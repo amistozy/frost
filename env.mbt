@@ -16,7 +16,7 @@ priv struct Env {
 
 ///|
 fn Env::empty() -> Env {
-  { bindings: PMEmpty, }
+  { bindings: empty_map(), }
 }
 
 ///|
