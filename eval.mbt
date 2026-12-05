@@ -282,10 +282,7 @@ fn bind_arguments(
   line : Int32,
 ) -> Env raise FrostError {
   let mut call_env = caller
-  let bound : Array[Bool] = []
-  for _ in params {
-    bound.push(false)
-  }
+  let bound : Array[Bool] = Array::make(params.length(), false)
   let positionals : Array[Value] = []
   let named : Array[String] = []
   for argument in arguments {
@@ -295,10 +292,8 @@ fn bind_arguments(
       }
       named.push(parameter)
       call_env = call_env.bind(parameter, argument.value)
-      for index, param in params {
-        if param.name == parameter {
-          bound[index] = true
-        }
+      if params.search_by(param => param.name == parameter) is Some(index) {
+        bound[index] = true
       }
     } else {
       positionals.push(argument.value)

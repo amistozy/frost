@@ -488,11 +488,9 @@ test "named arguments bind first, then positionals fill the rest" {
   assert_eq(run("f(a, b = 10) = [a, b]; f()"), "=> [nil, 10]")
   assert_eq(run("f(a, b = 10) = [a, b]; f(1, 2, 3)"), "=> [1, 2]")
   assert_eq(run("f(a) = c; f(1, c = 9)"), "=> 9")
-  assert_true(
-    syntax_error_of("f(a = 1, b) = a; nil").contains(
-      "cannot follow one with a default",
-    ),
-  )
+  assert_eq(run("f(a = 1, b) = [a, b]; f()"), "=> [1, nil]")
+  assert_eq(run("f(a = 1, b) = [a, b]; f(2)"), "=> [2, nil]")
+  assert_eq(run("f(a = 1, b) = [a, b]; f(b = 5)"), "=> [1, 5]")
   assert_true(
     runtime_error_of("f(a) = a; f(a = 1, a = 2)").contains("given twice"),
   )

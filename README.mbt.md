@@ -186,8 +186,8 @@ still read it. The remaining parameters then take the positional arguments in
 order, fall back to their default, or become `nil`; extra positional arguments
 are ignored, so a call never fails on arity. A default is evaluated at call
 time, left to right, in the environment built so far, so it may refer to
-earlier parameters (`f(a, b = a + 1)`), and a parameter without a default must
-come before one with a default.
+earlier parameters (`f(a, b = a + 1)`), and defaults need not be trailing:
+`f(a = 1, b)` is fine, with a positional argument still filling `a` first.
 Applying a function evaluates its body expression (usually a block) and returns
 that value. There is no definition environment stored in a closure. Instead, a
 call extends the **caller's** environment with the parameters, so free names

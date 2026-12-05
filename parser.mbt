@@ -265,7 +265,6 @@ fn Parser::parse_parameters(
   arguments : Array[Arg[Node]],
 ) -> Array[Param] raise FrostError {
   let params : Array[Param] = []
-  let mut seen_default = false
   for argument in arguments {
     let (name, default) = if argument.name is Some(name) {
       (name, Some(argument.value))
@@ -278,19 +277,25 @@ fn Parser::parse_parameters(
           )
       }
     }
-    if params.any(param => param.name == name) {
-      raise self.error("duplicate parameter `\{name}`")
-    }
-    if default is Some(_) {
-      seen_default = true
-    } else if seen_default {
-      raise self.error(
-        "a parameter without a default cannot follow one with a default",
-      )
-    }
-    params.push({ name, default, })
+    self.add_parameter(params, name, default)
   }
   params
+}
+
+///|
+/// Append one parameter, rejecting a name that already appears. Defaults may
+/// appear anywhere in the list; a positional argument still fills parameters
+/// from the left, and a default only applies to a parameter nobody supplied.
+fn Parser::add_parameter(
+  self : Parser,
+  params : Array[Param],
+  name : String,
+  default : Node?,
+) -> Unit raise FrostError {
+  if params.any(param => param.name == name) {
+    raise self.error("duplicate parameter `\{name}`")
+  }
+  params.push({ name, default, })
 }
 
 ///|
@@ -327,7 +332,6 @@ fn Parser::parse_lambda_params(self : Parser) -> Array[Param] raise FrostError {
     self.advance()
     return params
   }
-  let mut seen_default = false
   while true {
     let token = self.current()
     match token.kind {
@@ -339,17 +343,7 @@ fn Parser::parse_lambda_params(self : Parser) -> Array[Param] raise FrostError {
         } else {
           None
         }
-        if params.any(param => param.name == name) {
-          raise self.error("duplicate parameter `\{name}`")
-        }
-        if default is Some(_) {
-          seen_default = true
-        } else if seen_default {
-          raise self.error(
-            "a parameter without a default cannot follow one with a default",
-          )
-        }
-        params.push({ name, default, })
+        self.add_parameter(params, name, default)
       }
       _ =>
         raise self.error(
