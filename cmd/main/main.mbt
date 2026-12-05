@@ -72,28 +72,28 @@ async fn read_stdin() -> String {
 async fn read_line(prompt : String) -> String? {
   @stdio.stdout.write(@utf8.encode(prompt))
   let bytes = @stdio.stdin.read_until(@utf8.encode("\n")[:])
-  match bytes {
-    None => None
-    Some(data) => {
-      let text = @utf8.decode_lossy(data[:])
-      if text.has_suffix("\r") {
-        Some(text[:text.length() - 1].to_owned())
-      } else {
-        Some(text)
-      }
+  if bytes is Some(data) {
+    let text = @utf8.decode_lossy(data[:])
+    if text.has_suffix("\r") {
+      Some(text[:text.length() - 1].to_owned())
+    } else {
+      Some(text)
     }
+  } else {
+    None
   }
 }
 
 ///|
-/// Evaluate one input and classify its outcome for the REPL: a value, a printed
-/// error, or "needs more input".
+/// Evaluate one input and classify its outcome: the value, the message of the
+/// error the input raised, and whether more input could still complete it. The
+/// REPL uses the last field to keep reading; a file run reports the message.
 fn eval_capture(
   interpreter : @frost.Interpreter,
   source : String,
 ) -> (@frost.Value?, String, Bool) {
   let value = interpreter.eval(source) catch {
-    @frost.IncompleteInput(_) => return (None, "", true)
+    @frost.IncompleteInput(_) as error => return (None, error.message(), true)
     error => return (None, error.message(), false)
   }
   (Some(value), "", false)
@@ -102,34 +102,25 @@ fn eval_capture(
 ///|
 async fn run_source(source : String, show_result : Bool) -> Unit {
   let interpreter = @frost.Interpreter::new()
-  let value = interpreter.eval(source) catch {
-    error => {
-      let output = interpreter.take_output()
-      if output != "" {
-        write_stdout(output)
-      }
-      write_stderr("frost: \{error.message()}\n")
-      @env.exit(1)
-    }
-  }
+  let (value, error_message, _) = eval_capture(interpreter, source)
   let output = interpreter.take_output()
   if output != "" {
     write_stdout(output)
   }
-  if show_result && !value.is_nil() {
-    write_stdout("\{value.repr()}\n")
+  if error_message != "" {
+    write_stderr("frost: \{error_message}\n")
+    @env.exit(1)
+  }
+  if value is Some(result) {
+    if show_result && !result.is_nil() {
+      write_stdout("\{result.repr()}\n")
+    }
   }
 }
 
 ///|
 async fn run_file(path : String) -> Unit {
-  let source = @fs.read_text(path) catch {
-    _ => {
-      write_stderr("frost: cannot read `\{path}`\n")
-      @env.exit(1)
-    }
-  }
-  run_source(source, false)
+  run_source(@fs.read_text(path), false)
 }
 
 ///|
@@ -141,48 +132,39 @@ async fn run_repl() -> Unit {
   let mut buffer = ""
   while true {
     let prompt = if buffer == "" { "frost> " } else { "   ... " }
-    let line = read_line(prompt) catch { _ => None }
-    match line {
-      None => {
-        write_stdout("\n")
+    let line = read_line(prompt)
+    if line is Some(text) {
+      let trimmed = text.trim().to_owned()
+      if buffer == "" && (trimmed == ":quit" || trimmed == ":q") {
         break
       }
-      Some(text) => {
-        let trimmed = text.trim().to_owned()
-        if buffer == "" && (trimmed == ":quit" || trimmed == ":q") {
-          break
-        }
-        if buffer == "" && trimmed == ":help" {
-          write_stdout(repl_help())
-          continue
-        }
-        if buffer == "" && trimmed == "" {
-          continue
-        }
-        buffer = if buffer == "" { text } else { buffer + "\n" + text }
-        let (value, error_message, incomplete) = eval_capture(
-          interpreter, buffer,
-        )
-        if incomplete {
-          continue
-        }
-        buffer = ""
-        let output = interpreter.take_output()
-        if output != "" {
-          write_stdout(output)
-        }
-        if error_message != "" {
-          write_stderr("frost: \{error_message}\n")
-        } else {
-          match value {
-            Some(result) =>
-              if !result.is_nil() {
-                write_stdout("\{result.repr()}\n")
-              }
-            None => ()
-          }
+      if buffer == "" && trimmed == ":help" {
+        write_stdout(repl_help())
+        continue
+      }
+      if buffer == "" && trimmed == "" {
+        continue
+      }
+      buffer = if buffer == "" { text } else { buffer + "\n" + text }
+      let (value, error_message, incomplete) = eval_capture(interpreter, buffer)
+      if incomplete {
+        continue
+      }
+      buffer = ""
+      let output = interpreter.take_output()
+      if output != "" {
+        write_stdout(output)
+      }
+      if error_message != "" {
+        write_stderr("frost: \{error_message}\n")
+      } else if value is Some(result) {
+        if !result.is_nil() {
+          write_stdout("\{result.repr()}\n")
         }
       }
+    } else {
+      write_stdout("\n")
+      break
     }
   }
 }

@@ -239,13 +239,13 @@ fn call_builtin(
       expect_arity(name, arguments, 2, line)
       let items = expect_list(arguments[0], name, line)
       let index = expect_index(arguments[1], name, line)
-      match flist_get(items, index) {
-        Some(value) => value
-        None =>
-          raise eval_error(
-            line,
-            "`nth` index \{index} is out of range for a list of length \{flist_length(items)}",
-          )
+      if flist_get(items, index) is Some(value) {
+        value
+      } else {
+        raise eval_error(
+          line,
+          "`nth` index \{index} is out of range for a list of length \{flist_length(items)}",
+        )
       }
     }
     "append" => {
@@ -332,9 +332,10 @@ fn call_builtin(
       expect_arity(name, arguments, 2, line)
       let entries = expect_map(arguments[0], name, line)
       let key = key_of(arguments[1], line)
-      match pmap_get(entries, key) {
-        Some(value) => value
-        None => Value::nil()
+      if pmap_get(entries, key) is Some(value) {
+        value
+      } else {
+        Value::nil()
       }
     }
     "put" => {
@@ -353,12 +354,7 @@ fn call_builtin(
       expect_arity(name, arguments, 2, line)
       let entries = expect_map(arguments[0], name, line)
       let key = key_of(arguments[1], line)
-      Value::boolean(
-        match pmap_get(entries, key) {
-          Some(_) => true
-          None => false
-        },
-      )
+      Value::boolean(pmap_get(entries, key) is Some(_))
     }
     "keys" => {
       expect_arity(name, arguments, 1, line)
@@ -458,9 +454,11 @@ fn call_builtin(
     }
     "parse_number" => {
       expect_arity(name, arguments, 1, line)
-      match try_parse_number(expect_string(arguments[0], name, line)) {
-        Some(number) => Value::number(number)
-        None => Value::nil()
+      if try_parse_number(expect_string(arguments[0], name, line))
+        is Some(number) {
+        Value::number(number)
+      } else {
+        Value::nil()
       }
     }
     "abs" => {

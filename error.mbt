@@ -13,10 +13,7 @@ pub suberror FrostError {
 /// `true` when more input could turn this error into a complete program. The
 /// REPL uses it to keep reading instead of reporting a failure.
 pub fn FrostError::is_incomplete(self : FrostError) -> Bool {
-  match self {
-    IncompleteInput(_) => true
-    _ => false
-  }
+  self is IncompleteInput(_)
 }
 
 ///|

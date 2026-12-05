@@ -103,9 +103,10 @@ fn eval(interp : Interpreter, env : Env, node : Node) -> Value raise FrostError 
     NumberLit(value) => Value::number(value)
     StringLit(value) => Value::string(value)
     VarRef(name) =>
-      match env.lookup(name) {
-        Some(value) => value
-        None => raise eval_error(node.line, "undefined variable `\{name}`")
+      if env.lookup(name) is Some(value) {
+        value
+      } else {
+        raise eval_error(node.line, "undefined variable `\{name}`")
       }
     ListLit(items) => {
       let values = []
@@ -141,11 +142,10 @@ fn eval(interp : Interpreter, env : Env, node : Node) -> Value raise FrostError 
     If(condition, then_branch, else_branch) =>
       if eval(interp, env, condition).is_truthy() {
         eval(interp, env, then_branch)
+      } else if else_branch is Some(branch) {
+        eval(interp, env, branch)
       } else {
-        match else_branch {
-          Some(branch) => eval(interp, env, branch)
-          None => Value::nil()
-        }
+        Value::nil()
       }
     Block(statements) => {
       // A block introduces a scope by threading an extended environment

@@ -153,8 +153,5 @@ fn value_equal(first : Value, second : Value) -> Bool {
 /// Whether this value is `nil`. Useful for hosts that print results only when
 /// there is a result to show (the REPL and `-e`).
 pub fn Value::is_nil(self : Value) -> Bool {
-  match self.repr {
-    VNil => true
-    _ => false
-  }
+  self.repr is VNil
 }

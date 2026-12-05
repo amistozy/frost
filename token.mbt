@@ -283,10 +283,7 @@ fn Lexer::scan_string(self : Lexer) -> TokenKind raise FrostError {
         '"' => buffer.write_char('"')
         '\'' => buffer.write_char('\'')
         _ => {
-          let found : Char = match escaped.to_char() {
-            Some(ch) => ch
-            None => '?'
-          }
+          let found : Char = escaped.to_char().unwrap_or('?')
           raise syntax_at(
             escape_line,
             escape_col,
@@ -443,10 +440,7 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
       }
     }
     _ => {
-      let found : Char = match c.to_char() {
-        Some(ch) => ch
-        None => '?'
-      }
+      let found : Char = c.to_char().unwrap_or('?')
       raise syntax_at(line, col, "unexpected character `\{found}`")
     }
   }

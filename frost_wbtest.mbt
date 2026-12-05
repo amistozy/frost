@@ -341,13 +341,13 @@ test "persistent list operations" {
   ])
   assert_eq(flist_length(items), 3)
   assert_eq(items.repr(), "[1, 2, 3]")
-  match flist_get(items, 1) {
-    Some(value) => assert_eq(value.repr(), "2")
-    None => fail("expected an element")
+  if flist_get(items, 1) is Some(value) {
+    assert_eq(value.repr(), "2")
+  } else {
+    fail("expected an element")
   }
-  match flist_get(items, 3) {
-    Some(_) => fail("expected no element")
-    None => ()
+  if flist_get(items, 3) is Some(_) {
+    fail("expected no element")
   }
   let appended = flist_append(items, flist_from_array([Value::number(4.0)]))
   assert_eq(appended.repr(), "[1, 2, 3, 4]")
@@ -373,9 +373,10 @@ test "persistent map stress" {
   assert_true(pmap_height(map) < 32)
   index = 0
   while index < 1000 {
-    match pmap_get(map, KNumber(index.to_double())) {
-      Some(value) => assert_eq(value.repr(), index.to_string())
-      None => fail("missing key \{index}")
+    if pmap_get(map, KNumber(index.to_double())) is Some(value) {
+      assert_eq(value.repr(), index.to_string())
+    } else {
+      fail("missing key \{index}")
     }
     index += 1
   }
@@ -390,9 +391,8 @@ test "persistent map stress" {
   let entries = pmap_entries(map)
   assert_eq(entries[0].0.repr(), "1")
   assert_eq(entries[499].0.repr(), "999")
-  match pmap_get(map, KNumber(2.0)) {
-    Some(_) => fail("key 2 should have been removed")
-    None => ()
+  if pmap_get(map, KNumber(2.0)) is Some(_) {
+    fail("key 2 should have been removed")
   }
 }
 
@@ -410,36 +410,38 @@ test "key ordering is total and deterministic" {
 test "environment is an immutable persistent map" {
   let empty = Env::empty()
   let one = empty.bind("x", Value::number(1.0))
-  match empty.lookup("x") {
-    Some(_) =>
-      fail("binding into a new environment must not change the old one")
-    None => ()
+  if empty.lookup("x") is Some(_) {
+    fail("binding into a new environment must not change the old one")
   }
-  match one.lookup("x") {
-    Some(value) => assert_eq(value.repr(), "1")
-    None => fail("expected x in the extended environment")
+  if one.lookup("x") is Some(value) {
+    assert_eq(value.repr(), "1")
+  } else {
+    fail("expected x in the extended environment")
   }
   let two = one.bind("x", Value::number(2.0))
-  match one.lookup("x") {
-    Some(value) => assert_eq(value.repr(), "1")
-    None => fail("shadowing must leave the previous environment intact")
+  if one.lookup("x") is Some(value) {
+    assert_eq(value.repr(), "1")
+  } else {
+    fail("shadowing must leave the previous environment intact")
   }
-  match two.lookup("x") {
-    Some(value) => assert_eq(value.repr(), "2")
-    None => fail("expected the shadowing binding")
+  if two.lookup("x") is Some(value) {
+    assert_eq(value.repr(), "2")
+  } else {
+    fail("expected the shadowing binding")
   }
   let both = two.bind("y", Value::number(3.0))
-  match both.lookup("x") {
-    Some(value) => assert_eq(value.repr(), "2")
-    None => fail("expected x to remain")
+  if both.lookup("x") is Some(value) {
+    assert_eq(value.repr(), "2")
+  } else {
+    fail("expected x to remain")
   }
-  match both.lookup("y") {
-    Some(value) => assert_eq(value.repr(), "3")
-    None => fail("expected y")
+  if both.lookup("y") is Some(value) {
+    assert_eq(value.repr(), "3")
+  } else {
+    fail("expected y")
   }
-  match empty.lookup("missing") {
-    Some(_) => fail("unexpected binding")
-    None => ()
+  if empty.lookup("missing") is Some(_) {
+    fail("unexpected binding")
   }
 }
 

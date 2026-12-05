@@ -150,9 +150,11 @@ fn Parser::parse_binding_value(
   line : Int32,
 ) -> Binding raise FrostError {
   let body = self.parse_expression()
-  let value = match params {
-    Some(names) => { expr: FnLit(name, names, body), line, }
-    None => body
+  let value = if params is Some(names) {
+    let node : Node = { expr: FnLit(name, names, body), line, }
+    node
+  } else {
+    body
   }
   { name, value, }
 }
