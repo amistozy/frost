@@ -30,7 +30,7 @@ moon test                                    # run the test suite
 ```
 
 The REPL keeps top level bindings between inputs, accepts multi-line programs,
-and supports `:help` and `:quit`.
+and supports `:help`, `:clear` (or `:cls`) and `:quit`.
 
 ```text
 frost> greet(name) = "Hello, " + name;

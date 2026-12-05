@@ -46,13 +46,14 @@ fn usage() -> String {
 fn repl_help() -> String {
   let text =
     $|Commands:
-    $|  :help   show this help
-    $|  :quit   leave the REPL (also :q)
+    $|  :help    show this help
+    $|  :clear   clear the screen (also :cls)
+    $|  :quit    leave the REPL (also :q)
     $|
     $|Enter an expression to evaluate it. Multi-line input continues until the
     $|program is complete. Top level `name = value;` bindings persist between
     $|inputs.
-  text
+  text + "\n"
 }
 
 ///|
@@ -147,6 +148,12 @@ async fn run_repl() -> Unit {
       }
       if buffer == "" && trimmed == ":help" {
         write_stdout(repl_help())
+        continue
+      }
+      if buffer == "" && (trimmed == ":clear" || trimmed == ":cls") {
+        // ANSI: erase the screen, then park the cursor in its top left
+        // corner so the next prompt starts there.
+        write_stdout("\u{1b}[2J\u{1b}[H")
         continue
       }
       if buffer == "" && trimmed == "" {
