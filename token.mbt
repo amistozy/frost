@@ -54,6 +54,12 @@ priv struct Token {
 }
 
 ///|
+/// Where this token starts, for diagnostics.
+fn Token::position(self : Token) -> Position {
+  Position::new(self.line, self.col)
+}
+
+///|
 /// Human readable description used in parser errors.
 fn TokenKind::describe(self : TokenKind) -> String {
   match self {
@@ -254,7 +260,11 @@ fn Lexer::scan_number(self : Lexer) -> TokenKind raise FrostError {
   }
   let text = self.src[start:self.pos]
   let value : Double = @string.parse_double(text) catch {
-    _ => raise syntax_at(start_line, start_col, "malformed number `\{text}`")
+    _ =>
+      raise syntax_at(
+        Position::new(start_line, start_col),
+        "malformed number `\{text}`",
+      )
   }
   Number(value)
 }
@@ -293,8 +303,7 @@ fn Lexer::scan_string(self : Lexer) -> TokenKind raise FrostError {
         _ => {
           let found : Char = escaped.to_char().unwrap_or('?')
           raise syntax_at(
-            escape_line,
-            escape_col,
+            Position::new(escape_line, escape_col),
             "unknown escape sequence `\\\{found}`",
           )
         }
@@ -303,7 +312,8 @@ fn Lexer::scan_string(self : Lexer) -> TokenKind raise FrostError {
       chunk_start = self.pos
     } else if c == '\n' {
       raise syntax_at(
-        start_line, start_col, "unterminated string literal (use `\\n` for a newline)",
+        Position::new(start_line, start_col),
+        "unterminated string literal (use `\\n` for a newline)",
       )
     } else {
       self.advance()
@@ -404,7 +414,10 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
       if self.advance_if('{') {
         HashBrace
       } else {
-        raise syntax_at(line, col, "expected `#{` to start a map literal")
+        raise syntax_at(
+          Position::new(line, col),
+          "expected `#{` to start a map literal",
+        )
       }
     }
     '=' => {
@@ -444,7 +457,10 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
       if self.advance_if('&') {
         AndAnd
       } else {
-        raise syntax_at(line, col, "unexpected `&`; did you mean `&&`?")
+        raise syntax_at(
+          Position::new(line, col),
+          "unexpected `&`; did you mean `&&`?",
+        )
       }
     }
     '|' => {
@@ -452,12 +468,18 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
       if self.advance_if('|') {
         OrOr
       } else {
-        raise syntax_at(line, col, "unexpected `|`; did you mean `||`?")
+        raise syntax_at(
+          Position::new(line, col),
+          "unexpected `|`; did you mean `||`?",
+        )
       }
     }
     _ => {
       let found : Char = c.to_char().unwrap_or('?')
-      raise syntax_at(line, col, "unexpected character `\{found}`")
+      raise syntax_at(
+        Position::new(line, col),
+        "unexpected character `\{found}`",
+      )
     }
   }
 }

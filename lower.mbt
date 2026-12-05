@@ -27,7 +27,7 @@ fn lower_stmt(statement : Stmt) -> CoreStmt {
 
 ///|
 fn lower_node(node : Node) -> CoreNode {
-  { core: lower_expr(node.expr), line: node.line, }
+  { core: lower_expr(node.expr), pos: node.pos, }
 }
 
 ///|
@@ -50,9 +50,9 @@ fn lower_expr(expr : Expr) -> CoreExpr {
       CFnLit(name, lower_params(params), lower_node(body))
     Call(callee, arguments) =>
       CCall(CalleeValue(lower_node(callee)), lower_arguments(arguments))
-    MethodCall(receiver, name, arguments) =>
+    MethodCall(receiver, name, name_pos, arguments) =>
       CCall(
-        CalleeMethod(name),
+        CalleeMethod(name, name_pos),
         prepend_argument(lower_node(receiver), arguments),
       )
     Apply(function, argument) =>

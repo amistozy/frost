@@ -98,7 +98,9 @@ fn eval_capture(
 ) -> (@frost.Value?, String, Bool) {
   let value = interpreter.eval(source) catch {
     @frost.IncompleteInput(_) as error => return (None, error.message(), true)
-    error => return (None, error.message(), false)
+    // `render` adds the source line and a caret under the column the error
+    // points at; an incomplete input has no such line yet.
+    error => return (None, error.render(source), false)
   }
   (Some(value), "", false)
 }

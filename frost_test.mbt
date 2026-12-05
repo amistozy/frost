@@ -157,8 +157,8 @@ test "truthiness" {
 fn runtime_error_of(source : String) -> String raise {
   let interpreter = @frost.Interpreter::new()
   let value = interpreter.eval(source) catch {
-    @frost.RuntimeError(message) => return message
-    @frost.SyntaxError(message) =>
+    @frost.RuntimeError(_, _) as error => return error.message()
+    @frost.SyntaxError(_, message) =>
       fail("expected a runtime error, got syntax: \{message}")
     @frost.IncompleteInput(message) =>
       fail("expected a runtime error, got incomplete: \{message}")
@@ -177,8 +177,8 @@ test "runtime errors carry positions" {
 fn syntax_error_of(source : String) -> String raise {
   let interpreter = @frost.Interpreter::new()
   let value = interpreter.eval(source) catch {
-    @frost.SyntaxError(message) => return message
-    @frost.RuntimeError(message) =>
+    @frost.SyntaxError(_, _) as error => return error.message()
+    @frost.RuntimeError(_, message) =>
       fail("expected a syntax error, got runtime: \{message}")
     @frost.IncompleteInput(message) =>
       fail("expected a syntax error, got incomplete: \{message}")
@@ -191,9 +191,9 @@ fn incomplete_of(source : String) -> String raise {
   let interpreter = @frost.Interpreter::new()
   let value = interpreter.eval(source) catch {
     @frost.IncompleteInput(message) => return message
-    @frost.SyntaxError(message) =>
+    @frost.SyntaxError(_, message) =>
       fail("expected incomplete input, got syntax: \{message}")
-    @frost.RuntimeError(message) =>
+    @frost.RuntimeError(_, message) =>
       fail("expected incomplete input, got runtime: \{message}")
   }
   fail("expected incomplete input, got \{value.repr()}")
@@ -386,7 +386,7 @@ test "a binding list binds several names in one statement" {
   assert_eq(run("x = 10; { x = 1, y = x; y }"), "=> 10")
   assert_eq(
     runtime_error_of("{ a = 1, b = a; b }"),
-    "line 1: undefined variable `a`",
+    "runtime error: line 1: undefined variable `a`",
   )
   // The names are local to the block, like a single binding.
   assert_true(
@@ -540,4 +540,43 @@ test "tail calls do not grow the stack" {
     run("fib(n) = if (n <= 1) n else fib(n - 1) + fib(n - 2); fib(15)"),
     "=> 610",
   )
+}
+
+///|
+/// Evaluate `source` and render whatever error it raises against it.
+fn rendered_error(source : String) -> String raise {
+  let interpreter = @frost.Interpreter::new()
+  let value = interpreter.eval(source) catch {
+    error => return error.render(source)
+  }
+  fail("expected an error, got \{value.repr()}")
+}
+
+///|
+test "an error quotes the source line and points at the column" {
+  let variable =
+    #|runtime error: line 2: undefined variable `nope`
+    #|  2 | nope + 1
+    #|    | ^
+  assert_eq(rendered_error("x = 1;\nnope + 1"), variable)
+  // A method call points at the method name, not at the receiver.
+  let missing_method =
+    #|runtime error: line 1: undefined method `nope`
+    #|  1 | x = 1; x.nope()
+    #|    |          ^
+  assert_eq(rendered_error("x = 1; x.nope()"), missing_method)
+  let syntax =
+    #|syntax error: line 1, column 5: expected an expression, found `;`
+    #|  1 | x = ;
+    #|    |     ^
+  assert_eq(rendered_error("x = ;"), syntax)
+}
+
+///|
+test "the one line message stays one line" {
+  assert_false(runtime_error_of("nope + 1").contains("\n"))
+  // An unfinished input has no line to point at yet.
+  let message = rendered_error("(1 + 2")
+  assert_true(message.has_prefix("incomplete input: "))
+  assert_false(message.contains("\n"))
 }

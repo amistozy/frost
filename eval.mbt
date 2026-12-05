@@ -126,7 +126,7 @@ fn eval_core(
       if env.lookup(name) is Some(value) {
         value
       } else {
-        raise eval_error(node.line, "undefined variable `\{name}`")
+        raise eval_error(node.pos, "undefined variable `\{name}`")
       }
     CListLit(items) => {
       let values = []
@@ -139,7 +139,7 @@ fn eval_core(
       let mut map = PMEmpty
       for entry in entries {
         let (key_node, value_node) = entry
-        let key = key_of(eval_core(interp, env, key_node), key_node.line)
+        let key = key_of(eval_core(interp, env, key_node), key_node.pos)
         let value = eval_core(interp, env, value_node)
         map = pmap_put(map, key, value)
       }
@@ -153,13 +153,9 @@ fn eval_core(
       })
     CCall(callee, argument_nodes) => {
       let (callee_value, arguments) = eval_call(
-        interp,
-        env,
-        callee,
-        argument_nodes,
-        node.line,
+        interp, env, callee, argument_nodes,
       )
-      apply(interp, env, callee_value, arguments, node.line)
+      apply(interp, env, callee_value, arguments, node.pos)
     }
     CIf(condition, then_branch, else_branch) =>
       if eval_core(interp, env, condition).is_truthy() {
@@ -180,7 +176,7 @@ fn eval_core(
         VNumber(number) => Value::number(-number)
         _ =>
           raise eval_error(
-            node.line,
+            node.pos,
             "`-` expects a number, got \{value.type_name()}",
           )
       }
@@ -190,7 +186,7 @@ fn eval_core(
     CBin(op, left_node, right_node) => {
       let left = eval_core(interp, env, left_node)
       let right = eval_core(interp, env, right_node)
-      eval_binary(op, left, right, node.line)
+      eval_binary(op, left, right, node.pos)
     }
     CAnd(left_node, right_node) => {
       let left = eval_core(interp, env, left_node)
@@ -234,7 +230,6 @@ fn eval_call(
   env : Env,
   callee : Callee,
   argument_nodes : Array[Arg[CoreNode]],
-  line : Int32,
 ) -> (Value, Array[Arg[Value]]) raise FrostError {
   let arguments : Array[Arg[Value]] = []
   let callee_value = match callee {
@@ -245,15 +240,15 @@ fn eval_call(
       }
       value
     }
-    CalleeMethod(name) => {
+    CalleeMethod(name, name_pos) => {
       guard argument_nodes is [receiver, .. rest] else {
-        raise eval_error(line, "method `\{name}` called without a receiver")
+        raise eval_error(name_pos, "method `\{name}` called without a receiver")
       }
       arguments.push(eval_argument(interp, env, receiver))
       let callee = if env.lookup(name) is Some(value) {
         value
       } else {
-        raise eval_error(line, "undefined method `\{name}`")
+        raise eval_error(name_pos, "undefined method `\{name}`")
       }
       for argument in rest {
         arguments.push(eval_argument(interp, env, argument))
@@ -271,7 +266,7 @@ fn eval_call(
 /// dynamic parent is the frame it runs in, block bindings included.
 priv enum EvalResult {
   Done(Value)
-  Tail(Env, Value, Array[Arg[Value]], Int32)
+  Tail(Env, Value, Array[Arg[Value]], Position)
 }
 
 ///|
@@ -289,13 +284,9 @@ fn eval_core_tail(
   match node.core {
     CCall(callee, argument_nodes) => {
       let (callee_value, arguments) = eval_call(
-        interp,
-        env,
-        callee,
-        argument_nodes,
-        node.line,
+        interp, env, callee, argument_nodes,
       )
-      Tail(env, callee_value, arguments, node.line)
+      Tail(env, callee_value, arguments, node.pos)
     }
     CIf(condition, then_branch, else_branch) =>
       if eval_core(interp, env, condition).is_truthy() {
@@ -376,12 +367,12 @@ fn apply(
   caller : Env,
   callee : Value,
   arguments : Array[Arg[Value]],
-  line : Int32,
+  position : Position,
 ) -> Value raise FrostError {
   let mut current_callee = callee
   let mut current_caller = caller
   let mut current_arguments = arguments
-  let mut current_line = line
+  let mut current_position = position
   let mut result : Value? = None
   while result is None {
     match current_callee.repr {
@@ -391,15 +382,15 @@ fn apply(
             // Dynamic scoping: the call environment starts from the caller's
             // environment, not from the function's definition environment.
             let call_env = bind_arguments(
-              interp, current_caller, params, current_arguments, current_line,
+              interp, current_caller, params, current_arguments, current_position,
             )
             match eval_core_tail(interp, call_env, body) {
               Done(value) => result = Some(value)
-              Tail(next_env, next_callee, next_arguments, next_line) => {
+              Tail(next_env, next_callee, next_arguments, next_position) => {
                 current_callee = next_callee
                 current_caller = next_env
                 current_arguments = next_arguments
-                current_line = next_line
+                current_position = next_position
               }
             }
           }
@@ -407,7 +398,7 @@ fn apply(
             let values = current_arguments.map(argument => {
               if argument.name is Some(name) {
                 raise eval_error(
-                  current_line,
+                  current_position,
                   "builtin `\{function.name}` does not take the named argument `\{name}`",
                 )
               } else {
@@ -419,14 +410,14 @@ fn apply(
                 interp,
                 caller: current_caller,
                 arguments: values,
-                line: current_line,
+                pos: current_position,
               }),
             )
           }
         }
       _ =>
         raise eval_error(
-          current_line,
+          current_position,
           "cannot call a value of type \{current_callee.type_name()}",
         )
     }
@@ -447,7 +438,7 @@ fn bind_arguments(
   caller : Env,
   params : Array[CoreParam],
   arguments : Array[Arg[Value]],
-  line : Int32,
+  position : Position,
 ) -> Env raise FrostError {
   let mut call_env = caller
   let bound : Array[Bool] = Array::make(params.length(), false)
@@ -456,7 +447,7 @@ fn bind_arguments(
   for argument in arguments {
     if argument.name is Some(parameter) {
       if named.contains(parameter) {
-        raise eval_error(line, "argument `\{parameter}` is given twice")
+        raise eval_error(position, "argument `\{parameter}` is given twice")
       }
       named.push(parameter)
       call_env = call_env.bind(parameter, argument.value)
@@ -492,7 +483,7 @@ fn eval_binary(
   op : BinOp,
   left : Value,
   right : Value,
-  line : Int32,
+  position : Position,
 ) -> Value raise FrostError {
   match op {
     Add =>
@@ -502,36 +493,36 @@ fn eval_binary(
         (VList(a), VList(b)) => Value::list(flist_append(a, b))
         _ =>
           raise eval_error(
-            line,
+            position,
             "`+` expects two numbers, two strings, or two lists, got \{left.type_name()} and \{right.type_name()}",
           )
       }
     Sub => {
-      let (a, b) = number_operands("-", left, right, line)
+      let (a, b) = number_operands("-", left, right, position)
       Value::number(a - b)
     }
     Mul => {
-      let (a, b) = number_operands("*", left, right, line)
+      let (a, b) = number_operands("*", left, right, position)
       Value::number(a * b)
     }
     Div => {
-      let (a, b) = number_operands("/", left, right, line)
+      let (a, b) = number_operands("/", left, right, position)
       if b == 0.0 {
-        raise eval_error(line, "division by zero")
+        raise eval_error(position, "division by zero")
       }
       Value::number(a / b)
     }
     Mod => {
-      let (a, b) = number_operands("%", left, right, line)
+      let (a, b) = number_operands("%", left, right, position)
       if b == 0.0 {
-        raise eval_error(line, "division by zero in `%`")
+        raise eval_error(position, "division by zero in `%`")
       }
       Value::number(a % b)
     }
     Eq => Value::boolean(left == right)
     Ne => Value::boolean(left != right)
     Lt | Le | Gt | Ge => {
-      let order = compare_operands(op, left, right, line)
+      let order = compare_operands(op, left, right, position)
       let result = match op {
         Lt => order < 0
         Le => order <= 0
@@ -549,13 +540,13 @@ fn number_operands(
   op : String,
   left : Value,
   right : Value,
-  line : Int32,
+  position : Position,
 ) -> (Double, Double) raise FrostError {
   match (left.repr, right.repr) {
     (VNumber(a), VNumber(b)) => (a, b)
     _ =>
       raise eval_error(
-        line,
+        position,
         "`\{op}` expects two numbers, got \{left.type_name()} and \{right.type_name()}",
       )
   }
@@ -566,14 +557,14 @@ fn compare_operands(
   op : BinOp,
   left : Value,
   right : Value,
-  line : Int32,
+  position : Position,
 ) -> Int32 raise FrostError {
   match (left.repr, right.repr) {
     (VNumber(a), VNumber(b)) => a.compare(b)
     (VString(a), VString(b)) => a.lexical_compare(b)
     _ =>
       raise eval_error(
-        line,
+        position,
         "`\{op.symbol()}` compares numbers or strings, got \{left.type_name()} and \{right.type_name()}",
       )
   }

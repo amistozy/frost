@@ -5,12 +5,13 @@ package "amistozy/frost"
 
 // Errors
 pub suberror FrostError {
-  SyntaxError(String)
-  RuntimeError(String)
+  SyntaxError(Position, String)
+  RuntimeError(Position, String)
   IncompleteInput(String)
 }
 pub fn FrostError::is_incomplete(Self) -> Bool
 pub fn FrostError::message(Self) -> String
+pub fn FrostError::render(Self, String) -> String
 pub impl Show for FrostError
 
 // Types and methods
@@ -20,6 +21,13 @@ pub struct Interpreter {
 pub fn Interpreter::eval(Self, String) -> Value raise FrostError
 pub fn Interpreter::new() -> Self
 pub fn Interpreter::take_output(Self) -> String
+
+pub struct Position {
+  // private fields
+}
+pub fn Position::column(Self) -> Int32
+pub fn Position::line(Self) -> Int32
+pub fn Position::new(Int32, Int32) -> Self
 
 pub struct Value {
   // private fields

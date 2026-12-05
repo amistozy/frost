@@ -3,8 +3,8 @@
 ///|
 fn tokenize_error(source : String) -> String raise {
   let tokens = tokenize(source) catch {
-    SyntaxError(message) => return message
-    RuntimeError(message) => fail("expected a syntax error, got \{message}")
+    SyntaxError(_, _) as error => return error.message()
+    RuntimeError(_, message) => fail("expected a syntax error, got \{message}")
     IncompleteInput(message) => fail("expected a syntax error, got \{message}")
   }
   fail("expected a lexer error, got \{tokens.length()} tokens")
@@ -504,8 +504,10 @@ test "method calls parse as MethodCall nodes" {
   match program[0] {
     Eval(node) =>
       match node.expr {
-        MethodCall(receiver, name, arguments) => {
+        MethodCall(receiver, name, name_pos, arguments) => {
           assert_eq(name, "map")
+          // The name's own position is what `undefined method` points at.
+          assert_eq(name_pos.column(), 5)
           assert_eq(arguments.length(), 1)
           match receiver.expr {
             ListLit(_) => ()
@@ -603,14 +605,15 @@ test "the three call spellings lower to one core call" {
     match callee {
       CalleeValue(node) =>
         assert_true(node.core is CVarRef(name) && name == "f")
-      CalleeMethod(name) => fail("expected a value callee, got `\{name}`")
+      CalleeMethod(name, _) => fail("expected a value callee, got `\{name}`")
     }
   }
   // A method call keeps the name for the lookup and puts the receiver first.
-  guard method_callee is CalleeMethod(name) else {
+  guard method_callee is CalleeMethod(name, name_pos) else {
     fail("expected a method callee")
   }
   assert_eq(name, "f")
+  assert_eq(name_pos.column(), 3)
   assert_eq(plain_arguments.map(argument => argument.name), [None])
   assert_eq(dollar_arguments.map(argument => argument.name), [None])
   assert_eq(method_arguments.map(argument => argument.name), [None, None])
@@ -649,7 +652,7 @@ test "lowering keeps argument names, order and source lines" {
     CEval(node) => node
     _ => fail("expected an expression statement")
   }
-  assert_eq(node.line, 3)
+  assert_eq(node.pos.line(), 3)
 }
 
 ///|
@@ -673,5 +676,25 @@ test "a binding list lowers into one core statement" {
       }
     }
     _ => fail("expected one lowered binding list")
+  }
+}
+
+///|
+test "a node keeps the line and column it starts at" {
+  let program = parse_program("  42") catch { error => fail(error.message()) }
+  match program[0] {
+    Eval(node) => assert_eq(node.pos.column(), 3)
+    _ => fail("expected an expression statement")
+  }
+  // A binary expression is anchored at its operator, which is what an operator
+  // error points at.
+  let sum = parse_program("1 + 2 * 3") catch { error => fail(error.message()) }
+  match sum[0] {
+    Eval(node) =>
+      match node.expr {
+        Binary(BinOp::Add, _, _) => assert_eq(node.pos.column(), 3)
+        _ => fail("expected addition at the root")
+      }
+    _ => fail("expected an expression statement")
   }
 }

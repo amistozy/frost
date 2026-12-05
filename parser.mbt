@@ -61,7 +61,7 @@ fn Parser::advance(self : Parser) -> Unit {
 ///|
 fn Parser::error(self : Parser, message : String) -> FrostError {
   let token = self.current()
-  syntax_at(token.line, token.col, message)
+  syntax_at(token.position(), message)
 }
 
 ///|
@@ -128,7 +128,7 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   if token.kind is Ident(name) && self.kind_at(1).is_same(Eq) {
     self.advance()
     self.advance()
-    let first = self.parse_binding_value(name, None, token.line)
+    let first = self.parse_binding_value(name, None, token.position())
     return self.parse_binding_tail(first)
   }
   let expression = self.parse_expression()
@@ -147,11 +147,11 @@ fn Parser::parse_binding_value(
   self : Parser,
   name : String,
   params : Array[Param]?,
-  line : Int32,
+  pos : Position,
 ) -> Binding raise FrostError {
   let body = self.parse_expression()
   let value = if params is Some(names) {
-    let node : Node = { expr: FnLit(name, names, body), line, }
+    let node : Node = { expr: FnLit(name, names, body), pos, }
     node
   } else {
     body
@@ -175,8 +175,7 @@ fn Parser::parse_binding_tail(
     for binding in bindings {
       if binding.name == element.name {
         raise syntax_at(
-          start.line,
-          start.col,
+          start.position(),
           "duplicate binding `\{element.name}` in one statement",
         )
       }
@@ -200,7 +199,7 @@ fn Parser::parse_binding_element(self : Parser) -> Binding raise FrostError {
       if self.kind_at(1).is_same(Eq) {
         self.advance()
         self.advance()
-        self.parse_binding_value(name, None, token.line)
+        self.parse_binding_value(name, None, token.position())
       } else {
         self.parse_list_function_binding(token)
       }
@@ -222,11 +221,10 @@ fn Parser::parse_list_function_binding(
   match expression.expr {
     VarRef(name) =>
       raise syntax_at(
-        start.line,
-        start.col,
+        start.position(),
         "expected `=` after `\{name}` in a binding list",
       )
-    _ => raise syntax_at(start.line, start.col, "expected a binding after `,`")
+    _ => raise syntax_at(start.position(), "expected a binding after `,`")
   }
 }
 
@@ -244,7 +242,7 @@ fn Parser::parse_function_binding(
         VarRef(name) => {
           let params = self.parse_parameters(arguments)
           self.advance()
-          self.parse_binding_value(name, Some(params), expression.line)
+          self.parse_binding_value(name, Some(params), expression.pos)
         }
         _ =>
           raise self.error(
@@ -381,7 +379,7 @@ fn Parser::parse_block_body(
     }
   }
   self.expect(RBrace, "`}`")
-  { expr: Block(statements), line: start.line, }
+  { expr: Block(statements), pos: start.position(), }
 }
 
 ///|
@@ -392,7 +390,7 @@ fn Parser::parse_block(self : Parser) -> Node raise FrostError {
   if self.looks_like_lambda() {
     let params = self.parse_lambda_params()
     let body = self.parse_block_body(start)
-    return { expr: FnLit("", params, body), line: start.line, }
+    return { expr: FnLit("", params, body), pos: start.position(), }
   }
   self.parse_block_body(start)
 }
@@ -417,15 +415,18 @@ fn Parser::parse_dollar(self : Parser) -> Node raise FrostError {
     match left.expr {
       Call(callee, arguments) => {
         arguments.push(argument)
-        return { expr: Call(callee, arguments), line: left.line, }
+        return { expr: Call(callee, arguments), pos: left.pos, }
       }
-      MethodCall(receiver, name, arguments) => {
+      MethodCall(receiver, name, name_pos, arguments) => {
         arguments.push(argument)
-        return { expr: MethodCall(receiver, name, arguments), line: left.line, }
+        return {
+          expr: MethodCall(receiver, name, name_pos, arguments),
+          pos: left.pos,
+        }
       }
       _ => ()
     }
-    return { expr: Apply(left, right), line: token.line, }
+    return { expr: Apply(left, right), pos: token.position(), }
   }
   left
 }
@@ -436,7 +437,7 @@ fn Parser::parse_or(self : Parser) -> Node raise FrostError {
   while self.check(OrOr) {
     let token = self.advance_token()
     let right = self.parse_and()
-    left = { expr: Or(left, right), line: token.line, }
+    left = { expr: Or(left, right), pos: token.position(), }
   }
   left
 }
@@ -447,7 +448,7 @@ fn Parser::parse_and(self : Parser) -> Node raise FrostError {
   while self.check(AndAnd) {
     let token = self.advance_token()
     let right = self.parse_equality()
-    left = { expr: And(left, right), line: token.line, }
+    left = { expr: And(left, right), pos: token.position(), }
   }
   left
 }
@@ -459,7 +460,7 @@ fn Parser::parse_equality(self : Parser) -> Node raise FrostError {
     let token = self.advance_token()
     let op = if token.kind.is_same(EqEq) { BinOp::Eq } else { Ne }
     let right = self.parse_comparison()
-    left = { expr: Binary(op, left, right), line: token.line, }
+    left = { expr: Binary(op, left, right), pos: token.position(), }
   }
   left
 }
@@ -479,7 +480,7 @@ fn Parser::parse_comparison(self : Parser) -> Node raise FrostError {
       BinOp::Ge
     }
     let right = self.parse_sum()
-    left = { expr: Binary(op, left, right), line: token.line, }
+    left = { expr: Binary(op, left, right), pos: token.position(), }
   }
   left
 }
@@ -491,7 +492,7 @@ fn Parser::parse_sum(self : Parser) -> Node raise FrostError {
     let token = self.advance_token()
     let op = if token.kind.is_same(Plus) { Add } else { Sub }
     let right = self.parse_product()
-    left = { expr: Binary(op, left, right), line: token.line, }
+    left = { expr: Binary(op, left, right), pos: token.position(), }
   }
   left
 }
@@ -509,7 +510,7 @@ fn Parser::parse_product(self : Parser) -> Node raise FrostError {
       Mod
     }
     let right = self.parse_unary()
-    left = { expr: Binary(op, left, right), line: token.line, }
+    left = { expr: Binary(op, left, right), pos: token.position(), }
   }
   left
 }
@@ -520,11 +521,11 @@ fn Parser::parse_unary(self : Parser) -> Node raise FrostError {
   if self.check(Minus) {
     self.advance()
     let operand = self.parse_unary()
-    { expr: Unary(Neg, operand), line: token.line, }
+    { expr: Unary(Neg, operand), pos: token.position(), }
   } else if self.check(Bang) {
     self.advance()
     let operand = self.parse_unary()
-    { expr: Unary(Not, operand), line: token.line, }
+    { expr: Unary(Not, operand), pos: token.position(), }
   } else {
     self.parse_call()
   }
@@ -535,7 +536,7 @@ fn Parser::parse_unary(self : Parser) -> Node raise FrostError {
 /// already parsed as a parameterized lambda is returned as-is.
 fn lambda_from_block(node : Node) -> Node {
   match node.expr {
-    Block(_) => { expr: FnLit("", [], node), line: node.line, }
+    Block(_) => { expr: FnLit("", [], node), pos: node.pos, }
     _ => node
   }
 }
@@ -546,7 +547,7 @@ fn lambda_from_block(node : Node) -> Node {
 /// expressions followed by a block into calls.
 fn can_take_trailing_lambda(expression : Node) -> Bool {
   match expression.expr {
-    VarRef(_) | Call(_, _) | MethodCall(_, _, _) => true
+    VarRef(_) | Call(_, _) | MethodCall(_, _, _, _) => true
     _ => false
   }
 }
@@ -560,9 +561,9 @@ fn Parser::parse_call(self : Parser) -> Node raise FrostError {
   let mut expression = self.parse_primary()
   while true {
     if self.check(LParen) {
-      let line = expression.line
+      let pos = expression.pos
       let arguments = self.parse_arguments()
-      expression = { expr: Call(expression, arguments), line, }
+      expression = { expr: Call(expression, arguments), pos, }
     } else if self.check(Dot) {
       expression = self.parse_method_call(expression)
     } else if self.check(LBrace) && can_take_trailing_lambda(expression) {
@@ -588,15 +589,18 @@ fn Parser::parse_trailing_lambda(
     VarRef(_) =>
       {
         expr: Call(expression, [{ name: None, value: lambda, }]),
-        line: expression.line,
+        pos: expression.pos,
       }
     Call(callee, arguments) => {
       arguments.push({ name: None, value: lambda, })
-      { expr: Call(callee, arguments), line: expression.line, }
+      { expr: Call(callee, arguments), pos: expression.pos, }
     }
-    MethodCall(receiver, name, arguments) => {
+    MethodCall(receiver, name, name_pos, arguments) => {
       arguments.push({ name: None, value: lambda, })
-      { expr: MethodCall(receiver, name, arguments), line: expression.line, }
+      {
+        expr: MethodCall(receiver, name, name_pos, arguments),
+        pos: expression.pos,
+      }
     }
     _ => expression
   }
@@ -622,7 +626,10 @@ fn Parser::parse_method_call(
       } else {
         []
       }
-      { expr: MethodCall(receiver, name, arguments), line: receiver.line, }
+      {
+        expr: MethodCall(receiver, name, token.position(), arguments),
+        pos: receiver.pos,
+      }
     }
     Eof => raise self.incomplete("expected a method name after `.`")
     _ =>
@@ -672,23 +679,23 @@ fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
   match token.kind {
     Number(value) => {
       self.advance()
-      { expr: NumberLit(value), line: token.line, }
+      { expr: NumberLit(value), pos: token.position(), }
     }
     Str(value) => {
       self.advance()
-      { expr: StringLit(value), line: token.line, }
+      { expr: StringLit(value), pos: token.position(), }
     }
     True => {
       self.advance()
-      { expr: BoolLit(true), line: token.line, }
+      { expr: BoolLit(true), pos: token.position(), }
     }
     False => {
       self.advance()
-      { expr: BoolLit(false), line: token.line, }
+      { expr: BoolLit(false), pos: token.position(), }
     }
     Nil => {
       self.advance()
-      { expr: NilLit, line: token.line, }
+      { expr: NilLit, pos: token.position(), }
     }
     Ident(name) =>
       if self.kind_at(1).is_same(Eq) {
@@ -697,7 +704,7 @@ fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
         )
       } else {
         self.advance()
-        { expr: VarRef(name), line: token.line, }
+        { expr: VarRef(name), pos: token.position(), }
       }
     LParen => {
       self.advance()
@@ -731,7 +738,7 @@ fn Parser::parse_list_literal(self : Parser) -> Node raise FrostError {
     }
   }
   self.expect(RBracket, "`]`")
-  { expr: ListLit(items), line: start.line, }
+  { expr: ListLit(items), pos: start.position(), }
 }
 
 ///|
@@ -753,7 +760,7 @@ fn Parser::parse_map_literal(self : Parser) -> Node raise FrostError {
     }
   }
   self.expect(RBrace, "`}`")
-  { expr: MapLit(entries), line: start.line, }
+  { expr: MapLit(entries), pos: start.position(), }
 }
 
 ///|
@@ -769,5 +776,5 @@ fn Parser::parse_if(self : Parser) -> Node raise FrostError {
   } else {
     None
   }
-  { expr: If(condition, then_branch, else_branch), line: start.line, }
+  { expr: If(condition, then_branch, else_branch), pos: start.position(), }
 }

@@ -389,17 +389,30 @@ println([keys(n), values(n)]);       // [["a", "b"], [1, 2]]
 
 ### Errors
 
-Syntax errors report line and column. Runtime errors report the line of the
-expression that failed:
+Syntax errors and runtime errors carry a `Position`: a line and a column. The
+column is the token that names the failure — the variable that is undefined, the
+operator whose operands do not fit, the method that is missing — so the CLI can
+print the message, the source line, and a caret under that column:
 
 ```text
-frost: runtime error: line 1: undefined variable `nope`
-frost: syntax error: line 1, column 9: expected an expression, found `;`
+frost: runtime error: line 2: undefined variable `nope`
+  2 | nope + 1
+    | ^
+frost: syntax error: line 1, column 5: expected an expression, found `;`
+  1 | x = ;
+    |     ^
 ```
 
-`FrostError` has three variants: `SyntaxError`, `RuntimeError` and
-`IncompleteInput`. The REPL uses `IncompleteInput` to keep reading a multi-line
-program instead of reporting an error.
+A binary operator error points at the operator, and `undefined method` points at
+the method name rather than at the receiver. Tabs before the caret are copied
+into the caret line, so the two lines advance alike in a terminal.
+
+`FrostError` has three variants: `SyntaxError(Position, String)`,
+`RuntimeError(Position, String)` and `IncompleteInput(String)`. `message` returns
+the one line summary above, and `render(source)` adds the quoted line. The REPL
+uses `IncompleteInput` to keep reading a multi-line program instead of reporting
+an error; an unfinished input has no line to point at yet, so it renders as the
+message alone.
 
 ## Implementation
 
@@ -413,6 +426,7 @@ IR, and walks the IR. The library package is:
 | `parser.mbt` | Recursive-descent parser with the precedence ladder above. |
 | `lower.mbt` | Lowers the syntax tree to the core IR: every call becomes one `CCall`. |
 | `ir.mbt` | Core IR: one call node for every spelling; the callee is an expression or a method name. |
+| `position.mbt` | Where a diagnostic points: line, column, and the quoted source line a caret goes under. |
 | `value.mbt` | Runtime values, display/repr, structural equality, `Show`/`Eq` impls. |
 | `list.mbt` | Persistent singly linked list. |
 | `map.mbt` | Persistent AVL map keyed by a total order over scalar values. |
@@ -445,7 +459,10 @@ println(interpreter.take_output())
 `Value` implements the standard `Show` and `Eq` traits: interpolating a value
 renders it the way `str` does, and `==` is Frost's structural equality (lists
 and maps by value, functions by identity). `FrostError` implements `Show` with
-the message the CLI prints.
+`message`, the one line summary; a host that holds the source calls
+`render(source)` to get that line followed by the quoted source line and the
+caret, and reads the position back through `Position::line` and
+`Position::column` when it wants to place the message itself.
 
 `Interpreter` owns the current global environment, a function-identity counter
 and an output buffer. Top level bindings replace the global environment with an

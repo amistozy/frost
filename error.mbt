@@ -3,9 +3,13 @@
 /// small: the interpreter is used from tests, a CLI and an interactive REPL,
 /// and all three need to tell "the program is wrong" from "the program is
 /// merely unfinished" (the latter only matters in the REPL).
+///
+/// A syntax or runtime error carries the `Position` where it happened, so a
+/// host that holds the source can point at the line; `message` stays the one
+/// line summary that fits anywhere, and `render` adds the source line.
 pub suberror FrostError {
-  SyntaxError(String)
-  RuntimeError(String)
+  SyntaxError(Position, String)
+  RuntimeError(Position, String)
   IncompleteInput(String)
 }
 
@@ -17,12 +21,14 @@ pub fn FrostError::is_incomplete(self : FrostError) -> Bool {
 }
 
 ///|
-/// A user facing, one line summary. Messages already contain positions where
-/// they are known.
+/// A user facing, one line summary: the kind, the position when the error has
+/// one, and the message.
 pub fn FrostError::message(self : FrostError) -> String {
   match self {
-    SyntaxError(message) => "syntax error: \{message}"
-    RuntimeError(message) => "runtime error: \{message}"
+    SyntaxError(position, message) =>
+      "syntax error: line \{position.line}, column \{position.column}: \{message}"
+    RuntimeError(position, message) =>
+      "runtime error: line \{position.line}: \{message}"
     IncompleteInput(message) => "incomplete input: \{message}"
   }
 }
@@ -35,13 +41,71 @@ pub impl Show for FrostError with fn to_string(self) {
 }
 
 ///|
-/// Build a syntax error anchored at a token position.
-fn syntax_at(line : Int32, col : Int32, message : String) -> FrostError {
-  SyntaxError("line \{line}, column \{col}: \{message}")
+/// Build a syntax error anchored at the token that failed.
+fn syntax_at(position : Position, message : String) -> FrostError {
+  SyntaxError(position, message)
 }
 
 ///|
 /// Build a runtime error anchored at the expression that failed.
-fn eval_error(line : Int32, message : String) -> FrostError {
-  RuntimeError("line \{line}: \{message}")
+fn eval_error(position : Position, message : String) -> FrostError {
+  RuntimeError(position, message)
+}
+
+///|
+/// The message, followed by the source line it points at with a caret under
+/// the column:
+///
+/// ```text
+/// runtime error: line 2: undefined variable `nope`
+///   2 | nope + 1
+///     | ^
+/// ```
+///
+/// A source that does not reach the position, and every `IncompleteInput` (the
+/// input has no line to point at yet), yields the message alone.
+pub fn FrostError::render(self : FrostError, source : String) -> String {
+  let text = self.message()
+  let position = match self {
+    SyntaxError(position, _) => position
+    RuntimeError(position, _) => position
+    IncompleteInput(_) => return text
+  }
+  match snippet(source, position) {
+    Some(rendered) => "\{text}\n\{rendered}"
+    None => text
+  }
+}
+
+///|
+/// One source line and a caret line under it. Tabs are copied into the caret
+/// line so that both lines advance alike in a terminal; every other character
+/// before the column becomes a space.
+fn snippet(source : String, position : Position) -> String? {
+  let lines : Array[StringView] = source.split("\n").collect()
+  let index = position.line - 1
+  guard index >= 0 && index < lines.length() else { return None }
+  let mut line = lines[index]
+  if line.has_suffix("\r") {
+    line = line[:line.length() - 1]
+  }
+  let digits = position.line.to_string().length()
+  let caret = StringBuilder()
+  caret.write_string("  ")
+  let mut padding = 0
+  while padding < digits {
+    caret.write_char(' ')
+    padding += 1
+  }
+  caret.write_string(" | ")
+  let prefix_length = if position.column > 1 { position.column - 1 } else { 0 }
+  for character in line[:prefix_length] {
+    if character == '\t' {
+      caret.write_char(character)
+    } else {
+      caret.write_char(' ')
+    }
+  }
+  caret.write_char('^')
+  Some("  \{position.line} | \{line}\n\{caret}")
 }

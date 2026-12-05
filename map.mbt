@@ -65,20 +65,20 @@ fn Key::repr(self : Key) -> String {
 }
 
 ///|
-fn key_of(value : Value, line : Int32) -> Key raise FrostError {
+fn key_of(value : Value, pos : Position) -> Key raise FrostError {
   match value.repr {
     VNil => KNil
     VBool(flag) => KBool(flag)
     VNumber(number) =>
       if number.is_nan() {
-        raise eval_error(line, "NaN cannot be used as a map key")
+        raise eval_error(pos, "NaN cannot be used as a map key")
       } else {
         KNumber(number)
       }
     VString(text) => KString(text)
     _ =>
       raise eval_error(
-        line,
+        pos,
         "map keys must be nil, bool, number or string, got \{value.type_name()}",
       )
   }

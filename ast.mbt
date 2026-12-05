@@ -1,10 +1,10 @@
 ///|
-/// One expression together with the source line it starts on. Runtime errors
-/// point at the line of the expression that failed, which makes a tree-walking
-/// interpreter with no separate debugging format pleasant to use.
+/// One expression together with the position it starts at. Runtime errors
+/// point at the expression that failed, which is what lets a diagnostic quote
+/// the line and put a caret under the column.
 priv struct Node {
   expr : Expr
-  line : Int32
+  pos : Position
 }
 
 ///|
@@ -24,7 +24,8 @@ priv struct Node {
 /// * `MethodCall` is `receiver.name(arguments)`. The UFCS form of a call means
 ///   `name(receiver, arguments)` and resolves `name` at the call site like any
 ///   other variable, so it is a distinct node only so a definition can tell it
-///   apart from `f(a) = expr`.
+///   apart from `f(a) = expr`. It carries the position of `name` as well, so a
+///   missing method points at the name rather than at the receiver.
 /// * `And` / `Or` are separate nodes because they short-circuit and return one
 ///   of their operands rather than a coerced boolean.
 /// * `Apply` is the low-precedence application `f $ x`: one ordinary call with
@@ -40,7 +41,7 @@ priv enum Expr {
   MapLit(Array[(Node, Node)])
   FnLit(String, Array[Param], Node)
   Call(Node, Array[Arg[Node]])
-  MethodCall(Node, String, Array[Arg[Node]])
+  MethodCall(Node, String, Position, Array[Arg[Node]])
   If(Node, Node, Node?)
   Block(Array[Stmt])
   Unary(UnOp, Node)

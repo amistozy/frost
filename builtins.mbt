@@ -1,11 +1,12 @@
 ///|
 /// What a builtin receives: the interpreter for output, the caller's
-/// environment for callbacks, the arguments, and the line for diagnostics.
+/// environment for callbacks, the arguments, and the position diagnostics
+/// point at.
 priv struct BuiltinCall {
   interp : Interpreter
   caller : Env
   arguments : Array[Value]
-  line : Int32
+  pos : Position
 }
 
 ///|
@@ -68,11 +69,11 @@ fn expect_arity(
   name : String,
   arguments : Array[Value],
   expected : Int32,
-  line : Int32,
+  pos : Position,
 ) -> Unit raise FrostError {
   if arguments.length() != expected {
     raise eval_error(
-      line,
+      pos,
       "`\{name}` expects \{expected} argument(s), got \{arguments.length()}",
     )
   }
@@ -82,13 +83,13 @@ fn expect_arity(
 fn expect_list(
   value : Value,
   name : String,
-  line : Int32,
+  pos : Position,
 ) -> FList raise FrostError {
   match value.repr {
     VList(items) => items
     _ =>
       raise eval_error(
-        line,
+        pos,
         "`\{name}` expects a list, got \{value.type_name()}",
       )
   }
@@ -98,13 +99,13 @@ fn expect_list(
 fn expect_string(
   value : Value,
   name : String,
-  line : Int32,
+  pos : Position,
 ) -> String raise FrostError {
   match value.repr {
     VString(text) => text
     _ =>
       raise eval_error(
-        line,
+        pos,
         "`\{name}` expects a string, got \{value.type_name()}",
       )
   }
@@ -114,15 +115,12 @@ fn expect_string(
 fn expect_map(
   value : Value,
   name : String,
-  line : Int32,
+  pos : Position,
 ) -> PMap raise FrostError {
   match value.repr {
     VMap(entries) => entries
     _ =>
-      raise eval_error(
-        line,
-        "`\{name}` expects a map, got \{value.type_name()}",
-      )
+      raise eval_error(pos, "`\{name}` expects a map, got \{value.type_name()}")
   }
 }
 
@@ -130,13 +128,13 @@ fn expect_map(
 fn expect_number(
   value : Value,
   name : String,
-  line : Int32,
+  pos : Position,
 ) -> Double raise FrostError {
   match value.repr {
     VNumber(number) => number
     _ =>
       raise eval_error(
-        line,
+        pos,
         "`\{name}` expects a number, got \{value.type_name()}",
       )
   }
@@ -146,13 +144,13 @@ fn expect_number(
 fn expect_function(
   value : Value,
   name : String,
-  line : Int32,
+  pos : Position,
 ) -> Unit raise FrostError {
   match value.repr {
     VFunction(_) => ()
     _ =>
       raise eval_error(
-        line,
+        pos,
         "`\{name}` expects a function, got \{value.type_name()}",
       )
   }
@@ -162,15 +160,15 @@ fn expect_function(
 fn expect_integer(
   value : Value,
   name : String,
-  line : Int32,
+  pos : Position,
 ) -> Int32 raise FrostError {
-  let number = expect_number(value, name, line)
+  let number = expect_number(value, name, pos)
   if number.is_nan() ||
     number < -2147483648.0 ||
     number > 2147483647.0 ||
     number != number.floor() {
     raise eval_error(
-      line,
+      pos,
       "`\{name}` expects an integer, got \{number.to_string()}",
     )
   }
@@ -181,12 +179,12 @@ fn expect_integer(
 fn expect_index(
   value : Value,
   name : String,
-  line : Int32,
+  pos : Position,
 ) -> Int32 raise FrostError {
-  let index = expect_integer(value, name, line)
+  let index = expect_integer(value, name, pos)
   if index < 0 {
     raise eval_error(
-      line,
+      pos,
       "`\{name}` expects a non-negative index, got \{index}",
     )
   }
@@ -203,15 +201,15 @@ fn try_parse_number(text : String) -> Double? {
 
 ///|
 fn builtin_print(call : BuiltinCall) -> Value raise FrostError {
-  let { interp, arguments, line, .. } = call
-  expect_arity("print", arguments, 1, line)
+  let { interp, arguments, pos, .. } = call
+  expect_arity("print", arguments, 1, pos)
   interp.write(arguments[0].display())
   Value::nil()
 }
 
 ///|
 fn builtin_println(call : BuiltinCall) -> Value raise FrostError {
-  let { interp, arguments, line, .. } = call
+  let { interp, arguments, pos, .. } = call
   if arguments.length() == 0 {
     interp.write("\n")
     Value::nil()
@@ -221,7 +219,7 @@ fn builtin_println(call : BuiltinCall) -> Value raise FrostError {
     Value::nil()
   } else {
     raise eval_error(
-      line,
+      pos,
       "`println` expects 0 or 1 argument(s), got \{arguments.length()}",
     )
   }
@@ -229,36 +227,36 @@ fn builtin_println(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 fn builtin_str(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("str", arguments, 1, line)
+  let { arguments, pos, .. } = call
+  expect_arity("str", arguments, 1, pos)
   Value::string(arguments[0].display())
 }
 
 ///|
 fn builtin_repr(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("repr", arguments, 1, line)
+  let { arguments, pos, .. } = call
+  expect_arity("repr", arguments, 1, pos)
   Value::string(arguments[0].repr())
 }
 
 ///|
 fn builtin_type(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("type", arguments, 1, line)
+  let { arguments, pos, .. } = call
+  expect_arity("type", arguments, 1, pos)
   Value::string(arguments[0].type_name())
 }
 
 ///|
 fn builtin_length(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("length", arguments, 1, line)
+  let { arguments, pos, .. } = call
+  expect_arity("length", arguments, 1, pos)
   match arguments[0].repr {
     VString(text) => Value::number(text.char_length().to_double())
     VList(items) => Value::number(flist_length(items).to_double())
     VMap(entries) => Value::number(pmap_size(entries).to_double())
     _ =>
       raise eval_error(
-        line,
+        pos,
         "`length` expects a string, list or map, got \{arguments[0].type_name()}",
       )
   }
@@ -266,43 +264,43 @@ fn builtin_length(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 fn builtin_cons(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("cons", arguments, 2, line)
-  let items = expect_list(arguments[1], "cons", line)
+  let { arguments, pos, .. } = call
+  expect_arity("cons", arguments, 2, pos)
+  let items = expect_list(arguments[1], "cons", pos)
   Value::list(FCons(arguments[0], items))
 }
 
 ///|
 fn builtin_first(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("first", arguments, 1, line)
-  match expect_list(arguments[0], "first", line) {
-    FNil => raise eval_error(line, "`first` of an empty list")
+  let { arguments, pos, .. } = call
+  expect_arity("first", arguments, 1, pos)
+  match expect_list(arguments[0], "first", pos) {
+    FNil => raise eval_error(pos, "`first` of an empty list")
     FCons(head, _) => head
   }
 }
 
 ///|
 fn builtin_rest(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("rest", arguments, 1, line)
-  match expect_list(arguments[0], "rest", line) {
-    FNil => raise eval_error(line, "`rest` of an empty list")
+  let { arguments, pos, .. } = call
+  expect_arity("rest", arguments, 1, pos)
+  match expect_list(arguments[0], "rest", pos) {
+    FNil => raise eval_error(pos, "`rest` of an empty list")
     FCons(_, tail) => Value::list(tail)
   }
 }
 
 ///|
 fn builtin_nth(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("nth", arguments, 2, line)
-  let items = expect_list(arguments[0], "nth", line)
-  let index = expect_index(arguments[1], "nth", line)
+  let { arguments, pos, .. } = call
+  expect_arity("nth", arguments, 2, pos)
+  let items = expect_list(arguments[0], "nth", pos)
+  let index = expect_index(arguments[1], "nth", pos)
   if flist_get(items, index) is Some(value) {
     value
   } else {
     raise eval_error(
-      line,
+      pos,
       "`nth` index \{index} is out of range for a list of length \{flist_length(items)}",
     )
   }
@@ -310,53 +308,53 @@ fn builtin_nth(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 fn builtin_append(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("append", arguments, 2, line)
-  let first = expect_list(arguments[0], "append", line)
-  let second = expect_list(arguments[1], "append", line)
+  let { arguments, pos, .. } = call
+  expect_arity("append", arguments, 2, pos)
+  let first = expect_list(arguments[0], "append", pos)
+  let second = expect_list(arguments[1], "append", pos)
   Value::list(flist_append(first, second))
 }
 
 ///|
 fn builtin_reverse(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("reverse", arguments, 1, line)
-  Value::list(flist_rev(expect_list(arguments[0], "reverse", line)))
+  let { arguments, pos, .. } = call
+  expect_arity("reverse", arguments, 1, pos)
+  Value::list(flist_rev(expect_list(arguments[0], "reverse", pos)))
 }
 
 ///|
 fn builtin_map(call : BuiltinCall) -> Value raise FrostError {
-  let { interp, caller, arguments, line, } = call
-  expect_arity("map", arguments, 2, line)
-  let items = expect_list(arguments[0], "map", line)
-  expect_function(arguments[1], "map", line)
+  let { interp, caller, arguments, pos, } = call
+  expect_arity("map", arguments, 2, pos)
+  let items = expect_list(arguments[0], "map", pos)
+  expect_function(arguments[1], "map", pos)
   let function = arguments[1]
   let mapped = flist_to_array(items).map(item => {
-    apply(interp, caller, function, [{ name: None, value: item, }], line)
+    apply(interp, caller, function, [{ name: None, value: item, }], pos)
   })
   Value::list(flist_from_array(mapped))
 }
 
 ///|
 fn builtin_filter(call : BuiltinCall) -> Value raise FrostError {
-  let { interp, caller, arguments, line, } = call
-  expect_arity("filter", arguments, 2, line)
-  let items = expect_list(arguments[0], "filter", line)
-  expect_function(arguments[1], "filter", line)
+  let { interp, caller, arguments, pos, } = call
+  expect_arity("filter", arguments, 2, pos)
+  let items = expect_list(arguments[0], "filter", pos)
+  expect_function(arguments[1], "filter", pos)
   let function = arguments[1]
   let kept = flist_to_array(items).filter(item => {
-    apply(interp, caller, function, [{ name: None, value: item, }], line).is_truthy()
+    apply(interp, caller, function, [{ name: None, value: item, }], pos).is_truthy()
   })
   Value::list(flist_from_array(kept))
 }
 
 ///|
 fn builtin_reduce(call : BuiltinCall) -> Value raise FrostError {
-  let { interp, caller, arguments, line, } = call
-  expect_arity("reduce", arguments, 3, line)
-  let items = expect_list(arguments[0], "reduce", line)
+  let { interp, caller, arguments, pos, } = call
+  expect_arity("reduce", arguments, 3, pos)
+  let items = expect_list(arguments[0], "reduce", pos)
   let initial = arguments[1]
-  expect_function(arguments[2], "reduce", line)
+  expect_function(arguments[2], "reduce", pos)
   let function = arguments[2]
   flist_to_array(items).fold(init=initial, (accumulator, item) => {
     apply(
@@ -364,21 +362,21 @@ fn builtin_reduce(call : BuiltinCall) -> Value raise FrostError {
       caller,
       function,
       [{ name: None, value: accumulator, }, { name: None, value: item, }],
-      line,
+      pos,
     )
   })
 }
 
 ///|
 fn builtin_range(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("range", arguments, 2, line)
-  let start = expect_integer(arguments[0], "range", line)
-  let end = expect_integer(arguments[1], "range", line)
+  let { arguments, pos, .. } = call
+  expect_arity("range", arguments, 2, pos)
+  let start = expect_integer(arguments[0], "range", pos)
+  let end = expect_integer(arguments[1], "range", pos)
   let length = end.to_int64() - start.to_int64()
   if length > 1_000_000 {
     raise eval_error(
-      line,
+      pos,
       "`range` would create \{length} items; the limit is 1000000",
     )
   }
@@ -393,17 +391,17 @@ fn builtin_range(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("contains", arguments, 2, line)
+  let { arguments, pos, .. } = call
+  expect_arity("contains", arguments, 2, pos)
   match arguments[0].repr {
     VList(items) => Value::boolean(flist_contains(items, arguments[1]))
     VString(text) => {
-      let needle = expect_string(arguments[1], "contains", line)
+      let needle = expect_string(arguments[1], "contains", pos)
       Value::boolean(text.contains(needle.to_string_view()))
     }
     _ =>
       raise eval_error(
-        line,
+        pos,
         "`contains` expects a list or string as its first argument, got \{arguments[0].type_name()}",
       )
   }
@@ -411,10 +409,10 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("get", arguments, 2, line)
-  let entries = expect_map(arguments[0], "get", line)
-  let key = key_of(arguments[1], line)
+  let { arguments, pos, .. } = call
+  expect_arity("get", arguments, 2, pos)
+  let entries = expect_map(arguments[0], "get", pos)
+  let key = key_of(arguments[1], pos)
   if pmap_get(entries, key) is Some(value) {
     value
   } else {
@@ -424,57 +422,57 @@ fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 fn builtin_put(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("put", arguments, 3, line)
-  let entries = expect_map(arguments[0], "put", line)
-  let key = key_of(arguments[1], line)
+  let { arguments, pos, .. } = call
+  expect_arity("put", arguments, 3, pos)
+  let entries = expect_map(arguments[0], "put", pos)
+  let key = key_of(arguments[1], pos)
   Value::map(pmap_put(entries, key, arguments[2]))
 }
 
 ///|
 fn builtin_remove(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("remove", arguments, 2, line)
-  let entries = expect_map(arguments[0], "remove", line)
-  let key = key_of(arguments[1], line)
+  let { arguments, pos, .. } = call
+  expect_arity("remove", arguments, 2, pos)
+  let entries = expect_map(arguments[0], "remove", pos)
+  let key = key_of(arguments[1], pos)
   Value::map(pmap_remove(entries, key))
 }
 
 ///|
 fn builtin_has(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("has", arguments, 2, line)
-  let entries = expect_map(arguments[0], "has", line)
-  let key = key_of(arguments[1], line)
+  let { arguments, pos, .. } = call
+  expect_arity("has", arguments, 2, pos)
+  let entries = expect_map(arguments[0], "has", pos)
+  let key = key_of(arguments[1], pos)
   Value::boolean(pmap_get(entries, key) is Some(_))
 }
 
 ///|
 fn builtin_keys(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("keys", arguments, 1, line)
-  let entries = expect_map(arguments[0], "keys", line)
+  let { arguments, pos, .. } = call
+  expect_arity("keys", arguments, 1, pos)
+  let entries = expect_map(arguments[0], "keys", pos)
   let keys = pmap_entries(entries).map(entry => entry.0.to_value())
   Value::list(flist_from_array(keys))
 }
 
 ///|
 fn builtin_values(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("values", arguments, 1, line)
-  let entries = expect_map(arguments[0], "values", line)
+  let { arguments, pos, .. } = call
+  expect_arity("values", arguments, 1, pos)
+  let entries = expect_map(arguments[0], "values", pos)
   let values = pmap_entries(entries).map(entry => entry.1)
   Value::list(flist_from_array(values))
 }
 
 ///|
 fn builtin_split(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("split", arguments, 2, line)
-  let text = expect_string(arguments[0], "split", line)
-  let separator = expect_string(arguments[1], "split", line)
+  let { arguments, pos, .. } = call
+  expect_arity("split", arguments, 2, pos)
+  let text = expect_string(arguments[0], "split", pos)
+  let separator = expect_string(arguments[1], "split", pos)
   if separator == "" {
-    raise eval_error(line, "`split` needs a non-empty separator")
+    raise eval_error(pos, "`split` needs a non-empty separator")
   }
   let parts = text
     .split(separator.to_string_view())
@@ -485,50 +483,48 @@ fn builtin_split(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 fn builtin_join(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("join", arguments, 2, line)
-  let items = expect_list(arguments[0], "join", line)
-  let separator = expect_string(arguments[1], "join", line)
-  let texts = flist_to_array(items).map(item => {
-    expect_string(item, "join", line)
-  })
+  let { arguments, pos, .. } = call
+  expect_arity("join", arguments, 2, pos)
+  let items = expect_list(arguments[0], "join", pos)
+  let separator = expect_string(arguments[1], "join", pos)
+  let texts = flist_to_array(items).map(item => expect_string(item, "join", pos))
   Value::string(texts.join(separator.to_string_view()))
 }
 
 ///|
 fn builtin_trim(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("trim", arguments, 1, line)
-  let text = expect_string(arguments[0], "trim", line)
+  let { arguments, pos, .. } = call
+  expect_arity("trim", arguments, 1, pos)
+  let text = expect_string(arguments[0], "trim", pos)
   Value::string(text.trim().to_owned())
 }
 
 ///|
 fn builtin_upper(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("upper", arguments, 1, line)
-  Value::string(expect_string(arguments[0], "upper", line).to_upper())
+  let { arguments, pos, .. } = call
+  expect_arity("upper", arguments, 1, pos)
+  Value::string(expect_string(arguments[0], "upper", pos).to_upper())
 }
 
 ///|
 fn builtin_lower(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("lower", arguments, 1, line)
-  Value::string(expect_string(arguments[0], "lower", line).to_lower())
+  let { arguments, pos, .. } = call
+  expect_arity("lower", arguments, 1, pos)
+  Value::string(expect_string(arguments[0], "lower", pos).to_lower())
 }
 
 ///|
 fn builtin_substring(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("substring", arguments, 3, line)
-  let text = expect_string(arguments[0], "substring", line)
-  let start = expect_index(arguments[1], "substring", line)
-  let end = expect_index(arguments[2], "substring", line)
+  let { arguments, pos, .. } = call
+  expect_arity("substring", arguments, 3, pos)
+  let text = expect_string(arguments[0], "substring", pos)
+  let start = expect_index(arguments[1], "substring", pos)
+  let end = expect_index(arguments[2], "substring", pos)
   let characters = text.to_array()
   let length = characters.length()
   if start > end || end > length {
     raise eval_error(
-      line,
+      pos,
       "`substring` range \{start}..\{end} is out of bounds for length \{length}",
     )
   }
@@ -537,27 +533,27 @@ fn builtin_substring(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 fn builtin_starts_with(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("starts_with", arguments, 2, line)
-  let text = expect_string(arguments[0], "starts_with", line)
-  let prefix = expect_string(arguments[1], "starts_with", line)
+  let { arguments, pos, .. } = call
+  expect_arity("starts_with", arguments, 2, pos)
+  let text = expect_string(arguments[0], "starts_with", pos)
+  let prefix = expect_string(arguments[1], "starts_with", pos)
   Value::boolean(text.has_prefix(prefix.to_string_view()))
 }
 
 ///|
 fn builtin_ends_with(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("ends_with", arguments, 2, line)
-  let text = expect_string(arguments[0], "ends_with", line)
-  let suffix = expect_string(arguments[1], "ends_with", line)
+  let { arguments, pos, .. } = call
+  expect_arity("ends_with", arguments, 2, pos)
+  let text = expect_string(arguments[0], "ends_with", pos)
+  let suffix = expect_string(arguments[1], "ends_with", pos)
   Value::boolean(text.has_suffix(suffix.to_string_view()))
 }
 
 ///|
 fn builtin_parse_number(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("parse_number", arguments, 1, line)
-  if try_parse_number(expect_string(arguments[0], "parse_number", line))
+  let { arguments, pos, .. } = call
+  expect_arity("parse_number", arguments, 1, pos)
+  if try_parse_number(expect_string(arguments[0], "parse_number", pos))
     is Some(number) {
     Value::number(number)
   } else {
@@ -567,43 +563,43 @@ fn builtin_parse_number(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 fn builtin_abs(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("abs", arguments, 1, line)
-  Value::number(expect_number(arguments[0], "abs", line).abs())
+  let { arguments, pos, .. } = call
+  expect_arity("abs", arguments, 1, pos)
+  Value::number(expect_number(arguments[0], "abs", pos).abs())
 }
 
 ///|
 fn builtin_min(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("min", arguments, 2, line)
-  let first = expect_number(arguments[0], "min", line)
-  let second = expect_number(arguments[1], "min", line)
+  let { arguments, pos, .. } = call
+  expect_arity("min", arguments, 2, pos)
+  let first = expect_number(arguments[0], "min", pos)
+  let second = expect_number(arguments[1], "min", pos)
   Value::number(if first < second { first } else { second })
 }
 
 ///|
 fn builtin_max(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("max", arguments, 2, line)
-  let first = expect_number(arguments[0], "max", line)
-  let second = expect_number(arguments[1], "max", line)
+  let { arguments, pos, .. } = call
+  expect_arity("max", arguments, 2, pos)
+  let first = expect_number(arguments[0], "max", pos)
+  let second = expect_number(arguments[1], "max", pos)
   Value::number(if first > second { first } else { second })
 }
 
 ///|
 fn builtin_assert(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("assert", arguments, 2, line)
+  let { arguments, pos, .. } = call
+  expect_arity("assert", arguments, 2, pos)
   if arguments[0].is_truthy() {
     Value::nil()
   } else {
-    raise eval_error(line, "assertion failed: \{arguments[1].display()}")
+    raise eval_error(pos, "assertion failed: \{arguments[1].display()}")
   }
 }
 
 ///|
 fn builtin_error(call : BuiltinCall) -> Value raise FrostError {
-  let { arguments, line, .. } = call
-  expect_arity("error", arguments, 1, line)
-  raise eval_error(line, arguments[0].display())
+  let { arguments, pos, .. } = call
+  expect_arity("error", arguments, 1, pos)
+  raise eval_error(pos, arguments[0].display())
 }
