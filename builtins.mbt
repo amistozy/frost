@@ -331,10 +331,9 @@ fn builtin_map(call : BuiltinCall) -> Value raise FrostError {
   let items = expect_list(arguments[0], "map", line)
   expect_function(arguments[1], "map", line)
   let function = arguments[1]
-  let mapped = []
-  for item in flist_to_array(items) {
-    mapped.push(apply(interp, caller, function, [item], line))
-  }
+  let mapped = flist_to_array(items).map(item => {
+    apply(interp, caller, function, [item], line)
+  })
   Value::list(flist_from_array(mapped))
 }
 
@@ -345,12 +344,9 @@ fn builtin_filter(call : BuiltinCall) -> Value raise FrostError {
   let items = expect_list(arguments[0], "filter", line)
   expect_function(arguments[1], "filter", line)
   let function = arguments[1]
-  let kept = []
-  for item in flist_to_array(items) {
-    if apply(interp, caller, function, [item], line).is_truthy() {
-      kept.push(item)
-    }
-  }
+  let kept = flist_to_array(items).filter(item => {
+    apply(interp, caller, function, [item], line).is_truthy()
+  })
   Value::list(flist_from_array(kept))
 }
 
@@ -362,11 +358,9 @@ fn builtin_reduce(call : BuiltinCall) -> Value raise FrostError {
   let initial = arguments[1]
   expect_function(arguments[2], "reduce", line)
   let function = arguments[2]
-  let mut accumulator = initial
-  for item in flist_to_array(items) {
-    accumulator = apply(interp, caller, function, [accumulator, item], line)
-  }
-  accumulator
+  flist_to_array(items).fold(init=initial, (accumulator, item) => {
+    apply(interp, caller, function, [accumulator, item], line)
+  })
 }
 
 ///|
@@ -454,11 +448,7 @@ fn builtin_keys(call : BuiltinCall) -> Value raise FrostError {
   let { arguments, line, .. } = call
   expect_arity("keys", arguments, 1, line)
   let entries = expect_map(arguments[0], "keys", line)
-  let keys = []
-  for entry in pmap_entries(entries) {
-    let (key, _) = entry
-    keys.push(key.to_value())
-  }
+  let keys = pmap_entries(entries).map(entry => entry.0.to_value())
   Value::list(flist_from_array(keys))
 }
 
@@ -467,11 +457,7 @@ fn builtin_values(call : BuiltinCall) -> Value raise FrostError {
   let { arguments, line, .. } = call
   expect_arity("values", arguments, 1, line)
   let entries = expect_map(arguments[0], "values", line)
-  let values = []
-  for entry in pmap_entries(entries) {
-    let (_, value) = entry
-    values.push(value)
-  }
+  let values = pmap_entries(entries).map(entry => entry.1)
   Value::list(flist_from_array(values))
 }
 
@@ -484,10 +470,10 @@ fn builtin_split(call : BuiltinCall) -> Value raise FrostError {
   if separator == "" {
     raise eval_error(line, "`split` needs a non-empty separator")
   }
-  let parts = []
-  for part in text.split(separator.to_string_view()) {
-    parts.push(Value::string(part.to_owned()))
-  }
+  let parts = text
+    .split(separator.to_string_view())
+    .map(part => Value::string(part.to_owned()))
+    .collect()
   Value::list(flist_from_array(parts))
 }
 
@@ -497,10 +483,9 @@ fn builtin_join(call : BuiltinCall) -> Value raise FrostError {
   expect_arity("join", arguments, 2, line)
   let items = expect_list(arguments[0], "join", line)
   let separator = expect_string(arguments[1], "join", line)
-  let texts = []
-  for item in flist_to_array(items) {
-    texts.push(expect_string(item, "join", line))
-  }
+  let texts = flist_to_array(items).map(item => {
+    expect_string(item, "join", line)
+  })
   Value::string(texts.join(separator.to_string_view()))
 }
 

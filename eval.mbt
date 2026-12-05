@@ -242,10 +242,8 @@ fn apply(
           // Dynamic scoping: the call environment starts from the caller's
           // environment, not from the function's definition environment.
           let mut call_env = caller
-          let mut index = 0
-          while index < params.length() {
-            call_env = call_env.bind(params[index], arguments[index])
-            index += 1
+          for index, param in params {
+            call_env = call_env.bind(param, arguments[index])
           }
           eval(interp, call_env, body)
         }
