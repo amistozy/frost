@@ -305,13 +305,13 @@ fn call_builtin(
           "`range` would create \{length} items; the limit is 1000000",
         )
       }
-      let items = []
-      let mut current = start
-      while current < end {
-        items.push(Value::number(current.to_double()))
-        current += 1
+      let mut items = FNil
+      let mut current = end
+      while current > start {
+        current -= 1
+        items = FCons(Value::number(current.to_double()), items)
       }
-      Value::list(flist_from_array(items))
+      Value::list(items)
     }
     "contains" => {
       expect_arity(name, arguments, 2, line)

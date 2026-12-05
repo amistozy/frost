@@ -206,14 +206,16 @@ fn Lexer::scan_ident(self : Lexer) -> TokenKind {
   while is_ident_continue(self.peek()) {
     self.advance()
   }
-  let text = self.src[start:self.pos].to_owned()
+  // Matching the view keeps keywords allocation free; only a real identifier
+  // needs a string of its own.
+  let text = self.src[start:self.pos]
   match text {
     "if" => If
     "else" => Else
     "true" => True
     "false" => False
     "nil" => Nil
-    _ => Ident(text)
+    _ => Ident(text.to_owned())
   }
 }
 

@@ -38,6 +38,13 @@ fn Key::compare(self : Key, other : Key) -> Int32 {
 }
 
 ///|
+/// Two keys are equal exactly when they compare equal, so `1` and `1.0` are
+/// the same key and entries can be compared with `==`.
+impl Eq for Key with fn equal(self, other) {
+  self.compare(other) == 0
+}
+
+///|
 fn Key::to_value(self : Key) -> Value {
   match self {
     KNil => Value::nil()
@@ -274,21 +281,7 @@ fn pmap_entries(self : PMap) -> Array[(Key, Value)] {
 
 ///|
 fn pmap_equal(first : PMap, second : PMap) -> Bool {
-  let left = pmap_entries(first)
-  let right = pmap_entries(second)
-  if left.length() != right.length() {
-    return false
-  }
-  let mut index = 0
-  while index < left.length() {
-    let (left_key, left_value) = left[index]
-    let (right_key, right_value) = right[index]
-    if left_key.compare(right_key) != 0 || left_value != right_value {
-      return false
-    }
-    index += 1
-  }
-  true
+  pmap_entries(first) == pmap_entries(second)
 }
 
 ///|

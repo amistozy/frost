@@ -464,3 +464,11 @@ test "method calls pass the receiver as the first argument" {
   assert_eq(run("twice(x) = x * 2; 1 + 2.twice()"), "=> 5")
   assert_true(runtime_error_of("1.nope()").contains("undefined method `nope`"))
 }
+
+///|
+test "maps compare equal regardless of insertion order or key spelling" {
+  assert_eq(run("#{\"a\": 1, \"b\": 2} == #{\"b\": 2, \"a\": 1}"), "=> true")
+  assert_eq(run("#{1: \"x\"} == #{1.0: \"x\"}"), "=> true")
+  assert_eq(run("#{\"a\": 1} == #{\"a\": 2}"), "=> false")
+  assert_eq(run("#{\"a\": 1} == #{\"a\": 1, \"b\": 2}"), "=> false")
+}

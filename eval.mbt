@@ -53,21 +53,8 @@ pub fn Interpreter::eval(
   source : String,
 ) -> Value raise FrostError {
   let statements = parse_program(source)
-  let mut result = Value::nil()
-  for statement in statements {
-    match statement {
-      Bind(name, value_node) => {
-        let value = eval(self, self.global, value_node)
-        self.global = self.global.bind(name, value)
-        result = Value::nil()
-      }
-      BindMany(bindings) => {
-        self.global = bind_all(self, self.global, bindings)
-        result = Value::nil()
-      }
-      Eval(node) => result = eval(self, self.global, node)
-    }
-  }
+  let (global, result) = run_statements(self, self.global, statements)
+  self.global = global
   result
 }
 
@@ -91,6 +78,33 @@ fn bind_all(
     extended = extended.bind(binding.name, values[index])
   }
   extended
+}
+
+///|
+/// Evaluate statements in order in `env` and return the extended environment
+/// together with the value of the last expression. The top level keeps that
+/// environment as its global one; a block drops it when the block ends.
+fn run_statements(
+  interp : Interpreter,
+  env : Env,
+  statements : Array[Stmt],
+) -> (Env, Value) raise FrostError {
+  let mut current = env
+  let mut result = Value::nil()
+  for statement in statements {
+    match statement {
+      Bind(name, value_node) => {
+        current = current.bind(name, eval(interp, current, value_node))
+        result = Value::nil()
+      }
+      BindMany(bindings) => {
+        current = bind_all(interp, current, bindings)
+        result = Value::nil()
+      }
+      Eval(node) => result = eval(interp, current, node)
+    }
+  }
+  (current, result)
 }
 
 ///|
@@ -160,28 +174,11 @@ fn eval(interp : Interpreter, env : Env, node : Node) -> Value raise FrostError 
       } else {
         Value::nil()
       }
-    Block(statements) => {
+    Block(statements) =>
       // A block introduces a scope by threading an extended environment
       // through its statements. Bindings are visible to later statements in
       // the block only; the outer environment is never mutated.
-      let mut block_env = env
-      let mut result = Value::nil()
-      for statement in statements {
-        match statement {
-          Bind(name, value_node) => {
-            let value = eval(interp, block_env, value_node)
-            block_env = block_env.bind(name, value)
-            result = Value::nil()
-          }
-          BindMany(bindings) => {
-            block_env = bind_all(interp, block_env, bindings)
-            result = Value::nil()
-          }
-          Eval(expression) => result = eval(interp, block_env, expression)
-        }
-      }
-      result
-    }
+      run_statements(interp, env, statements).1
     Unary(Neg, operand) => {
       let value = eval(interp, env, operand)
       match value.repr {
