@@ -53,7 +53,7 @@ commands, `:clear` (or `:cls`) clears the screen, and `:quit` (or `:q`) leaves.
 frost> greet(name) = "Hello, " + name;
 frost> greet("Frost")
 "Hello, Frost"
-frost> map([1, 2, 3]) { x -> x * x }
+frost> [1, 2, 3].map { x -> x * x }
 [1, 4, 9]
 ```
 
@@ -62,12 +62,12 @@ frost> map([1, 2, 3]) { x -> x * x }
 ```frost
 // Vectors and maps are immutable; builtins return new values.
 numbers = [1, 2, 3, 4, 5];
-println(map(numbers) { x -> x * 2 });        // [2, 4, 6, 8, 10]
-println(filter(numbers) { x -> x % 2 == 1 }); // [1, 3, 5]
+println $ numbers.map { x -> x * 2 };          // [2, 4, 6, 8, 10]
+println $ numbers.filter { x -> x % 2 == 1 };  // [1, 3, 5]
 
 counts = #{"one": 1, "two": 2};
-with_three = set(counts, "three", 3);
-println([get(counts, "three"), get(with_three, "three")]); // [nil, 3]
+with_three = counts.set("three", 3);
+println $ [counts.get("three"), with_three.get("three")]; // [nil, 3]
 
 fact(n) = if (n <= 1) 1 else n * fact(n - 1);
 println(fact(6)); // 720
@@ -107,11 +107,11 @@ unit — which is also the order the environment gives names. That order is not
 the same as `<` on strings, which is dictionary order:
 
 ```frost
-println(#{"b": 2, "a": 1, 1: "one", true: "yes"});
+println $ #{"b": 2, "a": 1, 1: "one", true: "yes"};
 // #{"1": "one", "a": 1, "b": 2, "true": "yes"}
-println(#{"a": 1, "1": "text", 1: "one"});
+println $ #{"a": 1, "1": "text", 1: "one"};
 // #{"1": "one", "a": 1}: the later key overwrites the earlier one
-println(keys(#{"10": 1, "2": 2}));
+println $ #{"10": 1, "2": 2}.keys;
 // ["2", "10"], while "10" < "2" is true
 ```
 
@@ -160,7 +160,7 @@ $    ||    &&    == !=    < <= > >=    + -    * / %    ! - (unary)    call, inde
 - `f $ x` applies `f` to everything on its right. `$` is right associative, so
   `f $ g $ x` is `f(g(x))`, and `f $ 1 + 2` is `f(3)`. When the left side is
   already a call, the argument is appended: `f(a) $ b` is `f(a, b)`.
-- `xs[i]` is sugar for `get(xs, i)` and binds tightest, like a call. It works on
+- `xs[i]` is sugar for `xs.get(i)` and binds tightest, like a call. It works on
   vectors (by index) and maps (by key); a missing index or key is `nil`, and a
   non-collection on the left is a runtime error.
 - `+` adds two numbers, concatenates two strings, or appends two vectors.
@@ -199,8 +199,8 @@ Parameters may carry defaults, and calls may name their arguments:
 
 ```frost
 greet(name, greeting = "Hello") = greeting + ", " + name;
-println(greet("Frost"));                         // Hello, Frost
-println(greet(greeting = "Hi", name = "Frost")); // Hi, Frost
+println(greet("Frost"));                          // Hello, Frost
+println $ greet(greeting = "Hi", name = "Frost"); // Hi, Frost
 ```
 
 - Named arguments bind first, under their own names, even when no parameter has
@@ -272,13 +272,15 @@ There are three spellings of a call, and they all mean the same thing:
 
 The method form is plain UFCS: `value.name(arguments)` is
 `name(value, arguments)`, and the name is looked up like any other variable at
-the call site, so builtins and user functions both work. Calls chain left to
-right, so `[1, 2].concat([3]).rev()` is `rev(concat([1, 2], [3]))`.
+the call site, so builtins and user functions both work. A method call with no
+arguments drops the parentheses: `xs.rev` and `"a".upper` are calls, not
+fields. Calls chain left to right, so `[1, 2].concat([3]).rev` is
+`rev(concat([1, 2], [3]))`.
 
 ```frost
-println([1, 2, 3].map { x -> x * 2 }); // [2, 4, 6]
-println("abc".upper());                // ABC
-println([1, 2].length);                // 2: no parentheses needed
+println $ [1, 2, 3].map { x -> x * 2 }; // [2, 4, 6]
+println("abc".upper);                  // ABC
+println([1, 2].length);                // 2
 add(a, b) = a + b;
 println(1.add(2));                     // 3
 ```
@@ -294,7 +296,7 @@ pair(f, g) = [f(), g()];
 println(pair { 1 } { 2 }); // [1, 2]
 
 both(f, g) = [f(1), g(2)];
-println(both { x -> x + 1 } { y -> y * 10 }); // [2, 20]
+println $ both { x -> x + 1 } { y -> y * 10 }; // [2, 20]
 ```
 
 - `{ x, y -> body }` is a lambda value anywhere it appears, not a block to run.
@@ -311,7 +313,8 @@ println(both { x -> x + 1 } { y -> y * 10 }); // [2, 20]
 
 ```frost
 classify(n) = if (n < 0) "negative" else if (n == 0) "zero" else "positive";
-println([classify(-1), classify(0), classify(1)]); // ["negative", "zero", "positive"]
+println $ [classify(-1), classify(0), classify(1)];
+// ["negative", "zero", "positive"]
 println(if (false) "yes"); // nil
 ```
 
@@ -327,21 +330,21 @@ println(sum_to(10)); // 55
 ### Strings, vectors and maps
 
 ```frost
-println(length("你好"));                 // 2: code points
-println(substring("你好世界", 1, 3));    // 好世
-println(join(split("a,b,c", ","), "-")); // a-b-c
-println([upper("aBc"), trim("  hi  ")]); // ["ABC", "hi"]
+println("你好".length);                  // 2: code points
+println("你好世界".substring(1, 3));     // 好世
+println $"a,b,c".split(",").join("-");   // a-b-c
+println $ ["aBc".upper, "  hi  ".trim];  // ["ABC", "hi"]
 
 xs = [1, 2, 3];
-println(xs[1]);             // 2: sugar for get(xs, 1)
-println(concat([0], xs));   // [0, 1, 2, 3]
-println(rev(xs));           // [3, 2, 1]
-println(contains(xs, 2));   // true
+println(xs[1]);             // 2: sugar for xs.get(1)
+println([0].concat(xs));    // [0, 1, 2, 3]
+println(xs.rev);            // [3, 2, 1]
+println(xs.contains(2));    // true
 
 m = #{"a": 1};
-n = set(m, "b", 2);
-println([get(m, "b"), get(n, "b")]); // [nil, 2]
-println([keys(n), values(n)]);       // [["a", "b"], [1, 2]]
+n = m.set("b", 2);
+println $ [m.get("b"), n.get("b")]; // [nil, 2]
+println $ [n.keys, n.values];       // [["a", "b"], [1, 2]]
 ```
 
 `get` is forgiving — a missing index or key is `nil` — while `slice`, a vector
@@ -349,6 +352,10 @@ println([keys(n), values(n)]);       // [["a", "b"], [1, 2]]
 clip to the length of the vector.
 
 ### Builtins
+
+Builtins are ordinary function values, so the first argument can move to the
+front as a receiver: `xs.push(4)`, `m.set("k", 1)`, `"a".upper`. The tables
+below list the plain function forms.
 
 #### Output, types and errors
 

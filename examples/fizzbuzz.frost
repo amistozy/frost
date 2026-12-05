@@ -9,7 +9,7 @@ label(i) = {
   } else if (i % 5 == 0) {
     "Buzz"
   } else {
-    str(i)
+    i.str
   }
 };
 
