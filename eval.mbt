@@ -249,7 +249,7 @@ fn apply(
           }
           eval(interp, call_env, body)
         }
-        Builtin => call_builtin(interp, caller, function.name, arguments, line)
+        Builtin(body) => body({ interp, caller, arguments, line, })
       }
     _ =>
       raise eval_error(

@@ -21,9 +21,13 @@ priv enum ValueRepr {
 }
 
 ///|
+/// A builtin implementation. Builtins receive the caller's environment through
+/// `BuiltinCall` because the higher-order ones (`map`, `filter`, `reduce`) call
+/// back into Frost functions, and dynamic scope means such a call extends the
+/// caller's environment.
 priv enum FuncKind {
   Closure(Array[String], Node)
-  Builtin
+  Builtin((BuiltinCall) -> Value raise FrostError)
 }
 
 ///|
@@ -127,7 +131,7 @@ fn Func::repr(self : Func) -> String {
       } else {
         "<function \{self.name}(\{params.length()})>"
       }
-    Builtin => "<builtin \{self.name}>"
+    Builtin(_) => "<builtin \{self.name}>"
   }
 }
 
