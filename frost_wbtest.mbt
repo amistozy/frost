@@ -95,7 +95,7 @@ test "function definitions become bindings" {
       match value.expr {
         FnLit(fn_name, params, _) => {
           assert_eq(fn_name, "add")
-          assert_eq(params, ["a", "b"])
+          assert_eq(params.map(param => param.name), ["a", "b"])
         }
         _ => fail("expected a function literal")
       }
@@ -128,7 +128,7 @@ test "blocks in argument position and trailing lambdas become thunks" {
       match node.expr {
         Call(_, arguments) => {
           assert_eq(arguments.length(), 1)
-          match arguments[0].expr {
+          match arguments[0].value.expr {
             FnLit(_, params, body) => {
               assert_eq(params.length(), 0)
               match body.expr {
@@ -151,7 +151,7 @@ test "blocks in argument position and trailing lambdas become thunks" {
       match node.expr {
         Call(_, arguments) => {
           assert_eq(arguments.length(), 2)
-          match arguments[1].expr {
+          match arguments[1].value.expr {
             FnLit(_, params, _) => assert_eq(params.length(), 0)
             _ => fail("expected a trailing lambda")
           }
@@ -168,7 +168,7 @@ test "blocks in argument position and trailing lambdas become thunks" {
       match node.expr {
         Call(_, arguments) => {
           assert_eq(arguments.length(), 1)
-          match arguments[0].expr {
+          match arguments[0].value.expr {
             FnLit(_, _, _) => ()
             _ => fail("expected a trailing lambda")
           }
@@ -199,7 +199,7 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
   match lambda_value[0] {
     Bind(_, value) =>
       match value.expr {
-        FnLit(_, params, _) => assert_eq(params, ["x"])
+        FnLit(_, params, _) => assert_eq(params.map(param => param.name), ["x"])
         _ => fail("expected a parameterized lambda")
       }
     BindMany(_) => fail("expected a single binding")
@@ -213,11 +213,11 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
       match node.expr {
         Call(_, arguments) => {
           assert_eq(arguments.length(), 2)
-          match arguments[0].expr {
+          match arguments[0].value.expr {
             FnLit(_, params, _) => assert_eq(params.length(), 0)
             _ => fail("expected the first trailing lambda")
           }
-          match arguments[1].expr {
+          match arguments[1].value.expr {
             FnLit(_, params, _) => assert_eq(params.length(), 0)
             _ => fail("expected the second trailing lambda")
           }
@@ -234,12 +234,14 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
       match node.expr {
         Call(_, arguments) => {
           assert_eq(arguments.length(), 2)
-          match arguments[0].expr {
-            FnLit(_, params, _) => assert_eq(params, ["x"])
+          match arguments[0].value.expr {
+            FnLit(_, params, _) =>
+              assert_eq(params.map(param => param.name), ["x"])
             _ => fail("expected the first parameterized lambda")
           }
-          match arguments[1].expr {
-            FnLit(_, params, _) => assert_eq(params, ["y", "z"])
+          match arguments[1].value.expr {
+            FnLit(_, params, _) =>
+              assert_eq(params.map(param => param.name), ["y", "z"])
             _ => fail("expected the second parameterized lambda")
           }
         }
@@ -478,7 +480,7 @@ test "a binding list may hold function definitions" {
       match bindings[0].value.expr {
         FnLit(name, params, _) => {
           assert_eq(name, "f")
-          assert_eq(params, ["x"])
+          assert_eq(params.map(param => param.name), ["x"])
         }
         _ => fail("expected a function value")
       }
@@ -530,4 +532,25 @@ test "list iteration yields elements head to tail" {
   assert_true(flist_contains(items, Value::number(2.0)))
   assert_false(flist_contains(items, Value::number(4.0)))
   assert_eq(FNil.iter().count(), 0)
+}
+
+///|
+test "a definition with defaults parses into a parameter list" {
+  let program = parse_program("f(a, b = 1) = a + b") catch {
+    error => fail(error.message())
+  }
+  match program[0] {
+    Bind(_, value) =>
+      match value.expr {
+        FnLit(_, params, _) => {
+          assert_eq(params.length(), 2)
+          assert_eq(params[0].name, "a")
+          assert_true(params[0].default is None)
+          assert_eq(params[1].name, "b")
+          assert_true(params[1].default is Some(_))
+        }
+        _ => fail("expected a function value")
+      }
+    BindMany(_) | Eval(_) => fail("expected a binding")
+  }
 }

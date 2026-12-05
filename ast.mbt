@@ -35,9 +35,9 @@ priv enum Expr {
   VarRef(String)
   ListLit(Array[Node])
   MapLit(Array[(Node, Node)])
-  FnLit(String, Array[String], Node)
-  Call(Node, Array[Node])
-  MethodCall(Node, String, Array[Node])
+  FnLit(String, Array[Param], Node)
+  Call(Node, Array[Arg[Node]])
+  MethodCall(Node, String, Array[Arg[Node]])
   If(Node, Node, Node?)
   Block(Array[Stmt])
   Unary(UnOp, Node)
@@ -67,6 +67,22 @@ priv enum Stmt {
 priv struct Binding {
   name : String
   value : Node
+}
+
+///|
+/// One parameter of a function or lambda. A default expression is evaluated at
+/// call time in the environment built so far, so `f(a, b = a + 1)` works.
+priv struct Param {
+  name : String
+  default : Node?
+}
+
+///|
+/// One argument at a call site: positional when `name` is `None` and named
+/// otherwise. `T` is a syntax node in the tree and a value while evaluating.
+priv struct Arg[T] {
+  name : String?
+  value : T
 }
 
 ///|

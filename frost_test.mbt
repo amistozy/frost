@@ -331,11 +331,6 @@ test "immutable data structures" {
 test "runtime failures" {
   assert_true(runtime_error_of("1 / 0").contains("division by zero"))
   assert_true(runtime_error_of("1 + \"a\"").contains("`+` expects"))
-  assert_true(
-    runtime_error_of("f(a, b) = a; f(1)").contains(
-      "expects 2 argument(s), got 1",
-    ),
-  )
   assert_true(runtime_error_of("first([])").contains("empty list"))
   assert_true(runtime_error_of("nth([1], 3)").contains("out of range"))
   assert_true(
@@ -471,4 +466,39 @@ test "maps compare equal regardless of insertion order or key spelling" {
   assert_eq(run("#{1: \"x\"} == #{1.0: \"x\"}"), "=> true")
   assert_eq(run("#{\"a\": 1} == #{\"a\": 2}"), "=> false")
   assert_eq(run("#{\"a\": 1} == #{\"a\": 1, \"b\": 2}"), "=> false")
+}
+
+///|
+test "parameters take defaults and can be named" {
+  assert_eq(run("f(a, b = 10) = a + b; f(1)"), "=> 11")
+  assert_eq(run("f(a, b = 10) = a + b; f(1, 2)"), "=> 3")
+  assert_eq(run("f(a, b = 10) = a + b; f(b = 5, a = 1)"), "=> 6")
+  assert_eq(run("f(a, b = 10) = a + b; f(1, b = 2)"), "=> 3")
+  assert_eq(run("f(a, b = a * 2) = b; f(3)"), "=> 6")
+  assert_eq(run("g = { a, b = 2 -> a + b }; g(1)"), "=> 3")
+  assert_eq(run("g = { a, b = 2 -> a + b }; g(b = 5, a = 1)"), "=> 6")
+}
+
+///|
+test "named arguments bind first, then positionals fill the rest" {
+  assert_eq(run("foo() = a + b; foo(a = 1, b = 2, c = 3)"), "=> 3")
+  assert_eq(run("f(a) = a; f(1, 2)"), "=> 1")
+  assert_eq(run("f(a) = a; f(b = 1)"), "=> nil")
+  assert_eq(run("f(a) = a; f(1, a = 2)"), "=> 2")
+  assert_eq(run("f(a, b = 10) = [a, b]; f()"), "=> [nil, 10]")
+  assert_eq(run("f(a, b = 10) = [a, b]; f(1, 2, 3)"), "=> [1, 2]")
+  assert_eq(run("f(a) = c; f(1, c = 9)"), "=> 9")
+  assert_true(
+    syntax_error_of("f(a = 1, b) = a; nil").contains(
+      "cannot follow one with a default",
+    ),
+  )
+  assert_true(
+    runtime_error_of("f(a) = a; f(a = 1, a = 2)").contains("given twice"),
+  )
+  assert_true(
+    runtime_error_of("map([1], function = { x -> x })").contains(
+      "named argument",
+    ),
+  )
 }

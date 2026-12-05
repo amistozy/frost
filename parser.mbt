@@ -146,7 +146,7 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
 fn Parser::parse_binding_value(
   self : Parser,
   name : String,
-  params : Array[String]?,
+  params : Array[Param]?,
   line : Int32,
 ) -> Binding raise FrostError {
   let body = self.parse_expression()
@@ -242,21 +242,7 @@ fn Parser::parse_function_binding(
     Call(callee, arguments) =>
       match callee.expr {
         VarRef(name) => {
-          let params = []
-          for argument in arguments {
-            match argument.expr {
-              VarRef(param) =>
-                if params.contains(param) {
-                  raise self.error("duplicate parameter `\{param}`")
-                } else {
-                  params.push(param)
-                }
-              _ =>
-                raise self.error(
-                  "function parameters must be names, like `f(a, b) = expr`",
-                )
-            }
-          }
+          let params = self.parse_parameters(arguments)
           self.advance()
           self.parse_binding_value(name, Some(params), expression.line)
         }
@@ -271,58 +257,100 @@ fn Parser::parse_function_binding(
 }
 
 ///|
-/// After `{`, detect a lambda parameter list followed by `->`. `{ -> ... }` is
-/// a zero-parameter lambda; otherwise the list is `name (, name)* ->`.
-fn Parser::looks_like_lambda_params(self : Parser) -> Bool {
-  let mut index = self.pos
-  if index >= self.tokens.length() {
-    return false
-  }
-  match self.tokens[index].kind {
-    Arrow => return true
-    Ident(_) => ()
-    _ => return false
-  }
-  while true {
-    index += 1
-    if index >= self.tokens.length() {
-      return false
-    }
-    match self.tokens[index].kind {
-      Arrow => return true
-      Comma => {
-        index += 1
-        if index >= self.tokens.length() {
-          return false
-        }
-        match self.tokens[index].kind {
-          Ident(_) => ()
-          _ => return false
-        }
+/// Turn the arguments of a parsed `f(...)` into parameters. `f(a, b = 1)`
+/// reaches here as one positional argument and one named one; a named argument
+/// becomes a parameter with a default.
+fn Parser::parse_parameters(
+  self : Parser,
+  arguments : Array[Arg[Node]],
+) -> Array[Param] raise FrostError {
+  let params : Array[Param] = []
+  let mut seen_default = false
+  for argument in arguments {
+    let (name, default) = if argument.name is Some(name) {
+      (name, Some(argument.value))
+    } else {
+      match argument.value.expr {
+        VarRef(name) => (name, None)
+        _ =>
+          raise self.error(
+            "function parameters must be names, like `f(a, b = expr) = ...`",
+          )
       }
-      _ => return false
     }
+    if params.any(param => param.name == name) {
+      raise self.error("duplicate parameter `\{name}`")
+    }
+    if default is Some(_) {
+      seen_default = true
+    } else if seen_default {
+      raise self.error(
+        "a parameter without a default cannot follow one with a default",
+      )
+    }
+    params.push({ name, default, })
+  }
+  params
+}
+
+///|
+/// Whether the tokens after `{` form a lambda parameter list: an `->` at depth
+/// zero before any `;` or the closing `}`. Defaults may hold nested blocks, so
+/// parentheses, brackets and braces are counted.
+fn Parser::looks_like_lambda(self : Parser) -> Bool {
+  let mut depth = 0
+  let mut index = self.pos
+  while index < self.tokens.length() {
+    match self.tokens[index].kind {
+      Arrow => if depth == 0 { return true }
+      LParen | LBracket | LBrace | HashBrace => depth += 1
+      RParen | RBracket | RBrace =>
+        if depth == 0 {
+          return false
+        } else {
+          depth -= 1
+        }
+      Semicolon => if depth == 0 { return false }
+      Eof => return false
+      _ => ()
+    }
+    index += 1
   }
   false
 }
 
 ///|
-fn Parser::parse_lambda_params(self : Parser) -> Array[String] raise FrostError {
-  let params = []
+/// Parse a lambda parameter list: `name (= default)? (, ...)* ->`.
+fn Parser::parse_lambda_params(self : Parser) -> Array[Param] raise FrostError {
+  let params : Array[Param] = []
   if self.check(Arrow) {
     self.advance()
     return params
   }
+  let mut seen_default = false
   while true {
     let token = self.current()
     match token.kind {
-      Ident(name) =>
-        if params.contains(name) {
-          raise self.error("duplicate parameter `\{name}`")
-        } else {
-          params.push(name)
+      Ident(name) => {
+        self.advance()
+        let default = if self.check(Eq) {
           self.advance()
+          Some(self.parse_expression())
+        } else {
+          None
         }
+        if params.any(param => param.name == name) {
+          raise self.error("duplicate parameter `\{name}`")
+        }
+        if default is Some(_) {
+          seen_default = true
+        } else if seen_default {
+          raise self.error(
+            "a parameter without a default cannot follow one with a default",
+          )
+        }
+        params.push({ name, default, })
+      }
       _ =>
         raise self.error(
           "expected a lambda parameter name, found \{token.kind.describe()}",
@@ -364,16 +392,15 @@ fn Parser::parse_block_body(
 
 ///|
 /// A block is either an ordinary block expression or, when it starts with a
-/// lambda parameter list and `->`, a function value.
+/// lambda parameter list followed by `->`, a function value.
 fn Parser::parse_block(self : Parser) -> Node raise FrostError {
   let start = self.expect_token(LBrace, "`{`")
-  if self.looks_like_lambda_params() {
+  if self.looks_like_lambda() {
     let params = self.parse_lambda_params()
     let body = self.parse_block_body(start)
-    { expr: FnLit("", params, body), line: start.line, }
-  } else {
-    self.parse_block_body(start)
+    return { expr: FnLit("", params, body), line: start.line, }
   }
+  self.parse_block_body(start)
 }
 
 ///|
@@ -536,13 +563,17 @@ fn Parser::parse_trailing_lambda(
   let block = self.parse_block()
   let lambda = lambda_from_block(block)
   match expression.expr {
-    VarRef(_) => { expr: Call(expression, [lambda]), line: expression.line, }
+    VarRef(_) =>
+      {
+        expr: Call(expression, [{ name: None, value: lambda, }]),
+        line: expression.line,
+      }
     Call(callee, arguments) => {
-      arguments.push(lambda)
+      arguments.push({ name: None, value: lambda, })
       { expr: Call(callee, arguments), line: expression.line, }
     }
     MethodCall(receiver, name, arguments) => {
-      arguments.push(lambda)
+      arguments.push({ name: None, value: lambda, })
       { expr: MethodCall(receiver, name, arguments), line: expression.line, }
     }
     _ => expression
@@ -564,7 +595,7 @@ fn Parser::parse_method_call(
   match token.kind {
     Ident(name) => {
       self.advance()
-      let arguments : Array[Node] = if self.check(LParen) {
+      let arguments : Array[Arg[Node]] = if self.check(LParen) {
         self.parse_arguments()
       } else {
         []
@@ -580,16 +611,24 @@ fn Parser::parse_method_call(
 }
 
 ///|
-/// A direct block argument becomes a lambda: a plain block is a zero-argument
-/// lambda, and `{ x -> ... }` keeps its parameters.
-fn Parser::parse_argument(self : Parser) -> Node raise FrostError {
-  lambda_from_block(self.parse_expression())
+/// One call argument. `name = value` is a named argument; a direct block
+/// argument becomes a lambda, as before.
+fn Parser::parse_argument(self : Parser) -> Arg[Node] raise FrostError {
+  let token = self.current()
+  if token.kind is Ident(name) && self.kind_at(1).is_same(Eq) {
+    self.advance()
+    self.advance()
+    let value = self.parse_expression()
+    { name: Some(name), value, }
+  } else {
+    { name: None, value: lambda_from_block(self.parse_expression()), }
+  }
 }
 
 ///|
-fn Parser::parse_arguments(self : Parser) -> Array[Node] raise FrostError {
+fn Parser::parse_arguments(self : Parser) -> Array[Arg[Node]] raise FrostError {
   self.expect(LParen, "`(`")
-  let arguments = []
+  let arguments : Array[Arg[Node]] = []
   while !self.check(RParen) {
     if self.check(Eof) {
       raise self.incomplete("unclosed argument list; expected `)`")

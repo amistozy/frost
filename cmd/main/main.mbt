@@ -21,6 +21,8 @@ fn usage() -> String {
     $|  name = v, f(x) = e;        bind several names at once
     $|  { stmt; stmt; expr }       block: new scope, value is last expression
     $|  f(a, b) = expr;            function binding
+    $|  f(a, b = 1) = expr;        parameters with defaults
+    $|  f(b = 1)                   call with a named argument
     $|  { -> body }                lambda with no parameters
     $|  { x, y -> body }           lambda with parameters
     $|  f(args) {..} {..}          trailing lambdas, appended in order

@@ -332,7 +332,7 @@ fn builtin_map(call : BuiltinCall) -> Value raise FrostError {
   expect_function(arguments[1], "map", line)
   let function = arguments[1]
   let mapped = flist_to_array(items).map(item => {
-    apply(interp, caller, function, [item], line)
+    apply(interp, caller, function, [{ name: None, value: item, }], line)
   })
   Value::list(flist_from_array(mapped))
 }
@@ -345,7 +345,7 @@ fn builtin_filter(call : BuiltinCall) -> Value raise FrostError {
   expect_function(arguments[1], "filter", line)
   let function = arguments[1]
   let kept = flist_to_array(items).filter(item => {
-    apply(interp, caller, function, [item], line).is_truthy()
+    apply(interp, caller, function, [{ name: None, value: item, }], line).is_truthy()
   })
   Value::list(flist_from_array(kept))
 }
@@ -359,7 +359,13 @@ fn builtin_reduce(call : BuiltinCall) -> Value raise FrostError {
   expect_function(arguments[2], "reduce", line)
   let function = arguments[2]
   flist_to_array(items).fold(init=initial, (accumulator, item) => {
-    apply(interp, caller, function, [accumulator, item], line)
+    apply(
+      interp,
+      caller,
+      function,
+      [{ name: None, value: accumulator, }, { name: None, value: item, }],
+      line,
+    )
   })
 }
 

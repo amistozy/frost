@@ -147,10 +147,10 @@ fn eval(interp : Interpreter, env : Env, node : Node) -> Value raise FrostError 
       })
     Call(callee_node, argument_nodes) => {
       let callee = eval(interp, env, callee_node)
-      let arguments = []
-      for argument in argument_nodes {
-        arguments.push(eval(interp, env, argument))
-      }
+      let arguments : Array[Arg[Value]] = argument_nodes.map(argument => {
+        name: argument.name,
+        value: eval(interp, env, argument.value),
+      })
       apply(interp, env, callee, arguments, node.line)
     }
     MethodCall(receiver_node, name, argument_nodes) => {
@@ -160,9 +160,10 @@ fn eval(interp : Interpreter, env : Env, node : Node) -> Value raise FrostError 
       } else {
         raise eval_error(node.line, "undefined method `\{name}`")
       }
-      let arguments = [receiver]
+      let arguments : Array[Arg[Value]] = [{ name: None, value: receiver, }]
       for argument in argument_nodes {
-        arguments.push(eval(interp, env, argument))
+        let value = eval(interp, env, argument.value)
+        arguments.push({ name: argument.name, value, })
       }
       apply(interp, env, callee, arguments, node.line)
     }
@@ -226,28 +227,31 @@ fn apply(
   interp : Interpreter,
   caller : Env,
   callee : Value,
-  arguments : Array[Value],
+  arguments : Array[Arg[Value]],
   line : Int32,
 ) -> Value raise FrostError {
   match callee.repr {
     VFunction(function) =>
       match function.kind {
         Closure(params, body) => {
-          if params.length() != arguments.length() {
-            raise eval_error(
-              line,
-              "\{describe_function(function.name)} expects \{params.length()} argument(s), got \{arguments.length()}",
-            )
-          }
           // Dynamic scoping: the call environment starts from the caller's
           // environment, not from the function's definition environment.
-          let mut call_env = caller
-          for index, param in params {
-            call_env = call_env.bind(param, arguments[index])
-          }
+          let call_env = bind_arguments(interp, caller, params, arguments, line)
           eval(interp, call_env, body)
         }
-        Builtin(body) => body({ interp, caller, arguments, line, })
+        Builtin(builtin) => {
+          let values = arguments.map(argument => {
+            if argument.name is Some(name) {
+              raise eval_error(
+                line,
+                "builtin `\{function.name}` does not take the named argument `\{name}`",
+              )
+            } else {
+              argument.value
+            }
+          })
+          builtin({ interp, caller, arguments: values, line, })
+        }
       }
     _ =>
       raise eval_error(
@@ -258,12 +262,59 @@ fn apply(
 }
 
 ///|
-fn describe_function(name : String) -> String {
-  if name == "" {
-    "function"
-  } else {
-    "function `\{name}`"
+/// Bind a call's arguments to a closure's parameters.
+///
+/// Named arguments bind first: each one extends the call environment under its
+/// own name, whether or not a parameter has that name (Frost is dynamically
+/// scoped, so the body can still read it). The remaining parameters then take
+/// the positional arguments in order, fall back to their default, or become
+/// `nil`; extra positional arguments are ignored.
+fn bind_arguments(
+  interp : Interpreter,
+  caller : Env,
+  params : Array[Param],
+  arguments : Array[Arg[Value]],
+  line : Int32,
+) -> Env raise FrostError {
+  let mut call_env = caller
+  let bound : Array[Bool] = []
+  for _ in params {
+    bound.push(false)
   }
+  let positionals : Array[Value] = []
+  let named : Array[String] = []
+  for argument in arguments {
+    if argument.name is Some(parameter) {
+      if named.contains(parameter) {
+        raise eval_error(line, "argument `\{parameter}` is given twice")
+      }
+      named.push(parameter)
+      call_env = call_env.bind(parameter, argument.value)
+      for index, param in params {
+        if param.name == parameter {
+          bound[index] = true
+        }
+      }
+    } else {
+      positionals.push(argument.value)
+    }
+  }
+  let mut next = 0
+  for index, param in params {
+    if bound[index] {
+      continue
+    }
+    if next < positionals.length() {
+      call_env = call_env.bind(param.name, positionals[next])
+      next += 1
+    } else if param.default is Some(default_node) {
+      let value = eval(interp, call_env, default_node)
+      call_env = call_env.bind(param.name, value)
+    } else {
+      call_env = call_env.bind(param.name, Value::nil())
+    }
+  }
+  call_env
 }
 
 ///|

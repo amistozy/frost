@@ -167,6 +167,23 @@ println(add);             // <function add(2)>
 ```
 
 Functions are values, so they can be passed to `map`, `filter` and `reduce`.
+Parameters may carry defaults and calls may name their arguments:
+
+```frost
+greet(name, greeting = "Hello") = greeting + ", " + name;
+println(greet("Frost"));                       // "Hello, Frost"
+println(greet(greeting = "Hi", name = "Frost")); // "Hi, Frost"
+println(greet("Frost", greeting = "Hi"));      // "Hi, Frost"
+```
+
+Named arguments bind first: each one extends the call environment under its own
+name, even when no parameter has that name, so a dynamically scoped body can
+still read it. The remaining parameters then take the positional arguments in
+order, fall back to their default, or become `nil`; extra positional arguments
+are ignored, so a call never fails on arity. A default is evaluated at call
+time, left to right, in the environment built so far, so it may refer to
+earlier parameters (`f(a, b = a + 1)`), and a parameter without a default must
+come before one with a default.
 Applying a function evaluates its body expression (usually a block) and returns
 that value. There is no definition environment stored in a closure. Instead, a
 call extends the **caller's** environment with the parameters, so free names
