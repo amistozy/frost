@@ -11,6 +11,7 @@ pub suberror FrostError {
 }
 pub fn FrostError::is_incomplete(Self) -> Bool
 pub fn FrostError::message(Self) -> String
+pub impl Show for FrostError
 
 // Types and methods
 pub struct Interpreter {
@@ -28,6 +29,8 @@ pub fn Value::is_nil(Self) -> Bool
 pub fn Value::is_truthy(Self) -> Bool
 pub fn Value::repr(Self) -> String
 pub fn Value::type_name(Self) -> String
+pub impl Eq for Value
+pub impl Show for Value
 
 // Type aliases
 

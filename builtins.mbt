@@ -393,17 +393,11 @@ fn call_builtin(
       expect_arity(name, arguments, 2, line)
       let items = expect_list(arguments[0], name, line)
       let separator = expect_string(arguments[1], name, line)
-      let buffer = StringBuilder()
-      let mut index = 0
+      let texts = []
       for item in flist_to_array(items) {
-        let text = expect_string(item, name, line)
-        if index > 0 {
-          buffer.write_string(separator)
-        }
-        buffer.write_string(text)
-        index += 1
+        texts.push(expect_string(item, name, line))
       }
-      Value::string(buffer.to_string())
+      Value::string(texts.join(separator.to_string_view()))
     }
     "trim" => {
       expect_arity(name, arguments, 1, line)
@@ -423,22 +417,15 @@ fn call_builtin(
       let text = expect_string(arguments[0], name, line)
       let start = expect_index(arguments[1], name, line)
       let end = expect_index(arguments[2], name, line)
-      let length = text.char_length()
+      let characters = text.to_array()
+      let length = characters.length()
       if start > end || end > length {
         raise eval_error(
           line,
           "`substring` range \{start}..\{end} is out of bounds for length \{length}",
         )
       }
-      let buffer = StringBuilder()
-      let mut index = 0
-      for character in text {
-        if index >= start && index < end {
-          buffer.write_char(character)
-        }
-        index += 1
-      }
-      Value::string(buffer.to_string())
+      Value::string(String::from_array(characters[start:end]))
     }
     "starts_with" => {
       expect_arity(name, arguments, 2, line)

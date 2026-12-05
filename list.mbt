@@ -113,7 +113,7 @@ fn flist_equal(first : FList, second : FList) -> Bool {
     match (left, right) {
       (FNil, FNil) => return true
       (FCons(a, left_tail), FCons(b, right_tail)) =>
-        if value_equal(a, b) {
+        if a == b {
           left = left_tail
           right = right_tail
         } else {
@@ -132,7 +132,7 @@ fn flist_contains(self : FList, needle : Value) -> Bool {
     match current {
       FNil => return false
       FCons(head, tail) =>
-        if value_equal(head, needle) {
+        if head == needle {
           return true
         } else {
           current = tail
@@ -143,24 +143,9 @@ fn flist_contains(self : FList, needle : Value) -> Bool {
 }
 
 ///|
+/// Frost syntax for a list: `[1, 2]`. Rendering goes through the standard
+/// array helpers so the separator and element rendering live in one place.
 fn FList::repr(self : FList) -> String {
-  let buffer = StringBuilder()
-  buffer.write_string("[")
-  let mut current = self
-  let mut first = true
-  while true {
-    match current {
-      FNil => break
-      FCons(head, tail) => {
-        if !first {
-          buffer.write_string(", ")
-        }
-        buffer.write_string(head.repr())
-        first = false
-        current = tail
-      }
-    }
-  }
-  buffer.write_string("]")
-  buffer.to_string()
+  let items = flist_to_array(self).map(item => item.repr())
+  "[\{items.join(", ")}]"
 }

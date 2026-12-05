@@ -98,12 +98,10 @@ pub fn Value::is_truthy(self : Value) -> Bool {
 
 ///|
 /// Rendering used by `println` and `str`: strings appear without quotes,
-/// collections render their elements with `repr`.
+/// collections render their elements with `repr`. This is the named form of
+/// `Show`, which holds the implementation.
 pub fn Value::display(self : Value) -> String {
-  match self.repr {
-    VString(text) => text
-    _ => self.repr()
-  }
+  "\{self}"
 }
 
 ///|
@@ -134,10 +132,10 @@ fn Func::repr(self : Func) -> String {
 }
 
 ///|
-/// Structural equality. Lists and maps compare by value; functions compare by
-/// identity.
-fn value_equal(first : Value, second : Value) -> Bool {
-  match (first.repr, second.repr) {
+/// Structural equality: lists and maps compare by value, functions by
+/// identity. `==` on two values runs this implementation.
+pub impl Eq for Value with fn equal(self, other) {
+  match (self.repr, other.repr) {
     (VNil, VNil) => true
     (VBool(a), VBool(b)) => a == b
     (VNumber(a), VNumber(b)) => a == b
@@ -154,4 +152,16 @@ fn value_equal(first : Value, second : Value) -> Bool {
 /// there is a result to show (the REPL and `-e`).
 pub fn Value::is_nil(self : Value) -> Bool {
   self.repr is VNil
+}
+
+///|
+/// Frost's `str` rendering: a string appears without quotes and everything
+/// else uses `repr`. Hosts get the same text from `Show` (interpolation) as
+/// from `display`. `Debug` is deliberately absent: `repr` returns Frost syntax,
+/// not a `@debug.Repr` tree.
+pub impl Show for Value with fn to_string(self) {
+  match self.repr {
+    VString(text) => text
+    _ => self.repr()
+  }
 }

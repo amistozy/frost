@@ -283,7 +283,7 @@ fn pmap_equal(first : PMap, second : PMap) -> Bool {
   while index < left.length() {
     let (left_key, left_value) = left[index]
     let (right_key, right_value) = right[index]
-    if left_key.compare(right_key) != 0 || !value_equal(left_value, right_value) {
+    if left_key.compare(right_key) != 0 || left_value != right_value {
       return false
     }
     index += 1
@@ -293,20 +293,8 @@ fn pmap_equal(first : PMap, second : PMap) -> Bool {
 
 ///|
 fn PMap::repr(self : PMap) -> String {
-  let buffer = StringBuilder()
-  buffer.write_string("#{")
-  let entries = pmap_entries(self)
-  let mut index = 0
-  while index < entries.length() {
-    if index > 0 {
-      buffer.write_string(", ")
-    }
-    let (key, value) = entries[index]
-    buffer.write_string(key.repr())
-    buffer.write_string(": ")
-    buffer.write_string(value.repr())
-    index += 1
-  }
-  buffer.write_string("}")
-  buffer.to_string()
+  let entries = pmap_entries(self).map(entry => {
+    "\{entry.0.repr()}: \{entry.1.repr()}"
+  })
+  "#{\{entries.join(", ")}}"
 }

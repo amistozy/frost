@@ -301,8 +301,8 @@ fn eval_binary(
       }
       Value::number(a % b)
     }
-    Eq => Value::boolean(value_equal(left, right))
-    Ne => Value::boolean(!value_equal(left, right))
+    Eq => Value::boolean(left == right)
+    Ne => Value::boolean(left != right)
     Lt | Le | Gt | Ge => {
       let order = compare_operands(op, left, right, line)
       let result = match op {

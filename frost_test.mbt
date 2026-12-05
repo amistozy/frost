@@ -440,3 +440,15 @@ test "function definitions join a binding list" {
     ),
   )
 }
+
+///|
+test "values print and compare through the standard traits" {
+  let interpreter = @frost.Interpreter::new()
+  let list = interpreter.eval("[1, [2], #{\"a\": 3}]")
+  let same = interpreter.eval("[1, [2], #{\"a\": 3}]")
+  let other = interpreter.eval("[1, [2], #{\"a\": 4}]")
+  assert_true(list == same)
+  assert_true(list != other)
+  assert_eq("\{list}", "[1, [2], #{\"a\": 3}]")
+  assert_eq("\{interpreter.eval("\"text\"")}", "text")
+}

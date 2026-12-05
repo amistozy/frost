@@ -349,7 +349,7 @@ Frost is a tree-walking interpreter. The library package is:
 | `token.mbt` | Lexer: tokens, positions, string escapes, comments. |
 | `ast.mbt` | Expression tree with source lines. |
 | `parser.mbt` | Recursive-descent parser with the precedence ladder above. |
-| `value.mbt` | Runtime values, display/repr, structural equality. |
+| `value.mbt` | Runtime values, display/repr, structural equality, `Show`/`Eq` impls. |
 | `list.mbt` | Persistent singly linked list. |
 | `map.mbt` | Persistent AVL map keyed by a total order over scalar values. |
 | `env.mbt` | Immutable persistent environment map: bind and lookup. |
@@ -366,6 +366,11 @@ let value = interpreter.eval("x = 1; x + 1")
 println(value.repr())        // 2
 println(interpreter.take_output())
 ```
+
+`Value` implements the standard `Show` and `Eq` traits: interpolating a value
+renders it the way `str` does, and `==` is Frost's structural equality (lists
+and maps by value, functions by identity). `FrostError` implements `Show` with
+the message the CLI prints.
 
 `Interpreter` owns the current global environment, a function-identity counter
 and an output buffer. Top level bindings replace the global environment with an

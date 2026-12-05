@@ -28,6 +28,13 @@ pub fn FrostError::message(self : FrostError) -> String {
 }
 
 ///|
+/// `Show` prints the message the CLI and the REPL report, so a host can
+/// interpolate an error without calling `message` by name.
+pub impl Show for FrostError with fn to_string(self) {
+  self.message()
+}
+
+///|
 /// Build a syntax error anchored at a token position.
 fn syntax_at(line : Int32, col : Int32, message : String) -> FrostError {
   SyntaxError("line \{line}, column \{col}: \{message}")
