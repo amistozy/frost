@@ -133,15 +133,15 @@ fn eval_core(
       for item in items {
         values.push(eval_core(interp, env, item))
       }
-      Value::vector(fvector_from_array(values))
+      Value::vector(@vector.from_array(values[:]))
     }
     CMapLit(entries) => {
-      let mut map = empty_map()
+      let mut map = @sorted_map.SortedMap::empty()
       for entry in entries {
         let (key_node, value_node) = entry
-        let key = key_of(eval_core(interp, env, key_node), key_node.pos)
+        let key = map_key(eval_core(interp, env, key_node))
         let value = eval_core(interp, env, value_node)
-        map = pmap_put(map, key, value)
+        map = map.insert(key, value)
       }
       Value::map(map)
     }

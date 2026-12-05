@@ -11,22 +11,22 @@
 /// environment with the parameters, and a function stores no definition
 /// environment.
 priv struct Env {
-  bindings : PMap
+  bindings : @sorted_map.SortedMap[String, Value]
 }
 
 ///|
 fn Env::empty() -> Env {
-  { bindings: empty_map(), }
+  { bindings: @sorted_map.SortedMap::empty(), }
 }
 
 ///|
 /// Return a new environment with `name` bound to `value`. The receiver is
 /// unchanged; an existing binding with the same name is shadowed.
 fn Env::bind(self : Env, name : String, value : Value) -> Env {
-  { bindings: pmap_put(self.bindings, KString(name), value), }
+  { bindings: self.bindings.insert(name, value), }
 }
 
 ///|
 fn Env::lookup(self : Env, name : String) -> Value? {
-  pmap_get(self.bindings, KString(name))
+  self.bindings.get(name)
 }

@@ -16,9 +16,9 @@ around four deliberate design choices:
   names are resolved at the call site.
 - **Immutable bindings and data.** Vectors are the standard library's
   persistent vector (`@immut/vector`); maps are its persistent sorted map
-  (`@immut/sorted_map`), keyed by Frost's own ordering. `cons`, `append`, `put`
-  and `remove` return new values and share untouched structure. There is no
-  variable assignment; every binding is immutable.
+  (`@immut/sorted_map`), keyed by strings, just like the environment. `cons`,
+  `append`, `put` and `remove` return new values and share untouched
+  structure. There is no variable assignment; every binding is immutable.
 
 ## Quick start
 
@@ -78,15 +78,20 @@ in the current block. Whitespace and newlines are not otherwise significant.
 | `number` | `42`, `3.5`, `1e3` | All numbers are IEEE-754 doubles, printed without a trailing `.0` when integral. |
 | `string` | `"hello"`, `"line\nbreak"` | Escapes: `\n`, `\t`, `\r`, `\\`, `\"`, `\'`. |
 | `vector` | `[1, 2, 3]` | Persistent indexed sequence; `xs[i]` reads one element, `cons` and `append` return new vectors. |
-| `map` | `#{"a": 1, 2: "b"}` | Persistent ordered map; keys are `nil`, bool, number or string. |
+| `map` | `#{"a": 1}` | Persistent ordered map; keys are strings, and a key of another type is converted to its `str` form. |
 | `function` | `{ x -> x + 1 }`, `map` | First-class; builtins are function values too. |
 
-Vectors and maps print deterministically. Map entries are ordered by
-`nil < bool < number < string`, and strings compare lexicographically:
+Vectors and maps print deterministically. A map key is its `str` form, so `1`
+and `"1"` name one entry and `m[true]` is `m["true"]`. Entries print in the
+standard library's string order — shorter strings first, then by code unit,
+which is also the environment's order for names — so `"2"` sorts before `"10"`
+even though `"10" < "2"`:
 
 ```frost
 println(#{"b": 2, "a": 1, 1: "one", true: "yes"});
-// prints: #{true: "yes", 1: "one", "a": 1, "b": 2}
+// prints: #{"1": "one", "a": 1, "b": 2, "true": "yes"}
+println(keys(#{"10": 1, "2": 2}));
+// prints: ["2", "10"]
 ```
 
 ### Operators
@@ -433,9 +438,7 @@ IR, and walks the IR. The library package is:
 | `lower.mbt` | Lowers the syntax tree to the core IR: every call becomes one `CCall`. |
 | `ir.mbt` | Core IR: one call node for every spelling; the callee is an expression or a method name. |
 | `position.mbt` | Where a diagnostic points: line, column, and the quoted source line a caret goes under. |
-| `value.mbt` | Runtime values, display/repr, structural equality, `Show`/`Eq` impls. |
-| `vector.mbt` | Persistent indexed sequence and its rendering. |
-| `map.mbt` | Frost's order over scalar keys, and the map operations built on the standard library's persistent map. |
+| `value.mbt` | Runtime values, display/repr for every kind including vectors and maps, the map-key conversion, structural equality, `Show`/`Eq` impls. |
 | `env.mbt` | Immutable persistent environment map: bind and lookup. |
 | `eval.mbt` | Evaluator for the core IR, function application, operators. |
 | `builtins.mbt` | Builtin functions. |
@@ -477,13 +480,18 @@ extended immutable map; they never mutate an existing environment. `print` and
 which keeps evaluation deterministic for tests and lets the CLI place program
 output correctly around prompts and errors.
 
-Maps are `@immut/sorted_map.SortedMap` values: insertion and removal copy only
-the root-to-leaf path and share every untouched subtree, and iteration runs in
-key order. Frost contributes the key type — `Key` implements `Compare` with the
-order `nil < bool < number < string` — and names the operations after its own
-values. The whitebox tests insert, look up and remove 1000 keys, check that
-iteration is ordered, and check that binding into a map leaves the receiver
-unchanged.
+Maps are `@immut/sorted_map.SortedMap[String, Value]` values: insertion and
+removal copy only the root-to-leaf path and share every untouched subtree, and
+iteration runs in key order. Keys are strings, the same as variable names: a
+key of another type is rendered the way `str` renders it, so `1` and `"1"`
+name one entry, `m[true]` is `m["true"]`, and entries print in the standard
+library's string order — shorter strings first, then code unit — rather than
+by a synthesized cross-type rank. The environment uses the same
+`SortedMap[String, Value]`, so looking a variable up allocates nothing, and
+the builtins are the map's own methods, so `set`, `get`, `remove` and `keys`
+need no layer of their own. The whitebox tests insert, look up and remove 1000
+keys, check that iteration is ordered, and check that binding into a map leaves
+the receiver unchanged.
 
 ## Development
 

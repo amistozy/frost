@@ -89,7 +89,7 @@ fn expect_vector(
   value : Value,
   name : String,
   pos : Position,
-) -> FVector raise FrostError {
+) -> @vector.Vector[Value] raise FrostError {
   match value.repr {
     VVector(items) => items
     _ =>
@@ -121,7 +121,7 @@ fn expect_map(
   value : Value,
   name : String,
   pos : Position,
-) -> PMap raise FrostError {
+) -> @sorted_map.SortedMap[String, Value] raise FrostError {
   match value.repr {
     VMap(entries) => entries
     _ =>
@@ -258,7 +258,7 @@ fn builtin_length(call : BuiltinCall) -> Value raise FrostError {
   match arguments[0].repr {
     VString(text) => Value::number(text.char_length().to_double())
     VVector(items) => Value::number(items.length().to_double())
-    VMap(entries) => Value::number(pmap_size(entries).to_double())
+    VMap(entries) => Value::number(entries.length().to_double())
     _ =>
       raise eval_error(
         pos,
@@ -283,8 +283,8 @@ fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
       }
     }
     VMap(entries) => {
-      let key = key_of(arguments[1], pos)
-      if pmap_get(entries, key) is Some(value) {
+      let key = map_key(arguments[1])
+      if entries.get(key) is Some(value) {
         value
       } else {
         Value::nil()
@@ -500,7 +500,7 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
           function,
           [
             { name: None, value: accumulator, },
-            { name: None, value: key.to_value(), },
+            { name: None, value: Value::string(key), },
             { name: None, value, },
           ],
           pos,
@@ -541,7 +541,7 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
   match arguments[0].repr {
     VVector(items) => Value::boolean(items.contains(arguments[1]))
     VMap(entries) => {
-      let key = key_of(arguments[1], pos)
+      let key = map_key(arguments[1])
       Value::boolean(entries.contains(key))
     }
     VString(text) => {
@@ -574,8 +574,8 @@ fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
       Value::vector(items.set(index, arguments[2]))
     }
     VMap(entries) => {
-      let key = key_of(arguments[1], pos)
-      Value::map(pmap_put(entries, key, arguments[2]))
+      let key = map_key(arguments[1])
+      Value::map(entries.insert(key, arguments[2]))
     }
     _ =>
       raise eval_error(
@@ -590,8 +590,8 @@ fn builtin_remove(call : BuiltinCall) -> Value raise FrostError {
   let { arguments, pos, .. } = call
   expect_arity("remove", arguments, 2, pos)
   let entries = expect_map(arguments[0], "remove", pos)
-  let key = key_of(arguments[1], pos)
-  Value::map(pmap_remove(entries, key))
+  let key = map_key(arguments[1])
+  Value::map(entries.remove(key))
 }
 
 ///|
@@ -599,12 +599,10 @@ fn builtin_keys(call : BuiltinCall) -> Value raise FrostError {
   let { arguments, pos, .. } = call
   expect_arity("keys", arguments, 1, pos)
   let entries = expect_map(arguments[0], "keys", pos)
-  // The map's own key iterator, rather than an array of pairs.
-  let keys = []
-  for key in entries.keys() {
-    keys.push(key.to_value())
-  }
-  Value::vector(fvector_from_array(keys))
+  // The map's own key iterator feeds the vector directly.
+  Value::vector(
+    @vector.from_iter(entries.keys().map(key => Value::string(key))),
+  )
 }
 
 ///|
@@ -612,11 +610,7 @@ fn builtin_values(call : BuiltinCall) -> Value raise FrostError {
   let { arguments, pos, .. } = call
   expect_arity("values", arguments, 1, pos)
   let entries = expect_map(arguments[0], "values", pos)
-  let values = []
-  for value in entries.values() {
-    values.push(value)
-  }
-  Value::vector(fvector_from_array(values))
+  Value::vector(@vector.from_iter(entries.values()))
 }
 
 ///|
@@ -631,8 +625,7 @@ fn builtin_split(call : BuiltinCall) -> Value raise FrostError {
   let parts = text
     .split(separator.to_string_view())
     .map(part => Value::string(part.to_owned()))
-    .collect()
-  Value::vector(fvector_from_array(parts))
+  Value::vector(@vector.from_iter(parts))
 }
 
 ///|

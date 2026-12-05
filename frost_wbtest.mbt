@@ -335,20 +335,20 @@ test "parser reports incomplete input" {
 
 ///|
 test "persistent vector operations" {
-  let empty : FVector = @vector.empty()
-  let items = fvector_from_array([
+  let empty : @vector.Vector[Value] = @vector.empty()
+  let items = @vector.from_array([
     Value::number(1.0),
     Value::number(2.0),
     Value::number(3.0),
   ])
   assert_eq(items.length(), 3)
-  assert_eq(fvector_repr(items), "[1, 2, 3]")
+  assert_eq(vector_repr(items), "[1, 2, 3]")
   assert_true(items.get(1) is Some(value) && value.repr() == "2")
   assert_true(items.get(3) is None)
-  let appended = items.concat(fvector_from_array([Value::number(4.0)]))
-  assert_eq(fvector_repr(appended), "[1, 2, 3, 4]")
-  assert_eq(fvector_repr(items.rev()), "[3, 2, 1]")
-  assert_eq(fvector_repr(empty), "[]")
+  let appended = items.concat(@vector.from_array([Value::number(4.0)]))
+  assert_eq(vector_repr(appended), "[1, 2, 3, 4]")
+  assert_eq(vector_repr(items.rev()), "[3, 2, 1]")
+  assert_eq(vector_repr(empty), "[]")
   // Persistence: extending a vector leaves the receiver alone.
   let pushed = items.push(Value::number(4.0))
   assert_eq(items.length(), 3)
@@ -357,25 +357,27 @@ test "persistent vector operations" {
 
 ///|
 test "persistent map stress" {
-  let mut map = empty_map()
+  let mut map = @sorted_map.SortedMap::empty()
   let mut index = 0
   while index < 1000 {
     let key = index * 37 % 1000
-    map = pmap_put(
-      map,
-      KNumber(key.to_double()),
+    map = map.insert(
+      map_key(Value::number(key.to_double())),
       Value::number(key.to_double()),
     )
     index += 1
   }
-  assert_eq(pmap_size(map), 1000)
+  assert_eq(map.length(), 1000)
   // A map is persistent: binding into it leaves the receiver alone.
-  let extended = pmap_put(map, KNumber(1000.0), Value::number(1000.0))
-  assert_eq(pmap_size(map), 1000)
-  assert_eq(pmap_size(extended), 1001)
+  let extended = map.insert(
+    map_key(Value::number(1000.0)),
+    Value::number(1000.0),
+  )
+  assert_eq(map.length(), 1000)
+  assert_eq(extended.length(), 1001)
   index = 0
   while index < 1000 {
-    if pmap_get(map, KNumber(index.to_double())) is Some(value) {
+    if map.get(map_key(Value::number(index.to_double()))) is Some(value) {
       assert_eq(value.repr(), index.to_string())
     } else {
       fail("missing key \{index}")
@@ -385,27 +387,45 @@ test "persistent map stress" {
   index = 0
   while index < 1000 {
     if index % 2 == 0 {
-      map = pmap_remove(map, KNumber(index.to_double()))
+      map = map.remove(map_key(Value::number(index.to_double())))
     }
     index += 1
   }
-  assert_eq(pmap_size(map), 500)
+  assert_eq(map.length(), 500)
   let entries = map.to_array()
-  assert_eq(entries[0].0.repr(), "1")
-  assert_eq(entries[499].0.repr(), "999")
-  if pmap_get(map, KNumber(2.0)) is Some(_) {
+  assert_eq(entries[0].0, "1")
+  assert_eq(entries[499].0, "999")
+  if map.get("2") is Some(_) {
     fail("key 2 should have been removed")
   }
 }
 
 ///|
-test "key ordering is total and deterministic" {
-  assert_true(Compare::compare(KNil, KBool(false)) < 0)
-  assert_true(Compare::compare(KBool(false), KBool(true)) < 0)
-  assert_true(Compare::compare(KBool(true), KNumber(0.0)) < 0)
-  assert_true(Compare::compare(KNumber(1.0), KNumber(1.0)) == 0)
-  assert_true(Compare::compare(KNumber(2.0), KString("a")) < 0)
-  assert_true(Compare::compare(KString("a"), KString("b")) < 0)
+test "map keys are strings" {
+  // A key of another type is rendered the way `str` renders it, so a number
+  // and its text form name one entry, and so do two collections that print
+  // alike.
+  let mut map : @sorted_map.SortedMap[String, Value] = @sorted_map.SortedMap::empty()
+  map = map.insert(map_key(Value::number(1.0)), Value::string("number"))
+  map = map.insert(map_key(Value::string("1")), Value::string("text"))
+  map = map.insert(map_key(Value::boolean(true)), Value::string("yes"))
+  map = map.insert(map_key(Value::nil()), Value::string("nothing"))
+  assert_eq(map.length(), 3)
+  if map.get("1") is Some(value) {
+    assert_eq(value.repr(), "\"text\"")
+  } else {
+    fail("1 and \"1\" must name the same entry")
+  }
+  // Keys use the standard library's string order — shorter strings first,
+  // then code unit — so "1" and "2" precede "10".
+  let mut ordered : @sorted_map.SortedMap[String, Value] = @sorted_map.SortedMap::empty()
+  ordered = ordered.insert("2", Value::number(2.0))
+  ordered = ordered.insert("10", Value::number(10.0))
+  ordered = ordered.insert("1", Value::number(1.0))
+  assert_eq(ordered.keys().collect(), ["1", "2", "10"])
+  // The representation quotes keys the way it quotes string values.
+  let spaced : @sorted_map.SortedMap[String, Value] = @sorted_map.SortedMap::empty()
+  assert_eq(map_repr(spaced.insert("a b", Value::number(1.0))), "#{\"a b\": 1}")
 }
 
 ///|
@@ -524,7 +544,7 @@ test "method calls parse as MethodCall nodes" {
 
 ///|
 test "vector iteration yields elements in order" {
-  let items = fvector_from_array([
+  let items = @vector.from_array([
     Value::number(1.0),
     Value::number(2.0),
     Value::number(3.0),
@@ -533,7 +553,7 @@ test "vector iteration yields elements in order" {
   assert_eq(items.iter().collect().map(value => value.repr()), ["1", "2", "3"])
   assert_true(items.contains(Value::number(2.0)))
   assert_false(items.contains(Value::number(4.0)))
-  let empty : FVector = @vector.empty()
+  let empty : @vector.Vector[Value] = @vector.empty()
   assert_eq(empty.iter().count(), 0)
 }
 

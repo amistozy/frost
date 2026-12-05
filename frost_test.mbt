@@ -55,7 +55,7 @@ test "maps are persistent and ordered" {
   )
   assert_eq(
     run("#{\"b\": 2, \"a\": 1, 1: \"one\", true: \"yes\"}"),
-    "=> #{true: \"yes\", 1: \"one\", \"a\": 1, \"b\": 2}",
+    "=> #{\"1\": \"one\", \"a\": 1, \"b\": 2, \"true\": \"yes\"}",
   )
   assert_eq(run("keys(#{ \"b\": 2, \"a\": 1 })"), "=> [\"a\", \"b\"]")
 }
@@ -299,6 +299,25 @@ test "map operations" {
   assert_eq(run("get(#{ 1: \"one\" }, 1.0)"), "=> \"one\"")
   assert_eq(run("get(#{ 0: \"zero\" }, -0.0)"), "=> \"zero\"")
   assert_eq(run("length(remove(#{ \"a\": 1, \"b\": 2 }, \"a\"))"), "=> 1")
+  // A key of another type is its `str` form, so `1` and `"1"` are one entry
+  // and a boolean key is the string `"true"`.
+  assert_eq(
+    run("#{\"a\": 1, \"1\": \"text\", 1: \"one\"}"),
+    "=> #{\"1\": \"one\", \"a\": 1}",
+  )
+  assert_eq(run("get(#{true: 1}, \"true\")"), "=> 1")
+  // Keys order as strings: shorter first, then by code unit, so "2" comes
+  // before "10" even though Frost's `<` on strings is dictionary order.
+  assert_eq(
+    run("keys(#{1: \"one\", \"2\": \"two\", true: \"yes\"})"),
+    "=> [\"1\", \"2\", \"true\"]",
+  )
+  // `keys` and `fold` hand keys over as Frost strings.
+  assert_eq(run("type(get(keys(#{1: \"one\"}), 0))"), "=> \"string\"")
+  assert_eq(
+    run("fold(#{1: \"one\"}, \"\", { acc, k, v -> acc + k })"),
+    "=> \"1\"",
+  )
 }
 
 ///|
@@ -338,12 +357,10 @@ test "runtime failures" {
       "assertion failed: boom",
     ),
   )
-  assert_true(runtime_error_of("get(#{}, [1])").contains("map keys must be"))
-  assert_true(
-    runtime_error_of("inf = 1e308 * 10; get(#{}, inf - inf)").contains(
-      "NaN cannot be used as a map key",
-    ),
-  )
+  // A key of another type is its `str` form, so neither a collection nor NaN
+  // is an error: the lookup simply misses, and NaN becomes the key "NaN".
+  assert_eq(run("get(#{}, [1])"), "=> nil")
+  assert_eq(run("inf = 1e308 * 10; set(#{}, inf - inf, 1)"), "=> #{\"NaN\": 1}")
   assert_true(runtime_error_of("-\"a\"").contains("`-` expects a number"))
 }
 
@@ -464,6 +481,7 @@ test "method calls pass the receiver as the first argument" {
 test "maps compare equal regardless of insertion order or key spelling" {
   assert_eq(run("#{\"a\": 1, \"b\": 2} == #{\"b\": 2, \"a\": 1}"), "=> true")
   assert_eq(run("#{1: \"x\"} == #{1.0: \"x\"}"), "=> true")
+  assert_eq(run("#{1: \"x\"} == #{\"1\": \"x\"}"), "=> true")
   assert_eq(run("#{\"a\": 1} == #{\"a\": 2}"), "=> false")
   assert_eq(run("#{\"a\": 1} == #{\"a\": 1, \"b\": 2}"), "=> false")
 }

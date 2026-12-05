@@ -15,8 +15,8 @@ priv enum ValueRepr {
   VBool(Bool)
   VNumber(Double)
   VString(String)
-  VVector(FVector)
-  VMap(PMap)
+  VVector(@vector.Vector[Value])
+  VMap(@sorted_map.SortedMap[String, Value])
   VFunction(Func)
 }
 
@@ -76,12 +76,12 @@ fn Value::string(value : String) -> Value {
 }
 
 ///|
-fn Value::vector(value : FVector) -> Value {
+fn Value::vector(value : @vector.Vector[Value]) -> Value {
   { repr: VVector(value), }
 }
 
 ///|
-fn Value::map(value : PMap) -> Value {
+fn Value::map(value : @sorted_map.SortedMap[String, Value]) -> Value {
   { repr: VMap(value), }
 }
 
@@ -124,6 +124,16 @@ pub fn Value::display(self : Value) -> String {
 }
 
 ///|
+/// The string a map stores for `value`: its display form, which is also what
+/// the environment gives a name. A key of another type is therefore rendered
+/// the way `str` renders it, so `1` and `"1"` name the same entry and `m[true]`
+/// is `m["true"]`; a collection used as a key is its text form, so two values
+/// that print alike share an entry.
+fn map_key(value : Value) -> String {
+  value.display()
+}
+
+///|
 /// Unambiguous rendering used inside collections, by `repr`, and by the REPL.
 pub fn Value::repr(self : Value) -> String {
   match self.repr {
@@ -131,7 +141,7 @@ pub fn Value::repr(self : Value) -> String {
     VBool(value) => if value { "true" } else { "false" }
     VNumber(value) => value.to_string()
     VString(text) => text.escape(quote=true)
-    VVector(items) => fvector_repr(items)
+    VVector(items) => vector_repr(items)
     VMap(entries) => map_repr(entries)
     VFunction(function) => function.repr()
   }
@@ -151,6 +161,46 @@ fn Func::repr(self : Func) -> String {
 }
 
 ///|
+/// Frost syntax for a vector: `[1, 2]`. The elements render with `repr`, so a
+/// string element stays distinct from the text it holds.
+fn vector_repr(items : @vector.Vector[Value]) -> String {
+  let builder = StringBuilder()
+  builder.write_char('[')
+  let mut first = true
+  for item in items {
+    if !first {
+      builder.write_string(", ")
+    }
+    first = false
+    builder.write_string(item.repr())
+  }
+  builder.write_char(']')
+  builder.to_string()
+}
+
+///|
+/// Frost syntax for a map: `#{"a": 1}`. Entries render in key order, straight
+/// from the map's own iterator. Keys are strings, so they render quoted the way
+/// string values do.
+fn map_repr(entries : @sorted_map.SortedMap[String, Value]) -> String {
+  let builder = StringBuilder()
+  builder.write_string("#{")
+  let mut first = true
+  for entry in entries {
+    if !first {
+      builder.write_string(", ")
+    }
+    first = false
+    let (key, value) = entry
+    builder.write_string(key.escape(quote=true))
+    builder.write_string(": ")
+    builder.write_string(value.repr())
+  }
+  builder.write_char('}')
+  builder.to_string()
+}
+
+///|
 /// Structural equality: vectors and maps compare by value, functions by
 /// identity. `==` on two values runs this implementation.
 pub impl Eq for Value with fn equal(self, other) {
@@ -160,7 +210,7 @@ pub impl Eq for Value with fn equal(self, other) {
     (VNumber(a), VNumber(b)) => a == b
     (VString(a), VString(b)) => a == b
     (VVector(a), VVector(b)) => a == b
-    (VMap(a), VMap(b)) => pmap_equal(a, b)
+    (VMap(a), VMap(b)) => a == b
     (VFunction(a), VFunction(b)) => a.id == b.id
     _ => false
   }
