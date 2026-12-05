@@ -514,3 +514,30 @@ test "the dollar operator applies to the rest of the expression" {
   assert_eq(run("f(a, b) = [a, b]; f(1) $ 2 + 3"), "=> [1, 5]")
   assert_eq(run("f(a, b) = a + b; 1.f() $ 2"), "=> 3")
 }
+
+///|
+test "tail calls do not grow the stack" {
+  assert_eq(
+    run(
+      "sum(n, acc = 0) = if (n == 0) acc else sum(n - 1, acc + n); sum(100000)",
+    ),
+    "=> 5000050000",
+  )
+  assert_eq(
+    run(
+      "even(n) = if (n == 0) true else odd(n - 1); odd(n) = if (n == 0) false else even(n - 1); even(100001)",
+    ),
+    "=> false",
+  )
+  assert_eq(run("count(n) = n == 0 || count(n - 1); count(50000)"), "=> true")
+  assert_eq(
+    run("loop(n) = { m = n; if (m == 0) 0 else loop(m - 1) }; loop(50000)"),
+    "=> 0",
+  )
+  assert_eq(run("f(n) = if (n == 0) 0 else (n - 1).f(); f(50000)"), "=> 0")
+  assert_eq(run("g(x) = if (x == 0) 0 else g $ x - 1; g(50000)"), "=> 0")
+  assert_eq(
+    run("fib(n) = if (n <= 1) n else fib(n - 1) + fib(n - 2); fib(15)"),
+    "=> 610",
+  )
+}

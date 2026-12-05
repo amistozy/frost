@@ -26,7 +26,7 @@ priv enum ValueRepr {
 /// back into Frost functions, and dynamic scope means such a call extends the
 /// caller's environment.
 priv enum FuncKind {
-  Closure(Array[Param], Node)
+  Closure(Array[CoreParam], CoreNode)
   Builtin((BuiltinCall) -> Value raise FrostError)
 }
 

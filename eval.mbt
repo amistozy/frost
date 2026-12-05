@@ -52,7 +52,7 @@ pub fn Interpreter::eval(
   self : Interpreter,
   source : String,
 ) -> Value raise FrostError {
-  let statements = parse_program(source)
+  let statements = lower_program(parse_program(source))
   let (global, result) = run_statements(self, self.global, statements)
   self.global = global
   result
@@ -67,11 +67,11 @@ pub fn Interpreter::eval(
 fn bind_all(
   interp : Interpreter,
   env : Env,
-  bindings : Array[Binding],
+  bindings : Array[CoreBinding],
 ) -> Env raise FrostError {
   let values = []
   for binding in bindings {
-    values.push(eval(interp, env, binding.value))
+    values.push(eval_core(interp, env, binding.value))
   }
   let mut extended = env
   for index, binding in bindings {
@@ -87,21 +87,21 @@ fn bind_all(
 fn run_statements(
   interp : Interpreter,
   env : Env,
-  statements : Array[Stmt],
+  statements : Array[CoreStmt],
 ) -> (Env, Value) raise FrostError {
   let mut current = env
   let mut result = Value::nil()
   for statement in statements {
     match statement {
-      Bind(name, value_node) => {
-        current = current.bind(name, eval(interp, current, value_node))
+      CBind(name, value_node) => {
+        current = current.bind(name, eval_core(interp, current, value_node))
         result = Value::nil()
       }
-      BindMany(bindings) => {
+      CBindMany(bindings) => {
         current = bind_all(interp, current, bindings)
         result = Value::nil()
       }
-      Eval(node) => result = eval(interp, current, node)
+      CEval(node) => result = eval_core(interp, current, node)
     }
   }
   (current, result)
@@ -110,78 +110,72 @@ fn run_statements(
 ///|
 /// The tree-walking core. `env` is the current immutable environment: binding
 /// constructs return an extended copy for their body instead of mutating it.
-fn eval(interp : Interpreter, env : Env, node : Node) -> Value raise FrostError {
-  match node.expr {
-    NilLit => Value::nil()
-    BoolLit(value) => Value::boolean(value)
-    NumberLit(value) => Value::number(value)
-    StringLit(value) => Value::string(value)
-    VarRef(name) =>
+/// Every call spelling is already `CCall` here, so this match has one call case
+/// and the trampoline in `apply` has one shape to carry.
+fn eval_core(
+  interp : Interpreter,
+  env : Env,
+  node : CoreNode,
+) -> Value raise FrostError {
+  match node.core {
+    CNilLit => Value::nil()
+    CBoolLit(value) => Value::boolean(value)
+    CNumberLit(value) => Value::number(value)
+    CStringLit(value) => Value::string(value)
+    CVarRef(name) =>
       if env.lookup(name) is Some(value) {
         value
       } else {
         raise eval_error(node.line, "undefined variable `\{name}`")
       }
-    ListLit(items) => {
+    CListLit(items) => {
       let values = []
       for item in items {
-        values.push(eval(interp, env, item))
+        values.push(eval_core(interp, env, item))
       }
       Value::list(flist_from_array(values))
     }
-    MapLit(entries) => {
+    CMapLit(entries) => {
       let mut map = PMEmpty
       for entry in entries {
         let (key_node, value_node) = entry
-        let key = key_of(eval(interp, env, key_node), key_node.line)
-        let value = eval(interp, env, value_node)
+        let key = key_of(eval_core(interp, env, key_node), key_node.line)
+        let value = eval_core(interp, env, value_node)
         map = pmap_put(map, key, value)
       }
       Value::map(map)
     }
-    FnLit(name, params, body) =>
+    CFnLit(name, params, body) =>
       Value::function({
         id: interp.fresh_id(),
         name,
         kind: Closure(params, body),
       })
-    Call(callee_node, argument_nodes) => {
-      let callee = eval(interp, env, callee_node)
-      let arguments : Array[Arg[Value]] = argument_nodes.map(argument => {
-        name: argument.name,
-        value: eval(interp, env, argument.value),
-      })
-      apply(interp, env, callee, arguments, node.line)
+    CCall(callee, argument_nodes) => {
+      let (callee_value, arguments) = eval_call(
+        interp,
+        env,
+        callee,
+        argument_nodes,
+        node.line,
+      )
+      apply(interp, env, callee_value, arguments, node.line)
     }
-    MethodCall(receiver_node, name, argument_nodes) => {
-      let receiver = eval(interp, env, receiver_node)
-      let callee = if env.lookup(name) is Some(value) {
-        value
-      } else {
-        raise eval_error(node.line, "undefined method `\{name}`")
-      }
-      let arguments : Array[Arg[Value]] = [{ name: None, value: receiver, }]
-      for argument in argument_nodes {
-        let value = eval(interp, env, argument.value)
-        arguments.push({ name: argument.name, value, })
-      }
-      apply(interp, env, callee, arguments, node.line)
-    }
-    If(condition, then_branch, else_branch) =>
-      if eval(interp, env, condition).is_truthy() {
-        eval(interp, env, then_branch)
+    CIf(condition, then_branch, else_branch) =>
+      if eval_core(interp, env, condition).is_truthy() {
+        eval_core(interp, env, then_branch)
       } else if else_branch is Some(branch) {
-        eval(interp, env, branch)
+        eval_core(interp, env, branch)
       } else {
         Value::nil()
       }
-    Block(statements) =>
+    CBlock(statements) =>
       // A block introduces a scope by threading an extended environment
       // through its statements. Bindings are visible to later statements in
       // the block only; the outer environment is never mutated.
       run_statements(interp, env, statements).1
-    Unary(Neg, operand) => {
-      let value = eval(interp, env, operand)
+    CUnary(Neg, operand) => {
+      let value = eval_core(interp, env, operand)
       match value.repr {
         VNumber(number) => Value::number(-number)
         _ =>
@@ -191,35 +185,180 @@ fn eval(interp : Interpreter, env : Env, node : Node) -> Value raise FrostError 
           )
       }
     }
-    Unary(Not, operand) =>
-      Value::boolean(!eval(interp, env, operand).is_truthy())
-    Binary(op, left_node, right_node) => {
-      let left = eval(interp, env, left_node)
-      let right = eval(interp, env, right_node)
+    CUnary(Not, operand) =>
+      Value::boolean(!eval_core(interp, env, operand).is_truthy())
+    CBin(op, left_node, right_node) => {
+      let left = eval_core(interp, env, left_node)
+      let right = eval_core(interp, env, right_node)
       eval_binary(op, left, right, node.line)
     }
-    And(left_node, right_node) => {
-      let left = eval(interp, env, left_node)
+    CAnd(left_node, right_node) => {
+      let left = eval_core(interp, env, left_node)
       if left.is_truthy() {
-        eval(interp, env, right_node)
+        eval_core(interp, env, right_node)
       } else {
         left
       }
     }
-    Or(left_node, right_node) => {
-      let left = eval(interp, env, left_node)
+    COr(left_node, right_node) => {
+      let left = eval_core(interp, env, left_node)
       if left.is_truthy() {
         left
       } else {
-        eval(interp, env, right_node)
+        eval_core(interp, env, right_node)
       }
-    }
-    Apply(function_node, argument_node) => {
-      let callee = eval(interp, env, function_node)
-      let argument = eval(interp, env, argument_node)
-      apply(interp, env, callee, [{ name: None, value: argument, }], node.line)
     }
   }
+}
+
+///|
+/// Evaluate one argument of a call.
+fn eval_argument(
+  interp : Interpreter,
+  env : Env,
+  argument : Arg[CoreNode],
+) -> Arg[Value] raise FrostError {
+  { name: argument.name, value: eval_core(interp, env, argument.value), }
+}
+
+///|
+/// Find a call's callee and evaluate its arguments, left to right.
+///
+/// A method call carries its receiver as the first argument, so `x.f(a)` reads
+/// `x` before looking `f` up and reports a missing receiver before a missing
+/// method; the written arguments follow the receiver in source order. After
+/// this function returns, nothing about the call is left to resolve: the
+/// trampoline only ever applies a value to values.
+fn eval_call(
+  interp : Interpreter,
+  env : Env,
+  callee : Callee,
+  argument_nodes : Array[Arg[CoreNode]],
+  line : Int32,
+) -> (Value, Array[Arg[Value]]) raise FrostError {
+  let arguments : Array[Arg[Value]] = []
+  let callee_value = match callee {
+    CalleeValue(node) => {
+      let value = eval_core(interp, env, node)
+      for argument in argument_nodes {
+        arguments.push(eval_argument(interp, env, argument))
+      }
+      value
+    }
+    CalleeMethod(name) => {
+      guard argument_nodes is [receiver, .. rest] else {
+        raise eval_error(line, "method `\{name}` called without a receiver")
+      }
+      arguments.push(eval_argument(interp, env, receiver))
+      let callee = if env.lookup(name) is Some(value) {
+        value
+      } else {
+        raise eval_error(line, "undefined method `\{name}`")
+      }
+      for argument in rest {
+        arguments.push(eval_argument(interp, env, argument))
+      }
+      callee
+    }
+  }
+  (callee_value, arguments)
+}
+
+///|
+/// The outcome of evaluating an expression in tail position: either a value, or
+/// a call that the loop in `apply` should perform next instead of recursing.
+/// `Tail` carries the environment at the call site, because a tail call's
+/// dynamic parent is the frame it runs in, block bindings included.
+priv enum EvalResult {
+  Done(Value)
+  Tail(Env, Value, Array[Arg[Value]], Int32)
+}
+
+///|
+/// Evaluate `node` in tail position. Only the constructs that can deliver a
+/// call as their result look inside: a call, the chosen branch of an `if`, a
+/// block's last expression, and the operand of `&&`/`||` that is actually
+/// returned. Everything else evaluates normally and is `Done`. Because lowering
+/// merged every spelling of a call into `CCall`, this is the only place that
+/// builds a `Tail`.
+fn eval_core_tail(
+  interp : Interpreter,
+  env : Env,
+  node : CoreNode,
+) -> EvalResult raise FrostError {
+  match node.core {
+    CCall(callee, argument_nodes) => {
+      let (callee_value, arguments) = eval_call(
+        interp,
+        env,
+        callee,
+        argument_nodes,
+        node.line,
+      )
+      Tail(env, callee_value, arguments, node.line)
+    }
+    CIf(condition, then_branch, else_branch) =>
+      if eval_core(interp, env, condition).is_truthy() {
+        eval_core_tail(interp, env, then_branch)
+      } else if else_branch is Some(branch) {
+        eval_core_tail(interp, env, branch)
+      } else {
+        Done(Value::nil())
+      }
+    CAnd(left_node, right_node) => {
+      let left = eval_core(interp, env, left_node)
+      if left.is_truthy() {
+        eval_core_tail(interp, env, right_node)
+      } else {
+        Done(left)
+      }
+    }
+    COr(left_node, right_node) => {
+      let left = eval_core(interp, env, left_node)
+      if left.is_truthy() {
+        Done(left)
+      } else {
+        eval_core_tail(interp, env, right_node)
+      }
+    }
+    CBlock(statements) => eval_core_tail_block(interp, env, statements)
+    _ => Done(eval_core(interp, env, node))
+  }
+}
+
+///|
+/// A block in tail position: its statements run as usual and only the last one
+/// is evaluated in tail position, so `{ ...; f(x) }` is a tail call.
+fn eval_core_tail_block(
+  interp : Interpreter,
+  env : Env,
+  statements : Array[CoreStmt],
+) -> EvalResult raise FrostError {
+  let mut current = env
+  for index, statement in statements {
+    let last = index == statements.length() - 1
+    match statement {
+      CBind(name, value_node) => {
+        current = current.bind(name, eval_core(interp, current, value_node))
+        if last {
+          return Done(Value::nil())
+        }
+      }
+      CBindMany(bindings) => {
+        current = bind_all(interp, current, bindings)
+        if last {
+          return Done(Value::nil())
+        }
+      }
+      CEval(node) =>
+        if last {
+          return eval_core_tail(interp, current, node)
+        } else {
+          ignore(eval_core(interp, current, node))
+        }
+    }
+  }
+  Done(Value::nil())
 }
 
 ///|
@@ -228,6 +367,10 @@ fn eval(interp : Interpreter, env : Env, node : Node) -> Value raise FrostError 
 /// For a closure this extends the caller's environment with the parameters and
 /// evaluates the body there. No definition environment is stored, so free names
 /// are resolved where the function is called: dynamic scope.
+///
+/// A call in tail position does not recurse: `eval_core_tail` hands it back as
+/// `Tail`, and this loop performs it, so tail recursion runs in constant stack
+/// space whatever spelling the call had.
 fn apply(
   interp : Interpreter,
   caller : Env,
@@ -235,35 +378,60 @@ fn apply(
   arguments : Array[Arg[Value]],
   line : Int32,
 ) -> Value raise FrostError {
-  match callee.repr {
-    VFunction(function) =>
-      match function.kind {
-        Closure(params, body) => {
-          // Dynamic scoping: the call environment starts from the caller's
-          // environment, not from the function's definition environment.
-          let call_env = bind_arguments(interp, caller, params, arguments, line)
-          eval(interp, call_env, body)
-        }
-        Builtin(builtin) => {
-          let values = arguments.map(argument => {
-            if argument.name is Some(name) {
-              raise eval_error(
-                line,
-                "builtin `\{function.name}` does not take the named argument `\{name}`",
-              )
-            } else {
-              argument.value
+  let mut current_callee = callee
+  let mut current_caller = caller
+  let mut current_arguments = arguments
+  let mut current_line = line
+  let mut result : Value? = None
+  while result is None {
+    match current_callee.repr {
+      VFunction(function) =>
+        match function.kind {
+          Closure(params, body) => {
+            // Dynamic scoping: the call environment starts from the caller's
+            // environment, not from the function's definition environment.
+            let call_env = bind_arguments(
+              interp, current_caller, params, current_arguments, current_line,
+            )
+            match eval_core_tail(interp, call_env, body) {
+              Done(value) => result = Some(value)
+              Tail(next_env, next_callee, next_arguments, next_line) => {
+                current_callee = next_callee
+                current_caller = next_env
+                current_arguments = next_arguments
+                current_line = next_line
+              }
             }
-          })
-          builtin({ interp, caller, arguments: values, line, })
+          }
+          Builtin(builtin) => {
+            let values = current_arguments.map(argument => {
+              if argument.name is Some(name) {
+                raise eval_error(
+                  current_line,
+                  "builtin `\{function.name}` does not take the named argument `\{name}`",
+                )
+              } else {
+                argument.value
+              }
+            })
+            result = Some(
+              builtin({
+                interp,
+                caller: current_caller,
+                arguments: values,
+                line: current_line,
+              }),
+            )
+          }
         }
-      }
-    _ =>
-      raise eval_error(
-        line,
-        "cannot call a value of type \{callee.type_name()}",
-      )
+      _ =>
+        raise eval_error(
+          current_line,
+          "cannot call a value of type \{current_callee.type_name()}",
+        )
+    }
   }
+  result.unwrap()
 }
 
 ///|
@@ -277,7 +445,7 @@ fn apply(
 fn bind_arguments(
   interp : Interpreter,
   caller : Env,
-  params : Array[Param],
+  params : Array[CoreParam],
   arguments : Array[Arg[Value]],
   line : Int32,
 ) -> Env raise FrostError {
@@ -308,7 +476,7 @@ fn bind_arguments(
       call_env = call_env.bind(param.name, positionals[next])
       next += 1
     } else if param.default is Some(default_node) {
-      let value = eval(interp, call_env, default_node)
+      let value = eval_core(interp, call_env, default_node)
       call_env = call_env.bind(param.name, value)
     } else {
       call_env = call_env.bind(param.name, Value::nil())

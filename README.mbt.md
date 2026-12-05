@@ -224,8 +224,21 @@ add(2) // 5
 
 Top level functions can recurse because calls can reach the global binding of
 their name. A block-local `{ f(n) = ...; f(...) }` also recurses as long as the
-call happens inside the block, where the definition is visible. There is no
-tail-call optimization.
+call happens inside the block, where the definition is visible.
+
+A call in **tail position** does not grow the stack: the last expression of a
+block, the chosen branch of an `if`, and the operand that `&&` or `||` returns
+are all evaluated in tail position, and `apply` loops instead of recursing. So
+the usual way to write a loop works on any size of input:
+
+```frost
+sum(n, acc = 0) = if (n == 0) acc else sum(n - 1, acc + n);
+println(sum(100000)); // 5000050000
+```
+
+Deep *non-tail* recursion (for example `fib(n) = fib(n - 1) + fib(n - 2)`) still
+uses host stack proportional to its depth, which on the wasm backend is a few
+hundred frames.
 
 ### Trailing lambdas and block arguments
 
@@ -300,15 +313,23 @@ of a definition: `f(a) = expr` still needs a plain name.
 
 ### Control flow
 
-`if` is an expression; a missing `else` yields `nil`. Loops are written as
-recursive functions.
+`if` is an expression; a missing `else` yields `nil`.
 
 ```frost
 label = if (n < 0) "negative" else if (n == 0) "zero" else "positive";
+```
 
-sum_to(n) = if (n <= 0) 0 else n + sum_to(n - 1);
+Loops are written as recursive functions, with the loop's call in tail
+position:
+
+```frost
+sum_to(n, acc = 0) = if (n == 0) acc else sum_to(n - 1, acc + n);
 println(sum_to(10)); // 55
 ```
+
+The non-tail version `sum_to(n) = if (n <= 0) 0 else n + sum_to(n - 1)` gives
+the same answers but its stack grows with `n`; the accumulator form above runs
+in constant stack space.
 
 ### Strings and collections
 
@@ -382,21 +403,35 @@ program instead of reporting an error.
 
 ## Implementation
 
-Frost is a tree-walking interpreter. The library package is:
+Frost parses a program into a syntax tree, lowers that tree into a small core
+IR, and walks the IR. The library package is:
 
 | File | Purpose |
 | --- | --- |
 | `token.mbt` | Lexer: tokens, positions, string escapes, comments. |
-| `ast.mbt` | Expression tree with source lines. |
+| `ast.mbt` | Syntax tree with source lines, including the three call spellings. |
 | `parser.mbt` | Recursive-descent parser with the precedence ladder above. |
+| `lower.mbt` | Lowers the syntax tree to the core IR: every call becomes one `CCall`. |
+| `ir.mbt` | Core IR: one call node for every spelling; the callee is an expression or a method name. |
 | `value.mbt` | Runtime values, display/repr, structural equality, `Show`/`Eq` impls. |
 | `list.mbt` | Persistent singly linked list. |
 | `map.mbt` | Persistent AVL map keyed by a total order over scalar values. |
 | `env.mbt` | Immutable persistent environment map: bind and lookup. |
-| `eval.mbt` | Evaluator, function application, operators. |
+| `eval.mbt` | Evaluator for the core IR, function application, operators. |
 | `builtins.mbt` | Builtin functions. |
 | `error.mbt` | `FrostError` and diagnostic helpers. |
 | `cmd/main/main.mbt` | CLI: script, `-e`, stdin and REPL modes. |
+
+A program runs in three stages. `parse_program` builds the syntax tree, which
+keeps `f(a)`, `f $ x` and `x.f(a)` as three nodes: the parser has to tell the
+first apart from `f(a) = expr` before it knows whether it is reading a
+definition. `lower_program` turns that tree into the core IR, where all three
+spellings are one `CCall` whose callee is either an expression to evaluate or a
+method name to look up in the caller's environment. `Interpreter` then evaluates
+the IR. Merging the call forms once, at lowering time, is what makes the
+evaluator's call path single: an expression has one call case, and the
+tail-call trampoline only ever applies a value to already-evaluated arguments,
+so it does not care how the call was written.
 
 The public API is small:
 

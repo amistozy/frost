@@ -1,0 +1,61 @@
+///|
+/// One core expression together with the source line it starts on.
+priv struct CoreNode {
+  core : CoreExpr
+  line : Int32
+}
+
+///|
+/// The core IR: the syntax tree with every call spelling already merged into
+/// `CCall`. The parser keeps the surface forms (see `ast.mbt`) because a
+/// definition has to tell `f $ x` and `x.f(a)` apart from `f(a)`; by the time
+/// code reaches this tree those decisions are made, and the evaluator only has
+/// to know one kind of call.
+priv enum CoreExpr {
+  CNilLit
+  CBoolLit(Bool)
+  CNumberLit(Double)
+  CStringLit(String)
+  CVarRef(String)
+  CListLit(Array[CoreNode])
+  CMapLit(Array[(CoreNode, CoreNode)])
+  CFnLit(String, Array[CoreParam], CoreNode)
+  CCall(Callee, Array[Arg[CoreNode]])
+  CIf(CoreNode, CoreNode, CoreNode?)
+  CBlock(Array[CoreStmt])
+  CUnary(UnOp, CoreNode)
+  CBin(BinOp, CoreNode, CoreNode)
+  CAnd(CoreNode, CoreNode)
+  COr(CoreNode, CoreNode)
+}
+
+///|
+/// How a call finds its callee: by evaluating an expression, or by looking a
+/// method name up at the call site, which reports itself as a method when the
+/// name is missing.
+priv enum Callee {
+  CalleeValue(CoreNode)
+  CalleeMethod(String)
+}
+
+///|
+/// One parameter of a function or lambda, with an optional default.
+priv struct CoreParam {
+  name : String
+  default : CoreNode?
+}
+
+///|
+/// A core statement.
+priv enum CoreStmt {
+  CBind(String, CoreNode)
+  CBindMany(Array[CoreBinding])
+  CEval(CoreNode)
+}
+
+///|
+/// One `name = value` pair of a core binding list.
+priv struct CoreBinding {
+  name : String
+  value : CoreNode
+}

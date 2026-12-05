@@ -572,3 +572,106 @@ test "the dollar operator parses as Apply" {
     Bind(_, _) | BindMany(_) => fail("expected an expression statement")
   }
 }
+
+///|
+/// Lower the first statement of `source`.
+fn core_statement(source : String) -> CoreStmt raise {
+  let program = parse_program(source) catch { error => fail(error.message()) }
+  lower_program(program)[0]
+}
+
+///|
+/// Lower the first statement of `source` and return its call, failing when it
+/// is anything else.
+fn lowered_call(source : String) -> (Callee, Array[Arg[CoreNode]]) raise {
+  let node = match core_statement(source) {
+    CEval(node) => node
+    _ => fail("expected an expression statement in \{source}")
+  }
+  match node.core {
+    CCall(callee, arguments) => (callee, arguments)
+    _ => fail("expected a call in \{source}")
+  }
+}
+
+///|
+test "the three call spellings lower to one core call" {
+  let (plain_callee, plain_arguments) = lowered_call("f(a)")
+  let (dollar_callee, dollar_arguments) = lowered_call("f $ a")
+  let (method_callee, method_arguments) = lowered_call("x.f(a)")
+  for callee in [plain_callee, dollar_callee] {
+    match callee {
+      CalleeValue(node) =>
+        assert_true(node.core is CVarRef(name) && name == "f")
+      CalleeMethod(name) => fail("expected a value callee, got `\{name}`")
+    }
+  }
+  // A method call keeps the name for the lookup and puts the receiver first.
+  guard method_callee is CalleeMethod(name) else {
+    fail("expected a method callee")
+  }
+  assert_eq(name, "f")
+  assert_eq(plain_arguments.map(argument => argument.name), [None])
+  assert_eq(dollar_arguments.map(argument => argument.name), [None])
+  assert_eq(method_arguments.map(argument => argument.name), [None, None])
+  // The three spellings now agree on their argument values.
+  for arguments in [plain_arguments, dollar_arguments] {
+    match arguments[0].value.core {
+      CVarRef(argument) => assert_eq(argument, "a")
+      _ => fail("expected the argument to lower to a variable reference")
+    }
+  }
+  match method_arguments[0].value.core {
+    CVarRef(receiver) => assert_eq(receiver, "x")
+    _ => fail("expected the receiver to come first")
+  }
+  match method_arguments[1].value.core {
+    CVarRef(argument) => assert_eq(argument, "a")
+    _ => fail("expected the written argument second")
+  }
+}
+
+///|
+test "lowering keeps argument names, order and source lines" {
+  let (_, named) = lowered_call("f(b = 1, a)")
+  assert_eq(named.map(argument => argument.name), [Some("b"), None])
+  let (_, method_named) = lowered_call("x.f(y = 1)")
+  assert_eq(method_named.map(argument => argument.name), [None, Some("y")])
+  // `foo(a) $ b` appends one more positional argument to the same call.
+  let (_, appended) = lowered_call("foo(a) $ b")
+  assert_eq(appended.map(argument => argument.name), [None, None])
+  match appended[1].value.core {
+    CVarRef(name) => assert_eq(name, "b")
+    _ => fail("expected the appended argument")
+  }
+  // A call keeps the line it started on.
+  let node = match core_statement("\n\nf(1)") {
+    CEval(node) => node
+    _ => fail("expected an expression statement")
+  }
+  assert_eq(node.line, 3)
+}
+
+///|
+test "a binding list lowers into one core statement" {
+  let program = parse_program("a = 1, f(x) = x + 1") catch {
+    error => fail(error.message())
+  }
+  match lower_program(program) {
+    [CBindMany(bindings)] => {
+      assert_eq(bindings.map(binding => binding.name), ["a", "f"])
+      match bindings[0].value.core {
+        CNumberLit(value) => assert_eq(value, 1.0)
+        _ => fail("expected a number")
+      }
+      match bindings[1].value.core {
+        CFnLit(name, params, _) => {
+          assert_eq(name, "f")
+          assert_eq(params.map(param => param.name), ["x"])
+        }
+        _ => fail("expected a function literal")
+      }
+    }
+    _ => fail("expected one lowered binding list")
+  }
+}
