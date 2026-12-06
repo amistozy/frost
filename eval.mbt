@@ -304,16 +304,24 @@ fn eval_value(
       let receiver = eval_core(interp, env, receiver_node)
       eval_value(interp, with_env(env, receiver), body, raw)
     }
-    CQuote(inner) => {
-      // `&` turns a method into a reference and labels it with the method name
-      // the program wrote; anything else is already a value and passes through.
-      let value = eval_value(interp, env, inner, true)
-      match value.repr {
-        VFunction(function) =>
-          Value::function_value(named_function(function, quoted_name(inner)))
-        _ => value
+    CQuote(inner) =>
+      // `&` takes the reference of a name or a field, which is the read that
+      // would have called a method. Any other operand is ordinary evaluation
+      // whose value `&` leaves alone: `&{ f }` is the block's value, and
+      // `&foo.{bar}` is `foo.{bar}`.
+      match inner.core {
+        CVarRef(_) | CField(_, _, _) => {
+          let value = eval_value(interp, env, inner, true)
+          match value.repr {
+            VFunction(function) =>
+              Value::function_value(
+                named_function(function, quoted_name(inner)),
+              )
+            _ => value
+          }
+        }
+        _ => eval_core(interp, env, inner)
       }
-    }
     CIf(condition, then_branch, else_branch) =>
       if eval_core(interp, env, condition).is_truthy() {
         eval_value(interp, env, then_branch, raw)

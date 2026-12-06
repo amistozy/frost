@@ -826,7 +826,14 @@ test "a method is a named reference" {
   assert_eq(run("e = { m() = 1 }; &e.m"), "=> <function m>")
   // The raw bit travels through the constructs whose value is the callee.
   assert_eq(run("g(a) = a; (if (true) g else g)(1)"), "=> 1")
-  assert_eq(run("f() = 1; &{ f }"), "=> <function>")
+  // A computed operand is evaluated normally, so `&` leaves its value alone.
+  assert_eq(run("f() = 1; &{ f }"), "=> 1")
+  assert_eq(run("f() = 1; &{ &f }"), "=> <function f>")
+  assert_eq(run("f() = 1; g() = 2; &(if (true) f else g)"), "=> 1")
+  assert_eq(
+    run("foo = { bar() = 42 }; [foo.{bar}, &foo.{bar}, &foo.bar]"),
+    "=> [42, 42, <function bar>]",
+  )
   // A bare name in tail position is a tail call.
   assert_eq(
     run("n = 100000; go() = if (n == 0) 0 else { n = n - 1; go }; go()"),
