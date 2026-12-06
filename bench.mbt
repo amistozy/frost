@@ -13,3 +13,23 @@ test "higher order builtins" (b : @bench.T) {
   let source = "range(0, 2000).fold(0) { acc, x -> acc + x }"
   b.bench(fn() { ignore(interpreter.eval(source) catch { _ => Value::nil() }) })
 }
+
+///|
+test "method calls" (b : @bench.T) {
+  let interpreter = Interpreter::new()
+  let source =
+    #|xs = range(0, 2000);
+    #|loop(n, acc) = if (n == 0) acc else loop(n - 1, acc + xs.length);
+    #|loop(2000, 0)
+  b.bench(fn() { ignore(interpreter.eval(source) catch { _ => Value::nil() }) })
+}
+
+///|
+test "method calls with arguments" (b : @bench.T) {
+  let interpreter = Interpreter::new()
+  let source =
+    #|xs = range(0, 2000);
+    #|loop(n, acc) = if (n == 0) acc else loop(n - 1, acc + xs.get(n - 1));
+    #|loop(2000, 0)
+  b.bench(fn() { ignore(interpreter.eval(source) catch { _ => Value::nil() }) })
+}

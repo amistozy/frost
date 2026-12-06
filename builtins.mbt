@@ -153,7 +153,9 @@ fn with_receiver(
   call : BuiltinCall,
   name : String,
 ) -> Array[Value] raise FrostError {
-  let values = [receiver_of(call, name)]
+  let receiver = receiver_of(call, name)
+  let values : Array[Value] = Array(capacity=1 + call.arguments.length())
+  values.push(receiver)
   values.append(call.arguments)
   values
 }
@@ -175,6 +177,22 @@ fn expect_method_arity(
   }
 }
 
+///|
+/// `expect_method_arity` for a method that takes no arguments of its own: the
+/// receiver is the only value the call carries, so no argument array is built.
+fn expect_no_arguments(
+  call : BuiltinCall,
+  name : String,
+) -> Unit raise FrostError {
+  if !call.arguments.is_empty() {
+    raise eval_error(
+      call.pos,
+      "`\{name}` expects 0 argument(s), got \{call.arguments.length()}",
+    )
+  }
+}
+
+///|
 ///|
 fn expect_vector(
   value : Value,
@@ -323,41 +341,38 @@ fn builtin_println(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 fn builtin_str(call : BuiltinCall) -> Value raise FrostError {
-  let { pos, .. } = call
-  let arguments = with_receiver(call, "str")
-  expect_method_arity("str", arguments, 1, pos)
-  Value::string(arguments[0].display())
+  let receiver = receiver_of(call, "str")
+  expect_no_arguments(call, "str")
+  Value::string(receiver.display())
 }
 
 ///|
 fn builtin_repr(call : BuiltinCall) -> Value raise FrostError {
-  let { pos, .. } = call
-  let arguments = with_receiver(call, "repr")
-  expect_method_arity("repr", arguments, 1, pos)
-  Value::string(arguments[0].repr())
+  let receiver = receiver_of(call, "repr")
+  expect_no_arguments(call, "repr")
+  Value::string(receiver.repr())
 }
 
 ///|
 fn builtin_type(call : BuiltinCall) -> Value raise FrostError {
-  let { pos, .. } = call
-  let arguments = with_receiver(call, "type")
-  expect_method_arity("type", arguments, 1, pos)
-  Value::string(arguments[0].type_name())
+  let receiver = receiver_of(call, "type")
+  expect_no_arguments(call, "type")
+  Value::string(receiver.type_name())
 }
 
 ///|
 fn builtin_length(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "length")
-  expect_method_arity("length", arguments, 1, pos)
-  match arguments[0].repr {
+  let receiver = receiver_of(call, "length")
+  expect_no_arguments(call, "length")
+  match receiver.repr {
     VString(text) => Value::number(text.char_length().to_double())
     VVector(items) => Value::number(items.length().to_double())
     VMap(entries) => Value::number(entries.length().to_double())
     _ =>
       raise eval_error(
         pos,
-        "`length` expects a string, vector or map, got \{arguments[0].type_name()}",
+        "`length` expects a string, vector or map, got \{receiver.type_name()}",
       )
   }
 }
@@ -400,9 +415,9 @@ fn builtin_push(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_pop(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "pop")
-  expect_method_arity("pop", arguments, 1, pos)
-  let items = expect_vector(arguments[0], "pop", pos)
+  let receiver = receiver_of(call, "pop")
+  expect_no_arguments(call, "pop")
+  let items = expect_vector(receiver, "pop", pos)
   if items.pop() is Some(rest) {
     Value::vector(rest)
   } else {
@@ -413,9 +428,9 @@ fn builtin_pop(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_peek(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "peek")
-  expect_method_arity("peek", arguments, 1, pos)
-  let items = expect_vector(arguments[0], "peek", pos)
+  let receiver = receiver_of(call, "peek")
+  expect_no_arguments(call, "peek")
+  let items = expect_vector(receiver, "peek", pos)
   if items.peek() is Some(value) {
     value
   } else {
@@ -473,24 +488,24 @@ fn builtin_drop(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_rev(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "rev")
-  expect_method_arity("rev", arguments, 1, pos)
-  Value::vector(expect_vector(arguments[0], "rev", pos).rev())
+  let receiver = receiver_of(call, "rev")
+  expect_no_arguments(call, "rev")
+  Value::vector(expect_vector(receiver, "rev", pos).rev())
 }
 
 ///|
 fn builtin_is_empty(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "is_empty")
-  expect_method_arity("is_empty", arguments, 1, pos)
-  match arguments[0].repr {
+  let receiver = receiver_of(call, "is_empty")
+  expect_no_arguments(call, "is_empty")
+  match receiver.repr {
     VString(text) => Value::boolean(text.is_empty())
     VVector(items) => Value::boolean(items.is_empty())
     VMap(entries) => Value::boolean(entries.is_empty())
     _ =>
       raise eval_error(
         pos,
-        "`is_empty` expects a string, vector or map, got \{arguments[0].type_name()}",
+        "`is_empty` expects a string, vector or map, got \{receiver.type_name()}",
       )
   }
 }
@@ -716,9 +731,9 @@ fn builtin_remove(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_keys(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "keys")
-  expect_method_arity("keys", arguments, 1, pos)
-  let entries = expect_map(arguments[0], "keys", pos)
+  let receiver = receiver_of(call, "keys")
+  expect_no_arguments(call, "keys")
+  let entries = expect_map(receiver, "keys", pos)
   // The map's own key iterator feeds the vector directly.
   Value::vector(
     @vector.from_iter(entries.keys().map(key => Value::string(key))),
@@ -728,9 +743,9 @@ fn builtin_keys(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_values(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "values")
-  expect_method_arity("values", arguments, 1, pos)
-  let entries = expect_map(arguments[0], "values", pos)
+  let receiver = receiver_of(call, "values")
+  expect_no_arguments(call, "values")
+  let entries = expect_map(receiver, "values", pos)
   Value::vector(@vector.from_iter(entries.values()))
 }
 
@@ -774,26 +789,26 @@ fn builtin_join(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_trim(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "trim")
-  expect_method_arity("trim", arguments, 1, pos)
-  let text = expect_string(arguments[0], "trim", pos)
+  let receiver = receiver_of(call, "trim")
+  expect_no_arguments(call, "trim")
+  let text = expect_string(receiver, "trim", pos)
   Value::string(text.trim().to_owned())
 }
 
 ///|
 fn builtin_upper(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "upper")
-  expect_method_arity("upper", arguments, 1, pos)
-  Value::string(expect_string(arguments[0], "upper", pos).to_upper())
+  let receiver = receiver_of(call, "upper")
+  expect_no_arguments(call, "upper")
+  Value::string(expect_string(receiver, "upper", pos).to_upper())
 }
 
 ///|
 fn builtin_lower(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "lower")
-  expect_method_arity("lower", arguments, 1, pos)
-  Value::string(expect_string(arguments[0], "lower", pos).to_lower())
+  let receiver = receiver_of(call, "lower")
+  expect_no_arguments(call, "lower")
+  Value::string(expect_string(receiver, "lower", pos).to_lower())
 }
 
 ///|
@@ -843,9 +858,9 @@ fn builtin_ends_with(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_parse_number(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "parse_number")
-  expect_method_arity("parse_number", arguments, 1, pos)
-  if try_parse_number(expect_string(arguments[0], "parse_number", pos))
+  let receiver = receiver_of(call, "parse_number")
+  expect_no_arguments(call, "parse_number")
+  if try_parse_number(expect_string(receiver, "parse_number", pos))
     is Some(number) {
     Value::number(number)
   } else {
@@ -856,9 +871,9 @@ fn builtin_parse_number(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_abs(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "abs")
-  expect_method_arity("abs", arguments, 1, pos)
-  Value::number(expect_number(arguments[0], "abs", pos).abs())
+  let receiver = receiver_of(call, "abs")
+  expect_no_arguments(call, "abs")
+  Value::number(expect_number(receiver, "abs", pos).abs())
 }
 
 ///|
