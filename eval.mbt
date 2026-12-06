@@ -150,6 +150,29 @@ fn run_statements(
 }
 
 ///|
+/// The name a `&` expression gives the reference it takes: the method name the
+/// program wrote, when the operand is a name or a field. A computed operand has
+/// none.
+fn quoted_name(node : CoreNode) -> String {
+  match node.core {
+    CVarRef(name) => name
+    CField(_, name, _) => name
+    _ => ""
+  }
+}
+
+///|
+/// A copy of a function under a display name. Identity is the id, so the copy
+/// still compares equal to the reference it came from.
+fn named_function(function : Func, name : String) -> Func {
+  if name == "" {
+    function
+  } else {
+    { id: function.id, name, kind: function.kind, }
+  }
+}
+
+///|
 /// A name or a field that holds a method is a call: reading it runs the
 /// function with no arguments in `env`, with `receiver` as `self`. A function
 /// value is read as it is, and `&` and a callee position skip the call either
@@ -282,11 +305,12 @@ fn eval_value(
       eval_value(interp, with_env(env, receiver), body, raw)
     }
     CQuote(inner) => {
-      // `&` turns a method into a function value; anything else is already a
-      // value and passes through.
+      // `&` turns a method into a reference and labels it with the method name
+      // the program wrote; anything else is already a value and passes through.
       let value = eval_value(interp, env, inner, true)
       match value.repr {
-        VFunction(function) => Value::function_value(function)
+        VFunction(function) =>
+          Value::function_value(named_function(function, quoted_name(inner)))
         _ => value
       }
     }
@@ -501,7 +525,6 @@ fn eval_core_tail(
       } else {
         raise eval_error(node.pos, "undefined variable `\{name}`")
       }
-    CQuote(inner) => Done(eval_value(interp, env, inner, true))
     CBlock(statements) => eval_core_tail_block(interp, env, statements)
     _ => Done(eval_core(interp, env, node))
   }

@@ -18,8 +18,8 @@ priv struct Node {
 ///   block, and `a = 1, b = 2;` binds several names in one statement. There is
 ///   no assignment node because variables are immutable.
 /// * `FnLit` is the internal representation of a reference: a lambda, and the
-///   right-hand side of the sugar `f(a) = ...`. A reference has no name; a
-///   method's name lives on the binding that holds it.
+///   right-hand side of the sugar `f(a) = ...`. The literal is anonymous; the
+///   name a method gives it is only the label `&name` puts on the copy it takes.
 /// * `MethodCall` is `receiver.name(arguments)`. The UFCS form of a call means
 ///   `name(receiver, arguments)`, with `name` read from the builtin method table
 ///   before the call site, so it is a distinct node only so a definition can

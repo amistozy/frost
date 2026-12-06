@@ -100,7 +100,7 @@ significant, so a program can be written on one line or many.
 | `vector` | `[1, 2, 3]` | Persistent indexed sequence; `push`, `concat` and `set` return new vectors and share structure. |
 | `map` | `#{"a": 1}` | Persistent sorted map; keys are strings, and a key of another type is converted to its `str` form. |
 | `env` | `{ x = 1 }`, `{}` | The environment a block built. A scope, not data: printed as `<env>`, never equal, never a map key. |
-| `function` | `{ x -> x + 1 }`, `&f` | A lambda is a reference, and `&name = reference` binds one as a method that a name read calls. Builtins are methods. |
+| `function` | `{ x -> x + 1 }`, `&f` | A lambda is an anonymous reference; `&name = reference` binds one as a method that a name read calls, and `&method` labels the copy it takes. Builtins are methods. |
 
 A map key is its display form, so `1` and `"1"` name the same entry, `m[true]`
 is `m["true"]`, and a collection used as a key is its text form. Entries print
@@ -189,9 +189,9 @@ println([1, 2][0]);   // 1
 
 ### Functions
 
-`f(a, b) = expr;` defines a named function; `{ x, y -> expr }` is an anonymous
-one. Functions are values, so they can be passed to `xs.map`, `xs.filter` and
-`xs.fold`.
+`f(a, b) = expr;` binds a method; `{ x, y -> expr }` is an anonymous reference.
+Both are functions, so they can answer a dot call, be passed to `xs.map`,
+`xs.filter` and `xs.fold`, and be taken as a reference with `&`.
 
 ```frost
 add(a, b) = a + b;
@@ -267,9 +267,11 @@ add = { b -> self + b };          // a value
 println(1.plus(2));               // 3
 ```
 
-A reference has no name: a lambda literal or `&method` produces one, and `&` of a
-reference is that reference. `&` binds a whole postfix expression, so `&e.method`
-and `&xs.map` work too. A call's callee is always read as a reference, so `f(1)`
+A lambda is anonymous, and `&method` produces a reference labelled with that
+method's name — `&double` prints `<function double(1)>`. The label is for display
+only: `&` binds a whole postfix expression, so `&e.method` and `&xs.map` work
+too, and identity is the function itself, so an alias `&d2 = &double` compares
+equal to `&double`. A call's callee is always read as a reference, so `f(1)`
 passes `1` instead of running `f` first.
 
 A call in **tail position** does not grow the host stack: the last expression of

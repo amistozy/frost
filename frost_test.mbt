@@ -772,9 +772,9 @@ test "a dot block on a value binds it as `self`" {
 ///|
 test "a method is a named reference" {
   // `&name = reference` binds a method: reading the name runs the reference with
-  // no arguments, and `&name` is the reference itself, which has no name.
-  assert_eq(run("&g = { x -> x }; [&g, g(1)]"), "=> [<function(1)>, 1]")
-  assert_eq(run("f(x) = x; [&f, f(1)]"), "=> [<function(1)>, 1]")
+  // no arguments, and `&name` is the reference itself, labelled with the name.
+  assert_eq(run("&g = { x -> x }; [&g, g(1)]"), "=> [<function g(1)>, 1]")
+  assert_eq(run("f(x) = x; [&f, f(1)]"), "=> [<function f(1)>, 1]")
   // A definition is the sugar: `f(x) = x` is `&f = { x -> x }`.
   assert_eq(run("&f = { x -> x }; f(2)"), "=> 2")
   assert_true(
@@ -783,10 +783,15 @@ test "a method is a named reference" {
   // Any reference can become a method, which is what lets a computed function
   // answer a dot.
   assert_eq(run("add = { b -> self + b }; &plus = add; 1.plus(2)"), "=> 3")
-  // `&` copies a method's reference, so a method can be aliased.
+  // `&` copies a method's reference, so a method can be aliased; the label is
+  // the method name written after `&`, and identity stays the function.
   assert_eq(
     run("double(x) = x * 2; &d2 = &double; [d2(3), &d2 == &double]"),
     "=> [6, true]",
+  )
+  assert_eq(
+    run("double(x) = x * 2; &d2 = &double; [&d2, &double]"),
+    "=> [<function d2(1)>, <function double(1)>]",
   )
   // A value binding keeps the reference, so a name read does not call it.
   assert_true(run("t = { -> 2 }; t").has_prefix("=> <function(0)>"))
@@ -818,7 +823,7 @@ test "a method is a named reference" {
     run("e = { m() = 1; t = { -> 2 } }; [e.m, e.t(), e.t.type]"),
     "=> [1, 2, \"function\"]",
   )
-  assert_eq(run("e = { m() = 1 }; &e.m"), "=> <function(0)>")
+  assert_eq(run("e = { m() = 1 }; &e.m"), "=> <function m(0)>")
   // The raw bit travels through the constructs whose value is the callee.
   assert_eq(run("g(a) = a; (if (true) g else g)(1)"), "=> 1")
   assert_eq(run("f() = 1; &{ f }"), "=> <function(0)>")
