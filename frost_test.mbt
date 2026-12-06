@@ -773,8 +773,8 @@ test "a dot block on a value binds it as `self`" {
 test "a method is a named reference" {
   // `&name = reference` binds a method: reading the name runs the reference with
   // no arguments, and `&name` is the reference itself, labelled with the name.
-  assert_eq(run("&g = { x -> x }; [&g, g(1)]"), "=> [<function g(1)>, 1]")
-  assert_eq(run("f(x) = x; [&f, f(1)]"), "=> [<function f(1)>, 1]")
+  assert_eq(run("&g = { x -> x }; [&g, g(1)]"), "=> [<function g>, 1]")
+  assert_eq(run("f(x) = x; [&f, f(1)]"), "=> [<function f>, 1]")
   // A definition is the sugar: `f(x) = x` is `&f = { x -> x }`.
   assert_eq(run("&f = { x -> x }; f(2)"), "=> 2")
   assert_true(
@@ -791,10 +791,10 @@ test "a method is a named reference" {
   )
   assert_eq(
     run("double(x) = x * 2; &d2 = &double; [&d2, &double]"),
-    "=> [<function d2(1)>, <function double(1)>]",
+    "=> [<function d2>, <function double>]",
   )
   // A value binding keeps the reference, so a name read does not call it.
-  assert_true(run("t = { -> 2 }; t").has_prefix("=> <function(0)>"))
+  assert_eq(run("t = { -> 2 }; t"), "=> <function>")
   assert_eq(
     run("twice(thunk) = thunk() + thunk(); t = { -> 2 }; twice(t)"),
     "=> 4",
@@ -808,14 +808,14 @@ test "a method is a named reference" {
     run("double(x) = x * 2; f = &double; [f(3), f == &double]"),
     "=> [6, true]",
   )
-  assert_eq(run("id(x) = x; f = id(&abs); f.repr"), "=> \"<builtin abs>\"")
+  assert_eq(run("id(x) = x; f = id(&abs); f.repr"), "=> \"<function abs>\"")
   assert_eq(
     run("id(x) = x; f = id(&{ -> 3 }); [f.type, f()]"),
     "=> [\"function\", 3]",
   )
   assert_eq(run("t = { -> 2 }; &t == t"), "=> true")
   // Builtins are methods; `&` of a non-function is the value itself.
-  assert_eq(run("&map"), "=> <builtin map>")
+  assert_eq(run("&map"), "=> <function map>")
   assert_true(runtime_error_of("map").contains("works on a value"))
   assert_eq(run("&(1 + 2)"), "=> 3")
   // An env field follows the same rule.
@@ -823,10 +823,10 @@ test "a method is a named reference" {
     run("e = { m() = 1; t = { -> 2 } }; [e.m, e.t(), e.t.type]"),
     "=> [1, 2, \"function\"]",
   )
-  assert_eq(run("e = { m() = 1 }; &e.m"), "=> <function m(0)>")
+  assert_eq(run("e = { m() = 1 }; &e.m"), "=> <function m>")
   // The raw bit travels through the constructs whose value is the callee.
   assert_eq(run("g(a) = a; (if (true) g else g)(1)"), "=> 1")
-  assert_eq(run("f() = 1; &{ f }"), "=> <function(0)>")
+  assert_eq(run("f() = 1; &{ f }"), "=> <function>")
   // A bare name in tail position is a tail call.
   assert_eq(
     run("n = 100000; go() = if (n == 0) 0 else { n = n - 1; go }; go()"),

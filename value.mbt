@@ -181,15 +181,14 @@ pub fn Value::repr(self : Value) -> String {
 }
 
 ///|
+/// A function prints as `<function>`, or `<function name>` when it carries a
+/// name: a method's label (`&double`) or a builtin's own name. The arity is part
+/// of the function, not of how it reads.
 fn Func::repr(self : Func) -> String {
-  match self.kind {
-    Closure(params, _) =>
-      if self.name == "" {
-        "<function(\{params.length()})>"
-      } else {
-        "<function \{self.name}(\{params.length()})>"
-      }
-    Builtin(_) => "<builtin \{self.name}>"
+  if self.name == "" {
+    "<function>"
+  } else {
+    "<function \{self.name}>"
   }
 }
 

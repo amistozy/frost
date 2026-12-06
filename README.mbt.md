@@ -198,7 +198,8 @@ add(a, b) = a + b;
 double = { x -> x * 2 };
 println(add(1, 2)); // 3
 println(double(21)); // 42
-println(add);        // <function add(2)>
+println(&add);       // <function add>
+println(double);    // <function>
 ```
 
 Parameters may carry defaults, and calls may name their arguments:
@@ -268,7 +269,7 @@ println(1.plus(2));               // 3
 ```
 
 A lambda is anonymous, and `&method` produces a reference labelled with that
-method's name — `&double` prints `<function double(1)>`. The label is for display
+method's name — `&double` prints `<function double>`. The label is for display
 only: `&` binds a whole postfix expression, so `&e.method` and `&xs.map` work
 too, and identity is the function itself, so an alias `&d2 = &double` compares
 equal to `&double`. A call's callee is always read as a reference, so `f(1)`
