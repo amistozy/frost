@@ -193,7 +193,6 @@ fn expect_no_arguments(
 }
 
 ///|
-///|
 fn expect_vector(
   value : Value,
   name : String,

@@ -1,20 +1,20 @@
 # Frost
 
-Frost is a small, expression-oriented programming language with dynamic typing,
-dynamic scoping and immutable data. It is implemented as a tree-walking
-interpreter in [MoonBit](https://www.moonbitlang.com/): a lexer, a
-recursive-descent parser, a core IR that merges every call spelling, an
-evaluator with a tail-call trampoline, and a standard library built from
-MoonBit's persistent vectors and sorted maps.
+Frost is a small, expression-oriented language with dynamic typing, dynamic
+scoping and immutable data. It is implemented as a tree-walking interpreter in
+[MoonBit](https://www.moonbitlang.com/): a lexer, a recursive-descent parser, a
+core IR that merges every call spelling, an evaluator with a tail-call
+trampoline, and a standard library built from MoonBit's persistent vectors and
+sorted maps.
 
 Four choices shape the language:
 
 - **An immutable environment.** Names live in a persistent map. A binding
   returns a new map and leaves the previous one untouched, so there are no
   binding cells and no assignment.
-- **Dynamic typing.** Every value carries its type at runtime: `nil`, `bool`,
-  `number`, `string`, `vector`, `map`, `env` or `function`. Operations check
-  their operands and report errors with source positions.
+- **Two kinds of names.** `name = value` binds a value; `&name = reference`
+  binds a *method*, which reading the name calls. `f(x) = body` is sugar for the
+  second form, and a lambda is the anonymous function value both are built from.
 - **Dynamic scoping.** A function stores no definition environment. Calling one
   extends the **caller's** environment with the parameters, so free names are
   resolved where the function is called. An environment is itself a value, so a
@@ -51,11 +51,11 @@ span several lines. Top-level bindings persist between inputs. `:help` lists the
 commands, `:clear` (or `:cls`) clears the screen, and `:quit` (or `:q`) leaves.
 
 ```text
-frost> greet(name) = "Hello, " + name;
-frost> greet("Frost")
-"Hello, Frost"
-frost> [1, 2, 3].map { x -> x * x }
-[1, 4, 9]
+frost> double(x) = x * 2;
+frost> [1, 2, 3].map(&double)
+[2, 4, 6]
+frost> { count = 1; step = 2 }
+<env>
 ```
 
 ## A first program
@@ -76,7 +76,7 @@ println(fact(6)); // 720
 
 ## Language
 
-### Comments, layout and literals
+### Source
 
 `//` starts a comment that runs to the end of the line. Statements are separated
 by `;`; the semicolon may be omitted before a closing `}` and after a statement
@@ -100,7 +100,7 @@ significant, so a program can be written on one line or many.
 | `vector` | `[1, 2, 3]` | Persistent indexed sequence; `push`, `concat` and `set` return new vectors and share structure. |
 | `map` | `#{"a": 1}` | Persistent sorted map; keys are strings, and a key of another type is converted to its `str` form. |
 | `env` | `{ x = 1 }`, `{}` | The environment a block built. A scope, not data: printed as `<env>`, never equal, never a map key. |
-| `function` | `{ x -> x + 1 }`, `&f` | A lambda is an anonymous reference; `&name = reference` binds one as a method that a name read calls, and `&method` labels the copy it takes. Builtins are methods. |
+| `function` | `{ x -> x + 1 }`, `&f` | An anonymous reference, or a method taken with `&`. Reading a method calls it; reading a reference gives the function. |
 
 A map key is its display form, so `1` and `"1"` name the same entry, `m[true]`
 is `m["true"]`, and a collection used as a key is its text form. Entries print
@@ -122,8 +122,7 @@ println $ #{"10": 1, "2": 2}.keys;
 Frost has immutable bindings, not mutable variables. A block is an expression:
 it runs its statements in a new scope and evaluates to its last expression. A
 block that ends in a binding — the empty block included — evaluates to the
-environment it built, an `env` value. `name = value;` binds a name for the rest
-of the block.
+environment it built, an `env` value.
 
 ```frost
 x = 1;
@@ -133,8 +132,8 @@ x = 1;
 };
 println(x); // 1: the block had its own x
 
-{ a = 1, b = 2; a + b } // 3: one statement binds both names
-{ f(n) = n * 2, n = 3; f(n) } // 6: a definition can join the list
+println({ a = 1, b = 2; a + b }); // 3: one statement binds both names
+println({ f(n) = n * 2, n = 3; f(n) }); // 6: a definition can join the list
 ```
 
 - A binding extends the current environment; the surrounding expression keeps
@@ -142,64 +141,78 @@ println(x); // 1: the block had its own x
 - `a = 1, b = 2;` binds several names in one statement, and an element may also
   be a function definition: `f(x) = x * 2, g(y) = y + 1;`. Every right-hand side
   is evaluated in the environment the statement started in, before any of the
-  names is bound, so siblings cannot see each other (`x = 1, y = x` reads the
-  outer `x`), and a name may not appear twice in one list.
+  names is bound, so siblings cannot see each other and a name may not appear
+  twice in one list.
 - At the top level a binding extends the interpreter's global environment for
   later statements and later REPL inputs. Inside a block it is local to that
-  block. Function definitions are bindings like any other.
-- A block that begins with lambda parameters and `->` is a function value, not
-  a block to run; see below.
-- A block that ends in a binding is an `env` value; see [Envs](#envs).
+  block.
 - Expression statements sequence effects: `println("step"); result`.
+- A block that ends in a binding is an `env` value; see [Envs](#envs).
 - There is no assignment operator and no mutable variable.
 
-### Operators
+### Functions, references and methods
 
-From loosest to tightest:
-
-```text
-$    ||    &&    == !=    < <= > >=    + -    * / %    ! - (unary)    call, index
-```
-
-- `f $ x` applies `f` to everything on its right. `$` is right associative, so
-  `f $ g $ x` is `f(g(x))`, and `f $ 1 + 2` is `f(3)`. When the left side is
-  already a call, the argument is appended: `f(a) $ b` is `f(a, b)`.
-- `xs[i]` is sugar for `xs.get(i)` and binds tightest, like a call. It works on
-  vectors (by index) and maps (by key); a missing index or key is `nil`, and a
-  non-collection on the left is a runtime error.
-- `+` adds two numbers, concatenates two strings, or appends two vectors.
-  `-`, `*`, `/` and `%` require numbers; division by zero is an error.
-- `==` and `!=` compare structurally: numbers and strings by value, vectors and
-  maps by contents, functions by identity. Values of different types are not
-  equal, and `==` across types is never an error. An `env` is the one exception:
-  it has no equality at all, so `==` with an env on either side is an error.
-- `<`, `<=`, `>`, `>=` compare two numbers or two strings; strings compare in
-  dictionary order.
-- `&&` and `||` short-circuit and return one of their operands, not a coerced
-  boolean: `nil || 5` is `5` and `0 && 5` is `5`.
-- `!` negates truthiness; unary `-` negates a number.
+A function value is written as a lambda and bound like any other value:
 
 ```frost
-f(x) = x;
-println(f $ 1 + 2);   // 3: f(3)
-println(nil || 5);    // 5
-println(0 && 5);      // 5: 0 is truthy
-println([1, 2][0]);   // 1
-```
-
-### Functions
-
-`f(a, b) = expr;` binds a method; `{ x, y -> expr }` is an anonymous reference.
-Both are functions, so they can answer a dot call, be passed to `xs.map`,
-`xs.filter` and `xs.fold`, and be taken as a reference with `&`.
-
-```frost
-add(a, b) = a + b;
 double = { x -> x * 2 };
-println(add(1, 2)); // 3
 println(double(21)); // 42
-println(&add);       // <function add>
-println(double);    // <function>
+println(double);     // <function>: a reference has no name
+```
+
+`f(a, b) = expr;` is sugar for a **method** binding: `&f = { a, b -> expr }`.
+The name is what makes the function a method; the reference itself is anonymous.
+
+```frost
+double(x) = x * 2;   // &double = { x -> x * 2 }
+println(double(21)); // 42: reading a method calls it with no arguments
+println(&double);    // <function double>: `&` takes the labelled reference
+```
+
+The difference between reading a method and reading a value is the whole point:
+
+- Reading a **method** calls it, with no arguments.
+- Reading a **reference** hands the function back.
+
+So a method needs `&` to be passed around, while a lambda does not:
+
+```frost
+twice(f) = f() + f();
+t = { -> 21 };
+println(twice(t));    // 42: a value holding a reference
+println(twice { 2 }); // 4: a trailing block is a lambda
+
+double(x) = x * 2;
+println $ [1, 2, 3].map(&double); // [2, 4, 6]
+
+id(x) = x;             // parameters hold values, so this is the identity
+println(id(&double)); // <function double>
+```
+
+`&` names a method and nothing else: a plain name (`&f`), or a name after a dot
+(`xs.&map`, `point.&shifted`). Any other form is a syntax error: `&{ f }` is told
+that `&` expects a method name, and `&xs.map` that a field is written
+`receiver.&name`. A name that does not hold a method is a runtime error
+(`x = 5; &x` reports `` `&` expects a method, got number ``).
+
+The reference `&` produces is labelled with the method name for `repr`
+(`<function double>`). The label is only a display name: `==` compares the
+function itself, so an alias compares equal to its source.
+
+```frost
+double(x) = x * 2;
+&d2 = &double;
+println([&d2, &d2 == &double]); // [<function d2>, true]
+```
+
+A call's callee is read as a function only when it is a name or a field, so
+`f(1)` passes `1` instead of running `f` first. Any other callee is evaluated
+normally, which is why a chosen function is written with `&`:
+
+```frost
+f(a) = a + 1;
+g(a) = a - 1;
+println((if (true) &f else &g)(1)); // 2
 ```
 
 Parameters may carry defaults, and calls may name their arguments:
@@ -250,35 +263,6 @@ add = { x -> ({ y -> x + y })(3) };
 println(add(2)); // 5
 ```
 
-Top-level functions can recurse because a call can reach the global binding of
-its name. A block-local `{ f(n) = ...; f(...) }` recurses too, as long as the
-call happens inside the block where the definition is visible.
-
-A binding has two forms. `&name = reference` binds a **method**: reading the name
-runs the reference with no arguments, and `&name` is the reference itself. Every
-other binding, `name = value`, binds a value, so `t = { -> 2 }` gives the lambda
-back when read and `t()` runs it. `f(x) = body` is the sugar `&f = { x -> body }`,
-which is why a definition can be called and passed as `&f`:
-
-```frost
-double(x) = x * 2;                // &double = { x -> x * 2 }
-println $ [1, 2, 3].map(&double); // [2, 4, 6]
-add = { b -> self + b };          // a value
-&plus = add;                      // the same reference, now a method
-println(1.plus(2));               // 3
-```
-
-A lambda is anonymous, and `&method` produces a reference labelled with that
-method's name — `&double` prints `<function double>`. `&` takes a method: a plain
-name, or a name after a dot — `&f` and `xs.&map`. Anything else is a syntax error
-— `&{ f }`, `&(1 + 2)`, `&xs.map` — and a name that does not hold a method is a
-runtime error. An alias `&d2 = &double` compares equal to `&double`, because
-identity is the function itself.
-
-A call's callee is read as a function only when it is a name or a field, so
-`f(1)` passes `1` instead of running `f` first. Any other callee is evaluated
-normally, which is why a chosen function is written `(if (c) &f else &g)(1)`.
-
 A call in **tail position** does not grow the host stack: the last expression of
 a block, the chosen branch of an `if`, and the operand that `&&` or `||`
 returns are all in tail position, and the evaluator loops instead of recursing.
@@ -292,7 +276,44 @@ println(sum(100000)); // 5000050000
 Non-tail recursion, such as `fib(n) = fib(n - 1) + fib(n - 2)`, still uses host
 stack proportional to its depth.
 
-### Calls and lambdas
+### Operators
+
+From loosest to tightest:
+
+```text
+$    ||    &&    == !=    < <= > >=    + -    * / %    ! - & (unary)    call, index
+```
+
+- `f $ x` applies `f` to everything on its right. `$` is right associative, so
+  `f $ g $ x` is `f(g(x))`, and `f $ 1 + 2` is `f(3)`. When the left side is
+  already a call, the argument is appended: `f(a) $ b` is `f(a, b)`.
+- `xs[i]` is sugar for `xs.get(i)` and binds tightest, like a call. It works on
+  vectors (by index) and maps (by key); a missing index or key is `nil`, and a
+  non-collection on the left is a runtime error.
+- `+` adds two numbers, concatenates two strings, or appends two vectors.
+  `-`, `*`, `/` and `%` require numbers; division by zero is an error.
+- `==` and `!=` compare structurally: numbers and strings by value, vectors and
+  maps by contents, functions by identity. Values of different types are not
+  equal, and `==` across types is never an error. An `env` is the one exception:
+  it has no equality at all, so `==` with an env on either side is an error.
+- `<`, `<=`, `>`, `>=` compare two numbers or two strings; strings compare in
+  dictionary order.
+- `&&` and `||` short-circuit and return one of their operands, not a coerced
+  boolean: `nil || 5` is `5` and `0 && 5` is `5`.
+- `!` negates truthiness; unary `-` negates a number; `&` takes the reference of
+  a method name — a plain name (`&f`) or a name after a dot (`xs.&map`), never
+  an arbitrary expression. See
+  [Functions, references and methods](#functions-references-and-methods).
+
+```frost
+f(x) = x;
+println(f $ 1 + 2);   // 3: f(3)
+println(nil || 5);    // 5
+println(0 && 5);      // 5: 0 is truthy
+println([1, 2][0]);   // 1
+```
+
+### Calls
 
 There are three spellings of a call:
 
@@ -305,13 +326,11 @@ There are three spellings of a call:
 The dot is the only way to hand a value to a method. `value.name(arguments)`
 consults the builtin method table first, so an ordinary binding cannot take over
 `length`, `map` or `type`; a name no builtin claims is then looked up like any
-other variable at the call site. A callee is read as a function — the name is
-never called by itself — so `f(1)` applies `f` to one argument. Either way the
-callee runs with the receiver bound to `self`, and the receiver is **not** an
-argument, so a function that wants it reads `self`. A call with no arguments may
-drop the parentheses, as
-`xs.rev` and `"a".upper` do; the one exception is an env on the left, where
-`e.name` reads a field — see [Envs](#envs). Calls chain left to right, so
+other variable at the call site. The callee runs with the receiver bound to
+`self`, and the receiver is **not** an argument, so a function that wants it
+reads `self`. A call with no arguments may drop the parentheses, as `xs.rev` and
+`"a".upper` do; the one exception is an env on the left, where `e.name` reads a
+field — see [Envs](#envs). Calls chain left to right, so
 `[1, 2].concat([3]).rev` reverses `[1, 2, 3]`.
 
 ```frost
@@ -362,6 +381,26 @@ println $ both { x -> x + 1 } { y -> y * 10 }; // [2, 20]
 - Put `;` after a call when a block statement follows it instead of a trailing
   lambda.
 
+### Control flow
+
+`if` is an expression, and a missing `else` yields `nil`:
+
+```frost
+classify(n) = if (n < 0) "negative" else if (n == 0) "zero" else "positive";
+println $ [classify(-1), classify(0), classify(1)];
+// ["negative", "zero", "positive"]
+println(if (false) "yes"); // nil
+```
+
+Loops are written as recursive functions, with the loop's call in tail
+position. The accumulator form runs in constant stack space; the non-tail
+`sum_to(n) = if (n <= 0) 0 else n + sum_to(n - 1)` grows with `n`.
+
+```frost
+sum_to(n, acc = 0) = if (n == 0) acc else sum_to(n - 1, acc + n);
+println(sum_to(10)); // 55
+```
+
 ### Envs
 
 A block that ends in a binding is the environment it built: an `env` value. An
@@ -383,7 +422,7 @@ and it cannot be a map key. There is no `keys`, `values`, `length` or indexing �
 to read a name, write it. Like every value other than `false` and `nil`, an env
 is truthy, the empty one included.
 
-`e.name` reads a field — or calls it, when the field holds a function —
+`e.name` reads a field — or calls it, when the field holds a method —
 `e.name(args)` calls a name inside `e`'s scope, and `e.{ ... }` runs a block
 there:
 
@@ -392,8 +431,10 @@ point = {
   x = 1;
   y = 2;
   shifted(dx, dy) = { x = x + dx; y = y + dy };
+  t = { -> 9 };
 };
 println(point.x);            // 1
+println(point.t);            // <function>: a lambda field is a value
 println(point.{ x + y });    // 3
 moved = point.shifted(10, 20);
 println([moved.x, moved.y]); // [11, 22]
@@ -402,9 +443,10 @@ println([moved.x, moved.y]); // [11, 22]
 - A method is a binding in the env, and the receiver is **not** passed as an
   argument: `point.shifted(10, 20)` calls `shifted` with two arguments, in an
   environment holding `point`'s names in front of the caller's. `point.shifted`
-  without parentheses calls it with no arguments, because a definition is a
-  method; a field holding a lambda is a value, so `e.t` gives the function and
-  `e.t()` runs it. `point.&shifted` is the function either way.
+  without parentheses calls it with no arguments; `point.&shifted` is the
+  function either way.
+- A field holding a lambda is a value: `point.t` gives the function and
+  `point.t()` runs it.
 - A dot reads the builtin methods before it reads any scope, so an env's method
   that borrows a builtin name (`length`, `map`) answers calls on the env itself:
   `e.length(xs)`, or a plain `length(xs)` inside `e.{ ... }`. For another
@@ -445,26 +487,6 @@ must pass the receiver somewhere takes it as an argument, and a caller whose nam
 is shadowed passes its own value explicitly — `e.m(x)` above — because arguments
 are still read in the caller's environment.
 
-### Control flow
-
-`if` is an expression, and a missing `else` yields `nil`:
-
-```frost
-classify(n) = if (n < 0) "negative" else if (n == 0) "zero" else "positive";
-println $ [classify(-1), classify(0), classify(1)];
-// ["negative", "zero", "positive"]
-println(if (false) "yes"); // nil
-```
-
-Loops are written as recursive functions, with the loop's call in tail
-position. The accumulator form runs in constant stack space; the non-tail
-`sum_to(n) = if (n <= 0) 0 else n + sum_to(n - 1)` grows with `n`.
-
-```frost
-sum_to(n, acc = 0) = if (n == 0) acc else sum_to(n - 1, acc + n);
-println(sum_to(10)); // 55
-```
-
 ### Strings, vectors and maps
 
 ```frost
@@ -491,13 +513,15 @@ clip to the length of the vector.
 
 ### Builtins
 
-Builtins that work on a subject are **methods**: they read it from `self`, so
-they are callable only with a dot — `xs.push(4)`, `m.set("k", 1)`, `"a".upper`.
-The arity counts only the arguments you write. A method called plainly falls back
-to a `self` binding, so inside a method body `map { ... }` works on that body's
-`self`; when there is neither a dot nor a `self` binding, the call is an error.
-The few functions with no subject (`print`, `println`, `assert`, `error`, `min`,
-`max`, `range`, `make`, `makei`, `singleton`) are called plainly, without a dot.
+Thirty-two builtins work on a subject and are **methods**: they read it from
+`self`, so they are called with a dot — `xs.push(4)`, `m.set("k", 1)`,
+`"a".upper`. The arity counts only the arguments you write. A method called
+plainly falls back to a `self` binding, so inside a method body `map { ... }`
+works on that body's `self`; when there is neither a dot nor a `self` binding,
+the call is an error. The ten functions with no subject (`print`, `println`,
+`assert`, `error`, `min`, `max`, `range`, `make`, `makei`, `singleton`) are
+called plainly, without a dot.
+
 A method is a function value like any other, so `&map` is the builtin itself; a
 bare `map` is a call, and a method without a receiver is an error.
 
@@ -606,16 +630,14 @@ Frost parses a program into a syntax tree, lowers that tree into a small core
 IR, and walks the IR.
 
 `parse_program` builds the syntax tree. It keeps `f(a)`, `f $ x`, `x.f(a)`,
-`x.f` and `&x` apart, because the parser has to tell the first from `f(a) = expr`
-before it knows whether it is reading a definition, and because `x.f` reads a
-field on an env and calls a zero-argument method otherwise; `x.{ ... }` becomes
-a `With` node and `&x` a `Quote` of its own. `lower_program` turns that tree into
-the core IR, where the three call spellings are one `CCall` whose callee is
-either an expression to evaluate or a method name to look up in the caller's
-environment.
-The dotted forms stay apart as `CField`, `CWith` and `CQuote`, and the evaluator
-decides whether the receiver contributes names, a `self`, or neither.
-`Interpreter` then evaluates the IR.
+`x.f`, `x.{ ... }` and `&x` apart, because the parser has to tell the first from
+`f(a) = expr` before it knows whether it is reading a definition, and because
+`x.f` reads a field on an env and calls a zero-argument method otherwise.
+`lower_program` turns that tree into the core IR, where the three call spellings
+are one `CCall` whose callee is either an expression to evaluate or a method
+name to look up in the caller's environment. The dotted forms stay apart as
+`CField`, `CWith` and `CQuote`, and the evaluator decides whether the receiver
+contributes names, a `self`, or neither. `Interpreter` then evaluates the IR.
 
 Merging the call forms once, at lowering time, keeps the evaluator's call path
 single: an expression has one call case, and the tail-call trampoline only ever
@@ -627,10 +649,10 @@ was written.
 | File | Purpose |
 | --- | --- |
 | `token.mbt` | Lexer: tokens, positions, string escapes, comments. |
-| `ast.mbt` | Syntax tree: the call spellings, field access and dot blocks. |
+| `ast.mbt` | Syntax tree: the call spellings, bindings, field access, dot blocks and quotes. |
 | `parser.mbt` | Recursive-descent parser for the precedence ladder above. |
 | `lower.mbt` | Lowers the syntax tree to the core IR: every call becomes one `CCall`. |
-| `ir.mbt` | Core IR: one call node for every spelling, plus `CField` and `CWith` for the env forms. |
+| `ir.mbt` | Core IR: one call node for every spelling, plus `CField`, `CWith` and `CQuote`. |
 | `position.mbt` | Where a diagnostic points: line and column. |
 | `value.mbt` | Runtime values, display/repr for every kind, the map-key conversion, structural equality, `Show`/`Eq` impls. |
 | `env.mbt` | Immutable environment: the bindings table, plus the link a dot block opens. |
@@ -706,8 +728,9 @@ moon bench --target native --release
 `moon test --target all` runs the suite on wasm, wasm-gc, JavaScript and native;
 `--release` runs the same tests with optimisations on. `moon info` updates
 `pkg.generated.mbti`, so a public API change shows up as a diff. `bench.mbt`
-holds two hot-path benchmarks — the call chain and the higher-order builtins —
-which `moon bench` runs but the test suite does not.
+holds four hot-path benchmarks — the call chain, the higher-order builtins, and
+zero- and one-argument method calls — which `moon bench` runs but the test suite
+does not.
 
 `.github/workflows/stable_check.yml` runs on every push to `main`, on every pull
 request and on demand, on Ubuntu, macOS and Windows. Each job installs the latest
