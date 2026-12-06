@@ -40,9 +40,9 @@ fn usage() -> String {
     $|
     $|Values are dynamically typed and immutable; functions are dynamically
     $|scoped, so free names resolve in the caller's environment, except that a dot
-    $|reaches a builtin method before any binding of that name. A name that holds a
-    $|function is a call, and `&name` is the function itself. There is no
-    $|assignment and no mutable variable. Bindings use `name = value;`, or
+    $|reaches a builtin method before any binding of that name. A definition is a
+    $|method: `f` calls it and `&f` is the function. A lambda is a value. There is
+    $|no assignment and no mutable variable. Bindings use `name = value;`, or
     $|`a = 1, f(x) = expr;` to bind several names at once; a block can introduce a
     $|local scope. A block that ends in a binding is that scope as an `env` value:
     $|`e.name` reads from it, `e.name(args)` calls in it, and `e.{ ... }` runs a

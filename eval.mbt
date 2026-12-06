@@ -118,9 +118,10 @@ fn run_statements(
 }
 
 ///|
-/// A name or a field that holds a function is a call: reading it runs the
-/// function with no arguments in `env`, with `receiver` as `self`. Any other
-/// value is read as it is. `&` and a callee position skip this.
+/// A name or a field that holds a method is a call: reading it runs the
+/// function with no arguments in `env`, with `receiver` as `self`. A function
+/// value is read as it is, and `&` and a callee position skip the call either
+/// way.
 fn call_if_function(
   interp : Interpreter,
   env : Env,
@@ -194,12 +195,19 @@ fn eval_value(
       }
       Value::map(map)
     }
-    CFnLit(name, params, body) =>
-      Value::function({
+    CFnLit(name, params, body) => {
+      // A definition names a method; a lambda is a value.
+      let function = {
         id: interp.fresh_id(),
         name,
         kind: Closure(params, body),
-      })
+      }
+      if name == "" {
+        Value::function_value(function)
+      } else {
+        Value::function(function)
+      }
+    }
     CCall(callee, argument_nodes) => {
       let (call_env, self_value, callee_value, arguments) = eval_call(
         interp, env, callee, argument_nodes,
@@ -248,7 +256,15 @@ fn eval_value(
       let receiver = eval_core(interp, env, receiver_node)
       eval_value(interp, with_env(env, receiver), body, raw)
     }
-    CQuote(inner) => eval_value(interp, env, inner, true)
+    CQuote(inner) => {
+      // `&` turns a method into a function value; anything else is already a
+      // value and passes through.
+      let value = eval_value(interp, env, inner, true)
+      match value.repr {
+        VFunction(function) => Value::function_value(function)
+        _ => value
+      }
+    }
     CIf(condition, then_branch, else_branch) =>
       if eval_core(interp, env, condition).is_truthy() {
         eval_value(interp, env, then_branch, raw)
@@ -449,8 +465,8 @@ fn eval_core_tail(
       let receiver = eval_core(interp, env, receiver_node)
       eval_core_tail(interp, with_env(env, receiver), body)
     }
-    // A name that reads a function runs it, so the call is a tail call; `&name`
-    // is a value and ends the chain.
+    // A name that reads a method runs it, so the call is a tail call; a function
+    // value and `&name` are values and end the chain.
     CVarRef(name) =>
       if env.lookup(name) is Some(value) {
         match value.repr {
@@ -527,7 +543,7 @@ fn apply(
   let mut result : Value? = None
   while result is None {
     match current_callee.repr {
-      VFunction(function) =>
+      VFunction(function) | VRef(function) =>
         match function.kind {
           Closure(params, body) => {
             // Dynamic scoping: the call environment starts from the caller's

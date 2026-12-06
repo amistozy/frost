@@ -100,7 +100,7 @@ significant, so a program can be written on one line or many.
 | `vector` | `[1, 2, 3]` | Persistent indexed sequence; `push`, `concat` and `set` return new vectors and share structure. |
 | `map` | `#{"a": 1}` | Persistent sorted map; keys are strings, and a key of another type is converted to its `str` form. |
 | `env` | `{ x = 1 }`, `{}` | The environment a block built. A scope, not data: printed as `<env>`, never equal, never a map key. |
-| `function` | `{ x -> x + 1 }`, `&f` | First-class; a bare name that holds one is a call, and `&` is the value. Builtins are functions too. |
+| `function` | `{ x -> x + 1 }`, `&f` | First-class; a lambda is a value, while a definition is a method that a name calls. `&` turns a method into a value. Builtins are methods. |
 
 A map key is its display form, so `1` and `"1"` name the same entry, `m[true]`
 is `m["true"]`, and a collection used as a key is its text form. Entries print
@@ -253,19 +253,20 @@ Top-level functions can recurse because a call can reach the global binding of
 its name. A block-local `{ f(n) = ...; f(...) }` recurses too, as long as the
 call happens inside the block where the definition is visible.
 
-A name that holds a function is a **call**: `who` runs `who()`, with no
-arguments. `&` is how a program asks for the function itself — which is what
-passing one takes:
+A **definition** is a method: `who` runs `who()`, with no arguments, and `&` is
+how a program asks for the function itself — which is what passing one takes:
 
 ```frost
 double(x) = x * 2;
 println $ [1, 2, 3].map(&double); // [2, 4, 6]
 ```
 
-`&` binds a whole postfix expression, so `&e.method` and `&xs.map` name a
-function too. A lambda literal is already a value and needs no `&`. A call's
-callee is always read that way, so `f(1)` passes `1` instead of running `f`
-first.
+A **lambda** is a function value, not a method: `t = { -> 2 }` binds the function,
+`t` gives it back, and `t()` runs it, so a thunk travels through a parameter and
+back without being called. `&` binds a whole postfix expression, so `&e.method`
+and `&xs.map` name a method as a value too, and `&` of a value is that value. A
+call's callee is always read as a function, so `f(1)` passes `1` instead of
+running `f` first.
 
 A call in **tail position** does not grow the host stack: the last expression of
 a block, the chosen branch of an `if`, and the operand that `&&` or `||`
@@ -390,8 +391,9 @@ println([moved.x, moved.y]); // [11, 22]
 - A method is a binding in the env, and the receiver is **not** passed as an
   argument: `point.shifted(10, 20)` calls `shifted` with two arguments, in an
   environment holding `point`'s names in front of the caller's. `point.shifted`
-  without parentheses calls it with no arguments, like any name that holds a
-  function; `&point.shifted` is the function.
+  without parentheses calls it with no arguments, because a definition is a
+  method; a field holding a lambda is a value, so `e.t` gives the function and
+  `e.t()` runs it. `&point.shifted` is the function either way.
 - A dot reads the builtin methods before it reads any scope, so an env's method
   that borrows a builtin name (`length`, `map`) answers calls on the env itself:
   `e.length(xs)`, or a plain `length(xs)` inside `e.{ ... }`. For another
@@ -665,12 +667,13 @@ lets the CLI order program output around prompts and errors.
   binding from taking over `length` or `map`; a plain call searches scopes only,
   so the same binding still answers `length(...)`. The extra search costs one
   lookup per dot call and no memory per value.
-- A name or an env field that holds a function is called when it is read, so the
-  evaluator carries one bit: whether the expression is wanted as a value. A
-  callee and the operand of `&` set it, and `if`, `&&`, `||`, a block and a dot
-  block pass it to the expression whose value they return. That bit is what keeps
-  `f(1)` from calling `f` with no arguments first, and it is also what makes a
-  bare name in tail position a tail call.
+- A definition's function is a method, and a lambda or `&` produces a function
+  value. Reading a method calls it; reading a value never does. The evaluator
+  carries one bit for the second case: whether the expression is wanted as a
+  value. A callee and the operand of `&` set it, and `if`, `&&`, `||`, a block
+  and a dot block pass it to the expression whose value they return. That bit is
+  what keeps `f(1)` from calling `f` with no arguments first, and it is also what
+  makes a bare name in tail position a tail call.
 - Vectors are `@immut/vector`: a bitmapped trie with a tail buffer. Reading an
   element costs O(log32 n), `push` is amortised O(1), and `concat` and `slice`
   share untouched structure.

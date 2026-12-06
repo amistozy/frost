@@ -770,35 +770,43 @@ test "a dot block on a value binds it as `self`" {
 }
 
 ///|
-test "a name that holds a function is a call, and `&` is the value" {
-  // Reading a name runs the function it holds with no arguments; `f(1)` is the
-  // call spelling and keeps its argument.
+test "a definition is a method, a lambda is a value" {
+  // Reading a method runs it with no arguments; `f(1)` is the call spelling and
+  // keeps its argument.
   assert_eq(run("f() = 1; [f, f()]"), "=> [1, 1]")
   assert_eq(run("f(a) = a; f"), "=> nil")
   assert_true(run("f(a) = a; &f").has_prefix("=> <function f(1)>"))
   assert_eq(run("f(a) = a; f(1)"), "=> 1")
   assert_eq(run("f(a, b) = [a, b]; f(1, 2)"), "=> [1, 2]")
-  // Passing a function takes `&`; a lambda literal needs nothing.
-  assert_eq(run("twice(thunk) = thunk() + thunk(); twice({ -> 2 })"), "=> 4")
+  // A lambda is a function value: a name that holds one gives the function, so
+  // a thunk passes through a parameter and back without being called.
+  assert_true(run("t = { -> 2 }; t").has_prefix("=> <function(0)>"))
   assert_eq(
-    run("twice(thunk) = thunk() + thunk(); t = { -> 2 }; twice(&t)"),
+    run("twice(thunk) = thunk() + thunk(); t = { -> 2 }; twice(t)"),
     "=> 4",
   )
-  assert_true(
-    runtime_error_of("twice(thunk) = thunk() + thunk(); t = { -> 2 }; twice(t)").contains(
-      "cannot call a value of type number",
-    ),
+  assert_eq(run("twice(thunk) = thunk() + thunk(); twice({ -> 2 })"), "=> 4")
+  // `&` is how a method becomes a value, and it is idempotent on a value.
+  assert_eq(
+    run("double(x) = x * 2; f = &double; [f(3), f == &double]"),
+    "=> [6, true]",
   )
-  assert_eq(run("inc(x) = x + 1; [1, 2].map(&inc)"), "=> [2, 3]")
-  // Builtins are functions too, and `&` of a non-function is the value.
+  assert_eq(run("id(x) = x; f = id(&abs); f.repr"), "=> \"<builtin abs>\"")
+  assert_eq(
+    run("id(x) = x; f = id(&{ -> 3 }); [f.type, f()]"),
+    "=> [\"function\", 3]",
+  )
+  assert_eq(run("t = { -> 2 }; &t == t"), "=> true")
+  // Builtins are methods; `&` of a non-function is the value itself.
   assert_eq(run("&map"), "=> <builtin map>")
   assert_true(runtime_error_of("map").contains("works on a value"))
   assert_eq(run("&(1 + 2)"), "=> 3")
-  // An env field that holds a function is a call; `&` gets it out.
+  // An env field follows the same rule: a definition calls, a lambda is a value.
   assert_eq(
-    run("e = { m() = 1 }; [e.m, e.m(), &e.m]"),
-    "=> [1, 1, <function m(0)>]",
+    run("e = { m() = 1; t = { -> 2 } }; [e.m, e.t(), e.t.type]"),
+    "=> [1, 2, \"function\"]",
   )
+  assert_eq(run("e = { m() = 1 }; &e.m"), "=> <function m(0)>")
   // The raw bit travels through the constructs whose value is the callee.
   assert_eq(run("g(a) = a; (if (true) g else g)(1)"), "=> 1")
   assert_eq(run("f() = 1; &{ f }"), "=> <function f(0)>")

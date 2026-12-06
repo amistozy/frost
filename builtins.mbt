@@ -243,7 +243,7 @@ fn expect_function(
   pos : Position,
 ) -> Unit raise FrostError {
   match value.repr {
-    VFunction(_) => ()
+    VFunction(_) | VRef(_) => ()
     _ =>
       raise eval_error(
         pos,
