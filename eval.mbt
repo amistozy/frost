@@ -162,8 +162,8 @@ fn eval_core(
     CField(receiver_node, name, name_pos) => {
       let receiver = eval_core(interp, env, receiver_node)
       match receiver.repr {
-        VEnv(receiver_env) =>
-          if receiver_env.lookup_through(env, name) is Some(value) {
+        VEnv(receiver_table) =>
+          if Env::lookup_through(receiver_table, env, name) is Some(value) {
             value
           } else {
             raise eval_error(name_pos, "env has no `\{name}`")
@@ -206,7 +206,7 @@ fn eval_core(
       // how an env value is written.
       let (block_env, value) = run_statements(interp, env, statements)
       if block_returns_env(statements) {
-        Value::env(block_env)
+        Value::env(block_env.bindings)
       } else {
         value
       }
@@ -293,9 +293,9 @@ fn eval_call(
       }
       let receiver_argument = eval_argument(interp, env, receiver)
       let (call_env, callee_value) = match receiver_argument.value.repr {
-        VEnv(receiver_env) =>
-          if receiver_env.lookup_through(env, name) is Some(value) {
-            (Env::layered(receiver_env, env), value)
+        VEnv(receiver_table) =>
+          if Env::lookup_through(receiver_table, env, name) is Some(value) {
+            (Env::layered(receiver_table, env), value)
           } else {
             raise eval_error(name_pos, "undefined method `\{name}`")
           }
@@ -394,13 +394,13 @@ fn eval_core_tail_block(
       CBind(name, value_node) => {
         current = current.bind(name, eval_core(interp, current, value_node))
         if last {
-          return Done(Value::env(current))
+          return Done(Value::env(current.bindings))
         }
       }
       CBindMany(bindings) => {
         current = bind_all(interp, current, bindings)
         if last {
-          return Done(Value::env(current))
+          return Done(Value::env(current.bindings))
         }
       }
       CEval(node) =>
@@ -411,7 +411,7 @@ fn eval_core_tail_block(
         }
     }
   }
-  Done(Value::env(current))
+  Done(Value::env(current.bindings))
 }
 
 ///|
@@ -683,7 +683,7 @@ fn block_returns_env(statements : Array[CoreStmt]) -> Bool {
 }
 
 ///|
-/// The environment a `receiver.{ ... }` body runs in: the receiver's bindings in
+/// The environment a `receiver.{ ... }` body runs in: the receiver's names in
 /// front of the caller's. A receiver that is not an env has no scope to hand
 /// over.
 fn with_env(
@@ -692,7 +692,7 @@ fn with_env(
   pos : Position,
 ) -> Env raise FrostError {
   match receiver.repr {
-    VEnv(receiver_env) => Env::layered(receiver_env, env)
+    VEnv(receiver_table) => Env::layered(receiver_table, env)
     _ =>
       raise eval_error(pos, "`.{ }` needs an env, got \{receiver.type_name()}")
   }

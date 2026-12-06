@@ -17,7 +17,7 @@ priv enum ValueRepr {
   VString(String)
   VVector(@vector.Vector[Value])
   VMap(@sorted_map.SortedMap[String, Value])
-  VEnv(Env)
+  VEnv(@sorted_map.SortedMap[String, Value])
   VFunction(Func)
 }
 
@@ -88,8 +88,10 @@ fn Value::map(value : @sorted_map.SortedMap[String, Value]) -> Value {
 
 ///|
 /// An environment is a value, but not data: it holds names to look up, not
-/// entries to read, so it cannot be printed, compared, or used as a map key.
-fn Value::env(value : Env) -> Value {
+/// entries to read, so it cannot be printed, compared, or used as a map key. The
+/// value is the names the scope bound; the link a dot block opens to its call
+/// site belongs to the frame the body runs in, not to the value.
+fn Value::env(value : @sorted_map.SortedMap[String, Value]) -> Value {
   { repr: VEnv(value), }
 }
 

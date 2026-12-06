@@ -663,6 +663,16 @@ test "an env reads its own names before the caller's" {
   // env never had comes from the caller.
   assert_eq(run("x = 1; e = {}; x = 2; e.x"), "=> 1")
   assert_eq(run("e = {}; later = 3; [e.later, e.{ later }]"), "=> [3, 3]")
+  // The dot block keeps the caller's whole environment, so nesting still finds a
+  // name that only the outermost frame had.
+  assert_eq(run("e1 = {}; e2 = {}; later = 3; e1.{ e2.{ later } }"), "=> 3")
+  // A value built inside a dot block keeps the receiver's names, not the call
+  // site's: `q` was that call's local.
+  assert_true(
+    runtime_error_of("e = {}; make() = { q = 5; e.{} }; e2 = make(); e2.q").contains(
+      "env has no `q`",
+    ),
+  )
   // A method body keeps the env's names across an ordinary call.
   assert_eq(run("e = { x = 7; m() = helper() }; helper() = x; e.m()"), "=> 7")
   assert_eq(

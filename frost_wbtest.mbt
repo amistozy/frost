@@ -750,7 +750,7 @@ test "a layered environment reads the caller underneath" {
     ("x", Value::number(2.0)),
     ("y", Value::number(3.0)),
   ])
-  let layered = Env::layered(inner, outer)
+  let layered = Env::layered(inner.bindings, outer)
   // The receiver wins, the caller fills in what it does not bind.
   assert_eq(layered.lookup("x").unwrap().repr(), "1")
   assert_eq(layered.lookup("y").unwrap().repr(), "3")
@@ -759,13 +759,19 @@ test "a layered environment reads the caller underneath" {
   assert_eq(extended.lookup("y").unwrap().repr(), "3")
   assert_eq(extended.lookup("z").unwrap().repr(), "4")
   // `lookup_through` is that lookup without building the environment.
-  assert_eq(inner.lookup_through(outer, "x").unwrap().repr(), "1")
-  assert_eq(inner.lookup_through(outer, "y").unwrap().repr(), "3")
-  if inner.lookup_through(outer, "missing") is Some(_) {
+  assert_eq(
+    Env::lookup_through(inner.bindings, outer, "x").unwrap().repr(),
+    "1",
+  )
+  assert_eq(
+    Env::lookup_through(inner.bindings, outer, "y").unwrap().repr(),
+    "3",
+  )
+  if Env::lookup_through(inner.bindings, outer, "missing") is Some(_) {
     fail("expected no binding")
   }
   // The value form keeps the contents out of sight.
-  let value = Value::env(layered)
+  let value = Value::env(layered.bindings)
   assert_eq(value.repr(), "<env>")
   assert_eq(value.type_name(), "env")
   assert_true(map_key(value) is None)

@@ -353,8 +353,9 @@ println([moved.x, moved.y]); // [11, 22]
   argument: `point.shifted(10, 20)` calls `shifted` with two arguments, in an
   environment holding `point`'s names in front of the caller's. `point.shifted`
   without parentheses is a field read, not a call.
-- The names a body sees, in order: the env's own bindings, then the caller's.
-  The first match wins, a binding to `nil` included.
+- The names a body sees, in order: the env's own names, then the caller's whole
+  environment — so `e1.{ e2.{ x } }` still finds a name only the outermost caller
+  had. The first match wins, a binding to `nil` included.
 - Arguments are evaluated in the **caller's** environment, so `e.m(x)` passes the
   caller's `x` and never one of `e`'s fields.
 - The env is a snapshot of the names it had when the block ran: those win over
@@ -376,8 +377,11 @@ one:
 e = { x = 1; y = 2 };
 e2 = e.{ x = 10 };
 println([e2.x, e2.y]); // [10, 2]
-println(type(e.{}));   // env: e's names, plus the caller's
+println(type(e.{}));   // env: e's own names
 ```
+
+`e.{}` is `e` itself: a value keeps the names of the scope it came from, not the
+call site the block was opened at — that link belongs to the running body.
 
 There is no `self` and no `caller` name. A method that must pass the receiver
 somewhere takes it as an argument, and a caller whose name is shadowed passes
@@ -557,7 +561,7 @@ was written.
 | `ir.mbt` | Core IR: one call node for every spelling, plus `CField` and `CWith` for the env forms. |
 | `position.mbt` | Where a diagnostic points: line and column. |
 | `value.mbt` | Runtime values, display/repr for every kind, the map-key conversion, structural equality, `Show`/`Eq` impls. |
-| `env.mbt` | Immutable environment: two persistent tables, bind, lookup, layering. |
+| `env.mbt` | Immutable environment: the bindings table, plus the link a dot block opens. |
 | `eval.mbt` | Evaluator for the core IR, function application, operators, the trampoline. |
 | `builtins.mbt` | Builtin functions and the builtin table. |
 | `error.mbt` | `FrostError`, messages and source snippets. |
@@ -591,10 +595,12 @@ around prompts and errors.
 
 ### Runtime notes
 
-- The environment is two `SortedMap[String, Value]` tables — the names bound
-  here and the caller's — so a lookup is at most two map searches and allocates
-  nothing. Layering an env for `e.{ ... }` shares both tables instead of copying
-  them, and a call extends the first with its parameters.
+- The environment is a `SortedMap[String, Value]` plus an optional link to the
+  environment a dot block or a method call was opened over. An ordinary call
+  binds its parameters into the caller's table, so `bindings` at any call depth
+  is the whole visible set and a lookup is one map search. Only `e.{ ... }` and
+  `e.m(...)` open a link, so a lookup follows one at most as deep as dot blocks
+  are nested — never as deep as the call stack.
 - Vectors are `@immut/vector`: a bitmapped trie with a tail buffer. Reading an
   element costs O(log32 n), `push` is amortised O(1), and `concat` and `slice`
   share untouched structure.
