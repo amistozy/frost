@@ -700,11 +700,14 @@ moon check --deny-warn
 moon test
 moon fmt
 moon info
+moon bench --target native --release
 ```
 
 `moon test --target all` runs the suite on wasm, wasm-gc, JavaScript and native;
 `--release` runs the same tests with optimisations on. `moon info` updates
-`pkg.generated.mbti`, so a public API change shows up as a diff.
+`pkg.generated.mbti`, so a public API change shows up as a diff. `bench.mbt`
+holds two hot-path benchmarks — the call chain and the higher-order builtins —
+which `moon bench` runs but the test suite does not.
 
 `.github/workflows/stable_check.yml` runs on every push to `main`, on every pull
 request and on demand, on Ubuntu, macOS and Windows. Each job installs the latest

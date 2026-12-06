@@ -153,7 +153,7 @@ async fn run_repl() -> Unit {
     let prompt = if pending { "   ... " } else { "frost> " }
     let line = read_line(prompt)
     if line is Some(text) {
-      let trimmed = text.trim().to_owned()
+      let trimmed = text.trim()
       if !pending && (trimmed == ":quit" || trimmed == ":q") {
         break
       }
@@ -167,7 +167,7 @@ async fn run_repl() -> Unit {
         write_stdout("\u{1b}[2J\u{1b}[H")
         continue
       }
-      if !pending && trimmed == "" {
+      if !pending && trimmed.is_empty() {
         continue
       }
       if pending {

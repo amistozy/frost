@@ -72,7 +72,7 @@ fn bind_all(
   env : Env,
   bindings : Array[CoreBinding],
 ) -> Env raise FrostError {
-  let values : Array[Value] = []
+  let values : Array[Value] = Array(capacity=bindings.length())
   for binding in bindings {
     values.push(eval_core(interp, env, binding.value))
   }
@@ -433,7 +433,7 @@ fn eval_call(
   callee : Callee,
   argument_nodes : Array[Arg[CoreNode]],
 ) -> (Env, Value?, Value, Array[Arg[Value]]) raise FrostError {
-  let arguments : Array[Arg[Value]] = []
+  let arguments : Array[Arg[Value]] = Array(capacity=argument_nodes.length())
   match callee {
     CalleeValue(node) => {
       // A name or a field is read as the function it holds; any other callee is

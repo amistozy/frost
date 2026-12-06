@@ -194,13 +194,11 @@ fn Parser::parse_binding_tail(
     self.advance()
     let start = self.current()
     let element = self.parse_binding_element()
-    for binding in bindings {
-      if binding.name == element.name {
-        raise syntax_at(
-          start.position(),
-          "duplicate binding `\{element.name}` in one statement",
-        )
-      }
+    if bindings.any(binding => binding.name == element.name) {
+      raise syntax_at(
+        start.position(),
+        "duplicate binding `\{element.name}` in one statement",
+      )
     }
     bindings.push(element)
   }

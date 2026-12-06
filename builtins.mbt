@@ -372,21 +372,13 @@ fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
   match arguments[0].repr {
     VVector(items) => {
       let index = expect_integer(arguments[1], "get", pos)
-      if items.get(index) is Some(value) {
-        value
-      } else {
-        Value::nil()
-      }
+      items.get(index).unwrap_or(Value::nil())
     }
     VMap(entries) => {
       guard map_key(arguments[1]) is Some(key) else {
         raise eval_error(pos, "env cannot be used as a map key")
       }
-      if entries.get(key) is Some(value) {
-        value
-      } else {
-        Value::nil()
-      }
+      entries.get(key).unwrap_or(Value::nil())
     }
     _ =>
       raise eval_error(
@@ -558,12 +550,16 @@ fn builtin_map(call : BuiltinCall) -> Value raise FrostError {
   let items = expect_vector(arguments[0], "map", pos)
   expect_function(arguments[1], "map", pos)
   let function = arguments[1]
-  // `Vector::map` accepts a raising callback, so the interpreter can apply a
-  // Frost function without the loop and the result array `Iter::map` would
-  // need.
+  // One argument array for the whole run: `apply` finishes with it before the
+  // next element, so the slot can be rewritten instead of allocating an array
+  // per element.
+  let call_arguments : Array[Arg[Value]] = [
+    { name: None, value: Value::nil(), },
+  ]
   Value::vector(
     items.map(item => {
-      apply(interp, caller, function, [{ name: None, value: item, }], pos)
+      call_arguments[0] = { name: None, value: item, }
+      apply(interp, caller, function, call_arguments, pos)
     }),
   )
 }
@@ -576,9 +572,13 @@ fn builtin_filter(call : BuiltinCall) -> Value raise FrostError {
   let items = expect_vector(arguments[0], "filter", pos)
   expect_function(arguments[1], "filter", pos)
   let function = arguments[1]
+  let call_arguments : Array[Arg[Value]] = [
+    { name: None, value: Value::nil(), },
+  ]
   Value::vector(
     items.filter(item => {
-      apply(interp, caller, function, [{ name: None, value: item, }], pos).is_truthy()
+      call_arguments[0] = { name: None, value: item, }
+      apply(interp, caller, function, call_arguments, pos).is_truthy()
     }),
   )
 }
@@ -592,30 +592,30 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
   expect_function(arguments[2], "fold", pos)
   let function = arguments[2]
   match arguments[0].repr {
-    VVector(items) =>
+    VVector(items) => {
+      let call_arguments : Array[Arg[Value]] = [
+        { name: None, value: Value::nil(), },
+        { name: None, value: Value::nil(), },
+      ]
       items.fold(init=initial, (accumulator, item) => {
-        apply(
-          interp,
-          caller,
-          function,
-          [{ name: None, value: accumulator, }, { name: None, value: item, }],
-          pos,
-        )
+        call_arguments[0] = { name: None, value: accumulator, }
+        call_arguments[1] = { name: None, value: item, }
+        apply(interp, caller, function, call_arguments, pos)
       })
-    VMap(entries) =>
+    }
+    VMap(entries) => {
+      let call_arguments : Array[Arg[Value]] = [
+        { name: None, value: Value::nil(), },
+        { name: None, value: Value::nil(), },
+        { name: None, value: Value::nil(), },
+      ]
       entries.fold(init=initial, (accumulator, key, value) => {
-        apply(
-          interp,
-          caller,
-          function,
-          [
-            { name: None, value: accumulator, },
-            { name: None, value: Value::string(key), },
-            { name: None, value, },
-          ],
-          pos,
-        )
+        call_arguments[0] = { name: None, value: accumulator, }
+        call_arguments[1] = { name: None, value: Value::string(key), }
+        call_arguments[2] = { name: None, value, }
+        apply(interp, caller, function, call_arguments, pos)
       })
+    }
     _ =>
       raise eval_error(
         pos,
