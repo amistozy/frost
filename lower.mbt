@@ -13,11 +13,17 @@ fn lower_program(statements : Array[Stmt]) -> Array[CoreStmt] {
 ///|
 fn lower_stmt(statement : Stmt) -> CoreStmt {
   match statement {
-    Bind(name, value) => CBind(name, lower_node(value))
+    Bind(binding) =>
+      CBind({
+        name: binding.name,
+        is_method: binding.is_method,
+        value: lower_node(binding.value),
+      })
     BindMany(bindings) =>
       CBindMany(
         bindings.map(binding => {
           name: binding.name,
+          is_method: binding.is_method,
           value: lower_node(binding.value),
         }),
       )
@@ -46,8 +52,7 @@ fn lower_expr(expr : Expr) -> CoreExpr {
           (lower_node(key), lower_node(value))
         }),
       )
-    FnLit(name, params, body) =>
-      CFnLit(name, lower_params(params), lower_node(body))
+    FnLit(params, body) => CFnLit(lower_params(params), lower_node(body))
     Call(callee, arguments) =>
       CCall(CalleeValue(lower_node(callee)), lower_arguments(arguments))
     MethodCall(receiver, name, name_pos, arguments) =>

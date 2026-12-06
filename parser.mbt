@@ -117,18 +117,25 @@ fn parse_program(source : String) -> Array[Stmt] raise FrostError {
 }
 
 ///|
-/// A statement is a binding, a function definition, an expression, or a
-/// binding list such as `a = 1, f(x) = x * 2, b = 2`. The same statement parser
-/// is used at the top level and inside blocks; evaluation decides whether a
-/// binding goes into the global environment or a block-local environment.
+/// A statement is a binding, a method binding, a function definition, an
+/// expression, or a binding list such as `a = 1, &f = ref, b = 2`. The same
+/// statement parser is used at the top level and inside blocks; evaluation
+/// decides whether a binding goes into the global environment or a block-local
+/// environment.
 fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   let token = self.current()
-  // `name = value` is the one binding that does not start with an expression:
-  // its left side would parse as a variable reference and leave `=` dangling.
+  // `name = value` binds a value and `&name = reference` binds a method; both
+  // start with something that would otherwise parse as an expression.
+  if token.kind is Amp &&
+    self.kind_at(1) is Ident(_) &&
+    self.kind_at(2).is_same(Eq) {
+    let first = self.parse_method_binding()
+    return self.parse_binding_tail(first)
+  }
   if token.kind is Ident(name) && self.kind_at(1).is_same(Eq) {
     self.advance()
     self.advance()
-    let first = self.parse_binding_value(name, None, token.position())
+    let first = self.parse_binding_value(name, false)
     return self.parse_binding_tail(first)
   }
   let expression = self.parse_expression()
@@ -140,29 +147,44 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
 }
 
 ///|
-/// Parse the value of one binding. `params` is `Some` for a function
-/// definition, whose body becomes a function value, and `None` for
-/// `name = value`.
+/// Parse `&name = reference`: a method binding. The `&` belongs to the name, not
+/// to the value, so the right-hand side is an ordinary expression that has to
+/// produce a reference.
+fn Parser::parse_method_binding(self : Parser) -> Binding raise FrostError {
+  let amp = self.advance_token()
+  let token = self.current()
+  guard token.kind is Ident(name) else {
+    raise syntax_at(
+      amp.position(),
+      "expected a name after `&` in a method binding",
+    )
+  }
+  self.advance()
+  guard self.check(Eq) else {
+    raise self.error(
+      "a method is `&name = reference`; a definition is `name(params) = expr`",
+    )
+  }
+  self.advance()
+  self.parse_binding_value(name, true)
+}
+
+///|
+/// Parse the value of one binding. `method` says whether the name becomes a
+/// method, which a name read calls, or an ordinary value.
 fn Parser::parse_binding_value(
   self : Parser,
   name : String,
-  params : Array[Param]?,
-  pos : Position,
+  is_method : Bool,
 ) -> Binding raise FrostError {
-  let body = self.parse_expression()
-  let value = if params is Some(names) {
-    let node : Node = { expr: FnLit(name, names, body), pos, }
-    node
-  } else {
-    body
-  }
-  { name, value, }
+  let value = self.parse_expression()
+  { name, is_method, value, }
 }
 
 ///|
 /// Continue a binding statement after its first binding. Each `,` starts
-/// another `name = value` or `f(a) = expr` element, and a statement with more
-/// than one element becomes `BindMany`.
+/// another `name = value`, `&name = reference` or `f(a) = expr` element, and a
+/// statement with more than one element becomes `BindMany`.
 fn Parser::parse_binding_tail(
   self : Parser,
   first : Binding,
@@ -183,7 +205,7 @@ fn Parser::parse_binding_tail(
     bindings.push(element)
   }
   if bindings.length() == 1 {
-    Stmt::Bind(first.name, first.value)
+    Stmt::Bind(first)
   } else {
     Stmt::BindMany(bindings)
   }
@@ -193,13 +215,18 @@ fn Parser::parse_binding_tail(
 /// Parse one element of a binding list, after its `,` has been consumed.
 fn Parser::parse_binding_element(self : Parser) -> Binding raise FrostError {
   let token = self.current()
+  if token.kind is Amp &&
+    self.kind_at(1) is Ident(_) &&
+    self.kind_at(2).is_same(Eq) {
+    return self.parse_method_binding()
+  }
   match token.kind {
     Eof => raise self.incomplete("expected another binding after `,`")
     Ident(name) =>
       if self.kind_at(1).is_same(Eq) {
         self.advance()
         self.advance()
-        self.parse_binding_value(name, None, token.position())
+        self.parse_binding_value(name, false)
       } else {
         self.parse_list_function_binding(token)
       }
@@ -242,7 +269,12 @@ fn Parser::parse_function_binding(
         VarRef(name) => {
           let params = self.parse_parameters(arguments)
           self.advance()
-          self.parse_binding_value(name, Some(params), expression.pos)
+          let body = self.parse_expression()
+          {
+            name,
+            is_method: true,
+            value: { expr: FnLit(params, body), pos: expression.pos, },
+          }
         }
         _ =>
           raise self.error(
@@ -390,7 +422,7 @@ fn Parser::parse_block(self : Parser) -> Node raise FrostError {
   if self.looks_like_lambda() {
     let params = self.parse_lambda_params()
     let body = self.parse_block_body(start)
-    return { expr: FnLit("", params, body), pos: start.position(), }
+    return { expr: FnLit(params, body), pos: start.position(), }
   }
   self.parse_block_body(start)
 }
@@ -547,7 +579,7 @@ fn Parser::parse_unary(self : Parser) -> Node raise FrostError {
 /// already parsed as a parameterized lambda is returned as-is.
 fn lambda_from_block(node : Node) -> Node {
   match node.expr {
-    Block(_) => { expr: FnLit("", [], node), pos: node.pos, }
+    Block(_) => { expr: FnLit([], node), pos: node.pos, }
     _ => node
   }
 }
@@ -660,7 +692,7 @@ fn Parser::parse_method_call(
   match token.kind {
     LBrace => {
       let body = self.parse_block()
-      if body.expr is FnLit(_, _, _) {
+      if body.expr is FnLit(_, _) {
         raise syntax_at(
           token.position(),
           "a `.{ }` body is a block, not a lambda; drop the `->`",

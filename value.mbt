@@ -36,9 +36,11 @@ priv enum FuncKind {
 }
 
 ///|
-/// Functions are values. A closure stores only its parameter names and body:
-/// because Frost uses dynamic scope, there is no captured definition
-/// environment. The id gives functions identity for `==`.
+/// A closure stores only its parameter names and body: because Frost uses
+/// dynamic scope, there is no captured definition environment. User functions are
+/// anonymous — a method's name lives on the binding, not on the function — and the
+/// id gives functions identity for `==`. Only a builtin carries a name, for
+/// `repr` and its diagnostics.
 priv struct Func {
   id : Int32
   name : String
@@ -181,12 +183,7 @@ pub fn Value::repr(self : Value) -> String {
 ///|
 fn Func::repr(self : Func) -> String {
   match self.kind {
-    Closure(params, _) =>
-      if self.name == "" {
-        "<function(\{params.length()})>"
-      } else {
-        "<function \{self.name}(\{params.length()})>"
-      }
+    Closure(params, _) => "<function(\{params.length()})>"
     Builtin(_) => "<builtin \{self.name}>"
   }
 }

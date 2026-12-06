@@ -17,10 +17,9 @@ priv struct Node {
 ///   is a statement that extends the current environment for the rest of the
 ///   block, and `a = 1, b = 2;` binds several names in one statement. There is
 ///   no assignment node because variables are immutable.
-/// * `FnLit` is the internal representation of function values, produced by
-///   `f(a) = ...` definitions and `{ x -> ... }` lambdas. Its name is only for
-///   diagnostics; the name is not part of the function's meaning because Frost
-///   uses dynamic scope.
+/// * `FnLit` is the internal representation of a reference: a lambda, and the
+///   right-hand side of the sugar `f(a) = ...`. A reference has no name; a
+///   method's name lives on the binding that holds it.
 /// * `MethodCall` is `receiver.name(arguments)`. The UFCS form of a call means
 ///   `name(receiver, arguments)`, with `name` read from the builtin method table
 ///   before the call site, so it is a distinct node only so a definition can
@@ -52,7 +51,7 @@ priv enum Expr {
   VarRef(String)
   VectorLit(Array[Node])
   MapLit(Array[(Node, Node)])
-  FnLit(String, Array[Param], Node)
+  FnLit(Array[Param], Node)
   Call(Node, Array[Arg[Node]])
   MethodCall(Node, String, Position, Array[Arg[Node]])
   FieldAccess(Node, String, Position)
@@ -75,18 +74,20 @@ priv enum Expr {
 /// block's local environment for the rest of that block. `BindMany` is the
 /// `a = 1, b = 2;` form of the same statement.
 priv enum Stmt {
-  Bind(String, Node)
+  Bind(Binding)
   BindMany(Array[Binding])
   Eval(Node)
 }
 
 ///|
-/// One element of a binding statement: `name = value` or `f(a) = expr`. A
-/// `BindMany` statement supplies a list of them, and every value is evaluated
-/// before any name is bound, so the values all read the environment the
-/// statement started in.
+/// One element of a binding statement. `name = value` binds a value;
+/// `&name = reference` binds a method, which a name read calls. `f(a) = expr` is
+/// sugar for `&f = { a -> expr }`. A `BindMany` statement supplies a list of
+/// them, and every value is evaluated before any name is bound, so the values
+/// all read the environment the statement started in.
 priv struct Binding {
   name : String
+  is_method : Bool
   value : Node
 }
 

@@ -80,7 +80,7 @@ test "parser precedence shape" {
           }
         _ => fail("expected addition at the root")
       }
-    Bind(_, _) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) => fail("expected an expression statement")
   }
 }
 
@@ -90,13 +90,12 @@ test "function definitions become bindings" {
     error => fail(error.message())
   }
   match program[0] {
-    Bind(name, value) => {
-      assert_eq(name, "add")
-      match value.expr {
-        FnLit(fn_name, params, _) => {
-          assert_eq(fn_name, "add")
+    Bind(binding) => {
+      assert_eq(binding.name, "add")
+      assert_eq(binding.is_method, true)
+      match binding.value.expr {
+        FnLit(params, _) =>
           assert_eq(params.map(param => param.name), ["a", "b"])
-        }
         _ => fail("expected a function literal")
       }
     }
@@ -114,7 +113,7 @@ test "a call statement is not a function definition" {
         Call(_, _) => ()
         _ => fail("expected a call expression")
       }
-    Bind(_, _) | BindMany(_) => fail("expected a call expression statement")
+    Bind(_) | BindMany(_) => fail("expected a call expression statement")
   }
 }
 
@@ -135,7 +134,7 @@ test "a block argument is a value while a trailing block is a lambda" {
         }
         _ => fail("expected a call")
       }
-    Bind(_, _) | BindMany(_) => fail("expected a call")
+    Bind(_) | BindMany(_) => fail("expected a call")
   }
   let trailing = parse_program("f(1) { 2 }") catch {
     error => fail(error.message())
@@ -146,13 +145,13 @@ test "a block argument is a value while a trailing block is a lambda" {
         Call(_, arguments) => {
           assert_eq(arguments.length(), 2)
           match arguments[1].value.expr {
-            FnLit(_, params, _) => assert_eq(params.length(), 0)
+            FnLit(params, _) => assert_eq(params.length(), 0)
             _ => fail("expected a trailing lambda")
           }
         }
         _ => fail("expected a call")
       }
-    Bind(_, _) | BindMany(_) => fail("expected a call")
+    Bind(_) | BindMany(_) => fail("expected a call")
   }
   let no_parens = parse_program("f { 2 }") catch {
     error => fail(error.message())
@@ -163,20 +162,20 @@ test "a block argument is a value while a trailing block is a lambda" {
         Call(_, arguments) => {
           assert_eq(arguments.length(), 1)
           match arguments[0].value.expr {
-            FnLit(_, _, _) => ()
+            FnLit(_, _) => ()
             _ => fail("expected a trailing lambda")
           }
         }
         _ => fail("expected a call")
       }
-    Bind(_, _) | BindMany(_) => fail("expected a call")
+    Bind(_) | BindMany(_) => fail("expected a call")
   }
   let block_value = parse_program("x = { 1 }") catch {
     error => fail(error.message())
   }
   match block_value[0] {
-    Bind(_, value) =>
-      match value.expr {
+    Bind(binding) =>
+      match binding.value.expr {
         Block(_) => ()
         _ => fail("expected an ordinary block value")
       }
@@ -191,9 +190,9 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
     error => fail(error.message())
   }
   match lambda_value[0] {
-    Bind(_, value) =>
-      match value.expr {
-        FnLit(_, params, _) => assert_eq(params.map(param => param.name), ["x"])
+    Bind(binding) =>
+      match binding.value.expr {
+        FnLit(params, _) => assert_eq(params.map(param => param.name), ["x"])
         _ => fail("expected a parameterized lambda")
       }
     BindMany(_) => fail("expected a single binding")
@@ -208,17 +207,17 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
         Call(_, arguments) => {
           assert_eq(arguments.length(), 2)
           match arguments[0].value.expr {
-            FnLit(_, params, _) => assert_eq(params.length(), 0)
+            FnLit(params, _) => assert_eq(params.length(), 0)
             _ => fail("expected the first trailing lambda")
           }
           match arguments[1].value.expr {
-            FnLit(_, params, _) => assert_eq(params.length(), 0)
+            FnLit(params, _) => assert_eq(params.length(), 0)
             _ => fail("expected the second trailing lambda")
           }
         }
         _ => fail("expected a call")
       }
-    Bind(_, _) | BindMany(_) => fail("expected a call")
+    Bind(_) | BindMany(_) => fail("expected a call")
   }
   let parameterized = parse_program("f() { x -> x } { y, z -> y }") catch {
     error => fail(error.message())
@@ -229,27 +228,27 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
         Call(_, arguments) => {
           assert_eq(arguments.length(), 2)
           match arguments[0].value.expr {
-            FnLit(_, params, _) =>
+            FnLit(params, _) =>
               assert_eq(params.map(param => param.name), ["x"])
             _ => fail("expected the first parameterized lambda")
           }
           match arguments[1].value.expr {
-            FnLit(_, params, _) =>
+            FnLit(params, _) =>
               assert_eq(params.map(param => param.name), ["y", "z"])
             _ => fail("expected the second parameterized lambda")
           }
         }
         _ => fail("expected a call")
       }
-    Bind(_, _) | BindMany(_) => fail("expected a call")
+    Bind(_) | BindMany(_) => fail("expected a call")
   }
   let zero_params = parse_program("thunk = { -> 1 }") catch {
     error => fail(error.message())
   }
   match zero_params[0] {
-    Bind(_, value) =>
-      match value.expr {
-        FnLit(_, params, _) => assert_eq(params.length(), 0)
+    Bind(binding) =>
+      match binding.value.expr {
+        FnLit(params, _) => assert_eq(params.length(), 0)
         _ => fail("expected a zero-parameter lambda")
       }
     BindMany(_) => fail("expected a single binding")
@@ -268,7 +267,7 @@ test "a block holds binding and expression statements" {
         Block(statements) => {
           assert_eq(statements.length(), 2)
           match statements[0] {
-            Bind(name, _) => assert_eq(name, "x")
+            Bind(binding) => assert_eq(binding.name, "x")
             BindMany(_) => fail("expected a single binding")
             Eval(_) => fail("expected a binding statement")
           }
@@ -278,12 +277,12 @@ test "a block holds binding and expression statements" {
                 Binary(BinOp::Add, _, _) => ()
                 _ => fail("expected the block result expression")
               }
-            Bind(_, _) | BindMany(_) => fail("expected an expression statement")
+            Bind(_) | BindMany(_) => fail("expected an expression statement")
           }
         }
         _ => fail("expected a block")
       }
-    Bind(_, _) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) => fail("expected an expression statement")
   }
 }
 
@@ -294,13 +293,13 @@ test "top level x = 1; x + 1 is a definition then an expression" {
   }
   assert_eq(program.length(), 2)
   match program[0] {
-    Bind(name, _) => assert_eq(name, "x")
+    Bind(binding) => assert_eq(binding.name, "x")
     BindMany(_) => fail("expected a single binding")
     Eval(_) => fail("expected a top level binding")
   }
   match program[1] {
     Eval(_) => ()
-    Bind(_, _) | BindMany(_) => fail("expected an expression")
+    Bind(_) | BindMany(_) => fail("expected an expression")
   }
 }
 
@@ -492,11 +491,11 @@ test "a binding list parses into one statement" {
       assert_eq(bindings[0].name, "a")
       assert_eq(bindings[1].name, "b")
     }
-    Bind(_, _) | Eval(_) => fail("expected a binding list")
+    Bind(_) | Eval(_) => fail("expected a binding list")
   }
   let single = parse_program("a = 1") catch { error => fail(error.message()) }
   match single[0] {
-    Bind(name, _) => assert_eq(name, "a")
+    Bind(binding) => assert_eq(binding.name, "a")
     BindMany(_) | Eval(_) => fail("expected a single binding")
   }
 }
@@ -510,21 +509,19 @@ test "a binding list may hold function definitions" {
     BindMany(bindings) => {
       assert_eq(bindings.length(), 2)
       assert_eq(bindings[0].name, "f")
+      assert_eq(bindings[0].is_method, true)
       match bindings[0].value.expr {
-        FnLit(name, params, _) => {
-          assert_eq(name, "f")
-          assert_eq(params.map(param => param.name), ["x"])
-        }
+        FnLit(params, _) => assert_eq(params.map(param => param.name), ["x"])
         _ => fail("expected a function value")
       }
       assert_eq(bindings[1].name, "y")
     }
-    Bind(_, _) | Eval(_) => fail("expected a binding list")
+    Bind(_) | Eval(_) => fail("expected a binding list")
   }
   // A single function definition stays a plain Bind statement.
   let single = parse_program("f() = 1") catch { error => fail(error.message()) }
   match single[0] {
-    Bind(name, _) => assert_eq(name, "f")
+    Bind(binding) => assert_eq(binding.name, "f")
     BindMany(_) | Eval(_) => fail("expected a single binding")
   }
 }
@@ -549,7 +546,7 @@ test "method calls parse as MethodCall nodes" {
         }
         _ => fail("expected a method call")
       }
-    Bind(_, _) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) => fail("expected an expression statement")
   }
   // `1.` is an unfinished method call, so the REPL keeps reading.
   assert_true(incomplete_message("1.").contains("method name"))
@@ -576,9 +573,9 @@ test "a definition with defaults parses into a parameter list" {
     error => fail(error.message())
   }
   match program[0] {
-    Bind(_, value) =>
-      match value.expr {
-        FnLit(_, params, _) => {
+    Bind(binding) =>
+      match binding.value.expr {
+        FnLit(params, _) => {
           assert_eq(params.length(), 2)
           assert_eq(params[0].name, "a")
           assert_true(params[0].default is None)
@@ -605,7 +602,7 @@ test "the dollar operator parses as Apply" {
         }
         _ => fail("expected an Apply node")
       }
-    Bind(_, _) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) => fail("expected an expression statement")
   }
 }
 
@@ -702,10 +699,7 @@ test "a binding list lowers into one core statement" {
         _ => fail("expected a number")
       }
       match bindings[1].value.core {
-        CFnLit(name, params, _) => {
-          assert_eq(name, "f")
-          assert_eq(params.map(param => param.name), ["x"])
-        }
+        CFnLit(params, _) => assert_eq(params.map(param => param.name), ["x"])
         _ => fail("expected a function literal")
       }
     }
@@ -786,7 +780,7 @@ test "dot forms parse as field access, call or dot block" {
         FieldAccess(_, name, _) => assert_eq(name, "rev")
         _ => fail("expected a field access")
       }
-    Bind(_, _) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) => fail("expected an expression statement")
   }
   let call = parse_program("xs.rev()") catch { error => fail(error.message()) }
   match call[0] {
@@ -798,7 +792,7 @@ test "dot forms parse as field access, call or dot block" {
         }
         _ => fail("expected a method call")
       }
-    Bind(_, _) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) => fail("expected an expression statement")
   }
   // A trailing block turns the field access back into a call.
   let trailing = parse_program("xs.map { x -> x }") catch {
@@ -813,7 +807,7 @@ test "dot forms parse as field access, call or dot block" {
         }
         _ => fail("expected a method call")
       }
-    Bind(_, _) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) => fail("expected an expression statement")
   }
   let dot_block = parse_program("e.{ x }") catch {
     error => fail(error.message())
@@ -833,7 +827,7 @@ test "dot forms parse as field access, call or dot block" {
         }
         _ => fail("expected a dot block")
       }
-    Bind(_, _) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) => fail("expected an expression statement")
   }
   assert_true(syntax_message("e.{ x -> x }").contains("not a lambda"))
 }

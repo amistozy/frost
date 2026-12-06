@@ -770,22 +770,34 @@ test "a dot block on a value binds it as `self`" {
 }
 
 ///|
-test "a definition is a method, a lambda is a value" {
-  // Reading a method runs it with no arguments; `f(1)` is the call spelling and
-  // keeps its argument.
-  assert_eq(run("f() = 1; [f, f()]"), "=> [1, 1]")
-  assert_eq(run("f(a) = a; f"), "=> nil")
-  assert_true(run("f(a) = a; &f").has_prefix("=> <function f(1)>"))
-  assert_eq(run("f(a) = a; f(1)"), "=> 1")
-  assert_eq(run("f(a, b) = [a, b]; f(1, 2)"), "=> [1, 2]")
-  // A lambda is a function value: a name that holds one gives the function, so
-  // a thunk passes through a parameter and back without being called.
+test "a method is a named reference" {
+  // `&name = reference` binds a method: reading the name runs the reference with
+  // no arguments, and `&name` is the reference itself, which has no name.
+  assert_eq(run("&g = { x -> x }; [&g, g(1)]"), "=> [<function(1)>, 1]")
+  assert_eq(run("f(x) = x; [&f, f(1)]"), "=> [<function(1)>, 1]")
+  // A definition is the sugar: `f(x) = x` is `&f = { x -> x }`.
+  assert_eq(run("&f = { x -> x }; f(2)"), "=> 2")
+  assert_true(
+    runtime_error_of("&g = 5").contains("`&g` needs a reference, got number"),
+  )
+  // Any reference can become a method, which is what lets a computed function
+  // answer a dot.
+  assert_eq(run("add = { b -> self + b }; &plus = add; 1.plus(2)"), "=> 3")
+  // `&` copies a method's reference, so a method can be aliased.
+  assert_eq(
+    run("double(x) = x * 2; &d2 = &double; [d2(3), &d2 == &double]"),
+    "=> [6, true]",
+  )
+  // A value binding keeps the reference, so a name read does not call it.
   assert_true(run("t = { -> 2 }; t").has_prefix("=> <function(0)>"))
   assert_eq(
     run("twice(thunk) = thunk() + thunk(); t = { -> 2 }; twice(t)"),
     "=> 4",
   )
-  assert_eq(run("twice(thunk) = thunk() + thunk(); twice({ -> 2 })"), "=> 4")
+  // Reading a method calls it; a name read never calls a value.
+  assert_eq(run("f() = 1; [f, f()]"), "=> [1, 1]")
+  assert_eq(run("f(a) = a; f"), "=> nil")
+  assert_eq(run("f(a, b) = [a, b]; f(1, 2)"), "=> [1, 2]")
   // `&` is how a method becomes a value, and it is idempotent on a value.
   assert_eq(
     run("double(x) = x * 2; f = &double; [f(3), f == &double]"),
@@ -801,15 +813,15 @@ test "a definition is a method, a lambda is a value" {
   assert_eq(run("&map"), "=> <builtin map>")
   assert_true(runtime_error_of("map").contains("works on a value"))
   assert_eq(run("&(1 + 2)"), "=> 3")
-  // An env field follows the same rule: a definition calls, a lambda is a value.
+  // An env field follows the same rule.
   assert_eq(
     run("e = { m() = 1; t = { -> 2 } }; [e.m, e.t(), e.t.type]"),
     "=> [1, 2, \"function\"]",
   )
-  assert_eq(run("e = { m() = 1 }; &e.m"), "=> <function m(0)>")
+  assert_eq(run("e = { m() = 1 }; &e.m"), "=> <function(0)>")
   // The raw bit travels through the constructs whose value is the callee.
   assert_eq(run("g(a) = a; (if (true) g else g)(1)"), "=> 1")
-  assert_eq(run("f() = 1; &{ f }"), "=> <function f(0)>")
+  assert_eq(run("f() = 1; &{ f }"), "=> <function(0)>")
   // A bare name in tail position is a tail call.
   assert_eq(
     run("n = 100000; go() = if (n == 0) 0 else { n = n - 1; go }; go()"),

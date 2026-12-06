@@ -66,23 +66,55 @@ pub fn Interpreter::eval(
 ///|
 /// Evaluate a binding statement in `env` and return the extended environment.
 /// Every initializer is evaluated before any name is bound, so `x = 1, y = x`
-/// reads the `x` that was in scope before the statement, and `f(a) = a, g = f`
-/// does not find the `f` being defined. That is the `let ... and ...` meaning
-/// of a binding list, not two separate statements.
+/// reads the `x` that was in scope before the statement.
 fn bind_all(
   interp : Interpreter,
   env : Env,
   bindings : Array[CoreBinding],
 ) -> Env raise FrostError {
-  let values = []
+  let values : Array[Value] = []
   for binding in bindings {
     values.push(eval_core(interp, env, binding.value))
   }
   let mut extended = env
   for index, binding in bindings {
-    extended = extended.bind(binding.name, values[index])
+    extended = bind_name(extended, binding, values[index])
   }
   extended
+}
+
+///|
+/// Bind one statement's value.
+fn bind_binding(
+  interp : Interpreter,
+  env : Env,
+  binding : CoreBinding,
+) -> Env raise FrostError {
+  let value = eval_core(interp, env, binding.value)
+  bind_name(env, binding, value)
+}
+
+///|
+/// A method dereferences the reference it is given, so the name holds the method
+/// form and `&name` gives the same reference back. A value binding keeps what it
+/// was given, a reference included.
+fn bind_name(
+  env : Env,
+  binding : CoreBinding,
+  value : Value,
+) -> Env raise FrostError {
+  if binding.is_method {
+    match value.repr {
+      VRef(function) => env.bind(binding.name, Value::function(function))
+      _ =>
+        raise eval_error(
+          binding.value.pos,
+          "`&\{binding.name}` needs a reference, got \{value.type_name()}",
+        )
+    }
+  } else {
+    env.bind(binding.name, value)
+  }
 }
 
 ///|
@@ -100,8 +132,8 @@ fn run_statements(
   let last = statements.length() - 1
   for index, statement in statements {
     match statement {
-      CBind(name, value_node) => {
-        current = current.bind(name, eval_core(interp, current, value_node))
+      CBind(binding) => {
+        current = bind_binding(interp, current, binding)
         result = Value::nil()
       }
       CBindMany(bindings) => {
@@ -195,19 +227,12 @@ fn eval_value(
       }
       Value::map(map)
     }
-    CFnLit(name, params, body) => {
-      // A definition names a method; a lambda is a value.
-      let function = {
+    CFnLit(params, body) =>
+      Value::function_value({
         id: interp.fresh_id(),
-        name,
+        name: "",
         kind: Closure(params, body),
-      }
-      if name == "" {
-        Value::function_value(function)
-      } else {
-        Value::function(function)
-      }
-    }
+      })
     CCall(callee, argument_nodes) => {
       let (call_env, self_value, callee_value, arguments) = eval_call(
         interp, env, callee, argument_nodes,
@@ -494,8 +519,8 @@ fn eval_core_tail_block(
   for index, statement in statements {
     let last = index == statements.length() - 1
     match statement {
-      CBind(name, value_node) => {
-        current = current.bind(name, eval_core(interp, current, value_node))
+      CBind(binding) => {
+        current = bind_binding(interp, current, binding)
         if last {
           return Done(Value::env(current.bindings))
         }
@@ -796,7 +821,7 @@ fn block_returns_env(statements : Array[CoreStmt]) -> Bool {
     return true
   }
   match statements[statements.length() - 1] {
-    CBind(_, _) | CBindMany(_) => true
+    CBind(_) | CBindMany(_) => true
     CEval(_) => false
   }
 }

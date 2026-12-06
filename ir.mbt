@@ -22,7 +22,7 @@ priv enum CoreExpr {
   CVarRef(String)
   CVectorLit(Array[CoreNode])
   CMapLit(Array[(CoreNode, CoreNode)])
-  CFnLit(String, Array[CoreParam], CoreNode)
+  CFnLit(Array[CoreParam], CoreNode)
   CCall(Callee, Array[Arg[CoreNode]])
   CField(CoreNode, String, Position)
   CWith(CoreNode, CoreNode)
@@ -56,14 +56,16 @@ priv struct CoreParam {
 ///|
 /// A core statement.
 priv enum CoreStmt {
-  CBind(String, CoreNode)
+  CBind(CoreBinding)
   CBindMany(Array[CoreBinding])
   CEval(CoreNode)
 }
 
 ///|
-/// One `name = value` pair of a core binding list.
+/// One binding of a core statement: `name = value`, or a method when `method`
+/// is set. The values are all evaluated before any name is bound.
 priv struct CoreBinding {
   name : String
+  is_method : Bool
   value : CoreNode
 }

@@ -18,6 +18,7 @@ fn usage() -> String {
     $|
     $|Language:
     $|  name = expr;               immutable binding (global at top level)
+    $|  &name = ref;               bind a method: `name` calls `ref`
     $|  name = v, f(x) = e;        bind several names at once
     $|  { stmt; stmt; expr }       block: new scope, value is last expression
     $|  { stmt; x = v }            the block's environment, an `env` value
@@ -40,9 +41,10 @@ fn usage() -> String {
     $|
     $|Values are dynamically typed and immutable; functions are dynamically
     $|scoped, so free names resolve in the caller's environment, except that a dot
-    $|reaches a builtin method before any binding of that name. A definition is a
-    $|method: `f` calls it and `&f` is the function. A lambda is a value. There is
-    $|no assignment and no mutable variable. Bindings use `name = value;`, or
+    $|reaches a builtin method before any binding of that name. `&name = reference`
+    $|binds a method: `f` calls it and `&f` is the reference. Any other binding is
+    $|a value, and a lambda is a reference. There is no assignment and no mutable
+    $|variable. Bindings use `name = value;`, or
     $|`a = 1, f(x) = expr;` to bind several names at once; a block can introduce a
     $|local scope. A block that ends in a binding is that scope as an `env` value:
     $|`e.name` reads from it, `e.name(args)` calls in it, and `e.{ ... }` runs a
