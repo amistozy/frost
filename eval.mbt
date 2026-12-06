@@ -154,10 +154,17 @@ fn eval_core(
         kind: Closure(params, body),
       })
     CCall(callee, argument_nodes) => {
-      let (call_env, callee_value, arguments) = eval_call(
+      let (call_env, self_value, callee_value, arguments) = eval_call(
         interp, env, callee, argument_nodes,
       )
-      apply(interp, call_env, callee_value, arguments, node.pos)
+      apply(
+        interp,
+        call_env,
+        callee_value,
+        arguments,
+        node.pos,
+        self=self_value,
+      )
     }
     CField(receiver_node, name, name_pos) => {
       let receiver = eval_core(interp, env, receiver_node)
@@ -169,20 +176,14 @@ fn eval_core(
             raise eval_error(name_pos, "env has no `\{name}`")
           }
         _ => {
-          // Not an env: `.name` keeps its UFCS meaning, a zero-argument call
-          // resolved at the use site.
+          // Not an env: `.name` calls the function with the receiver bound to
+          // `self`. The receiver is never an argument.
           let callee = if env.lookup(name) is Some(value) {
             value
           } else {
             raise eval_error(name_pos, "undefined method `\{name}`")
           }
-          apply(
-            interp,
-            env,
-            callee,
-            [{ name: None, value: receiver, }],
-            node.pos,
-          )
+          apply(interp, env, callee, [], node.pos, self=Some(receiver))
         }
       }
     }
@@ -261,23 +262,21 @@ fn eval_argument(
 ///|
 /// Find a call's callee and evaluate its arguments, left to right.
 ///
-/// A method call carries its receiver as the first argument, so `x.f(a)` reads
-/// `x` before looking `f` up and reports a missing receiver before a missing
-/// method; the written arguments follow the receiver in source order. After
-/// this function returns, nothing about the call is left to resolve: the
-/// trampoline only ever applies a value to values.
+/// A dot call carries its receiver as the first node, so `x.f(a)` reads `x`
+/// before looking `f` up and reports a missing receiver before a missing method.
+/// The receiver is not an argument: it comes back as the `self` half of the
+/// result, and the written arguments follow it in source order.
 ///
 /// A receiver that is an env changes two things, and the returned environment
 /// says so. The written arguments are still evaluated here, in the caller's
-/// environment, so `e.m(x)` passes the caller's `x` rather than one of `e`'s
-/// fields; and the receiver is not passed at all, because `e.m(a)` means "call
-/// `m` with `a` inside `e`'s scope".
+/// environment, so `e.m(x)` passes the caller's `x`; and the callee runs in the
+/// receiver's names, with the call site as its ambient.
 fn eval_call(
   interp : Interpreter,
   env : Env,
   callee : Callee,
   argument_nodes : Array[Arg[CoreNode]],
-) -> (Env, Value, Array[Arg[Value]]) raise FrostError {
+) -> (Env, Value?, Value, Array[Arg[Value]]) raise FrostError {
   let arguments : Array[Arg[Value]] = []
   match callee {
     CalleeValue(node) => {
@@ -285,14 +284,14 @@ fn eval_call(
       for argument in argument_nodes {
         arguments.push(eval_argument(interp, env, argument))
       }
-      (env, value, arguments)
+      (env, None, value, arguments)
     }
     CalleeMethod(name, name_pos) => {
       guard argument_nodes is [receiver, .. rest] else {
         raise eval_error(name_pos, "method `\{name}` called without a receiver")
       }
-      let receiver_argument = eval_argument(interp, env, receiver)
-      let (call_env, callee_value) = match receiver_argument.value.repr {
+      let receiver_value = eval_argument(interp, env, receiver).value
+      let (call_env, callee_value) = match receiver_value.repr {
         VEnv(receiver_table) =>
           if Env::lookup_through(receiver_table, env, name) is Some(value) {
             (Env::layered(receiver_table, env), value)
@@ -305,14 +304,13 @@ fn eval_call(
           } else {
             raise eval_error(name_pos, "undefined method `\{name}`")
           }
-          arguments.push(receiver_argument)
           (env, callee)
         }
       }
       for argument in rest {
         arguments.push(eval_argument(interp, env, argument))
       }
-      (call_env, callee_value, arguments)
+      (call_env, Some(receiver_value), callee_value, arguments)
     }
   }
 }
@@ -324,7 +322,7 @@ fn eval_call(
 /// dynamic parent is the frame it runs in, block bindings included.
 priv enum EvalResult {
   Done(Value)
-  Tail(Env, Value, Array[Arg[Value]], Position)
+  Tail(Env, Value?, Value, Array[Arg[Value]], Position)
 }
 
 ///|
@@ -341,10 +339,10 @@ fn eval_core_tail(
 ) -> EvalResult raise FrostError {
   match node.core {
     CCall(callee, argument_nodes) => {
-      let (call_env, callee_value, arguments) = eval_call(
+      let (call_env, self_value, callee_value, arguments) = eval_call(
         interp, env, callee, argument_nodes,
       )
-      Tail(call_env, callee_value, arguments, node.pos)
+      Tail(call_env, self_value, callee_value, arguments, node.pos)
     }
     CIf(condition, then_branch, else_branch) =>
       if eval_core(interp, env, condition).is_truthy() {
@@ -430,9 +428,11 @@ fn apply(
   callee : Value,
   arguments : Array[Arg[Value]],
   position : Position,
+  self~ : Value? = None,
 ) -> Value raise FrostError {
   let mut current_callee = callee
   let mut current_caller = caller
+  let mut current_self = self
   let mut current_arguments = arguments
   let mut current_position = position
   let mut result : Value? = None
@@ -442,15 +442,28 @@ fn apply(
         match function.kind {
           Closure(params, body) => {
             // Dynamic scoping: the call environment starts from the caller's
-            // environment, not from the function's definition environment.
+            // environment, not from the function's definition environment, with
+            // the receiver bound as `self` when a dot supplied one.
+            let base = if current_self is Some(value) {
+              current_caller.bind("self", value)
+            } else {
+              current_caller
+            }
             let call_env = bind_arguments(
-              interp, current_caller, params, current_arguments, current_position,
+              interp, base, params, current_arguments, current_position,
             )
             match eval_core_tail(interp, call_env, body) {
               Done(value) => result = Some(value)
-              Tail(next_env, next_callee, next_arguments, next_position) => {
+              Tail(
+                next_env,
+                next_self,
+                next_callee,
+                next_arguments,
+                next_position,
+              ) => {
                 current_callee = next_callee
                 current_caller = next_env
+                current_self = next_self
                 current_arguments = next_arguments
                 current_position = next_position
               }
@@ -471,6 +484,7 @@ fn apply(
               builtin({
                 interp,
                 caller: current_caller,
+                receiver: current_self,
                 arguments: values,
                 pos: current_position,
               }),

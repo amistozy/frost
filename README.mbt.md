@@ -190,7 +190,8 @@ println([1, 2][0]);   // 1
 ### Functions
 
 `f(a, b) = expr;` defines a named function; `{ x, y -> expr }` is an anonymous
-one. Functions are values, so they can be passed to `map`, `filter` and `fold`.
+one. Functions are values, so they can be passed to `xs.map`, `xs.filter` and
+`xs.fold`.
 
 ```frost
 add(a, b) = a + b;
@@ -267,29 +268,32 @@ stack proportional to its depth.
 
 ### Calls and lambdas
 
-There are three spellings of a call, and they all mean the same thing:
+There are three spellings of a call:
 
 | Spelling | Meaning |
 | --- | --- |
 | `f(a, b = 2)` | call `f` with a positional and a named argument |
 | `f $ x` | apply `f` to the rest of the expression |
-| `x.f(a)` | call `f` with `x` as its first argument |
+| `x.f(a)` | call `f` with `x` bound to `self` |
 
-The method form is plain UFCS: `value.name(arguments)` is
-`name(value, arguments)`, and the name is looked up like any other variable at
-the call site, so builtins and user functions both work. A call with no
-arguments may drop the parentheses, as `xs.rev` and `"a".upper` do; the one
-exception is an env on the left, where `e.name` reads a field — see
-[Envs](#envs). Calls chain left to right, so `[1, 2].concat([3]).rev` is
-`rev(concat([1, 2], [3]))`.
+The dot is the only way to hand a value to a method. `value.name(arguments)`
+looks `name` up like any other variable at the call site, then calls it with the
+receiver bound to `self`; the receiver is **not** an argument, so a function that
+wants it reads `self`. A call with no arguments may drop the parentheses, as
+`xs.rev` and `"a".upper` do; the one exception is an env on the left, where
+`e.name` reads a field — see [Envs](#envs). Calls chain left to right, so
+`[1, 2].concat([3]).rev` reverses `[1, 2, 3]`.
 
 ```frost
 println $ [1, 2, 3].map { x -> x * 2 }; // [2, 4, 6]
 println("abc".upper);                  // ABC
 println([1, 2].length);                // 2
-add(a, b) = a + b;
+add(b) = self + b;
 println(1.add(2));                     // 3
 ```
+
+`self` is an ordinary name in the call frame, so a parameter of that name
+shadows it, and a function called from inside a method still sees it.
 
 A trailing block is a zero-argument lambda, and several may follow:
 
@@ -324,7 +328,7 @@ counter = {
   count = 0;
   step = 1;
 };
-println(type(counter)); // env
+println(counter.type()); // env
 println(counter);       // <env>, here and inside a collection
 println(counter.count); // 0
 ```
@@ -377,7 +381,7 @@ one:
 e = { x = 1; y = 2 };
 e2 = e.{ x = 10 };
 println([e2.x, e2.y]); // [10, 2]
-println(type(e.{}));   // env: e's own names
+println(e.{}.type());   // env: e's own names
 ```
 
 `e.{}` is `e` itself: a value keeps the names of the scope it came from, not the
@@ -434,71 +438,75 @@ clip to the length of the vector.
 
 ### Builtins
 
-Builtins are ordinary function values, so the first argument can move to the
-front as a receiver: `xs.push(4)`, `m.set("k", 1)`, `"a".upper`. The tables
-below list the plain function forms.
+Builtins that work on a subject are **methods**: they read it from `self`, so
+they are callable only with a dot — `xs.push(4)`, `m.set("k", 1)`, `"a".upper`.
+The arity counts only the arguments you write. A method called plainly falls back
+to a `self` binding, so inside a method body `map { ... }` works on that body's
+`self`; when there is neither a dot nor a `self` binding, the call is an error.
+The few functions with no subject (`print`, `println`, `assert`, `error`, `min`,
+`max`, `range`, `make`, `makei`, `singleton`) are called plainly, without a dot.
 
 #### Output, types and errors
 
-| Builtin | Arity | Description |
+| Call | Arguments | Description |
 | --- | --- | --- |
 | `print(v)` | 1 | Write the display form of `v` (strings unquoted), without a newline. |
 | `println(v?)` | 0–1 | Like `print`, then a newline. |
-| `str(v)` | 1 | Display form as a string. |
-| `repr(v)` | 1 | Unambiguous form as a string (strings quoted). |
-| `type(v)` | 1 | Type name. |
+| `v.str()` | 0 | Display form as a string. |
+| `v.repr()` | 0 | Unambiguous form as a string (strings quoted). |
+| `v.type()` | 0 | Type name. |
 | `assert(cond, message)` | 2 | Raise a runtime error when `cond` is falsy. |
 | `error(message)` | 1 | Raise a runtime error with the display form of `message`. |
 
 #### Vectors
 
-| Builtin | Arity | Description |
+| Call | Arguments | Description |
 | --- | --- | --- |
-| `length(xs)`, `is_empty(xs)` | 1 | Number of elements; whether there are none. |
-| `get(xs, i)` | 2 | Element at `i`, or `nil` when missing. `xs[i]` is sugar for it. |
-| `push(xs, x)` | 2 | Vector with `x` appended. |
-| `pop(xs)`, `peek(xs)` | 1 | Vector without its last element / its last element; `nil` when empty. |
-| `concat(a, b)` | 2 | Concatenate two vectors (also `a + b`). |
-| `slice(xs, start, end)` | 3 | Elements `[start, end)`; out of range is an error. |
-| `take(xs, n)`, `drop(xs, n)` | 2 | First `n` / all but the first `n` elements, clipped to the vector. |
-| `rev(xs)` | 1 | Reverse a vector. |
+| `xs.length`, `xs.is_empty` | 0 | Number of elements; whether there are none. |
+| `xs.get(i)` | 1 | Element at `i`, or `nil` when missing. `xs[i]` is sugar for it. |
+| `xs.push(x)` | 1 | Vector with `x` appended. |
+| `xs.pop`, `xs.peek` | 0 | Vector without its last element / its last element; `nil` when empty. |
+| `xs.concat(ys)` | 1 | Concatenate two vectors (also `a + b`). |
+| `xs.slice(start, end)` | 2 | Elements `[start, end)`; out of range is an error. |
+| `xs.take(n)`, `xs.drop(n)` | 1 | First `n` / all but the first `n` elements, clipped to the vector. |
+| `xs.rev` | 0 | Reverse a vector. |
 | `make(n, x)`, `makei(n, f)`, `singleton(x)` | 1–2 | `n` copies of `x`, elements from `f(index)`, or a one-element vector. |
-| `map(xs, f)`, `filter(xs, f)` | 2 | Apply `f` to each element / keep the elements where `f` is truthy. |
-| `fold(xs, init, f)` | 3 | Left fold with `f(acc, item)`. |
+| `xs.map(f)`, `xs.filter(f)` | 1 | Apply `f` to each element / keep the elements where `f` is truthy. |
+| `xs.fold(init, f)` | 2 | Left fold with `f(acc, item)`. |
 | `range(start, end)` | 2 | Integer vector from `start` up to `end`, exclusive. |
-| `contains(xs, x)` | 2 | Whether the vector has an element equal to `x`. |
-| `set(xs, i, x)` | 3 | New vector with index `i` replaced; out of range is an error. |
+| `xs.contains(x)` | 1 | Whether the vector has an element equal to `x`. |
+| `xs.set(i, x)` | 2 | New vector with index `i` replaced; out of range is an error. |
 
 #### Maps
 
-| Builtin | Arity | Description |
+| Call | Arguments | Description |
 | --- | --- | --- |
-| `length(m)`, `is_empty(m)` | 1 | Number of entries; whether there are none. |
-| `get(m, k)` | 2 | Value for key `k`, or `nil` when missing. `m[k]` is sugar for it. |
-| `set(m, k, v)` | 3 | New map with `k` bound to `v`. |
-| `remove(m, k)` | 2 | New map without `k`. |
-| `contains(m, k)` | 2 | Whether the map has key `k`. |
-| `keys(m)`, `values(m)` | 1 | Keys as strings / values, in key order. |
-| `fold(m, init, f)` | 3 | Left fold with `f(acc, key, value)`. |
+| `m.length`, `m.is_empty` | 0 | Number of entries; whether there are none. |
+| `m.get(k)` | 1 | Value for key `k`, or `nil` when missing. `m[k]` is sugar for it. |
+| `m.set(k, v)` | 2 | New map with `k` bound to `v`. |
+| `m.remove(k)` | 1 | New map without `k`. |
+| `m.contains(k)` | 1 | Whether the map has key `k`. |
+| `m.keys`, `m.values` | 0 | Keys as strings / values, in key order. |
+| `m.fold(init, f)` | 2 | Left fold with `f(acc, key, value)`. |
 
 #### Strings
 
-| Builtin | Arity | Description |
+| Call | Arguments | Description |
 | --- | --- | --- |
-| `length(s)`, `is_empty(s)` | 1 | Length in code points; whether it is empty. |
-| `contains(s, needle)` | 2 | Whether `s` contains `needle`. |
-| `split(s, sep)` | 2 | Split on a non-empty separator. |
-| `join(xs, sep)` | 2 | Join a vector of strings with `sep`. |
-| `trim(s)`, `upper(s)`, `lower(s)` | 1 | Strip surrounding whitespace / change case. |
-| `substring(s, start, end)` | 3 | Code-point slice `[start, end)`; out of range is an error. |
-| `starts_with(s, p)`, `ends_with(s, p)` | 2 | Prefix / suffix test. |
-| `parse_number(s)` | 1 | Parse a number, ignoring surrounding whitespace; `nil` on failure. |
+| `s.length`, `s.is_empty` | 0 | Length in code points; whether it is empty. |
+| `s.contains(needle)` | 1 | Whether `s` contains `needle`. |
+| `s.split(sep)` | 1 | Split on a non-empty separator. |
+| `xs.join(sep)` | 1 | Join a vector of strings with `sep`. |
+| `s.trim`, `s.upper`, `s.lower` | 0 | Strip surrounding whitespace / change case. |
+| `s.substring(start, end)` | 2 | Code-point slice `[start, end)`; out of range is an error. |
+| `s.starts_with(p)`, `s.ends_with(p)` | 1 | Prefix / suffix test. |
+| `s.parse_number` | 0 | Parse a number, ignoring surrounding whitespace; `nil` on failure. |
 
 #### Numbers
 
-| Builtin | Arity | Description |
+| Call | Arguments | Description |
 | --- | --- | --- |
-| `abs(n)` | 1 | Absolute value. |
+| `n.abs` | 0 | Absolute value. |
 | `min(a, b)`, `max(a, b)` | 2 | Smaller / larger of two numbers. |
 
 ### Errors

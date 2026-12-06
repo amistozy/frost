@@ -46,8 +46,8 @@ println(w * h);
 area(w, h) = w * h, side = 6;
 println $ [area(2, 3), side];
 
-// UFCS: `value.f(args)` calls `f(value, args)`.
-add(a, b) = a + b;
+// A dot binds the receiver to `self`; the receiver is never an argument.
+add(b) = self + b;
 println(1.add(2));
 println([1, 2].concat([3]).rev);
 
@@ -76,7 +76,7 @@ counter = {
   count = 0;
   step = 1;
 };
-println([type(counter), counter.count]);
+println([counter.type(), counter.count]);
 println(counter);
 
 // `e.{ ... }` runs a body with e's names in front of the caller's.

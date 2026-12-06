@@ -25,31 +25,31 @@ test "strings and output" {
   assert_eq(run("\"Hello, \" + \"Frost\""), "=> \"Hello, Frost\"")
   assert_eq(run("println(\"hi\"); 40 + 2"), "hi\n=> 42")
   assert_eq(run("print(\"a\"); print(\"b\"); nil"), "ab=> nil")
-  assert_eq(run("str(12)"), "=> \"12\"")
-  assert_eq(run("repr(\"hi\")"), "=> \"\\\"hi\\\"\"")
+  assert_eq(run("12.str"), "=> \"12\"")
+  assert_eq(run("\"hi\".repr"), "=> \"\\\"hi\\\"\"")
   assert_eq(run("println(); 1"), "\n=> 1")
   assert_eq(
-    run("[type(nil), type(1), type(\"\"), type([]), type(#{}), type({ -> 1 })]"),
+    run("[nil.type, 1.type, \"\".type, [].type, #{}.type, { -> 1 }.type]"),
     "=> [\"nil\", \"number\", \"string\", \"vector\", \"map\", \"function\"]",
   )
 }
 
 ///|
 test "vectors are persistent" {
-  assert_eq(run("xs = [1, 2, 3]; concat([0], xs)"), "=> [0, 1, 2, 3]")
+  assert_eq(run("xs = [1, 2, 3]; [0].concat(xs)"), "=> [0, 1, 2, 3]")
   assert_eq(
-    run("xs = [1, 2, 3]; [length(xs), get(xs, 0), drop(xs, 1)]"),
+    run("xs = [1, 2, 3]; [xs.length, xs.get(0), xs.drop(1)]"),
     "=> [3, 1, [2, 3]]",
   )
-  assert_eq(run("concat([1, 2], [3, 4])"), "=> [1, 2, 3, 4]")
-  assert_eq(run("rev([1, 2, 3])"), "=> [3, 2, 1]")
+  assert_eq(run("[1, 2].concat([3, 4])"), "=> [1, 2, 3, 4]")
+  assert_eq(run("[1, 2, 3].rev"), "=> [3, 2, 1]")
 }
 
 ///|
 test "maps are persistent and ordered" {
   assert_eq(
     run(
-      "m = #{\"a\": 1}; n = set(m, \"b\", 2); [get(m, \"b\"), get(n, \"b\"), length(m), length(n)]",
+      "m = #{\"a\": 1}; n = m.set(\"b\", 2); [m.get(\"b\"), n.get(\"b\"), m.length, n.length]",
     ),
     "=> [nil, 2, 1, 2]",
   )
@@ -57,7 +57,7 @@ test "maps are persistent and ordered" {
     run("#{\"b\": 2, \"a\": 1, 1: \"one\", true: \"yes\"}"),
     "=> #{\"1\": \"one\", \"a\": 1, \"b\": 2, \"true\": \"yes\"}",
   )
-  assert_eq(run("keys(#{ \"b\": 2, \"a\": 1 })"), "=> [\"a\", \"b\"]")
+  assert_eq(run("#{ \"b\": 2, \"a\": 1 }.keys"), "=> [\"a\", \"b\"]")
 }
 
 ///|
@@ -110,7 +110,7 @@ test "block arguments and trailing lambdas" {
     ),
   )
   assert_eq(run("id(x) = x; id({ 41 + 1 })"), "=> 42")
-  assert_eq(run("id(x) = x; type(id([{ 1 }]))"), "=> \"vector\"")
+  assert_eq(run("id(x) = x; id([{ 1 }]).type"), "=> \"vector\"")
   assert_eq(run("x = { 41 + 1 }; x"), "=> 42")
   assert_eq(run("if (true) { 41 + 1 } else 0"), "=> 42")
 }
@@ -121,10 +121,10 @@ test "parameterized block lambdas" {
   assert_eq(run("add = { x, y -> x + y }; add(2, 3)"), "=> 5")
   assert_eq(run("thunk = { -> 41 + 1 }; thunk()"), "=> 42")
   assert_eq(run("f = { x -> y = x + 1; y * 2 }; f(3)"), "=> 8")
-  assert_eq(run("map([1, 2, 3]) { x -> x * 2 }"), "=> [2, 4, 6]")
-  assert_eq(run("filter([1, 2, 3, 4]) { x -> x % 2 == 0 }"), "=> [2, 4]")
-  assert_eq(run("fold([1, 2, 3], 0) { acc, x -> acc + x }"), "=> 6")
-  assert_eq(run("map([1, 2], { x -> x * 3 })"), "=> [3, 6]")
+  assert_eq(run("[1, 2, 3].map { x -> x * 2 }"), "=> [2, 4, 6]")
+  assert_eq(run("[1, 2, 3, 4].filter { x -> x % 2 == 0 }"), "=> [2, 4]")
+  assert_eq(run("[1, 2, 3].fold(0) { acc, x -> acc + x }"), "=> 6")
+  assert_eq(run("[1, 2].map({ x -> x * 3 })"), "=> [3, 6]")
 }
 
 ///|
@@ -146,9 +146,9 @@ test "recursion and higher order builtins" {
     run("fact(n) = if (n <= 1) 1 else n * fact(n - 1); fact(5)"),
     "=> 120",
   )
-  assert_eq(run("map([1, 2, 3]) { x -> x * 2 }"), "=> [2, 4, 6]")
-  assert_eq(run("filter([1, 2, 3, 4]) { x -> x % 2 == 0 }"), "=> [2, 4]")
-  assert_eq(run("fold([1, 2, 3, 4], 0) { acc, x -> acc + x }"), "=> 10")
+  assert_eq(run("[1, 2, 3].map { x -> x * 2 }"), "=> [2, 4, 6]")
+  assert_eq(run("[1, 2, 3, 4].filter { x -> x % 2 == 0 }"), "=> [2, 4]")
+  assert_eq(run("[1, 2, 3, 4].fold(0) { acc, x -> acc + x }"), "=> 10")
 }
 
 ///|
@@ -261,7 +261,7 @@ test "function values and rebinding" {
     run("f = { x -> x }; [f == f, ({ x -> x }) == ({ x -> x })]"),
     "=> [true, false]",
   )
-  assert_eq(run("k = 10; map([1, 2]) { x -> x + k }"), "=> [11, 12]")
+  assert_eq(run("k = 10; [1, 2].map { x -> x + k }"), "=> [11, 12]")
 }
 
 ///|
@@ -276,61 +276,61 @@ test "dynamic scope follows the caller" {
 
 ///|
 test "string builtins" {
-  assert_eq(run("length(\"你好\")"), "=> 2")
-  assert_eq(run("substring(\"你好世界\", 1, 3)"), "=> \"好世\"")
+  assert_eq(run("\"你好\".length"), "=> 2")
+  assert_eq(run("\"你好世界\".substring(1, 3)"), "=> \"好世\"")
   // A surrogate pair is one code point, one character for `length`, and one
   // unit for `substring`, so the slice never splits it.
-  assert_eq(run("substring(\"a🤣b\", 1, 2)"), "=> \"🤣\"")
+  assert_eq(run("\"a🤣b\".substring(1, 2)"), "=> \"🤣\"")
   assert_eq(
-    run("[substring(\"\", 0, 0), substring(\"ab\", 1, 1)]"),
+    run("[\"\".substring(0, 0), \"ab\".substring(1, 1)]"),
     "=> [\"\", \"\"]",
   )
-  assert_eq(run("join(split(\"a,b,c\", \",\"), \"-\")"), "=> \"a-b-c\"")
-  assert_eq(run("trim(\"  hi  \")"), "=> \"hi\"")
-  assert_eq(run("[upper(\"aBc\"), lower(\"aBc\")]"), "=> [\"ABC\", \"abc\"]")
-  assert_eq(run("starts_with(\"frost\", \"fr\")"), "=> true")
-  assert_eq(run("ends_with(\"frost\", \"st\")"), "=> true")
+  assert_eq(run("\"a,b,c\".split(\",\").join(\"-\")"), "=> \"a-b-c\"")
+  assert_eq(run("\"  hi  \".trim"), "=> \"hi\"")
+  assert_eq(run("[\"aBc\".upper, \"aBc\".lower]"), "=> [\"ABC\", \"abc\"]")
+  assert_eq(run("\"frost\".starts_with(\"fr\")"), "=> true")
+  assert_eq(run("\"frost\".ends_with(\"st\")"), "=> true")
   assert_eq(
-    run("[parse_number(\"2.5\"), parse_number(\" 7 \"), parse_number(\"x\")]"),
+    run("[\"2.5\".parse_number, \" 7 \".parse_number, \"x\".parse_number]"),
     "=> [2.5, 7, nil]",
   )
-  assert_eq(run("contains(\"frost\", \"os\")"), "=> true")
+  assert_eq(run("\"frost\".contains(\"os\")"), "=> true")
 }
 
 ///|
 test "numeric helpers and range" {
   assert_eq(run("[range(-2, 2), range(3, 1)]"), "=> [[-2, -1, 0, 1], []]")
-  assert_eq(run("[abs(-3), min(2, 5), max(2, 5)]"), "=> [3, 2, 5]")
+  assert_eq(run("[(-3).abs, min(2, 5), max(2, 5)]"), "=> [3, 2, 5]")
 }
 
 ///|
 test "map operations" {
   assert_eq(
     run(
-      "m = #{\"a\": 1}; n = remove(set(m, \"b\", 2), \"a\"); [contains(n, \"a\"), contains(n, \"b\"), keys(n), values(n)]",
+      "m = #{\"a\": 1}; n = m.set(\"b\", 2).remove(\"a\"); [n.contains(\"a\"), n.contains(\"b\"), n.keys, n.values]",
     ),
     "=> [false, true, [\"b\"], [2]]",
   )
-  assert_eq(run("get(#{ 1: \"one\" }, 1.0)"), "=> \"one\"")
-  assert_eq(run("get(#{ 0: \"zero\" }, -0.0)"), "=> \"zero\"")
-  assert_eq(run("length(remove(#{ \"a\": 1, \"b\": 2 }, \"a\"))"), "=> 1")
+  assert_eq(run("#{ 1: \"one\" }.get(1.0)"), "=> \"one\"")
+  assert_eq(run("#{ 0: \"zero\" }.get(-0.0)"), "=> \"zero\"")
+  assert_eq(run("#{ \"a\": 1, \"b\": 2 }.remove(\"a\").length"), "=> 1")
   // A key of another type is its `str` form, so `1` and `"1"` are one entry
   // and a boolean key is the string `"true"`.
   assert_eq(
     run("#{\"a\": 1, \"1\": \"text\", 1: \"one\"}"),
     "=> #{\"1\": \"one\", \"a\": 1}",
   )
-  assert_eq(run("get(#{true: 1}, \"true\")"), "=> 1")
+  assert_eq(run("#{true: 1}.get(\"true\")"), "=> 1")
   // Keys order as strings: shorter first, then by code unit, so "2" comes
   // before "10" even though Frost's `<` on strings is dictionary order.
   assert_eq(
-    run("keys(#{1: \"one\", \"2\": \"two\", true: \"yes\"})"),
+    run("#{1: \"one\", \"2\": \"two\", true: \"yes\"}.keys"),
     "=> [\"1\", \"2\", \"true\"]",
   )
   // `keys` and `fold` hand keys over as Frost strings.
-  assert_eq(run("type(get(keys(#{1: \"one\"}), 0))"), "=> \"string\"")
+  assert_eq(run("#{1: \"one\"}.keys.get(0).type"), "=> \"string\"")
   assert_eq(
-    run("fold(#{1: \"one\"}, \"\", { acc, k, v -> acc + k })"),
+    run("#{1: \"one\"}.fold(\"\", { acc, k, v -> acc + k })"),
     "=> \"1\"",
   )
 }
@@ -348,15 +348,15 @@ test "dynamic scope has no captured environment" {
 ///|
 test "immutable data structures" {
   assert_eq(
-    run("xs = [1, 2]; ys = concat(xs, [3]); [xs, ys]"),
+    run("xs = [1, 2]; ys = xs.concat([3]); [xs, ys]"),
     "=> [[1, 2], [1, 2, 3]]",
   )
   assert_eq(
-    run("m = #{\"a\": [1]}; n = set(m, \"b\", [2]); [m, n]"),
+    run("m = #{\"a\": [1]}; n = m.set(\"b\", [2]); [m, n]"),
     "=> [#{\"a\": [1]}, #{\"a\": [1], \"b\": [2]}]",
   )
   assert_eq(
-    run("xs = [1]; ys = concat([0], xs); [get(xs, 0), get(ys, 0)]"),
+    run("xs = [1]; ys = [0].concat(xs); [xs.get(0), ys.get(0)]"),
     "=> [1, 0]",
   )
 }
@@ -365,8 +365,8 @@ test "immutable data structures" {
 test "runtime failures" {
   assert_true(runtime_error_of("1 / 0").contains("division by zero"))
   assert_true(runtime_error_of("1 + \"a\"").contains("`+` expects"))
-  assert_true(runtime_error_of("set([], 0, 1)").contains("out of range"))
-  assert_true(runtime_error_of("set([1], 3, 1)").contains("out of range"))
+  assert_true(runtime_error_of("[].set(0, 1)").contains("out of range"))
+  assert_true(runtime_error_of("[1].set(3, 1)").contains("out of range"))
   assert_true(
     runtime_error_of("assert(false, \"boom\")").contains(
       "assertion failed: boom",
@@ -374,8 +374,8 @@ test "runtime failures" {
   )
   // A key of another type is its `str` form, so neither a collection nor NaN
   // is an error: the lookup simply misses, and NaN becomes the key "NaN".
-  assert_eq(run("get(#{}, [1])"), "=> nil")
-  assert_eq(run("inf = 1e308 * 10; set(#{}, inf - inf, 1)"), "=> #{\"NaN\": 1}")
+  assert_eq(run("#{}.get([1])"), "=> nil")
+  assert_eq(run("inf = 1e308 * 10; #{}.set(inf - inf, 1)"), "=> #{\"NaN\": 1}")
   assert_true(runtime_error_of("-\"a\"").contains("`-` expects a number"))
 }
 
@@ -481,15 +481,30 @@ test "values print and compare through the standard traits" {
 }
 
 ///|
-test "method calls pass the receiver as the first argument" {
+test "a dot binds the receiver as `self`" {
   assert_eq(run("[1, 2, 3].map { x -> x * 2 }"), "=> [2, 4, 6]")
   assert_eq(run("\"abc\".upper()"), "=> \"ABC\"")
   assert_eq(run("[1, 2].length"), "=> 2")
   assert_eq(run("#{\"a\": 1}.get(\"a\")"), "=> 1")
   assert_eq(run("[1, 2].concat([3]).rev()"), "=> [3, 2, 1]")
-  assert_eq(run("add(a, b) = a + b; 1.add(2)"), "=> 3")
-  assert_eq(run("twice(x) = x * 2; 1 + 2.twice()"), "=> 5")
+  // A method written by the user reads its receiver from `self`; the receiver is
+  // never an argument.
+  assert_eq(run("add(b) = self + b; 1.add(2)"), "=> 3")
+  assert_eq(run("twice() = self * 2; 1 + 2.twice()"), "=> 5")
+  assert_eq(
+    run("pick(a, b) = [self, a, b]; \"s\".pick(1, 2)"),
+    "=> [\"s\", 1, 2]",
+  )
   assert_true(runtime_error_of("1.nope()").contains("undefined method `nope`"))
+  // A plain call still works when `self` is bound: `self` is an ordinary name,
+  // so a method body can call a method without repeating the dot.
+  assert_eq(run("self = [1, 2]; map { x -> x * 3 }"), "=> [3, 6]")
+  assert_eq(run("m() = self.length; [1, 2].m()"), "=> 2")
+  assert_eq(run("self = 3; add(b) = self + b; add(1)"), "=> 4")
+  // A method is not callable without a receiver, and the error says so.
+  assert_true(
+    runtime_error_of("f = map; f({ x -> x })").contains("works on a value"),
+  )
 }
 
 ///|
@@ -545,7 +560,7 @@ test "the dollar operator applies to the rest of the expression" {
   assert_true(runtime_error_of("1 $ 2").contains("cannot call a value"))
   assert_eq(run("add(a, b) = a + b; add(1) $ 2"), "=> 3")
   assert_eq(run("f(a, b) = [a, b]; f(1) $ 2 + 3"), "=> [1, 5]")
-  assert_eq(run("f(a, b) = a + b; 1.f() $ 2"), "=> 3")
+  assert_eq(run("f(b) = self + b; 1.f() $ 2"), "=> 3")
 }
 
 ///|
@@ -567,7 +582,10 @@ test "tail calls do not grow the stack" {
     run("loop(n) = { m = n; if (m == 0) 0 else loop(m - 1) }; loop(50000)"),
     "=> 0",
   )
-  assert_eq(run("f(n) = if (n == 0) 0 else (n - 1).f(); f(50000)"), "=> 0")
+  assert_eq(
+    run("f() = if (self == 0) 0 else (self - 1).f(); 50000.f()"),
+    "=> 0",
+  )
   assert_eq(run("g(x) = if (x == 0) 0 else g $ x - 1; g(50000)"), "=> 0")
   assert_eq(
     run("fib(n) = if (n <= 1) n else fib(n - 1) + fib(n - 2); fib(15)"),
@@ -630,13 +648,13 @@ test "indexing is sugar for get" {
 
 ///|
 test "an env is the environment a block built" {
-  assert_eq(run("type({})"), "=> \"env\"")
+  assert_eq(run("{}.type()"), "=> \"env\"")
   assert_eq(run("{}"), "=> <env>")
   assert_eq(run("{ x = 1; y = 2 }"), "=> <env>")
   assert_eq(run("{ println(\"a\"); y = 1 }"), "a\n=> <env>")
   // It renders as one opaque value, nested collections included.
   assert_eq(run("[{}, [{}]]"), "=> [<env>, [<env>]]")
-  assert_eq(run("repr({})"), "=> \"<env>\"")
+  assert_eq(run("{}.repr()"), "=> \"<env>\"")
   assert_true(
     runtime_error_of("{} == {}").contains("cannot compare env values"),
   )
@@ -698,6 +716,6 @@ test "a dot block runs a body in an env" {
     run("e = { x = 1; y = 2 }; e2 = e.{ x = 10 }; [e2.x, e2.y]"),
     "=> [10, 2]",
   )
-  assert_eq(run("e = { x = 1 }; [type(e.{}), e.{}.x]"), "=> [\"env\", 1]")
+  assert_eq(run("e = { x = 1 }; [e.{}.type(), e.{}.x]"), "=> [\"env\", 1]")
   assert_true(runtime_error_of("x = 1; x.{ 1 }").contains("needs an env"))
 }

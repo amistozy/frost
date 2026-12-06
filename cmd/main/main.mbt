@@ -28,7 +28,7 @@ fn usage() -> String {
     $|  { -> body }                lambda with no parameters
     $|  { x, y -> body }           lambda with parameters
     $|  f(args) {..} {..}          trailing blocks become lambdas
-    $|  value.f(args)              method call: f(value, args)
+    $|  value.f, value.f(args)     method call: f runs with self = value
     $|  e.f, e.f(args)             field read / call inside an env
     $|  e.{ stmt; expr }           run a block in an env
     $|  if (cond) a else b         conditional expression
