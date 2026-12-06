@@ -7,7 +7,7 @@ priv struct CoreNode {
 
 ///|
 /// The core IR: the syntax tree with every call spelling already merged into
-/// `CCall`, and the two env forms kept apart. The parser keeps the surface forms
+/// `CCall`, and the two dot forms kept apart. The parser keeps the surface forms
 /// (see `ast.mbt`) because a definition has to tell `f $ x` and `x.f(a)` apart
 /// from `f(a)`; by the time code reaches this tree those decisions are made, and
 /// the evaluator only has to know one kind of call. `CField` and `CWith` are not

@@ -717,7 +717,12 @@ test "a dot block runs a body in an env" {
     "=> [10, 2]",
   )
   assert_eq(run("e = { x = 1 }; [e.{}.type(), e.{}.x]"), "=> [\"env\", 1]")
-  assert_true(runtime_error_of("x = 1; x.{ 1 }").contains("needs an env"))
+  // An env block binds no `self`: the env is a scope, not a receiver.
+  assert_true(
+    runtime_error_of("e = { x = 1 }; e.{ self }").contains(
+      "undefined variable `self`",
+    ),
+  )
 }
 
 ///|
@@ -743,4 +748,23 @@ test "a dot reads a builtin method before a binding" {
   // On another receiver the builtin wins, even inside the env's block: the env
   // name a builtin claims is a method of the env, not of every value.
   assert_eq(run("e = { length(xs) = 99 }; e.{ [1, 2].length }"), "=> 2")
+}
+
+///|
+test "a dot block on a value binds it as `self`" {
+  assert_eq(run("2.{ self * 10 + 1 }"), "=> 21")
+  assert_eq(run("[1, 2, 3].{ map { x -> x * 2 } }"), "=> [2, 4, 6]")
+  assert_eq(run("\"abc\".{ upper() }"), "=> \"ABC\"")
+  // The body keeps the caller's names, so a method body and its dot block see
+  // the same environment.
+  assert_eq(run("n = 3; n.{ self + n }"), "=> 6")
+  // A block that ends in a binding yields an env of the frame it ran in: `self`
+  // and the names it bound, not a snapshot of the caller's scope.
+  assert_eq(run("e = 1.{ y = 5 }; [e.self, e.y]"), "=> [1, 5]")
+  assert_eq(run("x = 1; e = 2.{}; x = 2; e.x"), "=> 2")
+  // The block form goes through the same tail-call path as any other tail
+  // construct.
+  assert_eq(run("f(v) = v.{ self + 1 }; f(41)"), "=> 42")
+  // A nested dot block shadows the outer receiver.
+  assert_eq(run("1.{ 2.{ self } }"), "=> 2")
 }

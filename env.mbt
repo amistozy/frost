@@ -12,11 +12,12 @@
 /// the whole visible set at any call depth — a lookup is one map search, however
 /// deep the recursion goes.
 ///
-/// Only `receiver.{ ... }` and `receiver.method(...)` open a frame whose table is
-/// just the receiver's names. That frame keeps the call site as `ambient`, and a
-/// lookup that misses the receiver follows the link, so a name still costs one or
-/// two searches: the link's depth is the nesting of dot blocks, not the depth of
-/// the call stack.
+/// Only dotted forms open a frame: `e.{ ... }` and `e.m(...)` over an env use the
+/// receiver's names, and `value.{ ... }` on any other value uses a frame that
+/// holds `self` alone. Such a frame keeps the call site as `ambient`, and a
+/// lookup that misses it follows the link, so a name still costs one or two
+/// searches: the link's depth is the nesting of dot blocks, not the depth of the
+/// call stack.
 priv struct Env {
   bindings : @sorted_map.SortedMap[String, Value]
   ambient : Env?
@@ -67,6 +68,18 @@ fn Env::layered(
   caller : Env,
 ) -> Env {
   { bindings: scope, ambient: Some(caller), }
+}
+
+///|
+/// The frame a dot block on an ordinary value runs in: `self` alone, with the
+/// caller's environment underneath. Keeping the caller's names out of the table
+/// is what lets a block that ends in a binding yield an env of its own names —
+/// `self` plus what it bound — instead of snapshotting the whole call site.
+fn Env::with_self(self : Env, value : Value) -> Env {
+  {
+    bindings: @sorted_map.from_iter([("self", value)].iter()),
+    ambient: Some(self),
+  }
 }
 
 ///|

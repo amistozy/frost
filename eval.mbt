@@ -190,7 +190,7 @@ fn eval_core(
     }
     CWith(receiver_node, body) => {
       let receiver = eval_core(interp, env, receiver_node)
-      eval_core(interp, with_env(env, receiver, receiver_node.pos), body)
+      eval_core(interp, with_env(env, receiver), body)
     }
     CIf(condition, then_branch, else_branch) =>
       if eval_core(interp, env, condition).is_truthy() {
@@ -388,7 +388,7 @@ fn eval_core_tail(
     }
     CWith(receiver_node, body) => {
       let receiver = eval_core(interp, env, receiver_node)
-      eval_core_tail(interp, with_env(env, receiver, receiver_node.pos), body)
+      eval_core_tail(interp, with_env(env, receiver), body)
     }
     CBlock(statements) => eval_core_tail_block(interp, env, statements)
     _ => Done(eval_core(interp, env, node))
@@ -715,17 +715,13 @@ fn block_returns_env(statements : Array[CoreStmt]) -> Bool {
 }
 
 ///|
-/// The environment a `receiver.{ ... }` body runs in: the receiver's names in
-/// front of the caller's. A receiver that is not an env has no scope to hand
-/// over.
-fn with_env(
-  env : Env,
-  receiver : Value,
-  pos : Position,
-) -> Env raise FrostError {
+/// The environment a `receiver.{ ... }` body runs in. An env hands over its
+/// names, with the caller's underneath; any other value has no scope to hand
+/// over, so it heads a frame of its own as `self`, over the caller's environment
+/// — the frame a method call on that value would build.
+fn with_env(env : Env, receiver : Value) -> Env {
   match receiver.repr {
     VEnv(receiver_table) => Env::layered(receiver_table, env)
-    _ =>
-      raise eval_error(pos, "`.{ }` needs an env, got \{receiver.type_name()}")
+    _ => env.with_self(receiver)
   }
 }

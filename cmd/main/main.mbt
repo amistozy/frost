@@ -31,6 +31,7 @@ fn usage() -> String {
     $|  value.f, value.f(args)     method call: f runs with self = value
     $|  e.f, e.f(args)             field read / call inside an env
     $|  e.{ stmt; expr }           run a block in an env
+    $|  v.{ stmt; expr }           run a block with self = v
     $|  if (cond) a else b         conditional expression
     $|  [1, 2, 3]                  immutable vector
     $|  xs[0]                      sugar for xs.get(0)
@@ -43,7 +44,7 @@ fn usage() -> String {
     $|`a = 1, f(x) = expr;` to bind several names at once; a block can introduce a
     $|local scope. A block that ends in a binding is that scope as an `env` value:
     $|`e.name` reads from it, `e.name(args)` calls in it, and `e.{ ... }` runs a
-    $|block there.
+    $|block there; on any other value `v.{ ... }` runs a block with `self = v`.
   text
 }
 

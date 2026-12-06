@@ -300,6 +300,18 @@ println(length);                       // 0: a plain call reads the binding
 `self` is an ordinary name in the call frame, so a parameter of that name
 shadows it, and a function called from inside a method still sees it.
 
+`value.{ ... }` is the block form of a method call: the body runs with `value`
+bound to `self`, over the caller's environment, so the receiver needs no name and
+the body may hold several statements. A block that ends in a binding returns that
+frame as an env — `1.{ y = 5 }` has `self` and `y`. An env receiver is the
+exception: `e.{ ... }` runs the block in `e`'s names and binds no `self` — see
+[Envs](#envs).
+
+```frost
+println(2.{ self * 10 + 1 });               // 21
+println([1, 2, 3].{ map { x -> x * 2 } });  // [2, 4, 6]
+```
+
 A trailing block is a zero-argument lambda, and several may follow:
 
 ```frost
@@ -396,10 +408,11 @@ println(e.{}.type());   // env: e's own names
 `e.{}` is `e` itself: a value keeps the names of the scope it came from, not the
 call site the block was opened at — that link belongs to the running body.
 
-There is no `self` and no `caller` name. A method that must pass the receiver
-somewhere takes it as an argument, and a caller whose name is shadowed passes
-its own value explicitly — `e.m(x)` above — because arguments are still read in
-the caller's environment.
+An env block binds neither `self` nor `caller`: the env is a scope, not a
+receiver, and `e.{ ... }` is the one dot block that has no `self`. A method that
+must pass the receiver somewhere takes it as an argument, and a caller whose name
+is shadowed passes its own value explicitly — `e.m(x)` above — because arguments
+are still read in the caller's environment.
 
 ### Control flow
 
@@ -566,8 +579,9 @@ when `x` is an env and calls a zero-argument method otherwise; `x.{ ... }`
 becomes a `With` node of its own. `lower_program` turns that tree into the core
 IR, where the three call spellings are one `CCall` whose callee is either an
 expression to evaluate or a method name to look up in the caller's environment.
-The two env forms stay apart as `CField` and `CWith`, and the evaluator decides
-what a call with an env receiver means. `Interpreter` then evaluates the IR.
+The two dot forms stay apart as `CField` and `CWith`, and the evaluator decides
+whether the receiver contributes names, a `self`, or neither. `Interpreter` then
+evaluates the IR.
 
 Merging the call forms once, at lowering time, keeps the evaluator's call path
 single: an expression has one call case, and the tail-call trampoline only ever
@@ -622,8 +636,8 @@ lets the CLI order program output around prompts and errors.
 - The environment is a `SortedMap[String, Value]` plus an optional link to the
   environment a dot block or a method call was opened over. An ordinary call
   binds its parameters into the caller's table, so `bindings` at any call depth
-  is the whole visible set and a lookup is one map search. Only `e.{ ... }` and
-  `e.m(...)` open a link, so a lookup follows one at most as deep as dot blocks
+  is the whole visible set and a lookup is one map search. A dot block and an env
+  method call open a link, so a lookup follows one at most as deep as dot blocks
   are nested — never as deep as the call stack.
 - Builtin methods live in a table of their own as well as in the global
   environment. A dot searches that table before any scope, which is what keeps a

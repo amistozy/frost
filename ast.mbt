@@ -31,9 +31,10 @@ priv struct Node {
 /// * `FieldAccess` is `receiver.name` without parentheses. On an env it reads a
 ///   field; on anything else it keeps the UFCS meaning of a zero-argument call,
 ///   `name(receiver)`, which is why it cannot be folded into `MethodCall`.
-/// * `With` is `receiver.{ statements }`: the block runs with the receiver's
-///   bindings in front of the caller's, so an env can hand its scope to a body
-///   without being a closure.
+/// * `With` is `receiver.{ statements }`. On an env the block runs with the
+///   receiver's bindings in front of the caller's, so an env can hand its scope
+///   to a body without being a closure; on any other value the body runs in a
+///   frame that binds the receiver as `self`, over the caller's environment.
 /// * `And` / `Or` are separate nodes because they short-circuit and return one
 ///   of their operands rather than a coerced boolean.
 /// * `Apply` is the low-precedence application `f $ x`: one ordinary call with

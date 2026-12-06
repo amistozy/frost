@@ -82,6 +82,10 @@ println(counter);
 // `e.{ ... }` runs a body with e's names in front of the caller's.
 println(counter.{ count + step });
 
+// On any other value a dot block binds the value as `self`.
+seven = 7;
+println(seven.{ self * 6 });
+
 // A method is a binding in the env. The receiver is not passed; the body reads
 // the env's names first and the caller's names after them.
 point = {

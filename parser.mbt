@@ -643,8 +643,8 @@ fn Parser::parse_trailing_lambda(
 /// * `receiver.name` without parentheses parses as `FieldAccess`. On a value
 ///   other than an env it still means the zero-argument call `name(receiver)`;
 ///   only an env makes it a field read, which the evaluator decides.
-/// * `receiver.{ statements }` is `With`: the body runs with the receiver's
-///   bindings in front of the caller's.
+/// * `receiver.{ statements }` is `With`: an env hands its bindings to the body,
+///   and any other value heads a frame that binds it as `self`.
 fn Parser::parse_method_call(
   self : Parser,
   receiver : Node,
