@@ -637,9 +637,9 @@ fn Parser::parse_trailing_lambda(
 /// receiver's scope.
 ///
 /// * `receiver.name(arguments)` is the UFCS form of a call: it means
-///   `name(receiver, arguments)`, with `name` looked up in the environment at
-///   the call site. A block that follows becomes the last argument, which is
-///   what makes `xs.map { x -> x * 2 }` work.
+///   `name(receiver, arguments)`, with `name` read from the builtin method table
+///   before the environment at the call site. A block that follows becomes the
+///   last argument, which is what makes `xs.map { x -> x * 2 }` work.
 /// * `receiver.name` without parentheses parses as `FieldAccess`. On a value
 ///   other than an env it still means the zero-argument call `name(receiver)`;
 ///   only an env makes it a field read, which the evaluator decides.

@@ -4,6 +4,10 @@
 /// builtins and starts with an empty immutable environment.
 pub struct Interpreter {
   priv mut global : Env
+  /// The builtin methods, kept out of `global` so a dot can search them before
+  /// it searches any scope. A binding of the same name in `global` shadows one
+  /// for a plain call, never for a dot.
+  priv mut methods : Env
   priv mut next_func_id : Int32
   priv output : StringBuilder
 }
@@ -12,6 +16,7 @@ pub struct Interpreter {
 pub fn Interpreter::new() -> Interpreter {
   let interpreter = {
     global: Env::empty(),
+    methods: Env::empty(),
     next_func_id: 0,
     output: StringBuilder(),
   }
@@ -178,11 +183,7 @@ fn eval_core(
         _ => {
           // Not an env: `.name` calls the function with the receiver bound to
           // `self`. The receiver is never an argument.
-          let callee = if env.lookup(name) is Some(value) {
-            value
-          } else {
-            raise eval_error(name_pos, "undefined method `\{name}`")
-          }
+          let callee = resolve_method(interp, env, name, name_pos)
           apply(interp, env, callee, [], node.pos, self=Some(receiver))
         }
       }
@@ -260,6 +261,30 @@ fn eval_argument(
 }
 
 ///|
+/// The callee a dot names. The builtin method table comes first, so an ordinary
+/// binding cannot take over `length`, `map` or `type`; a name no builtin claims
+/// is then read at the call site like any other variable, which is what keeps a
+/// user method and its dynamic scope working.
+///
+/// An env receiver is resolved elsewhere: its own names answer before either
+/// table, so `e.length(xs)` calls the env's `length` even when the builtins
+/// claim the name.
+fn resolve_method(
+  interp : Interpreter,
+  env : Env,
+  name : String,
+  pos : Position,
+) -> Value raise FrostError {
+  if interp.methods.lookup(name) is Some(value) {
+    value
+  } else if env.lookup(name) is Some(value) {
+    value
+  } else {
+    raise eval_error(pos, "undefined method `\{name}`")
+  }
+}
+
+///|
 /// Find a call's callee and evaluate its arguments, left to right.
 ///
 /// A dot call carries its receiver as the first node, so `x.f(a)` reads `x`
@@ -298,14 +323,7 @@ fn eval_call(
           } else {
             raise eval_error(name_pos, "undefined method `\{name}`")
           }
-        _ => {
-          let callee = if env.lookup(name) is Some(value) {
-            value
-          } else {
-            raise eval_error(name_pos, "undefined method `\{name}`")
-          }
-          (env, callee)
-        }
+        _ => (env, resolve_method(interp, env, name, name_pos))
       }
       for argument in rest {
         arguments.push(eval_argument(interp, env, argument))

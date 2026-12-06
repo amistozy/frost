@@ -277,8 +277,10 @@ There are three spellings of a call:
 | `x.f(a)` | call `f` with `x` bound to `self` |
 
 The dot is the only way to hand a value to a method. `value.name(arguments)`
-looks `name` up like any other variable at the call site, then calls it with the
-receiver bound to `self`; the receiver is **not** an argument, so a function that
+consults the builtin method table first, so an ordinary binding cannot take over
+`length`, `map` or `type`; a name no builtin claims is then looked up like any
+other variable at the call site. Either way the callee runs with the receiver
+bound to `self`, and the receiver is **not** an argument, so a function that
 wants it reads `self`. A call with no arguments may drop the parentheses, as
 `xs.rev` and `"a".upper` do; the one exception is an env on the left, where
 `e.name` reads a field — see [Envs](#envs). Calls chain left to right, so
@@ -290,6 +292,9 @@ println("abc".upper);                  // ABC
 println([1, 2].length);                // 2
 add(b) = self + b;
 println(1.add(2));                     // 3
+length = 0;                            // a binding may still say `length`
+println([1, 2].length);                // 2: the builtin method wins the dot
+println(length);                       // 0: a plain call reads the binding
 ```
 
 `self` is an ordinary name in the call frame, so a parameter of that name
@@ -357,6 +362,10 @@ println([moved.x, moved.y]); // [11, 22]
   argument: `point.shifted(10, 20)` calls `shifted` with two arguments, in an
   environment holding `point`'s names in front of the caller's. `point.shifted`
   without parentheses is a field read, not a call.
+- A dot reads the builtin methods before it reads any scope, so an env's method
+  that borrows a builtin name (`length`, `map`) answers calls on the env itself:
+  `e.length(xs)`, or a plain `length(xs)` inside `e.{ ... }`. For another
+  receiver — `[1, 2].length` inside that block — the builtin wins.
 - The names a body sees, in order: the env's own names, then the caller's whole
   environment — so `e1.{ e2.{ x } }` still finds a name only the outermost caller
   had. The first match wins, a binding to `nil` included.
@@ -445,6 +454,13 @@ to a `self` binding, so inside a method body `map { ... }` works on that body's
 `self`; when there is neither a dot nor a `self` binding, the call is an error.
 The few functions with no subject (`print`, `println`, `assert`, `error`, `min`,
 `max`, `range`, `make`, `makei`, `singleton`) are called plainly, without a dot.
+
+The method names are a namespace an ordinary binding cannot enter: a dot searches
+the builtin table before the environment, so `length = 0` leaves `[1, 2].length`
+at `2`, and `abs() = "hello"` leaves `42.abs` the builtin. The same binding is
+still what a plain `abs(...)` call finds, because a plain name resolves in the
+caller's environment. An env receiver is the one exception: `e.length(xs)` reads
+the env's own `length` first — see [Envs](#envs).
 
 #### Output, types and errors
 
@@ -594,12 +610,12 @@ Frost's `==` rejects an env before reaching it.
 `render(source)` for the line and caret, and reads `Position::line` and
 `Position::column` when it wants to place the message itself.
 
-`Interpreter` owns the global environment, a function-identity counter and an
-output buffer. Top-level bindings replace the global environment with an
-extended immutable map; they never mutate an existing environment. `print` and
-`println` append to the output buffer instead of writing to the process, which
-keeps evaluation deterministic for tests and lets the CLI order program output
-around prompts and errors.
+`Interpreter` owns the global environment, the builtin method table, a
+function-identity counter and an output buffer. Top-level bindings replace the
+global environment with an extended immutable map; they never mutate an
+existing environment. `print` and `println` append to the output buffer instead
+of writing to the process, which keeps evaluation deterministic for tests and
+lets the CLI order program output around prompts and errors.
 
 ### Runtime notes
 
@@ -609,6 +625,11 @@ around prompts and errors.
   is the whole visible set and a lookup is one map search. Only `e.{ ... }` and
   `e.m(...)` open a link, so a lookup follows one at most as deep as dot blocks
   are nested — never as deep as the call stack.
+- Builtin methods live in a table of their own as well as in the global
+  environment. A dot searches that table before any scope, which is what keeps a
+  binding from taking over `length` or `map`; a plain call searches scopes only,
+  so the same binding still answers `length(...)`. The extra search costs one
+  lookup per dot call and no memory per value.
 - Vectors are `@immut/vector`: a bitmapped trie with a tail buffer. Reading an
   element costs O(log32 n), `push` is amortised O(1), and `concat` and `slice`
   share untouched structure.

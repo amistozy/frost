@@ -37,7 +37,8 @@ fn usage() -> String {
     $|  #{"a": 1}                  immutable map
     $|
     $|Values are dynamically typed and immutable; functions are dynamically
-    $|scoped, so free names resolve in the caller's environment. There is no
+    $|scoped, so free names resolve in the caller's environment, except that a dot
+    $|reaches a builtin method before any binding of that name. There is no
     $|assignment and no mutable variable. Bindings use `name = value;`, or
     $|`a = 1, f(x) = expr;` to bind several names at once; a block can introduce a
     $|local scope. A block that ends in a binding is that scope as an `env` value:

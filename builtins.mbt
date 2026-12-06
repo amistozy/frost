@@ -12,13 +12,16 @@ priv struct BuiltinCall {
 }
 
 ///|
-/// The builtin table. Each entry names a function and holds its
-/// implementation, so installing a builtin and implementing it cannot drift
-/// apart.
-fn install_builtins(interp : Interpreter) -> Unit {
-  let builtins : Array[(String, (BuiltinCall) -> Value raise FrostError)] = [
-    ("print", builtin_print),
-    ("println", builtin_println),
+/// The builtin methods, in the order they are installed. Each entry names the
+/// method and holds its implementation, so installing a builtin and writing it
+/// cannot drift apart.
+///
+/// A method works on a subject, which it reads from `self`, so a dot is the only
+/// way to hand it one. These names are also the ones a dot resolves before it
+/// looks at the call site, so no binding can take `length` or `map` away from a
+/// value — see `Interpreter.methods`.
+fn method_builtins() -> Array[(String, (BuiltinCall) -> Value raise FrostError)] {
+  [
     ("str", builtin_str),
     ("repr", builtin_repr),
     ("type", builtin_type),
@@ -33,13 +36,9 @@ fn install_builtins(interp : Interpreter) -> Unit {
     ("take", builtin_take),
     ("drop", builtin_drop),
     ("rev", builtin_rev),
-    ("make", builtin_make),
-    ("makei", builtin_makei),
-    ("singleton", builtin_singleton),
     ("map", builtin_map),
     ("filter", builtin_filter),
     ("fold", builtin_fold),
-    ("range", builtin_range),
     ("contains", builtin_contains),
     ("set", builtin_set),
     ("remove", builtin_remove),
@@ -55,21 +54,62 @@ fn install_builtins(interp : Interpreter) -> Unit {
     ("ends_with", builtin_ends_with),
     ("parse_number", builtin_parse_number),
     ("abs", builtin_abs),
+  ]
+}
+
+///|
+/// The builtins with no subject: they take everything they need as arguments, so
+/// a plain call is the natural spelling and a dot reaches them only if the
+/// method table misses — which it never does, because the two sets of names are
+/// disjoint. They are listed separately so the method namespace stays visible in
+/// one place.
+fn plain_builtins() -> Array[(String, (BuiltinCall) -> Value raise FrostError)] {
+  [
+    ("print", builtin_print),
+    ("println", builtin_println),
+    ("make", builtin_make),
+    ("makei", builtin_makei),
+    ("singleton", builtin_singleton),
+    ("range", builtin_range),
     ("min", builtin_min),
     ("max", builtin_max),
     ("assert", builtin_assert),
     ("error", builtin_error),
   ]
-  // One persistent-map build for the whole table, instead of one insertion
-  // per builtin into the environment.
-  let bindings = builtins.map(entry => {
+}
+
+///|
+/// Install both sets. Every entry becomes one function value with its own id,
+/// and the method table holds the same values the environment holds, so a
+/// builtin reached through a dot and through a plain call is one function for
+/// `==`.
+///
+/// Each table is built in a single persistent-map build, instead of one
+/// insertion per name.
+fn install_builtins(interp : Interpreter) -> Unit {
+  let entries : Array[(String, Value)] = []
+  let methods : Array[(String, Value)] = []
+  for entry in method_builtins() {
     let (name, body) = entry
-    (
+    let value = Value::function({
+      id: interp.fresh_id(),
       name,
-      Value::function({ id: interp.fresh_id(), name, kind: Builtin(body), }),
+      kind: Builtin(body),
+    })
+    methods.push((name, value))
+    entries.push((name, value))
+  }
+  for entry in plain_builtins() {
+    let (name, body) = entry
+    entries.push(
+      (
+        name,
+        Value::function({ id: interp.fresh_id(), name, kind: Builtin(body), }),
+      ),
     )
-  })
-  interp.global = Env::from_bindings(bindings)
+  }
+  interp.methods = Env::from_bindings(methods)
+  interp.global = Env::from_bindings(entries)
 }
 
 ///|

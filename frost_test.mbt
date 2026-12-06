@@ -719,3 +719,28 @@ test "a dot block runs a body in an env" {
   assert_eq(run("e = { x = 1 }; [e.{}.type(), e.{}.x]"), "=> [\"env\", 1]")
   assert_true(runtime_error_of("x = 1; x.{ 1 }").contains("needs an env"))
 }
+
+///|
+test "a dot reads a builtin method before a binding" {
+  // The dot resolves the name in the builtin method table first, so an ordinary
+  // binding of the same name cannot take a method away from every value.
+  assert_eq(run("abs() = \"hello\"; 42.abs"), "=> 42")
+  assert_eq(run("length = 0; [1, 2].length"), "=> 2")
+  assert_eq(run("map(f) = \"mine\"; [1, 2].map { x -> x * 2 }"), "=> [2, 4]")
+  assert_eq(run("type = 1; 42.type"), "=> \"number\"")
+  // The two spellings stay apart: a plain call still reads the binding.
+  assert_eq(run("abs() = \"hello\"; abs(-3)"), "=> \"hello\"")
+  assert_eq(run("length = 5; length"), "=> 5")
+  // A name no builtin claims resolves at the call site as before, so user
+  // methods and their dynamic scope keep working.
+  assert_eq(run("add(b) = self + b; 1.add(2)"), "=> 3")
+  assert_true(runtime_error_of("1.nope()").contains("undefined method `nope`"))
+  // An env receiver still answers from its own names, and a plain call inside
+  // its block still reaches them.
+  assert_eq(run("e = { length = 5 }; e.length"), "=> 5")
+  assert_eq(run("e = { length(xs) = 99 }; e.length([1, 2])"), "=> 99")
+  assert_eq(run("e = { length(xs) = 99 }; e.{ length([1, 2]) }"), "=> 99")
+  // On another receiver the builtin wins, even inside the env's block: the env
+  // name a builtin claims is a method of the env, not of every value.
+  assert_eq(run("e = { length(xs) = 99 }; e.{ [1, 2].length }"), "=> 2")
+}

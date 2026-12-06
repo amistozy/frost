@@ -22,12 +22,12 @@ priv struct Node {
 ///   diagnostics; the name is not part of the function's meaning because Frost
 ///   uses dynamic scope.
 /// * `MethodCall` is `receiver.name(arguments)`. The UFCS form of a call means
-///   `name(receiver, arguments)` and resolves `name` at the call site like any
-///   other variable, so it is a distinct node only so a definition can tell it
-///   apart from `f(a) = expr`. It carries the position of `name` as well, so a
-///   missing method points at the name rather than at the receiver. On an env
-///   receiver it means "call `name` inside the receiver's scope", and the
-///   receiver is not passed at all.
+///   `name(receiver, arguments)`, with `name` read from the builtin method table
+///   before the call site, so it is a distinct node only so a definition can
+///   tell it apart from `f(a) = expr`. It carries the position of `name` as
+///   well, so a missing method points at the name rather than at the receiver.
+///   On an env receiver it means "call `name` inside the receiver's scope", and
+///   the receiver is not passed at all.
 /// * `FieldAccess` is `receiver.name` without parentheses. On an env it reads a
 ///   field; on anything else it keeps the UFCS meaning of a zero-argument call,
 ///   `name(receiver)`, which is why it cannot be folded into `MethodCall`.
