@@ -831,3 +831,55 @@ test "dot forms parse as field access, call or dot block" {
   }
   assert_true(syntax_message("e.{ x -> x }").contains("not a lambda"))
 }
+
+///|
+/// The operator an augmented binding desugars to, read back from `x op= 1`.
+fn augmented_op(source : String) -> String raise {
+  let program = parse_program(source) catch { error => fail(error.message()) }
+  match program[0] {
+    Bind(binding) =>
+      match binding.value.expr {
+        Binary(op, _, _) => op.symbol()
+        _ => fail("expected the sugar to become a binary expression")
+      }
+    BindMany(_) | Eval(_) => fail("expected a binding")
+  }
+}
+
+///|
+test "an augmented binding desugars to `name = name op value`" {
+  assert_eq(augmented_op("x += 1"), "+")
+  assert_eq(augmented_op("x -= 1"), "-")
+  assert_eq(augmented_op("x *= 1"), "*")
+  assert_eq(augmented_op("x /= 1"), "/")
+  assert_eq(augmented_op("x %= 1"), "%")
+  let program = parse_program("x += 1 + 2") catch {
+    error => fail(error.message())
+  }
+  match program[0] {
+    Bind(binding) => {
+      assert_eq(binding.name, "x")
+      assert_false(binding.is_method)
+      // The binary node carries the `op=` position, so a failing operation
+      // points at the operator the way `x + (1 + 2)` would.
+      assert_eq(binding.value.pos.column(), 3)
+      match binding.value.expr {
+        Binary(BinOp::Add, target, value) => {
+          match target.expr {
+            VarRef(name) => assert_eq(name, "x")
+            _ => fail("expected the target to be the name `x`")
+          }
+          // The value is one expression: `x + (1 + 2)`, not `(x + 1) + 2`.
+          assert_true(value.expr is Binary(BinOp::Add, _, _))
+        }
+        _ => fail("expected an addition")
+      }
+    }
+    BindMany(_) | Eval(_) => fail("expected a binding")
+  }
+  assert_true(syntax_message("point.x += 1").contains("plain name"))
+  assert_true(syntax_message("1 += 2").contains("plain name"))
+  assert_true(syntax_message("f(a) = a; f(1) += 1").contains("plain name"))
+  // `+=` is one token: a spaced `+ =` stays the old error.
+  assert_true(syntax_message("x + = 1").contains("expected an expression"))
+}

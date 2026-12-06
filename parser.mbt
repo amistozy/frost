@@ -118,14 +118,16 @@ fn parse_program(source : String) -> Array[Stmt] raise FrostError {
 
 ///|
 /// A statement is a binding, a method binding, a function definition, an
-/// expression, or a binding list such as `a = 1, &f = ref, b = 2`. The same
-/// statement parser is used at the top level and inside blocks; evaluation
-/// decides whether a binding goes into the global environment or a block-local
-/// environment.
+/// expression, or a binding list such as `a = 1, &f = ref, b = 2`. An augmented
+/// binding `x += 1` is parsed as `x = x + 1` and reaches the rest of the
+/// pipeline as an ordinary binding. The same statement parser is used at the top
+/// level and inside blocks; evaluation decides whether a binding goes into the
+/// global environment or a block-local environment.
 fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   let token = self.current()
-  // `name = value` binds a value and `&name = reference` binds a method; both
-  // start with something that would otherwise parse as an expression.
+  // `name = value` binds a value, `&name = reference` binds a method and
+  // `name op= value` is sugar for `name = name op value`; all three start with
+  // something that would otherwise parse as an expression.
   if token.kind is Amp &&
     self.kind_at(1) is Ident(_) &&
     self.kind_at(2).is_same(Eq) {
@@ -138,7 +140,20 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
     let first = self.parse_binding_value(name, false)
     return self.parse_binding_tail(first)
   }
+  if token.kind is Ident(name) && self.kind_at(1) is AugOp(op) {
+    self.advance()
+    let op_token = self.advance_token()
+    let first = self.parse_augmented_value(token, name, op, op_token)
+    return self.parse_binding_tail(first)
+  }
   let expression = self.parse_expression()
+  if self.current().kind is AugOp(op) {
+    // The sugar rebinds a name, so it needs one to rebind: a field, an index
+    // or a call result has nothing to bind, and every value is immutable.
+    raise self.error(
+      "`\{op.symbol()}=` needs a plain name on the left, like `x \{op.symbol()}= 1`",
+    )
+  }
   if !self.check(Eq) {
     return Stmt::Eval(expression)
   }
@@ -179,6 +194,28 @@ fn Parser::parse_binding_value(
 ) -> Binding raise FrostError {
   let value = self.parse_expression()
   { name, is_method, value, }
+}
+
+///|
+/// Parse the right-hand side of `name op= value` and rebuild the statement as
+/// `name = name op value`. The value is one expression, so the sugar keeps
+/// `op`'s precedence: `n *= 1 + 2` is `n = n * (1 + 2)`, not `n = (n * 1) + 2`.
+/// The binary node carries the `op=` position, so a failing operation points at
+/// the operator just as it would in the spelled-out form.
+fn Parser::parse_augmented_value(
+  self : Parser,
+  name_token : Token,
+  name : String,
+  op : BinOp,
+  op_token : Token,
+) -> Binding raise FrostError {
+  let value = self.parse_expression()
+  let target = { expr: VarRef(name), pos: name_token.position(), }
+  {
+    name,
+    is_method: false,
+    value: { expr: Binary(op, target, value), pos: op_token.position(), },
+  }
 }
 
 ///|
@@ -226,7 +263,14 @@ fn Parser::parse_binding_element(self : Parser) -> Binding raise FrostError {
         self.advance()
         self.parse_binding_value(name, false)
       } else {
-        self.parse_list_function_binding(token)
+        match self.kind_at(1) {
+          AugOp(op) => {
+            self.advance()
+            let op_token = self.advance_token()
+            self.parse_augmented_value(token, name, op, op_token)
+          }
+          _ => self.parse_list_function_binding(token)
+        }
       }
     _ => self.parse_list_function_binding(token)
   }

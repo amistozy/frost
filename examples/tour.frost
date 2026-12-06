@@ -50,6 +50,13 @@ println(w * h);
 area(w, h) = w * h, side = 6;
 println $ [area(2, 3), side];
 
+// `x += 1` is sugar for `x = x + 1`, and `-=`, `*=`, `/=`, `%=` follow.
+total = 0;
+total += 1;
+total += 2 * 3;
+total *= 2;
+println(total);
+
 // A dot binds the receiver to `self`; the receiver is never an argument.
 add(b) = self + b;
 println(1.add(2));

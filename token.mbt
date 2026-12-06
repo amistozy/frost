@@ -29,6 +29,8 @@ priv enum TokenKind {
   Star
   Slash
   Percent
+  /// `+=`, `-=`, `*=`, `/=`, `%=`: one token each, so `x + = 1` stays an error.
+  AugOp(BinOp)
   Eq
   EqEq
   NotEq
@@ -88,6 +90,7 @@ fn TokenKind::describe(self : TokenKind) -> String {
     Star => "`*`"
     Slash => "`/`"
     Percent => "`%`"
+    AugOp(op) => "`\{op.symbol()}=`"
     Eq => "`=`"
     EqEq => "`==`"
     NotEq => "`!=`"
@@ -386,27 +389,45 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
     }
     '+' => {
       self.advance()
-      Plus
+      if self.advance_if('=') {
+        AugOp(Add)
+      } else {
+        Plus
+      }
     }
     '-' => {
       self.advance()
       if self.advance_if('>') {
         Arrow
+      } else if self.advance_if('=') {
+        AugOp(Sub)
       } else {
         Minus
       }
     }
     '*' => {
       self.advance()
-      Star
+      if self.advance_if('=') {
+        AugOp(Mul)
+      } else {
+        Star
+      }
     }
     '/' => {
       self.advance()
-      Slash
+      if self.advance_if('=') {
+        AugOp(Div)
+      } else {
+        Slash
+      }
     }
     '%' => {
       self.advance()
-      Percent
+      if self.advance_if('=') {
+        AugOp(Mod)
+      } else {
+        Percent
+      }
     }
     '$' => {
       self.advance()

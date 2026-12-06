@@ -136,6 +136,17 @@ println({ a = 1, b = 2; a + b }); // 3: one statement binds both names
 println({ f(n) = n * 2, n = 3; f(n) }); // 6: a definition can join the list
 ```
 
+A binding can also be written in augmented form: `count += 1` is
+`count = count + 1`, so it reads the name and rebinds it.
+
+```frost
+count = 0;
+count += 1;
+count += 2;
+count *= 10;
+println(count); // 30
+```
+
 - A binding extends the current environment; the surrounding expression keeps
   the old one. Shadowing is local and disappears when the block ends.
 - `a = 1, b = 2;` binds several names in one statement, and an element may also
@@ -148,7 +159,11 @@ println({ f(n) = n * 2, n = 3; f(n) }); // 6: a definition can join the list
   block.
 - Expression statements sequence effects: `println("step"); result`.
 - A block that ends in a binding is an `env` value; see [Envs](#envs).
-- There is no assignment operator and no mutable variable.
+- `x += 1` is sugar for `x = x + 1`; `-=`, `*=`, `/=`, `%=` work the same way.
+  The value is one expression, so `n *= 1 + 2` is `n = n * (1 + 2)`, and the
+  name has to be a plain one: a field or an index has nothing to rebind.
+- There is no assignment and no mutable variable. `x = x + 1`, written out or
+  sugared, binds a new `x` in the current scope and leaves the old one alone.
 
 ### Functions, references and methods
 
@@ -304,6 +319,9 @@ $    ||    &&    == !=    < <= > >=    + -    * / %    ! - & (unary)    call, in
   a method name — a plain name (`&f`) or a name after a dot (`xs.&map`), never
   an arbitrary expression. See
   [Functions, references and methods](#functions-references-and-methods).
+- `name op= value` is a statement rather than an operator: it rebinds `name` as
+  `name = name op value`, with `op` one of `+`, `-`, `*`, `/` and `%`. See
+  [Bindings and blocks](#bindings-and-blocks).
 
 ```frost
 f(x) = x;

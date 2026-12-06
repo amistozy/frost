@@ -862,3 +862,37 @@ test "a method is a named reference" {
     "=> 0",
   )
 }
+
+///|
+test "augmented assignment rebinds a name" {
+  assert_eq(run("x = 1; x += 2; x"), "=> 3")
+  assert_eq(run("x = 10; x -= 4; x"), "=> 6")
+  assert_eq(run("x = 3; x *= 4; x"), "=> 12")
+  assert_eq(run("x = 12; x /= 4; x"), "=> 3")
+  assert_eq(run("x = 13; x %= 5; x"), "=> 3")
+  // `+` is also the string and vector operator, so the sugar follows it.
+  assert_eq(run("s = \"a\"; s += \"b\"; s"), "=> \"ab\"")
+  assert_eq(run("xs = [1]; xs += [2]; xs"), "=> [1, 2]")
+}
+
+///|
+test "augmented assignment is sugar, not mutation" {
+  // The value is one expression, so the operator keeps its precedence.
+  assert_eq(run("n = 2; n *= 1 + 2; n"), "=> 6")
+  assert_eq(run("n = 1; n += 2 * 3; n"), "=> 7")
+  // A block rebinds its own `x` and leaves the outer one alone.
+  assert_eq(run("x = 1; { x += 1; x }; x"), "=> 1")
+  assert_eq(run("{ x = 1; x += 1; x }"), "=> 2")
+  assert_eq(run("bump(n) = { n += 1; n }; bump(1)"), "=> 2")
+  // A list element may read a name the statement itself does not bind.
+  assert_eq(run("b = 1; a = 2, b += 10; [a, b]"), "=> [2, 11]")
+  // The name has to exist: the sugar reads it before it binds it.
+  assert_true(runtime_error_of("x += 1").contains("undefined variable `x`"))
+  // Two elements may not bind the same name, augmented or not.
+  assert_true(syntax_error_of("x = 0, x += 1").contains("duplicate binding"))
+  // Only a plain name can be rebound, and every value is immutable.
+  assert_true(
+    syntax_error_of("point = { x = 1 }; point.x += 1").contains("plain name"),
+  )
+  assert_true(syntax_error_of("1 += 2").contains("plain name"))
+}

@@ -16,7 +16,8 @@ priv struct Node {
 ///   environment and returns the value of its last expression. `name = value;`
 ///   is a statement that extends the current environment for the rest of the
 ///   block, and `a = 1, b = 2;` binds several names in one statement. There is
-///   no assignment node because variables are immutable.
+///   no assignment node because variables are immutable: `name op= value` is
+///   sugar for `name = name op value`, and the parser rewrites it away.
 /// * `FnLit` is the internal representation of a reference: a lambda, and the
 ///   right-hand side of the sugar `f(a) = ...`. The literal is anonymous; the
 ///   name a method gives it is only the label `&name` puts on the copy it takes.
@@ -82,9 +83,11 @@ priv enum Stmt {
 ///|
 /// One element of a binding statement. `name = value` binds a value;
 /// `&name = reference` binds a method, which a name read calls. `f(a) = expr` is
-/// sugar for `&f = { a -> expr }`. A `BindMany` statement supplies a list of
-/// them, and every value is evaluated before any name is bound, so the values
-/// all read the environment the statement started in.
+/// sugar for `&f = { a -> expr }`, and `name op= value` is sugar for
+/// `name = name op value`. A `BindMany` statement supplies a list of them, and
+/// every value is evaluated before any name is bound, so the values all read the
+/// environment the statement started in. That is also why `x = 1, x += 2` is a
+/// duplicate binding: the sugar rebinds the same name twice in one statement.
 priv struct Binding {
   name : String
   is_method : Bool
