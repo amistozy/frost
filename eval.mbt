@@ -213,11 +213,7 @@ fn read_head(
         _ => resolve_method(interp, env, name, name_pos)
       }
     }
-    _ =>
-      raise eval_error(
-        node.pos,
-        "`&` expects a method name or a field, like `&f` or `&e.f`",
-      )
+    _ => raise eval_error(node.pos, "`&` expects a method name")
   }
 }
 

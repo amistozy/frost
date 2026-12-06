@@ -269,11 +269,11 @@ println(1.plus(2));               // 3
 ```
 
 A lambda is anonymous, and `&method` produces a reference labelled with that
-method's name — `&double` prints `<function double>`. `&` takes a method, so its
-operand is a name or a field: `&f`, `&e.method`, `&xs.map`. Anything else is a
-syntax error — `&{ f }`, `&foo.{ bar }`, `&(1 + 2)` — and a name or field that
-does not hold a method is a runtime error. An alias `&d2 = &double` compares
-equal to `&double`, because identity is the function itself.
+method's name — `&double` prints `<function double>`. `&` takes a method: a plain
+name, or a name after a dot — `&f` and `xs.&map`. Anything else is a syntax error
+— `&{ f }`, `&(1 + 2)`, `&xs.map` — and a name that does not hold a method is a
+runtime error. An alias `&d2 = &double` compares equal to `&double`, because
+identity is the function itself.
 
 A call's callee is read as a function only when it is a name or a field, so
 `f(1)` passes `1` instead of running `f` first. Any other callee is evaluated
@@ -404,7 +404,7 @@ println([moved.x, moved.y]); // [11, 22]
   environment holding `point`'s names in front of the caller's. `point.shifted`
   without parentheses calls it with no arguments, because a definition is a
   method; a field holding a lambda is a value, so `e.t` gives the function and
-  `e.t()` runs it. `&point.shifted` is the function either way.
+  `e.t()` runs it. `point.&shifted` is the function either way.
 - A dot reads the builtin methods before it reads any scope, so an env's method
   that borrows a builtin name (`length`, `map`) answers calls on the env itself:
   `e.length(xs)`, or a plain `length(xs)` inside `e.{ ... }`. For another

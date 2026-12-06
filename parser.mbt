@@ -564,18 +564,22 @@ fn Parser::parse_unary(self : Parser) -> Node raise FrostError {
     let operand = self.parse_unary()
     { expr: Unary(Not, operand), pos: token.position(), }
   } else if self.check(Amp) {
-    // `&` names a method, so its operand is a name or a field: `&f`, `&e.m`,
-    // `&xs.map`. A computed expression is evaluated normally, so `&{ f }` and
-    // `&e.{ m }` are errors instead of silent values.
+    // `&` names a method, and a dotted one is written `receiver.&name`, so the
+    // prefix form takes a plain name: `&f`. A computed expression is evaluated
+    // normally, so `&{ f }`, `&(1 + 2)` and `&xs.map` are errors.
     self.advance()
     let operand = self.parse_call()
     match operand.expr {
-      VarRef(_) | FieldAccess(_, _, _) =>
-        { expr: Quote(operand), pos: token.position(), }
+      VarRef(_) => { expr: Quote(operand), pos: token.position(), }
+      FieldAccess(_, _, _) =>
+        raise syntax_at(
+          token.position(),
+          "`&` takes a name; write `receiver.&name` for a field",
+        )
       _ =>
         raise syntax_at(
           token.position(),
-          "`&` expects a method name or a field, like `&f` or `&e.f`",
+          "`&` expects a method name, like `&f`",
         )
     }
   } else {
@@ -690,8 +694,9 @@ fn Parser::parse_trailing_lambda(
 /// * `receiver.name` without parentheses parses as `FieldAccess`. On a value
 ///   other than an env it still means the zero-argument call `name(receiver)`;
 ///   on an env it reads the field, or calls it when the field holds a function.
-/// * `&name` and `&receiver.name` are `Quote`: the reference of a method, which
-///   is also the only thing `&` accepts.
+/// * `&name` is `Quote`: the reference of a plain method name.
+/// * `receiver.&name` is `Quote` of a field access: the same reference, written
+///   where the method name is.
 /// * `receiver.{ statements }` is `With`: an env hands its bindings to the body,
 ///   and any other value heads a frame that binds it as `self`.
 fn Parser::parse_method_call(
@@ -699,6 +704,19 @@ fn Parser::parse_method_call(
   receiver : Node,
 ) -> Node raise FrostError {
   self.advance()
+  if self.check(Amp) {
+    let amp = self.advance_token()
+    let name_token = self.current()
+    guard name_token.kind is Ident(name) else {
+      raise syntax_at(amp.position(), "expected a method name after `.&`")
+    }
+    self.advance()
+    let field : Node = {
+      expr: FieldAccess(receiver, name, name_token.position()),
+      pos: receiver.pos,
+    }
+    return { expr: Quote(field), pos: amp.position(), }
+  }
   let token = self.current()
   match token.kind {
     LBrace => {

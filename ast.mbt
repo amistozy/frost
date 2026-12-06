@@ -27,7 +27,7 @@ priv struct Node {
 ///   well, so a missing method points at the name rather than at the receiver.
 ///   On an env receiver it means "call `name` inside the receiver's scope", and
 ///   the receiver is not passed at all.
-/// * `Quote` is `&name` or `&receiver.name`: the reference of the method that
+/// * `Quote` is `&name` or `receiver.&name`: the reference of the method that
 ///   read names, instead of the call a plain read would make. `&` takes nothing
 ///   else, so a reference is written where it is needed.
 /// * `FieldAccess` is `receiver.name` without parentheses. On an env it reads a

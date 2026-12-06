@@ -33,7 +33,7 @@ fn usage() -> String {
     $|  e.f, e.f(args)             field read / call inside an env
     $|  e.{ stmt; expr }           run a block in an env
     $|  v.{ stmt; expr }           run a block with self = v
-    $|  &f, &e.f                   the function itself, not a call
+    $|  &f, v.&f                   the function itself, not a call
     $|  if (cond) a else b         conditional expression
     $|  [1, 2, 3]                  immutable vector
     $|  xs[0]                      sugar for xs.get(0)

@@ -826,13 +826,13 @@ test "a method is a named reference" {
   assert_eq(run("&map"), "=> <function map>")
   assert_true(runtime_error_of("map").contains("works on a value"))
   // `&` takes a method and nothing else.
-  assert_true(syntax_error_of("&(1 + 2)").contains("method name or a field"))
+  assert_true(syntax_error_of("&(1 + 2)").contains("expects a method name"))
   assert_true(
-    syntax_error_of("f() = 1; &{ f }").contains("method name or a field"),
+    syntax_error_of("f() = 1; &{ f }").contains("expects a method name"),
   )
   assert_true(
     syntax_error_of("foo = { bar() = 42 }; &foo.{bar}").contains(
-      "method name or a field",
+      "expects a method name",
     ),
   )
   assert_true(
@@ -842,7 +842,7 @@ test "a method is a named reference" {
     runtime_error_of("t = { -> 2 }; &t").contains("already a reference"),
   )
   assert_eq(
-    run("foo = { bar() = 42 }; [foo.{bar}, &foo.bar]"),
+    run("foo = { bar() = 42 }; [foo.{bar}, foo.&bar]"),
     "=> [42, <function bar>]",
   )
   // An env field follows the same rule.
@@ -850,7 +850,12 @@ test "a method is a named reference" {
     run("e = { m() = 1; t = { -> 2 } }; [e.m, e.t(), e.t.type]"),
     "=> [1, 2, \"function\"]",
   )
-  assert_eq(run("e = { m() = 1 }; &e.m"), "=> <function m>")
+  assert_eq(run("e = { m() = 1 }; e.&m"), "=> <function m>")
+  // A dotted reference is written after the dot, and the prefix form rejects it.
+  assert_eq(run("xs = [1]; xs.&map"), "=> <function map>")
+  assert_true(
+    syntax_error_of("xs = [1]; &xs.map").contains("write `receiver.&name`"),
+  )
   // A bare name in tail position is a tail call.
   assert_eq(
     run("n = 100000; go() = if (n == 0) 0 else { n = n - 1; go }; go()"),
