@@ -27,9 +27,9 @@ priv struct Node {
 ///   well, so a missing method points at the name rather than at the receiver.
 ///   On an env receiver it means "call `name` inside the receiver's scope", and
 ///   the receiver is not passed at all.
-/// * `Quote` is `&expression`: the value the expression denotes, without the
-///   call a name or a field read makes. `&f` is the function itself, and `&e.m`
-///   is the method an env holds.
+/// * `Quote` is `&name` or `&receiver.name`: the reference of the method that
+///   read names, instead of the call a plain read would make. `&` takes nothing
+///   else, so a reference is written where it is needed.
 /// * `FieldAccess` is `receiver.name` without parentheses. On an env it reads a
 ///   field, or calls it when the field holds a function; on anything else it
 ///   keeps the UFCS meaning of a zero-argument call, `name(receiver)`, which is

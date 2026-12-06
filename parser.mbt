@@ -564,11 +564,20 @@ fn Parser::parse_unary(self : Parser) -> Node raise FrostError {
     let operand = self.parse_unary()
     { expr: Unary(Not, operand), pos: token.position(), }
   } else if self.check(Amp) {
-    // `&` binds a whole postfix expression, so `&f`, `&e.m` and `&xs.map` all
-    // name a function rather than calling it.
+    // `&` names a method, so its operand is a name or a field: `&f`, `&e.m`,
+    // `&xs.map`. A computed expression is evaluated normally, so `&{ f }` and
+    // `&e.{ m }` are errors instead of silent values.
     self.advance()
     let operand = self.parse_call()
-    { expr: Quote(operand), pos: token.position(), }
+    match operand.expr {
+      VarRef(_) | FieldAccess(_, _, _) =>
+        { expr: Quote(operand), pos: token.position(), }
+      _ =>
+        raise syntax_at(
+          token.position(),
+          "`&` expects a method name or a field, like `&f` or `&e.f`",
+        )
+    }
   } else {
     self.parse_call()
   }
@@ -681,6 +690,8 @@ fn Parser::parse_trailing_lambda(
 /// * `receiver.name` without parentheses parses as `FieldAccess`. On a value
 ///   other than an env it still means the zero-argument call `name(receiver)`;
 ///   on an env it reads the field, or calls it when the field holds a function.
+/// * `&name` and `&receiver.name` are `Quote`: the reference of a method, which
+///   is also the only thing `&` accepts.
 /// * `receiver.{ statements }` is `With`: an env hands its bindings to the body,
 ///   and any other value heads a frame that binds it as `self`.
 fn Parser::parse_method_call(

@@ -58,7 +58,7 @@ pub fn Interpreter::eval(
   source : String,
 ) -> Value raise FrostError {
   let statements = lower_program(parse_program(source))
-  let (global, result) = run_statements(self, self.global, statements, false)
+  let (global, result) = run_statements(self, self.global, statements)
   self.global = global
   result
 }
@@ -125,12 +125,10 @@ fn run_statements(
   interp : Interpreter,
   env : Env,
   statements : Array[CoreStmt],
-  raw_last : Bool,
 ) -> (Env, Value) raise FrostError {
   let mut current = env
   let mut result = Value::nil()
-  let last = statements.length() - 1
-  for index, statement in statements {
+  for statement in statements {
     match statement {
       CBind(binding) => {
         current = bind_binding(interp, current, binding)
@@ -140,10 +138,7 @@ fn run_statements(
         current = bind_all(interp, current, bindings)
         result = Value::nil()
       }
-      // `&` and a call's callee reach only the expression whose value they want,
-      // so only the last statement of a quoted block skips the automatic call.
-      CEval(node) =>
-        result = eval_value(interp, current, node, raw_last && index == last)
+      CEval(node) => result = eval_core(interp, current, node)
     }
   }
   (current, result)
@@ -191,6 +186,42 @@ fn call_if_function(
 }
 
 ///|
+/// The value a name or a field denotes without calling the method it holds:
+/// what `&` takes, and what a call applies. A reference is written where it is
+/// needed, so `&` and a callee reject every other form instead of guessing.
+fn read_head(
+  interp : Interpreter,
+  env : Env,
+  node : CoreNode,
+) -> Value raise FrostError {
+  match node.core {
+    CVarRef(name) =>
+      if env.lookup(name) is Some(value) {
+        value
+      } else {
+        raise eval_error(node.pos, "undefined variable `\{name}`")
+      }
+    CField(receiver_node, name, name_pos) => {
+      let receiver = eval_core(interp, env, receiver_node)
+      match receiver.repr {
+        VEnv(receiver_table) =>
+          if Env::lookup_through(receiver_table, env, name) is Some(value) {
+            value
+          } else {
+            raise eval_error(name_pos, "env has no `\{name}`")
+          }
+        _ => resolve_method(interp, env, name, name_pos)
+      }
+    }
+    _ =>
+      raise eval_error(
+        node.pos,
+        "`&` expects a method name or a field, like `&f` or `&e.f`",
+      )
+  }
+}
+
+///|
 /// The tree-walking core. `env` is the current immutable environment: binding
 /// constructs return an extended copy for their body instead of mutating it.
 /// Every call spelling is already `CCall` here, so this match has one call case
@@ -200,22 +231,6 @@ fn eval_core(
   env : Env,
   node : CoreNode,
 ) -> Value raise FrostError {
-  eval_value(interp, env, node, false)
-}
-
-///|
-/// `eval_core` with the one bit of context a value can need: whether the
-/// expression is asked for *as a value*. A bare name or an env field that holds
-/// a function is a call — `f` runs `f`, `e.m` runs `e.m()` — so a call's callee
-/// and the operand of `&` evaluate in raw mode, which returns the function
-/// itself. The mode travels through the constructs whose value can be a callee:
-/// `if`, `&&`, `||`, a block's last expression, a dot block and a quote.
-fn eval_value(
-  interp : Interpreter,
-  env : Env,
-  node : CoreNode,
-  raw : Bool,
-) -> Value raise FrostError {
   match node.core {
     CNilLit => Value::nil()
     CBoolLit(value) => Value::boolean(value)
@@ -223,11 +238,7 @@ fn eval_value(
     CStringLit(value) => Value::string(value)
     CVarRef(name) =>
       if env.lookup(name) is Some(value) {
-        if raw {
-          value
-        } else {
-          call_if_function(interp, env, value, None, node.pos)
-        }
+        call_if_function(interp, env, value, None, node.pos)
       } else {
         raise eval_error(node.pos, "undefined variable `\{name}`")
       }
@@ -274,59 +285,53 @@ fn eval_value(
       match receiver.repr {
         VEnv(receiver_table) =>
           if Env::lookup_through(receiver_table, env, name) is Some(value) {
-            if raw {
-              value
-            } else {
-              call_if_function(
-                interp,
-                Env::layered(receiver_table, env),
-                value,
-                Some(receiver),
-                name_pos,
-              )
-            }
+            call_if_function(
+              interp,
+              Env::layered(receiver_table, env),
+              value,
+              Some(receiver),
+              name_pos,
+            )
           } else {
             raise eval_error(name_pos, "env has no `\{name}`")
           }
         _ => {
           // Not an env: `.name` names a method, and the receiver is never an
-          // argument. `&` asks for the function rather than the call.
+          // argument.
           let callee = resolve_method(interp, env, name, name_pos)
-          if raw {
-            callee
-          } else {
-            apply(interp, env, callee, [], node.pos, self=Some(receiver))
-          }
+          apply(interp, env, callee, [], node.pos, self=Some(receiver))
         }
       }
     }
     CWith(receiver_node, body) => {
       let receiver = eval_core(interp, env, receiver_node)
-      eval_value(interp, with_env(env, receiver), body, raw)
+      eval_core(interp, with_env(env, receiver), body)
     }
-    CQuote(inner) =>
-      // `&` takes the reference of a name or a field, which is the read that
-      // would have called a method. Any other operand is ordinary evaluation
-      // whose value `&` leaves alone: `&{ f }` is the block's value, and
-      // `&foo.{bar}` is `foo.{bar}`.
-      match inner.core {
-        CVarRef(_) | CField(_, _, _) => {
-          let value = eval_value(interp, env, inner, true)
-          match value.repr {
-            VFunction(function) =>
-              Value::function_value(
-                named_function(function, quoted_name(inner)),
-              )
-            _ => value
-          }
-        }
-        _ => eval_core(interp, env, inner)
+    CQuote(inner) => {
+      // `&` reads a method and hands back its reference. Anything else is an
+      // error: a reference is written where it belongs, and a value is read
+      // without `&`.
+      let value = read_head(interp, env, inner)
+      match value.repr {
+        VFunction(function) =>
+          Value::function_value(named_function(function, quoted_name(inner)))
+        VRef(_) =>
+          raise eval_error(
+            node.pos,
+            "`&` expects a method; that is already a reference",
+          )
+        _ =>
+          raise eval_error(
+            node.pos,
+            "`&` expects a method, got \{value.type_name()}",
+          )
       }
+    }
     CIf(condition, then_branch, else_branch) =>
       if eval_core(interp, env, condition).is_truthy() {
-        eval_value(interp, env, then_branch, raw)
+        eval_core(interp, env, then_branch)
       } else if else_branch is Some(branch) {
-        eval_value(interp, env, branch, raw)
+        eval_core(interp, env, branch)
       } else {
         Value::nil()
       }
@@ -336,7 +341,7 @@ fn eval_value(
       // the block only; the outer environment is never mutated. A block that
       // ends in a binding — and the empty block — is that environment, which is
       // how an env value is written.
-      let (block_env, value) = run_statements(interp, env, statements, raw)
+      let (block_env, value) = run_statements(interp, env, statements)
       if block_returns_env(statements) {
         Value::env(block_env.bindings)
       } else {
@@ -364,7 +369,7 @@ fn eval_value(
     CAnd(left_node, right_node) => {
       let left = eval_core(interp, env, left_node)
       if left.is_truthy() {
-        eval_value(interp, env, right_node, raw)
+        eval_core(interp, env, right_node)
       } else {
         left
       }
@@ -374,7 +379,7 @@ fn eval_value(
       if left.is_truthy() {
         left
       } else {
-        eval_value(interp, env, right_node, raw)
+        eval_core(interp, env, right_node)
       }
     }
   }
@@ -435,9 +440,13 @@ fn eval_call(
   let arguments : Array[Arg[Value]] = []
   match callee {
     CalleeValue(node) => {
-      // A callee is a function by construction, so it is read raw: otherwise
-      // `f(1)` would run `f` with no arguments before applying it.
-      let value = eval_value(interp, env, node, true)
+      // A name or a field is read as the function it holds; any other callee is
+      // evaluated normally, so a chosen reference has to be written as one:
+      // `(if (c) &f else &g)(1)`.
+      let value = match node.core {
+        CVarRef(_) | CField(_, _, _) => read_head(interp, env, node)
+        _ => eval_core(interp, env, node)
+      }
       for argument in argument_nodes {
         arguments.push(eval_argument(interp, env, argument))
       }

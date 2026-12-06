@@ -803,37 +803,54 @@ test "a method is a named reference" {
   assert_eq(run("f() = 1; [f, f()]"), "=> [1, 1]")
   assert_eq(run("f(a) = a; f"), "=> nil")
   assert_eq(run("f(a, b) = [a, b]; f(1, 2)"), "=> [1, 2]")
-  // `&` is how a method becomes a value, and it is idempotent on a value.
+  // `&` is how a method becomes a value: a name or a field, never a computed
+  // expression.
   assert_eq(
     run("double(x) = x * 2; f = &double; [f(3), f == &double]"),
     "=> [6, true]",
   )
   assert_eq(run("id(x) = x; f = id(&abs); f.repr"), "=> \"<function abs>\"")
   assert_eq(
-    run("id(x) = x; f = id(&{ -> 3 }); [f.type, f()]"),
+    run("id(x) = x; f = id({ -> 3 }); [f.type, f()]"),
     "=> [\"function\", 3]",
   )
-  assert_eq(run("t = { -> 2 }; &t == t"), "=> true")
-  // Builtins are methods; `&` of a non-function is the value itself.
+  // A callee is read as a function only from a name or a field; a chosen
+  // reference has to be written as one.
+  assert_eq(run("g(a) = a; (if (true) &g else &g)(1)"), "=> 1")
+  assert_true(
+    runtime_error_of("g(a) = a; (if (true) g else g)(1)").contains(
+      "cannot call",
+    ),
+  )
+  // Builtins are methods.
   assert_eq(run("&map"), "=> <function map>")
   assert_true(runtime_error_of("map").contains("works on a value"))
-  assert_eq(run("&(1 + 2)"), "=> 3")
+  // `&` takes a method and nothing else.
+  assert_true(syntax_error_of("&(1 + 2)").contains("method name or a field"))
+  assert_true(
+    syntax_error_of("f() = 1; &{ f }").contains("method name or a field"),
+  )
+  assert_true(
+    syntax_error_of("foo = { bar() = 42 }; &foo.{bar}").contains(
+      "method name or a field",
+    ),
+  )
+  assert_true(
+    runtime_error_of("x = 5; &x").contains("expects a method, got number"),
+  )
+  assert_true(
+    runtime_error_of("t = { -> 2 }; &t").contains("already a reference"),
+  )
+  assert_eq(
+    run("foo = { bar() = 42 }; [foo.{bar}, &foo.bar]"),
+    "=> [42, <function bar>]",
+  )
   // An env field follows the same rule.
   assert_eq(
     run("e = { m() = 1; t = { -> 2 } }; [e.m, e.t(), e.t.type]"),
     "=> [1, 2, \"function\"]",
   )
   assert_eq(run("e = { m() = 1 }; &e.m"), "=> <function m>")
-  // The raw bit travels through the constructs whose value is the callee.
-  assert_eq(run("g(a) = a; (if (true) g else g)(1)"), "=> 1")
-  // A computed operand is evaluated normally, so `&` leaves its value alone.
-  assert_eq(run("f() = 1; &{ f }"), "=> 1")
-  assert_eq(run("f() = 1; &{ &f }"), "=> <function f>")
-  assert_eq(run("f() = 1; g() = 2; &(if (true) f else g)"), "=> 1")
-  assert_eq(
-    run("foo = { bar() = 42 }; [foo.{bar}, &foo.{bar}, &foo.bar]"),
-    "=> [42, 42, <function bar>]",
-  )
   // A bare name in tail position is a tail call.
   assert_eq(
     run("n = 100000; go() = if (n == 0) 0 else { n = n - 1; go }; go()"),

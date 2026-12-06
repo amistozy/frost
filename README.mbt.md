@@ -269,13 +269,15 @@ println(1.plus(2));               // 3
 ```
 
 A lambda is anonymous, and `&method` produces a reference labelled with that
-method's name — `&double` prints `<function double>`. `&` takes a reference from
-a **name or a field**, which is the read that would have called: `&f`, `&e.method`
-and `&xs.map` work, and an alias `&d2 = &double` compares equal to `&double`
-because identity is the function itself. Any other operand is evaluated
-normally and `&` leaves the value alone — `&{ f }` is the block's value,
-`&foo.{ bar }` is `foo.{ bar }`, and `&(1 + 2)` is `3`. A call's callee is always
-read as a reference, so `f(1)` passes `1` instead of running `f` first.
+method's name — `&double` prints `<function double>`. `&` takes a method, so its
+operand is a name or a field: `&f`, `&e.method`, `&xs.map`. Anything else is a
+syntax error — `&{ f }`, `&foo.{ bar }`, `&(1 + 2)` — and a name or field that
+does not hold a method is a runtime error. An alias `&d2 = &double` compares
+equal to `&double`, because identity is the function itself.
+
+A call's callee is read as a function only when it is a name or a field, so
+`f(1)` passes `1` instead of running `f` first. Any other callee is evaluated
+normally, which is why a chosen function is written `(if (c) &f else &g)(1)`.
 
 A call in **tail position** does not grow the host stack: the last expression of
 a block, the chosen branch of an `if`, and the operand that `&&` or `||`
@@ -678,13 +680,10 @@ lets the CLI order program output around prompts and errors.
   lookup per dot call and no memory per value.
 - `&name = reference` binds a method, and every other binding binds a value. A
   lambda or `&` produces a reference; reading a method calls it and reading a
-  value never does. The evaluator carries one bit for the second case: whether
-  the expression is wanted as a value. A callee sets it, and `if`, `&&`, `||`, a
-  block and a dot block pass it to the expression whose value is the callee; `&`
-  sets it only for a name or a field operand and evaluates anything else
-  normally. That bit is what keeps `f(1)` from calling `f` with no arguments
-  first, and it is also what makes a bare method name in tail position a tail
-  call.
+  value never does. `&` and a call's callee read a name or a field through
+  `read_head`, which skips that call; every other expression is evaluated
+  normally, so a callee has to be a reference — `(if (c) &f else &g)(1)`. A bare
+  method name in tail position is still a tail call.
 - Vectors are `@immut/vector`: a bitmapped trie with a tail buffer. Reading an
   element costs O(log32 n), `push` is amortised O(1), and `concat` and `slice`
   share untouched structure.
