@@ -10,9 +10,10 @@ priv struct CoreNode {
 /// `CCall`, and the two dot forms kept apart. The parser keeps the surface forms
 /// (see `ast.mbt`) because a definition has to tell `f $ x` and `x.f(a)` apart
 /// from `f(a)`; by the time code reaches this tree those decisions are made, and
-/// the evaluator only has to know one kind of call. `CField` and `CWith` are not
-/// calls: whether `receiver.name` reads a field or makes a zero-argument call
-/// depends on the value the receiver evaluates to, so the evaluator decides.
+/// the evaluator only has to know one kind of call. `CField`, `CWith` and
+/// `CQuote` are not calls: whether `receiver.name` reads a field, calls a
+/// function it holds, or names a method depends on the value the receiver
+/// evaluates to, so the evaluator decides.
 priv enum CoreExpr {
   CNilLit
   CBoolLit(Bool)
@@ -25,6 +26,7 @@ priv enum CoreExpr {
   CCall(Callee, Array[Arg[CoreNode]])
   CField(CoreNode, String, Position)
   CWith(CoreNode, CoreNode)
+  CQuote(CoreNode)
   CIf(CoreNode, CoreNode, CoreNode?)
   CBlock(Array[CoreStmt])
   CUnary(UnOp, CoreNode)

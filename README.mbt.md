@@ -100,7 +100,7 @@ significant, so a program can be written on one line or many.
 | `vector` | `[1, 2, 3]` | Persistent indexed sequence; `push`, `concat` and `set` return new vectors and share structure. |
 | `map` | `#{"a": 1}` | Persistent sorted map; keys are strings, and a key of another type is converted to its `str` form. |
 | `env` | `{ x = 1 }`, `{}` | The environment a block built. A scope, not data: printed as `<env>`, never equal, never a map key. |
-| `function` | `{ x -> x + 1 }`, `map` | First-class; builtins are values too. |
+| `function` | `{ x -> x + 1 }`, `&f` | First-class; a bare name that holds one is a call, and `&` is the value. Builtins are functions too. |
 
 A map key is its display form, so `1` and `"1"` name the same entry, `m[true]`
 is `m["true"]`, and a collection used as a key is its text form. Entries print
@@ -253,6 +253,20 @@ Top-level functions can recurse because a call can reach the global binding of
 its name. A block-local `{ f(n) = ...; f(...) }` recurses too, as long as the
 call happens inside the block where the definition is visible.
 
+A name that holds a function is a **call**: `who` runs `who()`, with no
+arguments. `&` is how a program asks for the function itself — which is what
+passing one takes:
+
+```frost
+double(x) = x * 2;
+println $ [1, 2, 3].map(&double); // [2, 4, 6]
+```
+
+`&` binds a whole postfix expression, so `&e.method` and `&xs.map` name a
+function too. A lambda literal is already a value and needs no `&`. A call's
+callee is always read that way, so `f(1)` passes `1` instead of running `f`
+first.
+
 A call in **tail position** does not grow the host stack: the last expression of
 a block, the chosen branch of an `if`, and the operand that `&&` or `||`
 returns are all in tail position, and the evaluator loops instead of recursing.
@@ -279,9 +293,11 @@ There are three spellings of a call:
 The dot is the only way to hand a value to a method. `value.name(arguments)`
 consults the builtin method table first, so an ordinary binding cannot take over
 `length`, `map` or `type`; a name no builtin claims is then looked up like any
-other variable at the call site. Either way the callee runs with the receiver
-bound to `self`, and the receiver is **not** an argument, so a function that
-wants it reads `self`. A call with no arguments may drop the parentheses, as
+other variable at the call site. A callee is read as a function — the name is
+never called by itself — so `f(1)` applies `f` to one argument. Either way the
+callee runs with the receiver bound to `self`, and the receiver is **not** an
+argument, so a function that wants it reads `self`. A call with no arguments may
+drop the parentheses, as
 `xs.rev` and `"a".upper` do; the one exception is an env on the left, where
 `e.name` reads a field — see [Envs](#envs). Calls chain left to right, so
 `[1, 2].concat([3]).rev` reverses `[1, 2, 3]`.
@@ -355,8 +371,9 @@ and it cannot be a map key. There is no `keys`, `values`, `length` or indexing �
 to read a name, write it. Like every value other than `false` and `nil`, an env
 is truthy, the empty one included.
 
-`e.name` reads a field, `e.name(args)` calls a name inside `e`'s scope, and
-`e.{ ... }` runs a block there:
+`e.name` reads a field — or calls it, when the field holds a function —
+`e.name(args)` calls a name inside `e`'s scope, and `e.{ ... }` runs a block
+there:
 
 ```frost
 point = {
@@ -373,7 +390,8 @@ println([moved.x, moved.y]); // [11, 22]
 - A method is a binding in the env, and the receiver is **not** passed as an
   argument: `point.shifted(10, 20)` calls `shifted` with two arguments, in an
   environment holding `point`'s names in front of the caller's. `point.shifted`
-  without parentheses is a field read, not a call.
+  without parentheses calls it with no arguments, like any name that holds a
+  function; `&point.shifted` is the function.
 - A dot reads the builtin methods before it reads any scope, so an env's method
   that borrows a builtin name (`length`, `map`) answers calls on the env itself:
   `e.length(xs)`, or a plain `length(xs)` inside `e.{ ... }`. For another
@@ -467,6 +485,8 @@ to a `self` binding, so inside a method body `map { ... }` works on that body's
 `self`; when there is neither a dot nor a `self` binding, the call is an error.
 The few functions with no subject (`print`, `println`, `assert`, `error`, `min`,
 `max`, `range`, `make`, `makei`, `singleton`) are called plainly, without a dot.
+A method is a function value like any other, so `&map` is the builtin itself; a
+bare `map` is a call, and a method without a receiver is an error.
 
 The method names are a namespace an ordinary binding cannot enter: a dot searches
 the builtin table before the environment, so `length = 0` leaves `[1, 2].length`
@@ -572,16 +592,17 @@ input has no line to point at yet, so it renders as the message alone.
 Frost parses a program into a syntax tree, lowers that tree into a small core
 IR, and walks the IR.
 
-`parse_program` builds the syntax tree. It keeps `f(a)`, `f $ x`, `x.f(a)` and
-`x.f` apart, because the parser has to tell the first from `f(a) = expr` before
-it knows whether it is reading a definition, and because `x.f` reads a field
-when `x` is an env and calls a zero-argument method otherwise; `x.{ ... }`
-becomes a `With` node of its own. `lower_program` turns that tree into the core
-IR, where the three call spellings are one `CCall` whose callee is either an
-expression to evaluate or a method name to look up in the caller's environment.
-The two dot forms stay apart as `CField` and `CWith`, and the evaluator decides
-whether the receiver contributes names, a `self`, or neither. `Interpreter` then
-evaluates the IR.
+`parse_program` builds the syntax tree. It keeps `f(a)`, `f $ x`, `x.f(a)`,
+`x.f` and `&x` apart, because the parser has to tell the first from `f(a) = expr`
+before it knows whether it is reading a definition, and because `x.f` reads a
+field on an env and calls a zero-argument method otherwise; `x.{ ... }` becomes
+a `With` node and `&x` a `Quote` of its own. `lower_program` turns that tree into
+the core IR, where the three call spellings are one `CCall` whose callee is
+either an expression to evaluate or a method name to look up in the caller's
+environment.
+The dotted forms stay apart as `CField`, `CWith` and `CQuote`, and the evaluator
+decides whether the receiver contributes names, a `self`, or neither.
+`Interpreter` then evaluates the IR.
 
 Merging the call forms once, at lowering time, keeps the evaluator's call path
 single: an expression has one call case, and the tail-call trampoline only ever
@@ -644,6 +665,12 @@ lets the CLI order program output around prompts and errors.
   binding from taking over `length` or `map`; a plain call searches scopes only,
   so the same binding still answers `length(...)`. The extra search costs one
   lookup per dot call and no memory per value.
+- A name or an env field that holds a function is called when it is read, so the
+  evaluator carries one bit: whether the expression is wanted as a value. A
+  callee and the operand of `&` set it, and `if`, `&&`, `||`, a block and a dot
+  block pass it to the expression whose value they return. That bit is what keeps
+  `f(1)` from calling `f` with no arguments first, and it is also what makes a
+  bare name in tail position a tail call.
 - Vectors are `@immut/vector`: a bitmapped trie with a tail buffer. Reading an
   element costs O(log32 n), `push` is amortised O(1), and `concat` and `slice`
   share untouched structure.

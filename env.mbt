@@ -83,8 +83,8 @@ fn Env::with_self(self : Env, value : Value) -> Env {
 }
 
 ///|
-/// What `receiver.name` reads, without building an environment: the receiver's
-/// names first, then the names of the code that reads it.
+/// What `receiver.name` reads or calls: the receiver's names first, then the
+/// names of the code that reads it.
 fn Env::lookup_through(
   scope : @sorted_map.SortedMap[String, Value],
   reader : Env,

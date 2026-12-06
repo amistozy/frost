@@ -37,6 +37,7 @@ priv enum TokenKind {
   Gt
   Ge
   AndAnd
+  Amp
   OrOr
   Bang
   Arrow
@@ -95,6 +96,7 @@ fn TokenKind::describe(self : TokenKind) -> String {
     Gt => "`>`"
     Ge => "`>=`"
     AndAnd => "`&&`"
+    Amp => "`&`"
     OrOr => "`||`"
     Bang => "`!`"
     Arrow => "`->`"
@@ -138,6 +140,7 @@ fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
     (Gt, Gt) => true
     (Ge, Ge) => true
     (AndAnd, AndAnd) => true
+    (Amp, Amp) => true
     (OrOr, OrOr) => true
     (Bang, Bang) => true
     (Arrow, Arrow) => true
@@ -457,10 +460,7 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
       if self.advance_if('&') {
         AndAnd
       } else {
-        raise syntax_at(
-          Position::new(line, col),
-          "unexpected `&`; did you mean `&&`?",
-        )
+        Amp
       }
     }
     '|' => {

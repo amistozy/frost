@@ -503,7 +503,7 @@ test "a dot binds the receiver as `self`" {
   assert_eq(run("self = 3; add(b) = self + b; add(1)"), "=> 4")
   // A method is not callable without a receiver, and the error says so.
   assert_true(
-    runtime_error_of("f = map; f({ x -> x })").contains("works on a value"),
+    runtime_error_of("f = &map; f({ x -> x })").contains("works on a value"),
   )
 }
 
@@ -767,4 +767,44 @@ test "a dot block on a value binds it as `self`" {
   assert_eq(run("f(v) = v.{ self + 1 }; f(41)"), "=> 42")
   // A nested dot block shadows the outer receiver.
   assert_eq(run("1.{ 2.{ self } }"), "=> 2")
+}
+
+///|
+test "a name that holds a function is a call, and `&` is the value" {
+  // Reading a name runs the function it holds with no arguments; `f(1)` is the
+  // call spelling and keeps its argument.
+  assert_eq(run("f() = 1; [f, f()]"), "=> [1, 1]")
+  assert_eq(run("f(a) = a; f"), "=> nil")
+  assert_true(run("f(a) = a; &f").has_prefix("=> <function f(1)>"))
+  assert_eq(run("f(a) = a; f(1)"), "=> 1")
+  assert_eq(run("f(a, b) = [a, b]; f(1, 2)"), "=> [1, 2]")
+  // Passing a function takes `&`; a lambda literal needs nothing.
+  assert_eq(run("twice(thunk) = thunk() + thunk(); twice({ -> 2 })"), "=> 4")
+  assert_eq(
+    run("twice(thunk) = thunk() + thunk(); t = { -> 2 }; twice(&t)"),
+    "=> 4",
+  )
+  assert_true(
+    runtime_error_of("twice(thunk) = thunk() + thunk(); t = { -> 2 }; twice(t)").contains(
+      "cannot call a value of type number",
+    ),
+  )
+  assert_eq(run("inc(x) = x + 1; [1, 2].map(&inc)"), "=> [2, 3]")
+  // Builtins are functions too, and `&` of a non-function is the value.
+  assert_eq(run("&map"), "=> <builtin map>")
+  assert_true(runtime_error_of("map").contains("works on a value"))
+  assert_eq(run("&(1 + 2)"), "=> 3")
+  // An env field that holds a function is a call; `&` gets it out.
+  assert_eq(
+    run("e = { m() = 1 }; [e.m, e.m(), &e.m]"),
+    "=> [1, 1, <function m(0)>]",
+  )
+  // The raw bit travels through the constructs whose value is the callee.
+  assert_eq(run("g(a) = a; (if (true) g else g)(1)"), "=> 1")
+  assert_eq(run("f() = 1; &{ f }"), "=> <function f(0)>")
+  // A bare name in tail position is a tail call.
+  assert_eq(
+    run("n = 100000; go() = if (n == 0) 0 else { n = n - 1; go }; go()"),
+    "=> 0",
+  )
 }

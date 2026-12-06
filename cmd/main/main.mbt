@@ -32,6 +32,7 @@ fn usage() -> String {
     $|  e.f, e.f(args)             field read / call inside an env
     $|  e.{ stmt; expr }           run a block in an env
     $|  v.{ stmt; expr }           run a block with self = v
+    $|  &f, &e.f                   the function itself, not a call
     $|  if (cond) a else b         conditional expression
     $|  [1, 2, 3]                  immutable vector
     $|  xs[0]                      sugar for xs.get(0)
@@ -39,7 +40,8 @@ fn usage() -> String {
     $|
     $|Values are dynamically typed and immutable; functions are dynamically
     $|scoped, so free names resolve in the caller's environment, except that a dot
-    $|reaches a builtin method before any binding of that name. There is no
+    $|reaches a builtin method before any binding of that name. A name that holds a
+    $|function is a call, and `&name` is the function itself. There is no
     $|assignment and no mutable variable. Bindings use `name = value;`, or
     $|`a = 1, f(x) = expr;` to bind several names at once; a block can introduce a
     $|local scope. A block that ends in a binding is that scope as an `env` value:

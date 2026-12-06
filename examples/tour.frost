@@ -25,6 +25,10 @@ run_twice(thunk) = {
 };
 run_twice { println("block lambda") };
 
+// A name that holds a function is a call; `&` is the function itself.
+double(x) = x * 2;
+println $ [1, 2, 3].map(&double);
+
 // Multiple trailing lambdas are appended in order.
 pair(f, g) = [f(), g()];
 println(pair { 1 } { 2 });

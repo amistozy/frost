@@ -28,9 +28,13 @@ priv struct Node {
 ///   well, so a missing method points at the name rather than at the receiver.
 ///   On an env receiver it means "call `name` inside the receiver's scope", and
 ///   the receiver is not passed at all.
+/// * `Quote` is `&expression`: the value the expression denotes, without the
+///   call a name or a field read makes. `&f` is the function itself, and `&e.m`
+///   is the method an env holds.
 /// * `FieldAccess` is `receiver.name` without parentheses. On an env it reads a
-///   field; on anything else it keeps the UFCS meaning of a zero-argument call,
-///   `name(receiver)`, which is why it cannot be folded into `MethodCall`.
+///   field, or calls it when the field holds a function; on anything else it
+///   keeps the UFCS meaning of a zero-argument call, `name(receiver)`, which is
+///   why it cannot be folded into `MethodCall`.
 /// * `With` is `receiver.{ statements }`. On an env the block runs with the
 ///   receiver's bindings in front of the caller's, so an env can hand its scope
 ///   to a body without being a closure; on any other value the body runs in a
@@ -53,6 +57,7 @@ priv enum Expr {
   MethodCall(Node, String, Position, Array[Arg[Node]])
   FieldAccess(Node, String, Position)
   With(Node, Node)
+  Quote(Node)
   If(Node, Node, Node?)
   Block(Array[Stmt])
   Unary(UnOp, Node)

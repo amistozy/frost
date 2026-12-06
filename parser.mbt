@@ -531,6 +531,12 @@ fn Parser::parse_unary(self : Parser) -> Node raise FrostError {
     self.advance()
     let operand = self.parse_unary()
     { expr: Unary(Not, operand), pos: token.position(), }
+  } else if self.check(Amp) {
+    // `&` binds a whole postfix expression, so `&f`, `&e.m` and `&xs.map` all
+    // name a function rather than calling it.
+    self.advance()
+    let operand = self.parse_call()
+    { expr: Quote(operand), pos: token.position(), }
   } else {
     self.parse_call()
   }
@@ -642,7 +648,7 @@ fn Parser::parse_trailing_lambda(
 ///   last argument, which is what makes `xs.map { x -> x * 2 }` work.
 /// * `receiver.name` without parentheses parses as `FieldAccess`. On a value
 ///   other than an env it still means the zero-argument call `name(receiver)`;
-///   only an env makes it a field read, which the evaluator decides.
+///   on an env it reads the field, or calls it when the field holds a function.
 /// * `receiver.{ statements }` is `With`: an env hands its bindings to the body,
 ///   and any other value heads a frame that binds it as `self`.
 fn Parser::parse_method_call(

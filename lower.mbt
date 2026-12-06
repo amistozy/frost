@@ -62,6 +62,7 @@ fn lower_expr(expr : Expr) -> CoreExpr {
     FieldAccess(receiver, name, name_pos) =>
       CField(lower_node(receiver), name, name_pos)
     With(receiver, body) => CWith(lower_node(receiver), lower_node(body))
+    Quote(node) => CQuote(lower_node(node))
     If(condition, then_branch, else_branch) => {
       let else_node = else_branch.map(lower_node)
       CIf(lower_node(condition), lower_node(then_branch), else_node)
