@@ -119,7 +119,7 @@ test "a call statement is not a function definition" {
 }
 
 ///|
-test "blocks in argument position and trailing lambdas become thunks" {
+test "a block argument is a value while a trailing block is a lambda" {
   let block_argument = parse_program("f({ 1 })") catch {
     error => fail(error.message())
   }
@@ -129,14 +129,8 @@ test "blocks in argument position and trailing lambdas become thunks" {
         Call(_, arguments) => {
           assert_eq(arguments.length(), 1)
           match arguments[0].value.expr {
-            FnLit(_, params, body) => {
-              assert_eq(params.length(), 0)
-              match body.expr {
-                Block(_) => ()
-                _ => fail("expected a block body")
-              }
-            }
-            _ => fail("expected a zero-argument lambda")
+            Block(_) => ()
+            _ => fail("expected an ordinary block value")
           }
         }
         _ => fail("expected a call")
@@ -362,7 +356,7 @@ test "persistent map stress" {
   while index < 1000 {
     let key = index * 37 % 1000
     map = map.insert(
-      map_key(Value::number(key.to_double())),
+      map_key(Value::number(key.to_double())).unwrap(),
       Value::number(key.to_double()),
     )
     index += 1
@@ -370,14 +364,15 @@ test "persistent map stress" {
   assert_eq(map.length(), 1000)
   // A map is persistent: binding into it leaves the receiver alone.
   let extended = map.insert(
-    map_key(Value::number(1000.0)),
+    map_key(Value::number(1000.0)).unwrap(),
     Value::number(1000.0),
   )
   assert_eq(map.length(), 1000)
   assert_eq(extended.length(), 1001)
   index = 0
   while index < 1000 {
-    if map.get(map_key(Value::number(index.to_double()))) is Some(value) {
+    if map.get(map_key(Value::number(index.to_double())).unwrap())
+      is Some(value) {
       assert_eq(value.repr(), index.to_string())
     } else {
       fail("missing key \{index}")
@@ -387,7 +382,7 @@ test "persistent map stress" {
   index = 0
   while index < 1000 {
     if index % 2 == 0 {
-      map = map.remove(map_key(Value::number(index.to_double())))
+      map = map.remove(map_key(Value::number(index.to_double())).unwrap())
     }
     index += 1
   }
@@ -406,10 +401,13 @@ test "map keys are strings" {
   // and its text form name one entry, and so do two collections that print
   // alike.
   let mut map : @sorted_map.SortedMap[String, Value] = @sorted_map.SortedMap::empty()
-  map = map.insert(map_key(Value::number(1.0)), Value::string("number"))
-  map = map.insert(map_key(Value::string("1")), Value::string("text"))
-  map = map.insert(map_key(Value::boolean(true)), Value::string("yes"))
-  map = map.insert(map_key(Value::nil()), Value::string("nothing"))
+  map = map.insert(
+    map_key(Value::number(1.0)).unwrap(),
+    Value::string("number"),
+  )
+  map = map.insert(map_key(Value::string("1")).unwrap(), Value::string("text"))
+  map = map.insert(map_key(Value::boolean(true)).unwrap(), Value::string("yes"))
+  map = map.insert(map_key(Value::nil()).unwrap(), Value::string("nothing"))
   assert_eq(map.length(), 3)
   if map.get("1") is Some(value) {
     assert_eq(value.repr(), "\"text\"")
@@ -733,4 +731,103 @@ test "a node keeps the line and column it starts at" {
       }
     _ => fail("expected an expression statement")
   }
+}
+
+///|
+fn syntax_message(source : String) -> String raise {
+  let program = parse_program(source) catch {
+    SyntaxError(_, message) => return message
+    RuntimeError(_, message) => fail("expected a syntax error, got \{message}")
+    IncompleteInput(message) => fail("expected a syntax error, got \{message}")
+  }
+  fail("expected a syntax error, got \{program.length()} statements")
+}
+
+///|
+test "a layered environment reads the caller underneath" {
+  let inner = Env::from_bindings([("x", Value::number(1.0))])
+  let outer = Env::from_bindings([
+    ("x", Value::number(2.0)),
+    ("y", Value::number(3.0)),
+  ])
+  let layered = Env::layered(inner, outer)
+  // The receiver wins, the caller fills in what it does not bind.
+  assert_eq(layered.lookup("x").unwrap().repr(), "1")
+  assert_eq(layered.lookup("y").unwrap().repr(), "3")
+  // Binding keeps the caller visible.
+  let extended = layered.bind("z", Value::number(4.0))
+  assert_eq(extended.lookup("y").unwrap().repr(), "3")
+  assert_eq(extended.lookup("z").unwrap().repr(), "4")
+  // `lookup_through` is that lookup without building the environment.
+  assert_eq(inner.lookup_through(outer, "x").unwrap().repr(), "1")
+  assert_eq(inner.lookup_through(outer, "y").unwrap().repr(), "3")
+  if inner.lookup_through(outer, "missing") is Some(_) {
+    fail("expected no binding")
+  }
+  // The value form keeps the contents out of sight.
+  let value = Value::env(layered)
+  assert_eq(value.repr(), "<env>")
+  assert_eq(value.type_name(), "env")
+  assert_true(map_key(value) is None)
+}
+
+///|
+test "dot forms parse as field access, call or dot block" {
+  let field = parse_program("xs.rev") catch { error => fail(error.message()) }
+  match field[0] {
+    Eval(node) =>
+      match node.expr {
+        FieldAccess(_, name, _) => assert_eq(name, "rev")
+        _ => fail("expected a field access")
+      }
+    Bind(_, _) | BindMany(_) => fail("expected an expression statement")
+  }
+  let call = parse_program("xs.rev()") catch { error => fail(error.message()) }
+  match call[0] {
+    Eval(node) =>
+      match node.expr {
+        MethodCall(_, name, _, arguments) => {
+          assert_eq(name, "rev")
+          assert_eq(arguments.length(), 0)
+        }
+        _ => fail("expected a method call")
+      }
+    Bind(_, _) | BindMany(_) => fail("expected an expression statement")
+  }
+  // A trailing block turns the field access back into a call.
+  let trailing = parse_program("xs.map { x -> x }") catch {
+    error => fail(error.message())
+  }
+  match trailing[0] {
+    Eval(node) =>
+      match node.expr {
+        MethodCall(_, name, _, arguments) => {
+          assert_eq(name, "map")
+          assert_eq(arguments.length(), 1)
+        }
+        _ => fail("expected a method call")
+      }
+    Bind(_, _) | BindMany(_) => fail("expected an expression statement")
+  }
+  let dot_block = parse_program("e.{ x }") catch {
+    error => fail(error.message())
+  }
+  match dot_block[0] {
+    Eval(node) =>
+      match node.expr {
+        With(receiver, body) => {
+          match receiver.expr {
+            VarRef(name) => assert_eq(name, "e")
+            _ => fail("expected the receiver")
+          }
+          match body.expr {
+            Block(statements) => assert_eq(statements.length(), 1)
+            _ => fail("expected a block body")
+          }
+        }
+        _ => fail("expected a dot block")
+      }
+    Bind(_, _) | BindMany(_) => fail("expected an expression statement")
+  }
+  assert_true(syntax_message("e.{ x -> x }").contains("not a lambda"))
 }

@@ -17,6 +17,7 @@ priv enum ValueRepr {
   VString(String)
   VVector(@vector.Vector[Value])
   VMap(@sorted_map.SortedMap[String, Value])
+  VEnv(Env)
   VFunction(Func)
 }
 
@@ -86,6 +87,13 @@ fn Value::map(value : @sorted_map.SortedMap[String, Value]) -> Value {
 }
 
 ///|
+/// An environment is a value, but not data: it holds names to look up, not
+/// entries to read, so it cannot be printed, compared, or used as a map key.
+fn Value::env(value : Env) -> Value {
+  { repr: VEnv(value), }
+}
+
+///|
 fn Value::function(value : Func) -> Value {
   { repr: VFunction(value), }
 }
@@ -100,6 +108,7 @@ pub fn Value::type_name(self : Value) -> String {
     VString(_) => "string"
     VVector(_) => "vector"
     VMap(_) => "map"
+    VEnv(_) => "env"
     VFunction(_) => "function"
   }
 }
@@ -128,9 +137,13 @@ pub fn Value::display(self : Value) -> String {
 /// the environment gives a name. A key of another type is therefore rendered
 /// the way `str` renders it, so `1` and `"1"` name the same entry and `m[true]`
 /// is `m["true"]`; a collection used as a key is its text form, so two values
-/// that print alike share an entry.
-fn map_key(value : Value) -> String {
-  value.display()
+/// that print alike share an entry. An env has no text form at all, so it is not
+/// a key: `None` asks the caller to report that.
+fn map_key(value : Value) -> String? {
+  match value.repr {
+    VEnv(_) => None
+    _ => Some(value.display())
+  }
 }
 
 ///|
@@ -143,6 +156,7 @@ pub fn Value::repr(self : Value) -> String {
     VString(text) => text.escape(quote=true)
     VVector(items) => vector_repr(items)
     VMap(entries) => map_repr(entries)
+    VEnv(_) => "<env>"
     VFunction(function) => function.repr()
   }
 }
@@ -202,7 +216,9 @@ fn map_repr(entries : @sorted_map.SortedMap[String, Value]) -> String {
 
 ///|
 /// Structural equality: vectors and maps compare by value, functions by
-/// identity. `==` on two values runs this implementation.
+/// identity. An env is never equal to anything — the language's `==` rejects it
+/// before reaching here, so `[e] == [e]` is false. `==` on two values runs this
+/// implementation.
 pub impl Eq for Value with fn equal(self, other) {
   match (self.repr, other.repr) {
     (VNil, VNil) => true

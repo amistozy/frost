@@ -139,7 +139,9 @@ fn eval_core(
       let mut map = @sorted_map.SortedMap::empty()
       for entry in entries {
         let (key_node, value_node) = entry
-        let key = map_key(eval_core(interp, env, key_node))
+        guard map_key(eval_core(interp, env, key_node)) is Some(key) else {
+          raise eval_error(key_node.pos, "env cannot be used as a map key")
+        }
         let value = eval_core(interp, env, value_node)
         map = map.insert(key, value)
       }
@@ -152,10 +154,41 @@ fn eval_core(
         kind: Closure(params, body),
       })
     CCall(callee, argument_nodes) => {
-      let (callee_value, arguments) = eval_call(
+      let (call_env, callee_value, arguments) = eval_call(
         interp, env, callee, argument_nodes,
       )
-      apply(interp, env, callee_value, arguments, node.pos)
+      apply(interp, call_env, callee_value, arguments, node.pos)
+    }
+    CField(receiver_node, name, name_pos) => {
+      let receiver = eval_core(interp, env, receiver_node)
+      match receiver.repr {
+        VEnv(receiver_env) =>
+          if receiver_env.lookup_through(env, name) is Some(value) {
+            value
+          } else {
+            raise eval_error(name_pos, "env has no `\{name}`")
+          }
+        _ => {
+          // Not an env: `.name` keeps its UFCS meaning, a zero-argument call
+          // resolved at the use site.
+          let callee = if env.lookup(name) is Some(value) {
+            value
+          } else {
+            raise eval_error(name_pos, "undefined method `\{name}`")
+          }
+          apply(
+            interp,
+            env,
+            callee,
+            [{ name: None, value: receiver, }],
+            node.pos,
+          )
+        }
+      }
+    }
+    CWith(receiver_node, body) => {
+      let receiver = eval_core(interp, env, receiver_node)
+      eval_core(interp, with_env(env, receiver, receiver_node.pos), body)
     }
     CIf(condition, then_branch, else_branch) =>
       if eval_core(interp, env, condition).is_truthy() {
@@ -165,11 +198,19 @@ fn eval_core(
       } else {
         Value::nil()
       }
-    CBlock(statements) =>
+    CBlock(statements) => {
       // A block introduces a scope by threading an extended environment
       // through its statements. Bindings are visible to later statements in
-      // the block only; the outer environment is never mutated.
-      run_statements(interp, env, statements).1
+      // the block only; the outer environment is never mutated. A block that
+      // ends in a binding — and the empty block — is that environment, which is
+      // how an env value is written.
+      let (block_env, value) = run_statements(interp, env, statements)
+      if block_returns_env(statements) {
+        Value::env(block_env)
+      } else {
+        value
+      }
+    }
     CUnary(Neg, operand) => {
       let value = eval_core(interp, env, operand)
       match value.repr {
@@ -225,38 +266,55 @@ fn eval_argument(
 /// method; the written arguments follow the receiver in source order. After
 /// this function returns, nothing about the call is left to resolve: the
 /// trampoline only ever applies a value to values.
+///
+/// A receiver that is an env changes two things, and the returned environment
+/// says so. The written arguments are still evaluated here, in the caller's
+/// environment, so `e.m(x)` passes the caller's `x` rather than one of `e`'s
+/// fields; and the receiver is not passed at all, because `e.m(a)` means "call
+/// `m` with `a` inside `e`'s scope".
 fn eval_call(
   interp : Interpreter,
   env : Env,
   callee : Callee,
   argument_nodes : Array[Arg[CoreNode]],
-) -> (Value, Array[Arg[Value]]) raise FrostError {
+) -> (Env, Value, Array[Arg[Value]]) raise FrostError {
   let arguments : Array[Arg[Value]] = []
-  let callee_value = match callee {
+  match callee {
     CalleeValue(node) => {
       let value = eval_core(interp, env, node)
       for argument in argument_nodes {
         arguments.push(eval_argument(interp, env, argument))
       }
-      value
+      (env, value, arguments)
     }
     CalleeMethod(name, name_pos) => {
       guard argument_nodes is [receiver, .. rest] else {
         raise eval_error(name_pos, "method `\{name}` called without a receiver")
       }
-      arguments.push(eval_argument(interp, env, receiver))
-      let callee = if env.lookup(name) is Some(value) {
-        value
-      } else {
-        raise eval_error(name_pos, "undefined method `\{name}`")
+      let receiver_argument = eval_argument(interp, env, receiver)
+      let (call_env, callee_value) = match receiver_argument.value.repr {
+        VEnv(receiver_env) =>
+          if receiver_env.lookup_through(env, name) is Some(value) {
+            (Env::layered(receiver_env, env), value)
+          } else {
+            raise eval_error(name_pos, "undefined method `\{name}`")
+          }
+        _ => {
+          let callee = if env.lookup(name) is Some(value) {
+            value
+          } else {
+            raise eval_error(name_pos, "undefined method `\{name}`")
+          }
+          arguments.push(receiver_argument)
+          (env, callee)
+        }
       }
       for argument in rest {
         arguments.push(eval_argument(interp, env, argument))
       }
-      callee
+      (call_env, callee_value, arguments)
     }
   }
-  (callee_value, arguments)
 }
 
 ///|
@@ -283,10 +341,10 @@ fn eval_core_tail(
 ) -> EvalResult raise FrostError {
   match node.core {
     CCall(callee, argument_nodes) => {
-      let (callee_value, arguments) = eval_call(
+      let (call_env, callee_value, arguments) = eval_call(
         interp, env, callee, argument_nodes,
       )
-      Tail(env, callee_value, arguments, node.pos)
+      Tail(call_env, callee_value, arguments, node.pos)
     }
     CIf(condition, then_branch, else_branch) =>
       if eval_core(interp, env, condition).is_truthy() {
@@ -312,6 +370,10 @@ fn eval_core_tail(
         eval_core_tail(interp, env, right_node)
       }
     }
+    CWith(receiver_node, body) => {
+      let receiver = eval_core(interp, env, receiver_node)
+      eval_core_tail(interp, with_env(env, receiver, receiver_node.pos), body)
+    }
     CBlock(statements) => eval_core_tail_block(interp, env, statements)
     _ => Done(eval_core(interp, env, node))
   }
@@ -332,13 +394,13 @@ fn eval_core_tail_block(
       CBind(name, value_node) => {
         current = current.bind(name, eval_core(interp, current, value_node))
         if last {
-          return Done(Value::nil())
+          return Done(Value::env(current))
         }
       }
       CBindMany(bindings) => {
         current = bind_all(interp, current, bindings)
         if last {
-          return Done(Value::nil())
+          return Done(Value::env(current))
         }
       }
       CEval(node) =>
@@ -349,7 +411,7 @@ fn eval_core_tail_block(
         }
     }
   }
-  Done(Value::nil())
+  Done(Value::env(current))
 }
 
 ///|
@@ -545,8 +607,18 @@ fn eval_binary(
       }
       Value::number(a % b)
     }
-    Eq => Value::boolean(left == right)
-    Ne => Value::boolean(left != right)
+    Eq | Ne => {
+      // An env is a scope, not data: two envs are never equal, and the language
+      // says so rather than answering `false`.
+      if left.repr is VEnv(_) || right.repr is VEnv(_) {
+        raise eval_error(position, "`\{op.symbol()}` cannot compare env values")
+      }
+      if op is Eq {
+        Value::boolean(left == right)
+      } else {
+        Value::boolean(left != right)
+      }
+    }
     Lt | Le | Gt | Ge => {
       let order = compare_operands(op, left, right, position)
       let result = match op {
@@ -593,5 +665,35 @@ fn compare_operands(
         position,
         "`\{op.symbol()}` compares numbers or strings, got \{left.type_name()} and \{right.type_name()}",
       )
+  }
+}
+
+///|
+/// Whether a block's value is the environment it built rather than its last
+/// expression. A block that ends in a binding, and the empty block, is that
+/// environment; every other block is its last expression.
+fn block_returns_env(statements : Array[CoreStmt]) -> Bool {
+  if statements.is_empty() {
+    return true
+  }
+  match statements[statements.length() - 1] {
+    CBind(_, _) | CBindMany(_) => true
+    CEval(_) => false
+  }
+}
+
+///|
+/// The environment a `receiver.{ ... }` body runs in: the receiver's bindings in
+/// front of the caller's. A receiver that is not an env has no scope to hand
+/// over.
+fn with_env(
+  env : Env,
+  receiver : Value,
+  pos : Position,
+) -> Env raise FrostError {
+  match receiver.repr {
+    VEnv(receiver_env) => Env::layered(receiver_env, env)
+    _ =>
+      raise eval_error(pos, "`.{ }` needs an env, got \{receiver.type_name()}")
   }
 }

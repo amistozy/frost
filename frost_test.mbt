@@ -80,8 +80,13 @@ test "blocks scope immutable bindings" {
 
 ///|
 test "block expressions" {
-  assert_eq(run("{}"), "=> nil")
-  assert_eq(run("{ x = 1; }"), "=> nil")
+  // A block that ends in a binding, and the empty block, is the environment it
+  // built; every other block is its last expression.
+  assert_eq(run("{}"), "=> <env>")
+  assert_eq(run("{ x = 1; }"), "=> <env>")
+  assert_eq(run("{ nil }"), "=> nil")
+  assert_eq(run("{ x = 1; x }"), "=> 1")
+  assert_eq(run("{ println(\"a\"); y = 1 }"), "a\n=> <env>")
   assert_eq(run("{ println(\"a\"); 3 }"), "a\n=> 3")
   assert_eq(run("{ f(x) = x + 1; f(2) }"), "=> 3")
   assert_eq(run("f() = { 1 } f()"), "=> 1")
@@ -91,17 +96,20 @@ test "block expressions" {
 
 ///|
 test "block arguments and trailing lambdas" {
-  assert_eq(run("apply0(thunk) = thunk(); apply0({ 41 + 1 })"), "=> 42")
+  assert_eq(run("apply0(thunk) = thunk(); apply0({ -> 41 + 1 })"), "=> 42")
   assert_eq(run("apply0(thunk) = thunk(); apply0() { 41 + 1 }"), "=> 42")
   assert_eq(run("apply0(thunk) = thunk(); apply0 { 41 + 1 }"), "=> 42")
   assert_eq(run("apply0(thunk) = thunk(); 1 + apply0() { 41 }"), "=> 42")
-  assert_eq(run("pick(thunk, a) = thunk() + a; pick({ 40 }, 2)"), "=> 42")
+  assert_eq(run("pick(thunk, a) = thunk() + a; pick({ -> 40 }, 2)"), "=> 42")
   assert_eq(run("apply1(a, thunk) = a + thunk(); apply1(1) { 41 }"), "=> 42")
-  assert_eq(run("apply0(thunk) = thunk(); apply0({ -> 41 + 1 })"), "=> 42")
-  assert_eq(
-    run("apply0(thunk) = thunk(); apply0({ apply0({ 1 + 1 }) })"),
-    "=> 2",
+  // A block in parentheses is an ordinary value, so this passes `42` and then
+  // tries to call it.
+  assert_true(
+    runtime_error_of("apply0(thunk) = thunk(); apply0({ 41 + 1 })").contains(
+      "cannot call a value of type number",
+    ),
   )
+  assert_eq(run("id(x) = x; id({ 41 + 1 })"), "=> 42")
   assert_eq(run("id(x) = x; type(id([{ 1 }]))"), "=> \"vector\"")
   assert_eq(run("x = { 41 + 1 }; x"), "=> 42")
   assert_eq(run("if (true) { 41 + 1 } else 0"), "=> 42")
@@ -404,7 +412,7 @@ test "a binding list binds several names in one statement" {
   assert_eq(run("x = 1, y = 2; x + y"), "=> 3")
   assert_eq(run("a = 1, b = 2, c = 3; a + b + c"), "=> 6")
   assert_eq(run("{ w = 2, h = 3; w * h }"), "=> 6")
-  assert_eq(run("{ x = 1, y = 2 }"), "=> nil")
+  assert_eq(run("{ x = 1, y = 2 }"), "=> <env>")
   // Every value is evaluated before any of the names is bound, so a
   // right-hand side sees the environment the statement started in.
   assert_eq(run("x = 10; { x = 1, y = x; y }"), "=> 10")
@@ -533,7 +541,7 @@ test "the dollar operator applies to the rest of the expression" {
   assert_eq(run("f(a) = a; f $ 1 + 2 * 3"), "=> 7")
   assert_eq(run("println $ [1, 2, 3].map { x -> x + 1 }"), "[2, 3, 4]\n=> nil")
   assert_eq(run("f(g) = g(2); f $ { x -> x * 3 }"), "=> 6")
-  assert_eq(run("f(g) = g(); f $ { 41 + 1 }"), "=> 42")
+  assert_eq(run("f(g) = g(); f $ { -> 41 + 1 }"), "=> 42")
   assert_true(runtime_error_of("1 $ 2").contains("cannot call a value"))
   assert_eq(run("add(a, b) = a + b; add(1) $ 2"), "=> 3")
   assert_eq(run("f(a, b) = [a, b]; f(1) $ 2 + 3"), "=> [1, 5]")
@@ -618,4 +626,68 @@ test "indexing is sugar for get" {
   assert_eq(run("m = #{\"a\": 1}; m[\"a\"]"), "=> 1")
   assert_eq(run("m = #{\"a\": 1}; m[\"b\"]"), "=> nil")
   assert_true(runtime_error_of("1[0]").contains("`get` expects"))
+}
+
+///|
+test "an env is the environment a block built" {
+  assert_eq(run("type({})"), "=> \"env\"")
+  assert_eq(run("{}"), "=> <env>")
+  assert_eq(run("{ x = 1; y = 2 }"), "=> <env>")
+  assert_eq(run("{ println(\"a\"); y = 1 }"), "a\n=> <env>")
+  // It renders as one opaque value, nested collections included.
+  assert_eq(run("[{}, [{}]]"), "=> [<env>, [<env>]]")
+  assert_eq(run("repr({})"), "=> \"<env>\"")
+  assert_true(
+    runtime_error_of("{} == {}").contains("cannot compare env values"),
+  )
+  assert_true(
+    runtime_error_of("e = {}; #{ e: 1 }").contains(
+      "cannot be used as a map key",
+    ),
+  )
+  // Every value other than `false` and `nil` is truthy, an env included.
+  assert_eq(run("if ({}) 1 else 2"), "=> 1")
+}
+
+///|
+test "an env reads its own names before the caller's" {
+  assert_eq(run("e = { x = 1; y = 2 }; [e.x, e.y]"), "=> [1, 2]")
+  assert_eq(run("e = { x = 1; m() = x }; e.m()"), "=> 1")
+  // The receiver is not passed: `m` sees `v` beside its own `x`.
+  assert_eq(run("e = { x = 1; m(v) = [x, v] }; e.m(2)"), "=> [1, 2]")
+  // The arguments of a method call are the caller's, not the receiver's.
+  assert_eq(run("x = 1; e = { x = 2; m(v) = v }; e.m(x)"), "=> 1")
+  // A parameter that gets no argument is `nil`, which shadows the env's field.
+  assert_eq(run("e = { x = 1; m(x) = x }; e.m()"), "=> nil")
+  // A name captured in the env wins over a later caller binding; a name the
+  // env never had comes from the caller.
+  assert_eq(run("x = 1; e = {}; x = 2; e.x"), "=> 1")
+  assert_eq(run("e = {}; later = 3; [e.later, e.{ later }]"), "=> [3, 3]")
+  // A method body keeps the env's names across an ordinary call.
+  assert_eq(run("e = { x = 7; m() = helper() }; helper() = x; e.m()"), "=> 7")
+  assert_eq(
+    run("e = { n = 3; f(k) = if (k == 0) n else f(k - 1) }; e.f(5000)"),
+    "=> 3",
+  )
+  assert_true(
+    runtime_error_of("e = { x = 1 }; e.nope").contains("env has no `nope`"),
+  )
+  // `.name` on anything but an env is still a zero-argument method call.
+  assert_eq(run("[1, 2, 3].rev"), "=> [3, 2, 1]")
+}
+
+///|
+test "a dot block runs a body in an env" {
+  assert_eq(run("e = { x = 1; y = 2 }; e.{ x + y }"), "=> 3")
+  assert_eq(run("e = { x = 1 }; e.{ println(x); 0 }"), "1\n=> 0")
+  assert_eq(run("e = { x = 1 }; e.{ x = 2; x }"), "=> 2")
+  // A method call and a dot block build the same environment.
+  assert_eq(run("e = { x = 1; m() = x }; [e.m(), e.{ m() }]"), "=> [1, 1]")
+  // A block that ends in a binding is the environment, so this derives one.
+  assert_eq(
+    run("e = { x = 1; y = 2 }; e2 = e.{ x = 10 }; [e2.x, e2.y]"),
+    "=> [10, 2]",
+  )
+  assert_eq(run("e = { x = 1 }; [type(e.{}), e.{}.x]"), "=> [\"env\", 1]")
+  assert_true(runtime_error_of("x = 1; x.{ 1 }").contains("needs an env"))
 }

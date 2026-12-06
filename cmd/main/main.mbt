@@ -20,15 +20,17 @@ fn usage() -> String {
     $|  name = expr;               immutable binding (global at top level)
     $|  name = v, f(x) = e;        bind several names at once
     $|  { stmt; stmt; expr }       block: new scope, value is last expression
+    $|  { stmt; x = v }            the block's environment, an `env` value
     $|  f(a, b) = expr;            function binding
     $|  f(a, b = 1) = expr;        parameters with defaults
     $|  f(b = 1)                   call with a named argument
     $|  f $ x                      apply to the rest: f(x)
     $|  { -> body }                lambda with no parameters
     $|  { x, y -> body }           lambda with parameters
-    $|  f(args) {..} {..}          trailing lambdas, appended in order
-    $|  f({ body })                block argument becomes a lambda
-    $|  value.f(args), value.f     method call: f(value, args)
+    $|  f(args) {..} {..}          trailing blocks become lambdas
+    $|  value.f(args)              method call: f(value, args)
+    $|  e.f, e.f(args)             field read / call inside an env
+    $|  e.{ stmt; expr }           run a block in an env
     $|  if (cond) a else b         conditional expression
     $|  [1, 2, 3]                  immutable vector
     $|  xs[0]                      sugar for xs.get(0)
@@ -38,7 +40,9 @@ fn usage() -> String {
     $|scoped, so free names resolve in the caller's environment. There is no
     $|assignment and no mutable variable. Bindings use `name = value;`, or
     $|`a = 1, f(x) = expr;` to bind several names at once; a block can introduce a
-    $|local scope.
+    $|local scope. A block that ends in a binding is that scope as an `env` value:
+    $|`e.name` reads from it, `e.name(args)` calls in it, and `e.{ ... }` runs a
+    $|block there.
   text
 }
 

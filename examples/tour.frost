@@ -69,6 +69,29 @@ g() = {
 };
 println(g());
 
+// A block that ends in a binding is the environment it built: an env value.
+// An env is a scope you can pass around, not data, so it cannot be printed,
+// compared, or used as a map key.
+counter = {
+  count = 0;
+  step = 1;
+};
+println([type(counter), counter.count]);
+println(counter);
+
+// `e.{ ... }` runs a body with e's names in front of the caller's.
+println(counter.{ count + step });
+
+// A method is a binding in the env. The receiver is not passed; the body reads
+// the env's names first and the caller's names after them.
+point = {
+  x = 1;
+  y = 2;
+  shifted(dx, dy) = { x = x + dx; y = y + dy }
+};
+moved = point.shifted(10, 20);
+println([moved.x, moved.y]);
+
 // Recursion replaces loops.
 sum_to(n) = if (n <= 0) 0 else n + sum_to(n - 1);
 println(sum_to(10));

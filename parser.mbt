@@ -404,13 +404,13 @@ fn Parser::parse_expression(self : Parser) -> Node raise FrostError {
 /// `f $ x` applies `f` to everything to its right: `$` binds loosest and is
 /// right associative, so `f $ g $ x` is `f(g(x))`. When the left side is
 /// already a call, the argument is appended to it instead, so `f(a) $ b` means
-/// `f(a, b)`. Like a direct argument, a block on the right becomes a
-/// zero-argument lambda.
+/// `f(a, b)`. A block on the right is an ordinary value, like any other
+/// argument; only a trailing block becomes a zero-argument lambda.
 fn Parser::parse_dollar(self : Parser) -> Node raise FrostError {
   let left = self.parse_or()
   if self.check(Dollar) {
     let token = self.advance_token()
-    let right = lambda_from_block(self.parse_dollar())
+    let right = self.parse_dollar()
     let argument : Arg[Node] = { name: None, value: right, }
     match left.expr {
       Call(callee, arguments) => {
@@ -424,6 +424,11 @@ fn Parser::parse_dollar(self : Parser) -> Node raise FrostError {
           pos: left.pos,
         }
       }
+      FieldAccess(receiver, name, name_pos) =>
+        return {
+          expr: MethodCall(receiver, name, name_pos, [argument]),
+          pos: left.pos,
+        }
       _ => ()
     }
     return { expr: Apply(left, right), pos: token.position(), }
@@ -542,12 +547,13 @@ fn lambda_from_block(node : Node) -> Node {
 }
 
 ///|
-/// Only a name or an existing call can take a trailing lambda. This keeps
-/// `f { ... }` and `f(a) { ... }` unambiguous without turning arbitrary
-/// expressions followed by a block into calls.
+/// Only a name, an existing call or a field access can take a trailing lambda.
+/// This keeps `f { ... }` and `f(a) { ... }` unambiguous without turning
+/// arbitrary expressions followed by a block into calls.
 fn can_take_trailing_lambda(expression : Node) -> Bool {
   match expression.expr {
-    VarRef(_) | Call(_, _) | MethodCall(_, _, _, _) => true
+    VarRef(_) | Call(_, _) | MethodCall(_, _, _, _) | FieldAccess(_, _, _) =>
+      true
     _ => false
   }
 }
@@ -615,16 +621,30 @@ fn Parser::parse_trailing_lambda(
         pos: expression.pos,
       }
     }
+    FieldAccess(receiver, name, name_pos) =>
+      {
+        expr: MethodCall(receiver, name, name_pos, [
+          { name: None, value: lambda, },
+        ]),
+        pos: expression.pos,
+      }
     _ => expression
   }
 }
 
 ///|
-/// `receiver.name(arguments)` is the UFCS form of a call: it means
-/// `name(receiver, arguments)`, with `name` looked up in the environment at the
-/// call site. The parentheses may be omitted for a zero-argument call, so
-/// `xs.length` means `length(xs)`; a block that follows becomes the last
-/// argument, which is what makes `xs.map { x -> x * 2 }` work.
+/// What a `.` introduces: a call, a field access, or a block to run in the
+/// receiver's scope.
+///
+/// * `receiver.name(arguments)` is the UFCS form of a call: it means
+///   `name(receiver, arguments)`, with `name` looked up in the environment at
+///   the call site. A block that follows becomes the last argument, which is
+///   what makes `xs.map { x -> x * 2 }` work.
+/// * `receiver.name` without parentheses parses as `FieldAccess`. On a value
+///   other than an env it still means the zero-argument call `name(receiver)`;
+///   only an env makes it a field read, which the evaluator decides.
+/// * `receiver.{ statements }` is `With`: the body runs with the receiver's
+///   bindings in front of the caller's.
 fn Parser::parse_method_call(
   self : Parser,
   receiver : Node,
@@ -632,16 +652,29 @@ fn Parser::parse_method_call(
   self.advance()
   let token = self.current()
   match token.kind {
+    LBrace => {
+      let body = self.parse_block()
+      if body.expr is FnLit(_, _, _) {
+        raise syntax_at(
+          token.position(),
+          "a `.{ }` body is a block, not a lambda; drop the `->`",
+        )
+      }
+      { expr: With(receiver, body), pos: receiver.pos, }
+    }
     Ident(name) => {
       self.advance()
-      let arguments : Array[Arg[Node]] = if self.check(LParen) {
-        self.parse_arguments()
+      if self.check(LParen) {
+        let arguments = self.parse_arguments()
+        {
+          expr: MethodCall(receiver, name, token.position(), arguments),
+          pos: receiver.pos,
+        }
       } else {
-        []
-      }
-      {
-        expr: MethodCall(receiver, name, token.position(), arguments),
-        pos: receiver.pos,
+        {
+          expr: FieldAccess(receiver, name, token.position()),
+          pos: receiver.pos,
+        }
       }
     }
     Eof => raise self.incomplete("expected a method name after `.`")
@@ -653,8 +686,9 @@ fn Parser::parse_method_call(
 }
 
 ///|
-/// One call argument. `name = value` is a named argument; a direct block
-/// argument becomes a lambda, as before.
+/// One call argument. `name = value` is a named argument. A block argument is
+/// an ordinary value — `f({ 41 + 1 })` passes `42` — because only a trailing
+/// block becomes a zero-argument lambda.
 fn Parser::parse_argument(self : Parser) -> Arg[Node] raise FrostError {
   let token = self.current()
   if token.kind is Ident(name) && self.kind_at(1).is_same(Eq) {
@@ -663,7 +697,7 @@ fn Parser::parse_argument(self : Parser) -> Arg[Node] raise FrostError {
     let value = self.parse_expression()
     { name: Some(name), value, }
   } else {
-    { name: None, value: lambda_from_block(self.parse_expression()), }
+    { name: None, value: self.parse_expression(), }
   }
 }
 

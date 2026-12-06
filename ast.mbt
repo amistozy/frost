@@ -25,7 +25,15 @@ priv struct Node {
 ///   `name(receiver, arguments)` and resolves `name` at the call site like any
 ///   other variable, so it is a distinct node only so a definition can tell it
 ///   apart from `f(a) = expr`. It carries the position of `name` as well, so a
-///   missing method points at the name rather than at the receiver.
+///   missing method points at the name rather than at the receiver. On an env
+///   receiver it means "call `name` inside the receiver's scope", and the
+///   receiver is not passed at all.
+/// * `FieldAccess` is `receiver.name` without parentheses. On an env it reads a
+///   field; on anything else it keeps the UFCS meaning of a zero-argument call,
+///   `name(receiver)`, which is why it cannot be folded into `MethodCall`.
+/// * `With` is `receiver.{ statements }`: the block runs with the receiver's
+///   bindings in front of the caller's, so an env can hand its scope to a body
+///   without being a closure.
 /// * `And` / `Or` are separate nodes because they short-circuit and return one
 ///   of their operands rather than a coerced boolean.
 /// * `Apply` is the low-precedence application `f $ x`: one ordinary call with
@@ -42,6 +50,8 @@ priv enum Expr {
   FnLit(String, Array[Param], Node)
   Call(Node, Array[Arg[Node]])
   MethodCall(Node, String, Position, Array[Arg[Node]])
+  FieldAccess(Node, String, Position)
+  With(Node, Node)
   If(Node, Node, Node?)
   Block(Array[Stmt])
   Unary(UnOp, Node)

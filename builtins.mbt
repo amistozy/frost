@@ -284,7 +284,9 @@ fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
       }
     }
     VMap(entries) => {
-      let key = map_key(arguments[1])
+      guard map_key(arguments[1]) is Some(key) else {
+        raise eval_error(pos, "env cannot be used as a map key")
+      }
       if entries.get(key) is Some(value) {
         value
       } else {
@@ -542,7 +544,9 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
   match arguments[0].repr {
     VVector(items) => Value::boolean(items.contains(arguments[1]))
     VMap(entries) => {
-      let key = map_key(arguments[1])
+      guard map_key(arguments[1]) is Some(key) else {
+        raise eval_error(pos, "env cannot be used as a map key")
+      }
       Value::boolean(entries.contains(key))
     }
     VString(text) => {
@@ -575,7 +579,9 @@ fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
       Value::vector(items.set(index, arguments[2]))
     }
     VMap(entries) => {
-      let key = map_key(arguments[1])
+      guard map_key(arguments[1]) is Some(key) else {
+        raise eval_error(pos, "env cannot be used as a map key")
+      }
       Value::map(entries.insert(key, arguments[2]))
     }
     _ =>
@@ -591,7 +597,9 @@ fn builtin_remove(call : BuiltinCall) -> Value raise FrostError {
   let { arguments, pos, .. } = call
   expect_arity("remove", arguments, 2, pos)
   let entries = expect_map(arguments[0], "remove", pos)
-  let key = map_key(arguments[1])
+  guard map_key(arguments[1]) is Some(key) else {
+    raise eval_error(pos, "env cannot be used as a map key")
+  }
   Value::map(entries.remove(key))
 }
 

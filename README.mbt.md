@@ -13,11 +13,12 @@ Four choices shape the language:
   returns a new map and leaves the previous one untouched, so there are no
   binding cells and no assignment.
 - **Dynamic typing.** Every value carries its type at runtime: `nil`, `bool`,
-  `number`, `string`, `vector`, `map` or `function`. Operations check their
-  operands and report errors with source positions.
+  `number`, `string`, `vector`, `map`, `env` or `function`. Operations check
+  their operands and report errors with source positions.
 - **Dynamic scoping.** A function stores no definition environment. Calling one
   extends the **caller's** environment with the parameters, so free names are
-  resolved where the function is called.
+  resolved where the function is called. An environment is itself a value, so a
+  scope can be handed to another expression.
 - **Immutable data.** Vectors and maps are the standard library's persistent
   `@immut/vector` and `@immut/sorted_map`: operations return new values and
   share every untouched part. Map keys are strings, the same as variable names.
@@ -92,12 +93,13 @@ significant, so a program can be written on one line or many.
 
 | Type | Examples | Notes |
 | --- | --- | --- |
-| `nil` | `nil` | The "no value" value: the result of a binding, a block ending in a binding, an `if` without `else`, and builtins such as `println`. |
+| `nil` | `nil` | The "no value" value: the result of a binding, an `if` without `else`, and builtins such as `println`. |
 | `bool` | `true`, `false` | Only `false` and `nil` are falsy. |
 | `number` | `42`, `3.5`, `1e3` | IEEE-754 doubles, printed without a trailing `.0` when integral. |
 | `string` | `"hello"`, `"line\nbreak"` | Unicode text; `length` counts code points. |
 | `vector` | `[1, 2, 3]` | Persistent indexed sequence; `push`, `concat` and `set` return new vectors and share structure. |
 | `map` | `#{"a": 1}` | Persistent sorted map; keys are strings, and a key of another type is converted to its `str` form. |
+| `env` | `{ x = 1 }`, `{}` | The environment a block built. A scope, not data: printed as `<env>`, never equal, never a map key. |
 | `function` | `{ x -> x + 1 }`, `map` | First-class; builtins are values too. |
 
 A map key is its display form, so `1` and `"1"` name the same entry, `m[true]`
@@ -118,9 +120,10 @@ println $ #{"10": 1, "2": 2}.keys;
 ### Bindings and blocks
 
 Frost has immutable bindings, not mutable variables. A block is an expression:
-it runs its statements in a new scope and evaluates to its last expression, or
-to `nil` when the last statement is a binding. `name = value;` binds a name for
-the rest of the block.
+it runs its statements in a new scope and evaluates to its last expression. A
+block that ends in a binding — the empty block included — evaluates to the
+environment it built, an `env` value. `name = value;` binds a name for the rest
+of the block.
 
 ```frost
 x = 1;
@@ -146,6 +149,7 @@ println(x); // 1: the block had its own x
   block. Function definitions are bindings like any other.
 - A block that begins with lambda parameters and `->` is a function value, not
   a block to run; see below.
+- A block that ends in a binding is an `env` value; see [Envs](#envs).
 - Expression statements sequence effects: `println("step"); result`.
 - There is no assignment operator and no mutable variable.
 
@@ -167,7 +171,8 @@ $    ||    &&    == !=    < <= > >=    + -    * / %    ! - (unary)    call, inde
   `-`, `*`, `/` and `%` require numbers; division by zero is an error.
 - `==` and `!=` compare structurally: numbers and strings by value, vectors and
   maps by contents, functions by identity. Values of different types are not
-  equal, and `==` across types is never an error.
+  equal, and `==` across types is never an error. An `env` is the one exception:
+  it has no equality at all, so `==` with an env on either side is an error.
 - `<`, `<=`, `>`, `>=` compare two numbers or two strings; strings compare in
   dictionary order.
 - `&&` and `||` short-circuit and return one of their operands, not a coerced
@@ -272,9 +277,10 @@ There are three spellings of a call, and they all mean the same thing:
 
 The method form is plain UFCS: `value.name(arguments)` is
 `name(value, arguments)`, and the name is looked up like any other variable at
-the call site, so builtins and user functions both work. A method call with no
-arguments drops the parentheses: `xs.rev` and `"a".upper` are calls, not
-fields. Calls chain left to right, so `[1, 2].concat([3]).rev` is
+the call site, so builtins and user functions both work. A call with no
+arguments may drop the parentheses, as `xs.rev` and `"a".upper` do; the one
+exception is an env on the left, where `e.name` reads a field — see
+[Envs](#envs). Calls chain left to right, so `[1, 2].concat([3]).rev` is
 `rev(concat([1, 2], [3]))`.
 
 ```frost
@@ -285,12 +291,11 @@ add(a, b) = a + b;
 println(1.add(2));                     // 3
 ```
 
-A braced block in direct argument position becomes a zero-argument lambda, a
-trailing lambda is appended to the argument list, and several may follow:
+A trailing block is a zero-argument lambda, and several may follow:
 
 ```frost
 apply0(thunk) = thunk();
-println(apply0({ 41 + 1 })); // 42: the block becomes a lambda
+println(apply0 { 41 + 1 }); // 42: the trailing block is a lambda
 
 pair(f, g) = [f(), g()];
 println(pair { 1 } { 2 }); // [1, 2]
@@ -300,12 +305,84 @@ println $ both { x -> x + 1 } { y -> y * 10 }; // [2, 20]
 ```
 
 - `{ x, y -> body }` is a lambda value anywhere it appears, not a block to run.
-- Only a direct block argument is converted. `x = { ... }; f(x)` evaluates the
-  block and passes its value.
+- Only a **trailing** block becomes a lambda. A block anywhere else is an
+  ordinary value: `apply0({ 41 + 1 })` passes `42`, `apply0({ -> 41 + 1 })`
+  passes a lambda, and `f $ { ... }` passes the block's value too.
 - `f(args) { ... }` appends each trailing lambda in order; `f { ... }` is the
   no-parentheses form when the trailing lambdas are the only arguments.
 - Put `;` after a call when a block statement follows it instead of a trailing
   lambda.
+
+### Envs
+
+A block that ends in a binding is the environment it built: an `env` value. An
+env is a scope, not a collection — it carries names to look up, not entries to
+read.
+
+```frost
+counter = {
+  count = 0;
+  step = 1;
+};
+println(type(counter)); // env
+println(counter);       // <env>, here and inside a collection
+println(counter.count); // 0
+```
+
+An env is deliberately opaque: it prints as `<env>`, `==` on one is an error,
+and it cannot be a map key. There is no `keys`, `values`, `length` or indexing —
+to read a name, write it. Like every value other than `false` and `nil`, an env
+is truthy, the empty one included.
+
+`e.name` reads a field, `e.name(args)` calls a name inside `e`'s scope, and
+`e.{ ... }` runs a block there:
+
+```frost
+point = {
+  x = 1;
+  y = 2;
+  shifted(dx, dy) = { x = x + dx; y = y + dy };
+};
+println(point.x);            // 1
+println(point.{ x + y });    // 3
+moved = point.shifted(10, 20);
+println([moved.x, moved.y]); // [11, 22]
+```
+
+- A method is a binding in the env, and the receiver is **not** passed as an
+  argument: `point.shifted(10, 20)` calls `shifted` with two arguments, in an
+  environment holding `point`'s names in front of the caller's. `point.shifted`
+  without parentheses is a field read, not a call.
+- The names a body sees, in order: the env's own bindings, then the caller's.
+  The first match wins, a binding to `nil` included.
+- Arguments are evaluated in the **caller's** environment, so `e.m(x)` passes the
+  caller's `x` and never one of `e`'s fields.
+- The env is a snapshot of the names it had when the block ran: those win over
+  later caller bindings, and names the env never had come from the caller.
+
+```frost
+x = 1;
+e = {};
+x = 2;
+println(e.x);     // 1: captured, not the caller's new x
+later = 3;
+println(e.later); // 3: the caller supplies what the env never had
+```
+
+Because a block that ends in a binding is the environment, a dot block derives
+one:
+
+```frost
+e = { x = 1; y = 2 };
+e2 = e.{ x = 10 };
+println([e2.x, e2.y]); // [10, 2]
+println(type(e.{}));   // env: e's names, plus the caller's
+```
+
+There is no `self` and no `caller` name. A method that must pass the receiver
+somewhere takes it as an argument, and a caller whose name is shadowed passes
+its own value explicitly — `e.m(x)` above — because arguments are still read in
+the caller's environment.
 
 ### Control flow
 
@@ -454,12 +531,15 @@ input has no line to point at yet, so it renders as the message alone.
 Frost parses a program into a syntax tree, lowers that tree into a small core
 IR, and walks the IR.
 
-`parse_program` builds the syntax tree. It keeps `f(a)`, `f $ x` and `x.f(a)` as
-three nodes, because the parser has to tell the first apart from `f(a) = expr`
-before it knows whether it is reading a definition. `lower_program` turns that
-tree into the core IR, where all three spellings are one `CCall` whose callee is
-either an expression to evaluate or a method name to look up in the caller's
-environment. `Interpreter` then evaluates the IR.
+`parse_program` builds the syntax tree. It keeps `f(a)`, `f $ x`, `x.f(a)` and
+`x.f` apart, because the parser has to tell the first from `f(a) = expr` before
+it knows whether it is reading a definition, and because `x.f` reads a field
+when `x` is an env and calls a zero-argument method otherwise; `x.{ ... }`
+becomes a `With` node of its own. `lower_program` turns that tree into the core
+IR, where the three call spellings are one `CCall` whose callee is either an
+expression to evaluate or a method name to look up in the caller's environment.
+The two env forms stay apart as `CField` and `CWith`, and the evaluator decides
+what a call with an env receiver means. `Interpreter` then evaluates the IR.
 
 Merging the call forms once, at lowering time, keeps the evaluator's call path
 single: an expression has one call case, and the tail-call trampoline only ever
@@ -471,13 +551,13 @@ was written.
 | File | Purpose |
 | --- | --- |
 | `token.mbt` | Lexer: tokens, positions, string escapes, comments. |
-| `ast.mbt` | Syntax tree, including the three call spellings. |
+| `ast.mbt` | Syntax tree: the call spellings, field access and dot blocks. |
 | `parser.mbt` | Recursive-descent parser for the precedence ladder above. |
 | `lower.mbt` | Lowers the syntax tree to the core IR: every call becomes one `CCall`. |
-| `ir.mbt` | Core IR: one call node for every spelling; the callee is an expression or a method name. |
+| `ir.mbt` | Core IR: one call node for every spelling, plus `CField` and `CWith` for the env forms. |
 | `position.mbt` | Where a diagnostic points: line and column. |
 | `value.mbt` | Runtime values, display/repr for every kind, the map-key conversion, structural equality, `Show`/`Eq` impls. |
-| `env.mbt` | Immutable persistent environment map: bind, lookup, bulk construction. |
+| `env.mbt` | Immutable environment: two persistent tables, bind, lookup, layering. |
 | `eval.mbt` | Evaluator for the core IR, function application, operators, the trampoline. |
 | `builtins.mbt` | Builtin functions and the builtin table. |
 | `error.mbt` | `FrostError`, messages and source snippets. |
@@ -495,7 +575,9 @@ println(interpreter.take_output())
 ```
 
 `Value` implements the standard `Show` and `Eq` traits: interpolating a value
-renders it the way `str` does, and `==` is Frost's structural equality.
+renders it the way `str` does, and `==` is Frost's structural equality. An `env`
+is opaque in both: `Show` renders `<env>`, and `Eq` answers `false` because
+Frost's `==` rejects an env before reaching it.
 `FrostError` implements `Show` with `message`; a host that holds the source calls
 `render(source)` for the line and caret, and reads `Position::line` and
 `Position::column` when it wants to place the message itself.
@@ -509,8 +591,10 @@ around prompts and errors.
 
 ### Runtime notes
 
-- The environment is a `SortedMap[String, Value]`; a variable name is a string,
-  so a lookup allocates nothing.
+- The environment is two `SortedMap[String, Value]` tables — the names bound
+  here and the caller's — so a lookup is at most two map searches and allocates
+  nothing. Layering an env for `e.{ ... }` shares both tables instead of copying
+  them, and a call extends the first with its parameters.
 - Vectors are `@immut/vector`: a bitmapped trie with a tail buffer. Reading an
   element costs O(log32 n), `push` is amortised O(1), and `concat` and `slice`
   share untouched structure.
