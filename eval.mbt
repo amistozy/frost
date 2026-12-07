@@ -221,16 +221,19 @@ fn eval_core(
       Value::vector(@vector.from_array(values[:]))
     }
     CMapLit(entries) => {
-      let mut map = @sorted_map.SortedMap::empty()
+      // One build from the entries the literal wrote, the way the standard
+      // library's `from_iter` builds a map: a later entry for the same key
+      // still wins, exactly like `insert`.
+      let pairs : Array[(String, Value)] = Array(capacity=entries.length())
       for entry in entries {
         let (key_node, value_node) = entry
         guard map_key(eval_core(interp, env, key_node)) is Some(key) else {
           raise eval_error(key_node.pos, "env cannot be used as a map key")
         }
         let value = eval_core(interp, env, value_node)
-        map = map.insert(key, value)
+        pairs.push((key, value))
       }
-      Value::map(map)
+      Value::map(@sorted_map.from_iter(pairs.iter()))
     }
     CFnLit(params, body) =>
       Value::function_value({
@@ -563,25 +566,20 @@ fn apply(
   let mut current_arguments = arguments
   let mut current_names = names
   let mut current_position = position
-  let mut result : Value? = None
-  while result is None {
+  while true {
     match current_callee {
       VRef(function) =>
         match function.kind {
           Closure(params, body) => {
             // Dynamic scoping: the call environment starts from the caller's
-            // environment, not from the function's definition environment, with
-            // the receiver bound as `self` when a dot supplied one.
-            let base = if current_self is Some(value) {
-              current_caller.bind("$self", value)
-            } else {
-              current_caller
-            }
+            // environment, not from the function's definition environment, and
+            // a receiver a dot supplied is bound as `$self` in the same frame.
             let call_env = bind_arguments(
-              interp, base, params, current_arguments, current_names, current_position,
+              interp, current_caller, current_self, params, current_arguments, current_names,
+              current_position,
             )
             match eval_core_tail(interp, call_env, body) {
-              Done(value) => result = Some(value)
+              Done(value) => return value
               Tail(
                 next_env,
                 next_self,
@@ -613,15 +611,13 @@ fn apply(
                 }
               }
             }
-            result = Some(
-              builtin({
-                interp,
-                caller: current_caller,
-                receiver: current_self,
-                arguments: current_arguments,
-                pos: current_position,
-              }),
-            )
+            return builtin({
+              interp,
+              caller: current_caller,
+              receiver: current_self,
+              arguments: current_arguments,
+              pos: current_position,
+            })
           }
         }
       _ =>
@@ -630,8 +626,10 @@ fn apply(
           "cannot call a value of type \{current_callee.type_name()}",
         )
     }
+  } nobreak {
+    // Unreachable: every arm above returns or raises.
+    Value::nil()
   }
-  result.unwrap()
 }
 
 ///|
@@ -643,15 +641,18 @@ fn apply(
 fn bind_arguments(
   interp : Interpreter,
   caller : Env,
+  self_value : Value?,
   params : Array[CoreParam],
   values : Array[Value],
   names : Array[String?]?,
   position : Position,
 ) -> Env raise FrostError {
   if names is Some(names) {
-    bind_named_arguments(interp, caller, params, values, names, position)
+    bind_named_arguments(
+      interp, caller, self_value, params, values, names, position,
+    )
   } else {
-    bind_positional_arguments(interp, caller, params, values)
+    bind_positional_arguments(interp, caller, self_value, params, values)
   }
 }
 
@@ -659,27 +660,39 @@ fn bind_arguments(
 /// Bind a call that wrote no argument names: each parameter takes the next
 /// positional value, falls back to its default, or becomes `nil`, and extra
 /// positional arguments are ignored.
+///
+/// One frame per call: the receiver and the parameters go into one map, and
+/// the environment is built from it once. A default is the only part that
+/// needs an environment of its own, because it runs in the frame built so far.
 fn bind_positional_arguments(
   interp : Interpreter,
   caller : Env,
+  self_value : Value?,
   params : Array[CoreParam],
   values : Array[Value],
 ) -> Env raise FrostError {
+  let mut bindings = caller.bindings
+  if self_value is Some(value) {
+    bindings = bindings.insert("$self", value)
+  }
   let count = values.length()
-  let mut call_env = caller
   let mut next = 0
   for param in params {
     if next < count {
-      call_env = call_env.bind(param.name, values[next])
+      bindings = bindings.insert(param.name, values[next])
       next += 1
     } else if param.default is Some(default_node) {
-      let value = eval_core(interp, call_env, default_node)
-      call_env = call_env.bind(param.name, value)
+      let value = eval_core(
+        interp,
+        { bindings, ambient: caller.ambient, },
+        default_node,
+      )
+      bindings = bindings.insert(param.name, value)
     } else {
-      call_env = call_env.bind(param.name, Value::nil())
+      bindings = bindings.insert(param.name, Value::nil())
     }
   }
-  call_env
+  { bindings, ambient: caller.ambient, }
 }
 
 ///|
@@ -691,12 +704,16 @@ fn bind_positional_arguments(
 fn bind_named_arguments(
   interp : Interpreter,
   caller : Env,
+  self_value : Value?,
   params : Array[CoreParam],
   values : Array[Value],
   names : Array[String?],
   position : Position,
 ) -> Env raise FrostError {
   let mut call_env = caller
+  if self_value is Some(value) {
+    call_env = call_env.bind("$self", value)
+  }
   let bound : Array[Bool] = Array::make(params.length(), false)
   let positionals : Array[Value] = []
   let named : Array[String] = []

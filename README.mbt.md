@@ -726,7 +726,12 @@ lets the CLI order program output around prompts and errors.
   writes are returned beside them only when it writes one, so an ordinary call
   allocates the values and nothing else, and a builtin reads the array the call
   already built instead of copying it. A literal carries the value it denotes,
-  built once while the program is lowered rather than on every evaluation.
+  built once while the program is lowered rather than on every evaluation, and a
+  map literal is built in one pass over its entries rather than one insertion
+  per entry.
+- A call's frame is one map: the parameters and, for a dot call on a function,
+  the receiver under `$self` are bound together and the environment is built
+  from that map once, so a call allocates one frame however many names it binds.
 - Builtin methods live in a table of their own as well as in the global
   environment. A dot searches that table before any scope, which is what keeps a
   binding from taking over `length` or `map`; a plain call searches scopes only,
@@ -762,8 +767,9 @@ moon run cmd/golden
 `moon test --target all` runs the suite on wasm, wasm-gc, JavaScript and native;
 `--release` runs the same tests with optimisations on. `moon info` updates
 `pkg.generated.mbti`, so a public API change shows up as a diff. `bench.mbt`
-holds four hot-path benchmarks — the call chain, the higher-order builtins, and
-zero- and one-argument method calls — which `moon bench` runs but the test suite
+holds five hot-path benchmarks — the call chain, the higher-order builtins,
+zero- and one-argument method calls, and a dot call on a function — which
+`moon bench` runs but the test suite
 does not. `moon run cmd/golden` replays `golden/cli.jsonl`, a compact battery of
 CLI-level cases: every line is one program with the output (or the error) it
 must produce, so a change in parsing, printing or diagnostics shows up as a
