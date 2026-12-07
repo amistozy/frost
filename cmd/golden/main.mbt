@@ -17,7 +17,7 @@ fn main {
     if raw.is_blank() {
       continue
     }
-    let line = raw.to_owned()
+    let line = raw.trim().to_owned()
     let case = @json.parse(line) catch {
       _ => {
         failures += 1

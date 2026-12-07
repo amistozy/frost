@@ -763,8 +763,9 @@ diff even when the unit tests still pass. Add a case by appending one line.
 request and on demand, on Ubuntu, macOS and Windows. Each job installs the latest
 toolchain, runs `moon update`, then `moon check --deny-warn`, `moon fmt`
 followed by `git diff --exit-code` (so any formatting difference fails the
-build), `moon test --target all`, `moon test --target all --release`, and
-finally the tour script through the CLI, which the library tests do not cover.
+build), `moon test --target all`, `moon test --target all --release`, the golden
+CLI battery, and finally the tour script through the CLI, which the library
+tests do not cover.
 
 ## License
 

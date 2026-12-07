@@ -56,6 +56,11 @@ jobs:
       - name: moon test --target all --release
         run: moon test --target all --release
 
+      # The tests stop at the interpreter; replay the CLI battery as well, which
+      # pins the output and the diagnostics of `frost -e`.
+      - name: golden CLI battery
+        run: moon run cmd/golden
+
       # The tests stop at the library; run the tour through the CLI as well.
       - name: run examples/tour.frost
         run: moon run cmd/main -- examples/tour.frost
