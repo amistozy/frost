@@ -682,6 +682,7 @@ was written.
 | `builtins.mbt` | Builtin functions and the builtin table. |
 | `error.mbt` | `FrostError`, messages and source snippets. |
 | `cmd/main/main.mbt` | CLI: script, `-e`, standard input and REPL modes. |
+| `cmd/golden/main.mbt` | Replays `golden/cli.jsonl` through the interpreter and compares the output. |
 
 ### Public API
 
@@ -745,6 +746,7 @@ moon test
 moon fmt
 moon info
 moon bench --target native --release
+moon run cmd/golden
 ```
 
 `moon test --target all` runs the suite on wasm, wasm-gc, JavaScript and native;
@@ -752,7 +754,10 @@ moon bench --target native --release
 `pkg.generated.mbti`, so a public API change shows up as a diff. `bench.mbt`
 holds four hot-path benchmarks — the call chain, the higher-order builtins, and
 zero- and one-argument method calls — which `moon bench` runs but the test suite
-does not.
+does not. `moon run cmd/golden` replays `golden/cli.jsonl`, a compact battery of
+CLI-level cases: every line is one program with the output (or the error) it
+must produce, so a change in parsing, printing or diagnostics shows up as a
+diff even when the unit tests still pass. Add a case by appending one line.
 
 `.github/workflows/stable_check.yml` runs on every push to `main`, on every pull
 request and on demand, on Ubuntu, macOS and Windows. Each job installs the latest

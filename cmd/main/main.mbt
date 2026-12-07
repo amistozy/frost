@@ -17,38 +17,39 @@ fn usage() -> String {
     $|  frost --version      Show the version
     $|
     $|Language:
-    $|  name = expr;               immutable binding (global at top level)
-    $|  &name = ref;               bind a method: `name` calls `ref`
-    $|  name = v, f(x) = e;        bind several names at once
-    $|  { stmt; stmt; expr }       block: new scope, value is last expression
-    $|  { stmt; x = v }            the block's environment, an `env` value
-    $|  f(a, b) = expr;            function binding
-    $|  f(a, b = 1) = expr;        parameters with defaults
-    $|  f(b = 1)                   call with a named argument
-    $|  f $ x                      apply to the rest: f(x)
-    $|  { -> body }                lambda with no parameters
-    $|  { x, y -> body }           lambda with parameters
-    $|  f(args) {..} {..}          trailing blocks become lambdas
-    $|  value.f, value.f(args)     method call: f runs with self = value
-    $|  e.f, e.f(args)             field read / call inside an env
-    $|  e.{ stmt; expr }           run a block in an env
-    $|  v.{ stmt; expr }           run a block with self = v
-    $|  &f, v.&f                   the function itself, not a call
-    $|  if (cond) a else b         conditional expression
-    $|  [1, 2, 3]                  immutable vector
-    $|  xs[0]                      sugar for xs.get(0)
-    $|  #{"a": 1}                  immutable map
+    $|  $x = expr;                immutable value binding (global at top level)
+    $|  &f = ref;                 bind a function: `f` calls it, `&f` is it
+    $|  f($x) = expr;             the definition sugar for &f
+    $|  f = expr;                 zero-parameter definition: &f = { -> expr }
+    $|  $a = 1, $b = 2;           bind several names at once
+    $|  { stmt; stmt; expr }      block: new scope, value is last expression
+    $|  { stmt; $x = v }          the block's environment, an `env` value
+    $|  f($a, $b = 1) = expr;     parameters with defaults
+    $|  f($b = 1)                 call with a named argument
+    $|  f $ x                     apply to the rest: f(x); f(a) $ b is f(a, b)
+    $|  { -> body }               lambda with no parameters
+    $|  { $x, $y -> body }        lambda with parameters
+    $|  f(args) {..} {..}         trailing blocks become lambdas
+    $|  value.f, value.f(args)    method call: f runs with $self = value
+    $|  e.$x, e.f, e.f(args)      field read / call inside an env
+    $|  e.{ stmt; expr }          run a block in an env
+    $|  v.{ stmt; expr }          run a block with $self = v
+    $|  if (cond) a else b        conditional expression
+    $|  [1, 2, 3]                 immutable vector
+    $|  $xs[0]                    sugar for $xs.get(0)
+    $|  #{"a": 1}                 immutable map
     $|
-    $|Values are dynamically typed and immutable; functions are dynamically
-    $|scoped, so free names resolve in the caller's environment, except that a dot
-    $|reaches a builtin method before any binding of that name. `&name = reference`
-    $|binds a method: `f` calls it and `&f` is the reference. Any other binding is
-    $|a value, and a lambda is a reference. There is no assignment and no mutable
-    $|variable. Bindings use `name = value;`, or
-    $|`a = 1, f(x) = expr;` to bind several names at once; a block can introduce a
-    $|local scope. A block that ends in a binding is that scope as an `env` value:
-    $|`e.name` reads from it, `e.name(args)` calls in it, and `e.{ ... }` runs a
-    $|block there; on any other value `v.{ ... }` runs a block with `self = v`.
+    $|Values are dynamically typed and immutable; a bare name is a call, `$x` is
+    $|a value and `&f` a function, and the two sigils never share a slot. A call
+    $|is always a name, so a function is given one before it is called, and a
+    $|zero-argument call is written without parentheses. Functions are
+    $|dynamically scoped, so free names resolve in the caller's environment,
+    $|except that a dot reaches a builtin before any binding of that name. There
+    $|is no assignment and no mutable variable. Bindings use `$x = value;`, or
+    $|`$a = 1, $b = 2;` to bind several names at once; a block introduces a local
+    $|scope, and a block that ends in a binding is that scope as an `env` value:
+    $|`e.$x` reads from it, `e.f(args)` calls in it, and `e.{ ... }` runs a block
+    $|there; on any other value `v.{ ... }` runs a block with `$self = v`.
   text
 }
 
