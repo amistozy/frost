@@ -6,8 +6,9 @@ pub struct Interpreter {
   priv mut global : Env
   /// The builtin methods, kept out of `global` so a dot can search them before
   /// it searches any scope. A binding of the same name in `global` shadows one
-  /// for a plain call, never for a dot.
-  priv mut methods : Env
+  /// for a plain call, never for a dot. Installed once and only read, so a plain
+  /// hash table is the right shape: no shadowing, no persistence.
+  priv mut methods : Map[String, Value]
   priv mut next_func_id : Int32
   priv output : StringBuilder
 }
@@ -16,7 +17,7 @@ pub struct Interpreter {
 pub fn Interpreter::new() -> Interpreter {
   let interpreter = {
     global: Env::empty(),
-    methods: Env::empty(),
+    methods: Map([]),
     next_func_id: 0,
     output: StringBuilder(),
   }
@@ -353,7 +354,7 @@ fn resolve_method(
   name : String,
   pos : Position,
 ) -> Value raise FrostError {
-  if interp.methods.lookup(name) is Some(value) {
+  if interp.methods.get(name) is Some(value) {
     value
   } else if env.lookup(name) is Some(value) {
     value

@@ -84,11 +84,10 @@ fn plain_builtins() -> Array[(String, (BuiltinCall) -> Value raise FrostError)] 
 /// builtin reached through a dot and through a plain call is one function for
 /// `==`.
 ///
-/// Each table is built in a single persistent-map build, instead of one
-/// insertion per name.
+/// Each table is built in a single pass, instead of one insertion per name.
 fn install_builtins(interp : Interpreter) -> Unit {
   let entries : Array[(String, Value)] = []
-  let methods : Array[(String, Value)] = []
+  let methods : Map[String, Value] = Map([])
   for entry in method_builtins() {
     let (name, body) = entry
     let key = "&" + name
@@ -97,7 +96,7 @@ fn install_builtins(interp : Interpreter) -> Unit {
       name,
       kind: Builtin(body),
     })
-    methods.push((key, value))
+    methods[key] = value
     entries.push((key, value))
   }
   for entry in plain_builtins() {
@@ -113,7 +112,7 @@ fn install_builtins(interp : Interpreter) -> Unit {
       ),
     )
   }
-  interp.methods = Env::from_bindings(methods)
+  interp.methods = methods
   interp.global = Env::from_bindings(entries)
 }
 

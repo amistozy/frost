@@ -721,14 +721,13 @@ lets the CLI order program output around prompts and errors.
 - Builtin methods live in a table of their own as well as in the global
   environment. A dot searches that table before any scope, which is what keeps a
   binding from taking over `length` or `map`; a plain call searches scopes only,
-  so the same binding still answers `length(...)`. The extra search costs one
-  lookup per dot call and no memory per value.
-- `&name = reference` binds a method, and every other binding binds a value. A
-  lambda or `&` produces a reference; reading a method calls it and reading a
-  value never does. `&` and a call's callee read a name or a field through
-  `read_head`, which skips that call; every other expression is evaluated
-  normally, so a callee has to be a reference — `(if (c) &f else &g)(1)`. A bare
-  method name in tail position is still a tail call.
+  so the same binding still answers `length(...)`. The table is a plain hash map:
+  it is installed once and only read, so it needs neither persistence nor order,
+  and a dot costs one lookup and no memory per value.
+- `&f = ...` binds a function and `$x = ...` a value; a bare name calls `&f`, and
+  reading a name never calls it. A call's callee is a name, so a computed
+  function is given one first (`&h = ...; h`). A bare name in tail position is
+  still a tail call.
 - Vectors are `@immut/vector`: a bitmapped trie with a tail buffer. Reading an
   element costs O(log32 n), `push` is amortised O(1), and `concat` and `slice`
   share untouched structure.
