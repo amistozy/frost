@@ -151,39 +151,26 @@ fn receiver_of(call : BuiltinCall, name : String) -> Value raise FrostError {
 }
 
 ///|
-/// The receiver followed by the arguments the caller wrote, so a method body
-/// keeps indexing its subject at 0 exactly like a plain function would.
-fn with_receiver(
+/// The arguments a method call wrote, after checking how many. The receiver is
+/// not among them: it stays in `call.receiver` (or in the `$self` binding), so a
+/// method call builds no argument array of its own.
+fn method_arguments(
   call : BuiltinCall,
   name : String,
-) -> Array[Value] raise FrostError {
-  let receiver = receiver_of(call, name)
-  let values : Array[Value] = Array(capacity=1 + call.arguments.length())
-  values.push(receiver)
-  values.append(call.arguments)
-  values
-}
-
-///|
-/// `expect_arity` for a method: the count the caller wrote leaves the receiver
-/// out, so an error has to count it that way too.
-fn expect_method_arity(
-  name : String,
-  values : Array[Value],
   expected : Int32,
-  pos : Position,
-) -> Unit raise FrostError {
-  if values.length() != expected {
+) -> Array[Value] raise FrostError {
+  if call.arguments.length() != expected {
     raise eval_error(
-      pos,
-      "`\{name}` expects \{expected - 1} argument(s), got \{values.length() - 1}",
+      call.pos,
+      "`\{name}` expects \{expected} argument(s), got \{call.arguments.length()}",
     )
   }
+  call.arguments
 }
 
 ///|
-/// `expect_method_arity` for a method that takes no arguments of its own: the
-/// receiver is the only value the call carries, so no argument array is built.
+/// A method that takes no arguments of its own: the receiver is the only value
+/// the call carries, so no argument array is built.
 fn expect_no_arguments(
   call : BuiltinCall,
   name : String,
@@ -385,15 +372,15 @@ fn builtin_length(call : BuiltinCall) -> Value raise FrostError {
 /// `nil`, not an error.
 fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "get")
-  expect_method_arity("get", arguments, 2, pos)
-  match arguments[0].repr {
+  let receiver = receiver_of(call, "get")
+  let arguments = method_arguments(call, "get", 1)
+  match receiver.repr {
     VVector(items) => {
-      let index = expect_integer(arguments[1], "get", pos)
+      let index = expect_integer(arguments[0], "get", pos)
       items.get(index).unwrap_or(Value::nil())
     }
     VMap(entries) => {
-      guard map_key(arguments[1]) is Some(key) else {
+      guard map_key(arguments[0]) is Some(key) else {
         raise eval_error(pos, "env cannot be used as a map key")
       }
       entries.get(key).unwrap_or(Value::nil())
@@ -401,7 +388,7 @@ fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
     _ =>
       raise eval_error(
         pos,
-        "`get` expects a vector or map, got \{arguments[0].type_name()}",
+        "`get` expects a vector or map, got \{receiver.type_name()}",
       )
   }
 }
@@ -409,10 +396,10 @@ fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_push(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "push")
-  expect_method_arity("push", arguments, 2, pos)
-  let items = expect_vector(arguments[0], "push", pos)
-  Value::vector(items.push(arguments[1]))
+  let receiver = receiver_of(call, "push")
+  let arguments = method_arguments(call, "push", 1)
+  let items = expect_vector(receiver, "push", pos)
+  Value::vector(items.push(arguments[0]))
 }
 
 ///|
@@ -444,21 +431,21 @@ fn builtin_peek(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_concat(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "concat")
-  expect_method_arity("concat", arguments, 2, pos)
-  let first = expect_vector(arguments[0], "concat", pos)
-  let second = expect_vector(arguments[1], "concat", pos)
+  let receiver = receiver_of(call, "concat")
+  let arguments = method_arguments(call, "concat", 1)
+  let first = expect_vector(receiver, "concat", pos)
+  let second = expect_vector(arguments[0], "concat", pos)
   Value::vector(first.concat(second))
 }
 
 ///|
 fn builtin_slice(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "slice")
-  expect_method_arity("slice", arguments, 3, pos)
-  let items = expect_vector(arguments[0], "slice", pos)
-  let start = expect_integer(arguments[1], "slice", pos)
-  let end = expect_integer(arguments[2], "slice", pos)
+  let receiver = receiver_of(call, "slice")
+  let arguments = method_arguments(call, "slice", 2)
+  let items = expect_vector(receiver, "slice", pos)
+  let start = expect_integer(arguments[0], "slice", pos)
+  let end = expect_integer(arguments[1], "slice", pos)
   if start < 0 || start > end || end > items.length() {
     raise eval_error(
       pos,
@@ -471,20 +458,20 @@ fn builtin_slice(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_take(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "take")
-  expect_method_arity("take", arguments, 2, pos)
-  let items = expect_vector(arguments[0], "take", pos)
-  let count = expect_integer(arguments[1], "take", pos)
+  let receiver = receiver_of(call, "take")
+  let arguments = method_arguments(call, "take", 1)
+  let items = expect_vector(receiver, "take", pos)
+  let count = expect_integer(arguments[0], "take", pos)
   Value::vector(items.take(count))
 }
 
 ///|
 fn builtin_drop(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "drop")
-  expect_method_arity("drop", arguments, 2, pos)
-  let items = expect_vector(arguments[0], "drop", pos)
-  let count = expect_integer(arguments[1], "drop", pos)
+  let receiver = receiver_of(call, "drop")
+  let arguments = method_arguments(call, "drop", 1)
+  let items = expect_vector(receiver, "drop", pos)
+  let count = expect_integer(arguments[0], "drop", pos)
   Value::vector(items.drop(count))
 }
 
@@ -563,11 +550,11 @@ fn builtin_singleton(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_map(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
-  let arguments = with_receiver(call, "map")
-  expect_method_arity("map", arguments, 2, pos)
-  let items = expect_vector(arguments[0], "map", pos)
-  expect_function(arguments[1], "map", pos)
-  let function = arguments[1]
+  let receiver = receiver_of(call, "map")
+  let arguments = method_arguments(call, "map", 1)
+  let items = expect_vector(receiver, "map", pos)
+  expect_function(arguments[0], "map", pos)
+  let function = arguments[0]
   // One argument array for the whole run: `apply` finishes with it before the
   // next element, so the slot can be rewritten instead of allocating an array
   // per element.
@@ -585,11 +572,11 @@ fn builtin_map(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_filter(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
-  let arguments = with_receiver(call, "filter")
-  expect_method_arity("filter", arguments, 2, pos)
-  let items = expect_vector(arguments[0], "filter", pos)
-  expect_function(arguments[1], "filter", pos)
-  let function = arguments[1]
+  let receiver = receiver_of(call, "filter")
+  let arguments = method_arguments(call, "filter", 1)
+  let items = expect_vector(receiver, "filter", pos)
+  expect_function(arguments[0], "filter", pos)
+  let function = arguments[0]
   let call_arguments : Array[Arg[Value]] = [
     { name: None, value: Value::nil(), },
   ]
@@ -604,12 +591,12 @@ fn builtin_filter(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
-  let arguments = with_receiver(call, "fold")
-  expect_method_arity("fold", arguments, 3, pos)
-  let initial = arguments[1]
-  expect_function(arguments[2], "fold", pos)
-  let function = arguments[2]
-  match arguments[0].repr {
+  let receiver = receiver_of(call, "fold")
+  let arguments = method_arguments(call, "fold", 2)
+  let initial = arguments[0]
+  expect_function(arguments[1], "fold", pos)
+  let function = arguments[1]
+  match receiver.repr {
     VVector(items) => {
       let call_arguments : Array[Arg[Value]] = [
         { name: None, value: Value::nil(), },
@@ -637,7 +624,7 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
     _ =>
       raise eval_error(
         pos,
-        "`fold` expects a vector or map, got \{arguments[0].type_name()}",
+        "`fold` expects a vector or map, got \{receiver.type_name()}",
       )
   }
 }
@@ -665,24 +652,24 @@ fn builtin_range(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "contains")
-  expect_method_arity("contains", arguments, 2, pos)
-  match arguments[0].repr {
-    VVector(items) => Value::boolean(items.contains(arguments[1]))
+  let receiver = receiver_of(call, "contains")
+  let arguments = method_arguments(call, "contains", 1)
+  match receiver.repr {
+    VVector(items) => Value::boolean(items.contains(arguments[0]))
     VMap(entries) => {
-      guard map_key(arguments[1]) is Some(key) else {
+      guard map_key(arguments[0]) is Some(key) else {
         raise eval_error(pos, "env cannot be used as a map key")
       }
       Value::boolean(entries.contains(key))
     }
     VString(text) => {
-      let needle = expect_string(arguments[1], "contains", pos)
+      let needle = expect_string(arguments[0], "contains", pos)
       Value::boolean(text.contains(needle.to_string_view()))
     }
     _ =>
       raise eval_error(
         pos,
-        "`contains` expects a vector, map or string as its first argument, got \{arguments[0].type_name()}",
+        "`contains` expects a vector, map or string as its first argument, got \{receiver.type_name()}",
       )
   }
 }
@@ -692,29 +679,29 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
 /// a map, like the standard library's `Vector::set` and `SortedMap::insert`.
 fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "set")
-  expect_method_arity("set", arguments, 3, pos)
-  match arguments[0].repr {
+  let receiver = receiver_of(call, "set")
+  let arguments = method_arguments(call, "set", 2)
+  match receiver.repr {
     VVector(items) => {
-      let index = expect_index(arguments[1], "set", pos)
+      let index = expect_index(arguments[0], "set", pos)
       if index >= items.length() {
         raise eval_error(
           pos,
           "`set` index \{index} is out of range for a vector of length \{items.length()}",
         )
       }
-      Value::vector(items.set(index, arguments[2]))
+      Value::vector(items.set(index, arguments[1]))
     }
     VMap(entries) => {
-      guard map_key(arguments[1]) is Some(key) else {
+      guard map_key(arguments[0]) is Some(key) else {
         raise eval_error(pos, "env cannot be used as a map key")
       }
-      Value::map(entries.insert(key, arguments[2]))
+      Value::map(entries.insert(key, arguments[1]))
     }
     _ =>
       raise eval_error(
         pos,
-        "`set` expects a vector or map, got \{arguments[0].type_name()}",
+        "`set` expects a vector or map, got \{receiver.type_name()}",
       )
   }
 }
@@ -722,10 +709,10 @@ fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_remove(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "remove")
-  expect_method_arity("remove", arguments, 2, pos)
-  let entries = expect_map(arguments[0], "remove", pos)
-  guard map_key(arguments[1]) is Some(key) else {
+  let receiver = receiver_of(call, "remove")
+  let arguments = method_arguments(call, "remove", 1)
+  let entries = expect_map(receiver, "remove", pos)
+  guard map_key(arguments[0]) is Some(key) else {
     raise eval_error(pos, "env cannot be used as a map key")
   }
   Value::map(entries.remove(key))
@@ -755,10 +742,10 @@ fn builtin_values(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_split(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "split")
-  expect_method_arity("split", arguments, 2, pos)
-  let text = expect_string(arguments[0], "split", pos)
-  let separator = expect_string(arguments[1], "split", pos)
+  let receiver = receiver_of(call, "split")
+  let arguments = method_arguments(call, "split", 1)
+  let text = expect_string(receiver, "split", pos)
+  let separator = expect_string(arguments[0], "split", pos)
   if separator == "" {
     raise eval_error(pos, "`split` needs a non-empty separator")
   }
@@ -771,10 +758,10 @@ fn builtin_split(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_join(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "join")
-  expect_method_arity("join", arguments, 2, pos)
-  let items = expect_vector(arguments[0], "join", pos)
-  let separator = expect_string(arguments[1], "join", pos)
+  let receiver = receiver_of(call, "join")
+  let arguments = method_arguments(call, "join", 1)
+  let items = expect_vector(receiver, "join", pos)
+  let separator = expect_string(arguments[0], "join", pos)
   // One pass over the vector into the result, instead of an array of the
   // pieces and a second pass to join them.
   let builder = StringBuilder()
@@ -817,11 +804,11 @@ fn builtin_lower(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_substring(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "substring")
-  expect_method_arity("substring", arguments, 3, pos)
-  let text = expect_string(arguments[0], "substring", pos)
-  let start = expect_index(arguments[1], "substring", pos)
-  let end = expect_index(arguments[2], "substring", pos)
+  let receiver = receiver_of(call, "substring")
+  let arguments = method_arguments(call, "substring", 2)
+  let text = expect_string(receiver, "substring", pos)
+  let start = expect_index(arguments[0], "substring", pos)
+  let end = expect_index(arguments[1], "substring", pos)
   let length = text.char_length()
   if start > end || end > length {
     raise eval_error(
@@ -841,20 +828,20 @@ fn builtin_substring(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_starts_with(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "starts_with")
-  expect_method_arity("starts_with", arguments, 2, pos)
-  let text = expect_string(arguments[0], "starts_with", pos)
-  let prefix = expect_string(arguments[1], "starts_with", pos)
+  let receiver = receiver_of(call, "starts_with")
+  let arguments = method_arguments(call, "starts_with", 1)
+  let text = expect_string(receiver, "starts_with", pos)
+  let prefix = expect_string(arguments[0], "starts_with", pos)
   Value::boolean(text.has_prefix(prefix.to_string_view()))
 }
 
 ///|
 fn builtin_ends_with(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = with_receiver(call, "ends_with")
-  expect_method_arity("ends_with", arguments, 2, pos)
-  let text = expect_string(arguments[0], "ends_with", pos)
-  let suffix = expect_string(arguments[1], "ends_with", pos)
+  let receiver = receiver_of(call, "ends_with")
+  let arguments = method_arguments(call, "ends_with", 1)
+  let text = expect_string(receiver, "ends_with", pos)
+  let suffix = expect_string(arguments[0], "ends_with", pos)
   Value::boolean(text.has_suffix(suffix.to_string_view()))
 }
 

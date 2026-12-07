@@ -723,7 +723,9 @@ lets the CLI order program output around prompts and errors.
   binding from taking over `length` or `map`; a plain call searches scopes only,
   so the same binding still answers `length(...)`. The table is a plain hash map:
   it is installed once and only read, so it needs neither persistence nor order,
-  and a dot costs one lookup and no memory per value.
+  and a dot costs one lookup and no memory per value. A builtin method reads its
+  receiver from the call and takes the arguments the caller already wrote, so a
+  method call builds no array of its own.
 - `&f = ...` binds a function and `$x = ...` a value; a bare name calls `&f`, and
   reading a name never calls it. A call's callee is a name, so a computed
   function is given one first (`&h = ...; h`). A bare name in tail position is
