@@ -104,7 +104,7 @@ fn bind_name(
   value : Value,
 ) -> Env raise FrostError {
   if binding.name.has_prefix("&") {
-    match value.repr {
+    match value {
       VRef(function) => {
         let label = binding.name[1:].to_owned()
         env.bind(
@@ -178,7 +178,7 @@ fn read_head(
       }
     CField(receiver_node, name, name_pos) => {
       let receiver = eval_core(interp, env, receiver_node)
-      match receiver.repr {
+      match receiver {
         VEnv(receiver_table) =>
           if Env::lookup_through(receiver_table, env, name) is Some(value) {
             value
@@ -205,8 +205,8 @@ fn eval_core(
   match node.core {
     CNilLit => Value::nil()
     CBoolLit(value) => Value::boolean(value)
-    CNumberLit(value) => Value::number(value)
-    CStringLit(value) => Value::string(value)
+    CNumberLit(value) => value
+    CStringLit(value) => value
     CVarRef(name) =>
       if env.lookup(name) is Some(value) {
         value
@@ -214,7 +214,7 @@ fn eval_core(
         raise eval_error(node.pos, "undefined name `\{name}`")
       }
     CVectorLit(items) => {
-      let values = []
+      let values : Array[Value] = Array(capacity=items.length())
       for item in items {
         values.push(eval_core(interp, env, item))
       }
@@ -239,7 +239,7 @@ fn eval_core(
         kind: Closure(params, body),
       })
     CCall(callee, argument_nodes) => {
-      let (call_env, self_value, callee_value, arguments) = eval_call(
+      let (call_env, self_value, callee_value, arguments, names) = eval_call(
         interp, env, callee, argument_nodes,
       )
       apply(
@@ -247,13 +247,14 @@ fn eval_core(
         call_env,
         callee_value,
         arguments,
+        names,
         node.pos,
         self=self_value,
       )
     }
     CField(receiver_node, name, name_pos) => {
       let receiver = eval_core(interp, env, receiver_node)
-      match receiver.repr {
+      match receiver {
         VEnv(receiver_table) =>
           if Env::lookup_through(receiver_table, env, name) is Some(value) {
             value
@@ -294,7 +295,7 @@ fn eval_core(
     }
     CUnary(Neg, operand) => {
       let value = eval_core(interp, env, operand)
-      match value.repr {
+      match value {
         VNumber(number) => Value::number(-number)
         _ =>
           raise eval_error(
@@ -330,13 +331,34 @@ fn eval_core(
 }
 
 ///|
-/// Evaluate one argument of a call.
-fn eval_argument(
+/// Evaluate a call's arguments, left to right. The values come back on their
+/// own: a name is returned beside them only when the call wrote one, so an
+/// ordinary call allocates the values and nothing else.
+fn eval_arguments(
   interp : Interpreter,
   env : Env,
-  argument : Arg[CoreNode],
-) -> Arg[Value] raise FrostError {
-  { name: argument.name, value: eval_core(interp, env, argument.value), }
+  argument_nodes : ArrayView[Arg[CoreNode]],
+) -> (Array[Value], Array[String?]?) raise FrostError {
+  let values : Array[Value] = Array(capacity=argument_nodes.length())
+  let mut any_named = false
+  for argument in argument_nodes {
+    if argument.name is Some(_) {
+      any_named = true
+      break
+    }
+  }
+  if !any_named {
+    for argument in argument_nodes {
+      values.push(eval_core(interp, env, argument.value))
+    }
+    return (values, None)
+  }
+  let names : Array[String?] = Array(capacity=argument_nodes.length())
+  for argument in argument_nodes {
+    values.push(eval_core(interp, env, argument.value))
+    names.push(argument.name)
+  }
+  (values, Some(names))
 }
 
 ///|
@@ -380,8 +402,7 @@ fn eval_call(
   env : Env,
   callee : Callee,
   argument_nodes : Array[Arg[CoreNode]],
-) -> (Env, Value?, Value, Array[Arg[Value]]) raise FrostError {
-  let arguments : Array[Arg[Value]] = Array(capacity=argument_nodes.length())
+) -> (Env, Value?, Value, Array[Value], Array[String?]?) raise FrostError {
   match callee {
     CalleeValue(node) => {
       // A name or a field is read as the function it holds; any other callee is
@@ -391,17 +412,15 @@ fn eval_call(
         CVarRef(_) | CField(_, _, _) => read_head(interp, env, node)
         _ => eval_core(interp, env, node)
       }
-      for argument in argument_nodes {
-        arguments.push(eval_argument(interp, env, argument))
-      }
-      (env, None, value, arguments)
+      let (arguments, names) = eval_arguments(interp, env, argument_nodes)
+      (env, None, value, arguments, names)
     }
     CalleeMethod(name, name_pos) => {
       guard argument_nodes is [receiver, .. rest] else {
         raise eval_error(name_pos, "method `\{name}` called without a receiver")
       }
-      let receiver_value = eval_argument(interp, env, receiver).value
-      let (call_env, callee_value) = match receiver_value.repr {
+      let receiver_value = eval_core(interp, env, receiver.value)
+      let (call_env, callee_value) = match receiver_value {
         VEnv(receiver_table) =>
           if Env::lookup_through(receiver_table, env, name) is Some(value) {
             (Env::layered(receiver_table, env), value)
@@ -410,10 +429,8 @@ fn eval_call(
           }
         _ => (env, resolve_method(interp, env, name, name_pos))
       }
-      for argument in rest {
-        arguments.push(eval_argument(interp, env, argument))
-      }
-      (call_env, Some(receiver_value), callee_value, arguments)
+      let (arguments, names) = eval_arguments(interp, env, rest)
+      (call_env, Some(receiver_value), callee_value, arguments, names)
     }
   }
 }
@@ -425,7 +442,7 @@ fn eval_call(
 /// dynamic parent is the frame it runs in, block bindings included.
 priv enum EvalResult {
   Done(Value)
-  Tail(Env, Value?, Value, Array[Arg[Value]], Position)
+  Tail(Env, Value?, Value, Array[Value], Array[String?]?, Position)
 }
 
 ///|
@@ -442,10 +459,10 @@ fn eval_core_tail(
 ) -> EvalResult raise FrostError {
   match node.core {
     CCall(callee, argument_nodes) => {
-      let (call_env, self_value, callee_value, arguments) = eval_call(
+      let (call_env, self_value, callee_value, arguments, names) = eval_call(
         interp, env, callee, argument_nodes,
       )
-      Tail(call_env, self_value, callee_value, arguments, node.pos)
+      Tail(call_env, self_value, callee_value, arguments, names, node.pos)
     }
     CIf(condition, then_branch, else_branch) =>
       if eval_core(interp, env, condition).is_truthy() {
@@ -535,7 +552,8 @@ fn apply(
   interp : Interpreter,
   caller : Env,
   callee : Value,
-  arguments : Array[Arg[Value]],
+  arguments : Array[Value],
+  names : Array[String?]?,
   position : Position,
   self~ : Value? = None,
 ) -> Value raise FrostError {
@@ -543,10 +561,11 @@ fn apply(
   let mut current_caller = caller
   let mut current_self = self
   let mut current_arguments = arguments
+  let mut current_names = names
   let mut current_position = position
   let mut result : Value? = None
   while result is None {
-    match current_callee.repr {
+    match current_callee {
       VRef(function) =>
         match function.kind {
           Closure(params, body) => {
@@ -559,7 +578,7 @@ fn apply(
               current_caller
             }
             let call_env = bind_arguments(
-              interp, base, params, current_arguments, current_position,
+              interp, base, params, current_arguments, current_names, current_position,
             )
             match eval_core_tail(interp, call_env, body) {
               Done(value) => result = Some(value)
@@ -568,33 +587,38 @@ fn apply(
                 next_self,
                 next_callee,
                 next_arguments,
+                next_names,
                 next_position,
               ) => {
                 current_callee = next_callee
                 current_caller = next_env
                 current_self = next_self
                 current_arguments = next_arguments
+                current_names = next_names
                 current_position = next_position
               }
             }
           }
           Builtin(builtin) => {
-            let values : Array[Value] = []
-            for argument in current_arguments {
-              if argument.name is Some(name) {
-                raise eval_error(
-                  current_position,
-                  "builtin `\{function.name}` does not take the named argument `\{name}`",
-                )
+            // A builtin reads positional arguments only, so a call that named
+            // one is rejected before it runs; the values a call evaluated are
+            // already in the shape a builtin takes, so nothing is copied.
+            if current_names is Some(names) {
+              for name in names {
+                if name is Some(name) {
+                  raise eval_error(
+                    current_position,
+                    "builtin `\{function.name}` does not take the named argument `\{name}`",
+                  )
+                }
               }
-              values.push(argument.value)
             }
             result = Some(
               builtin({
                 interp,
                 caller: current_caller,
                 receiver: current_self,
-                arguments: values,
+                arguments: current_arguments,
                 pos: current_position,
               }),
             )
@@ -613,12 +637,6 @@ fn apply(
 ///|
 /// Bind a call's arguments to a closure's parameters.
 ///
-/// Named arguments bind first: each one extends the call environment under its
-/// own name, whether or not a parameter has that name (Frost is dynamically
-/// scoped, so the body can still read it). The remaining parameters then take
-/// the positional arguments in order, fall back to their default, or become
-/// `nil`; extra positional arguments are ignored.
-///
 /// A call without named arguments — almost every call — binds its positionals
 /// straight away, skipping the bookkeeping the named path needs, because this
 /// runs once per call and its allocations are paid by every program.
@@ -626,47 +644,74 @@ fn bind_arguments(
   interp : Interpreter,
   caller : Env,
   params : Array[CoreParam],
-  arguments : Array[Arg[Value]],
+  values : Array[Value],
+  names : Array[String?]?,
   position : Position,
 ) -> Env raise FrostError {
-  let mut positional_only = true
-  for argument in arguments {
-    if argument.name is Some(_) {
-      positional_only = false
-      break
-    }
+  if names is Some(names) {
+    bind_named_arguments(interp, caller, params, values, names, position)
+  } else {
+    bind_positional_arguments(interp, caller, params, values)
   }
+}
+
+///|
+/// Bind a call that wrote no argument names: each parameter takes the next
+/// positional value, falls back to its default, or becomes `nil`, and extra
+/// positional arguments are ignored.
+fn bind_positional_arguments(
+  interp : Interpreter,
+  caller : Env,
+  params : Array[CoreParam],
+  values : Array[Value],
+) -> Env raise FrostError {
+  let count = values.length()
   let mut call_env = caller
-  if positional_only {
-    let mut next = 0
-    for param in params {
-      if next < arguments.length() {
-        call_env = call_env.bind(param.name, arguments[next].value)
-        next += 1
-      } else if param.default is Some(default_node) {
-        let value = eval_core(interp, call_env, default_node)
-        call_env = call_env.bind(param.name, value)
-      } else {
-        call_env = call_env.bind(param.name, Value::nil())
-      }
+  let mut next = 0
+  for param in params {
+    if next < count {
+      call_env = call_env.bind(param.name, values[next])
+      next += 1
+    } else if param.default is Some(default_node) {
+      let value = eval_core(interp, call_env, default_node)
+      call_env = call_env.bind(param.name, value)
+    } else {
+      call_env = call_env.bind(param.name, Value::nil())
     }
-    return call_env
   }
+  call_env
+}
+
+///|
+/// Bind a call that named at least one argument. Each named argument extends
+/// the call environment under its own name, whether or not a parameter has that
+/// name (Frost is dynamically scoped, so the body can still read it). The
+/// remaining parameters then take the positional arguments in order, fall back
+/// to their default, or become `nil`.
+fn bind_named_arguments(
+  interp : Interpreter,
+  caller : Env,
+  params : Array[CoreParam],
+  values : Array[Value],
+  names : Array[String?],
+  position : Position,
+) -> Env raise FrostError {
+  let mut call_env = caller
   let bound : Array[Bool] = Array::make(params.length(), false)
   let positionals : Array[Value] = []
   let named : Array[String] = []
-  for argument in arguments {
-    if argument.name is Some(parameter) {
+  for index, value in values {
+    if names[index] is Some(parameter) {
       if named.contains(parameter) {
         raise eval_error(position, "argument `\{parameter}` is given twice")
       }
       named.push(parameter)
-      call_env = call_env.bind(parameter, argument.value)
-      if params.search_by(param => param.name == parameter) is Some(index) {
-        bound[index] = true
+      call_env = call_env.bind(parameter, value)
+      if params.search_by(param => param.name == parameter) is Some(at) {
+        bound[at] = true
       }
     } else {
-      positionals.push(argument.value)
+      positionals.push(value)
     }
   }
   let mut next = 0
@@ -698,7 +743,7 @@ fn eval_binary(
 ) -> Value raise FrostError {
   match op {
     Add =>
-      match (left.repr, right.repr) {
+      match (left, right) {
         (VNumber(a), VNumber(b)) => Value::number(a + b)
         (VString(a), VString(b)) => Value::string(a + b)
         (VVector(a), VVector(b)) => Value::vector(a.concat(b))
@@ -733,7 +778,7 @@ fn eval_binary(
     Eq | Ne => {
       // An env is a scope, not data: two envs are never equal, and the language
       // says so rather than answering `false`.
-      if left.repr is VEnv(_) || right.repr is VEnv(_) {
+      if left is VEnv(_) || right is VEnv(_) {
         raise eval_error(position, "`\{op.symbol()}` cannot compare env values")
       }
       if op is Eq {
@@ -763,7 +808,7 @@ fn number_operands(
   right : Value,
   position : Position,
 ) -> (Double, Double) raise FrostError {
-  match (left.repr, right.repr) {
+  match (left, right) {
     (VNumber(a), VNumber(b)) => (a, b)
     _ =>
       raise eval_error(
@@ -780,7 +825,7 @@ fn compare_operands(
   right : Value,
   position : Position,
 ) -> Int32 raise FrostError {
-  match (left.repr, right.repr) {
+  match (left, right) {
     (VNumber(a), VNumber(b)) => a.compare(b)
     (VString(a), VString(b)) => a.lexical_compare(b)
     _ =>
@@ -811,7 +856,7 @@ fn block_returns_env(statements : Array[CoreStmt]) -> Bool {
 /// over, so it heads a frame of its own as `self`, over the caller's environment
 /// — the frame a method call on that value would build.
 fn with_env(env : Env, receiver : Value) -> Env {
-  match receiver.repr {
+  match receiver {
     VEnv(receiver_table) => Env::layered(receiver_table, env)
     _ => env.with_self(receiver)
   }

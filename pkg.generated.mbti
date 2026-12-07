@@ -29,9 +29,7 @@ pub fn Position::column(Self) -> Int32
 pub fn Position::line(Self) -> Int32
 pub fn Position::new(Int32, Int32) -> Self
 
-pub struct Value {
-  // private fields
-}
+type Value
 pub fn Value::display(Self) -> String
 pub fn Value::is_nil(Self) -> Bool
 pub fn Value::is_truthy(Self) -> Bool

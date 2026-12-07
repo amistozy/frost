@@ -17,8 +17,11 @@ priv struct CoreNode {
 priv enum CoreExpr {
   CNilLit
   CBoolLit(Bool)
-  CNumberLit(Double)
-  CStringLit(String)
+  // A literal carries the value it denotes, built while the tree is built
+  // rather than on every evaluation: numbers and strings are immutable, so one
+  // allocation per occurrence in the source is enough.
+  CNumberLit(Value)
+  CStringLit(Value)
   CVarRef(String)
   CVectorLit(Array[CoreNode])
   CMapLit(Array[(CoreNode, CoreNode)])

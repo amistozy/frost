@@ -4,13 +4,14 @@
 /// The representation is deliberately hidden: user programs can only build
 /// values through the language, and library users inspect results through
 /// `display`, `repr` and `type_name`. The variants live in the interpreter so
-/// future additions do not break the public API.
-pub struct Value {
-  priv repr : ValueRepr
-}
-
-///|
-priv enum ValueRepr {
+/// future additions do not break the public API. A value is one enum rather
+/// than a struct around one — one tagged word instead of two — so building a
+/// value costs one allocation and reading it costs no indirection.
+///
+/// It is declared without `pub`, the way the standard library declares its own
+/// containers: another package sees the type name and the methods, not the
+/// constructors, so `Value` stays as opaque as it was with a private field.
+enum Value {
   VNil
   VBool(Bool)
   VNumber(Double)
@@ -47,13 +48,13 @@ priv struct Func {
 ///|
 /// `Value` is immutable, so the constants can be shared: every `nil`, `true`
 /// and `false` the interpreter produces is one of these three values.
-let nil_value : Value = { repr: VNil, }
+let nil_value : Value = VNil
 
 ///|
-let true_value : Value = { repr: VBool(true), }
+let true_value : Value = VBool(true)
 
 ///|
-let false_value : Value = { repr: VBool(false), }
+let false_value : Value = VBool(false)
 
 ///|
 fn Value::nil() -> Value {
@@ -71,22 +72,22 @@ fn Value::boolean(value : Bool) -> Value {
 
 ///|
 fn Value::number(value : Double) -> Value {
-  { repr: VNumber(value), }
+  VNumber(value)
 }
 
 ///|
 fn Value::string(value : String) -> Value {
-  { repr: VString(value), }
+  VString(value)
 }
 
 ///|
 fn Value::vector(value : @vector.Vector[Value]) -> Value {
-  { repr: VVector(value), }
+  VVector(value)
 }
 
 ///|
 fn Value::map(value : @sorted_map.SortedMap[String, Value]) -> Value {
-  { repr: VMap(value), }
+  VMap(value)
 }
 
 ///|
@@ -95,7 +96,7 @@ fn Value::map(value : @sorted_map.SortedMap[String, Value]) -> Value {
 /// value is the names the scope bound; the link a dot block opens to its call
 /// site belongs to the frame the body runs in, not to the value.
 fn Value::env(value : @sorted_map.SortedMap[String, Value]) -> Value {
-  { repr: VEnv(value), }
+  VEnv(value)
 }
 
 ///|
@@ -104,13 +105,13 @@ fn Value::env(value : @sorted_map.SortedMap[String, Value]) -> Value {
 /// be passed, returned and stored; calling it is the job of a call, which only a
 /// name spelling can make.
 fn Value::function_value(value : Func) -> Value {
-  { repr: VRef(value), }
+  VRef(value)
 }
 
 ///|
 /// The name Frost uses for a value's type in diagnostics and via `type`.
 pub fn Value::type_name(self : Value) -> String {
-  match self.repr {
+  match self {
     VNil => "nil"
     VBool(_) => "bool"
     VNumber(_) => "number"
@@ -126,7 +127,7 @@ pub fn Value::type_name(self : Value) -> String {
 /// Frost's truth rule: only `false` and `nil` are false. Empty collections and
 /// zero are truthy, which keeps conditions explicit.
 pub fn Value::is_truthy(self : Value) -> Bool {
-  match self.repr {
+  match self {
     VNil => false
     VBool(value) => value
     _ => true
@@ -149,7 +150,7 @@ pub fn Value::display(self : Value) -> String {
 /// that print alike share an entry. An env has no text form at all, so it is not
 /// a key: `None` asks the caller to report that.
 fn map_key(value : Value) -> String? {
-  match value.repr {
+  match value {
     VEnv(_) => None
     _ => Some(value.display())
   }
@@ -158,7 +159,7 @@ fn map_key(value : Value) -> String? {
 ///|
 /// Unambiguous rendering used inside collections, by `repr`, and by the REPL.
 pub fn Value::repr(self : Value) -> String {
-  match self.repr {
+  match self {
     VNil => "nil"
     VBool(value) => if value { "true" } else { "false" }
     VNumber(value) => value.to_string()
@@ -228,7 +229,7 @@ fn map_repr(entries : @sorted_map.SortedMap[String, Value]) -> String {
 /// before reaching here, so `[e] == [e]` is false. `==` on two values runs this
 /// implementation.
 pub impl Eq for Value with fn equal(self, other) {
-  match (self.repr, other.repr) {
+  match (self, other) {
     (VNil, VNil) => true
     (VBool(a), VBool(b)) => a == b
     (VNumber(a), VNumber(b)) => a == b
@@ -244,7 +245,7 @@ pub impl Eq for Value with fn equal(self, other) {
 /// Whether this value is `nil`. Useful for hosts that print results only when
 /// there is a result to show (the REPL and `-e`).
 pub fn Value::is_nil(self : Value) -> Bool {
-  self.repr is VNil
+  self is VNil
 }
 
 ///|
@@ -253,7 +254,7 @@ pub fn Value::is_nil(self : Value) -> Bool {
 /// from `display`. `Debug` is deliberately absent: `repr` returns Frost syntax,
 /// not a `@debug.Repr` tree.
 pub impl Show for Value with fn to_string(self) {
-  match self.repr {
+  match self {
     VString(text) => text
     _ => self.repr()
   }

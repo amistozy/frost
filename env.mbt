@@ -76,10 +76,9 @@ fn Env::layered(
 /// is what lets a block that ends in a binding yield an env of its own names —
 /// `self` plus what it bound — instead of snapshotting the whole call site.
 fn Env::with_self(self : Env, value : Value) -> Env {
-  {
-    bindings: @sorted_map.from_iter([("$self", value)].iter()),
-    ambient: Some(self),
-  }
+  // One entry: the standard library's `singleton` builds the node directly,
+  // where an iterator would build an array and then a tree from it.
+  { bindings: @sorted_map.singleton("$self", value), ambient: Some(self), }
 }
 
 ///|

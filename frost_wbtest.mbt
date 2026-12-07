@@ -697,7 +697,7 @@ test "a binding list lowers into one core statement" {
     [CBindMany(bindings)] => {
       assert_eq(bindings.map(binding => binding.name), ["$a", "&f"])
       match bindings[0].value.core {
-        CNumberLit(value) => assert_eq(value, 1.0)
+        CNumberLit(VNumber(number)) => assert_eq(number, 1.0)
         _ => fail("expected a number")
       }
       match bindings[1].value.core {

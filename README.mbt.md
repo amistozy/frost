@@ -698,7 +698,11 @@ println(interpreter.take_output())
 `Value` implements the standard `Show` and `Eq` traits: interpolating a value
 renders it the way `str` does, and `==` is Frost's structural equality. An `env`
 is opaque in both: `Show` renders `<env>`, and `Eq` answers `false` because
-Frost's `==` rejects an env before reaching it.
+Frost's `==` rejects an env before reaching it. A value is one enum rather than
+a struct around one, and the type is declared the way the standard library
+declares its containers: another package sees the type name and its methods, not
+the constructors. Building a value therefore costs one allocation, and reading
+one costs no indirection.
 `FrostError` implements `Show` with `message`; a host that holds the source calls
 `render(source)` for the line and caret, and reads `Position::line` and
 `Position::column` when it wants to place the message itself.
@@ -718,6 +722,11 @@ lets the CLI order program output around prompts and errors.
   is the whole visible set and a lookup is one map search. A dot block and an env
   method call open a link, so a lookup follows one at most as deep as dot blocks
   are nested — never as deep as the call stack.
+- A call evaluates its arguments into one array of values. The names a call
+  writes are returned beside them only when it writes one, so an ordinary call
+  allocates the values and nothing else, and a builtin reads the array the call
+  already built instead of copying it. A literal carries the value it denotes,
+  built once while the program is lowered rather than on every evaluation.
 - Builtin methods live in a table of their own as well as in the global
   environment. A dot searches that table before any scope, which is what keeps a
   binding from taking over `length` or `map`; a plain call searches scopes only,
