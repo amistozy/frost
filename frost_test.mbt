@@ -27,7 +27,7 @@ test "strings and output" {
   assert_eq(run("print(\"a\"); print(\"b\"); nil"), "ab=> nil")
   assert_eq(run("12.str"), "=> \"12\"")
   assert_eq(run("\"hi\".repr"), "=> \"\\\"hi\\\"\"")
-  assert_eq(run("println(); 1"), "\n=> 1")
+  assert_eq(run("println; 1"), "\n=> 1")
   assert_eq(
     run("[nil.type, 1.type, \"\".type, [].type, #{}.type, { -> 1 }.type]"),
     "=> [\"nil\", \"number\", \"string\", \"vector\", \"map\", \"function\"]",
@@ -36,9 +36,9 @@ test "strings and output" {
 
 ///|
 test "vectors are persistent" {
-  assert_eq(run("xs = [1, 2, 3]; [0].concat(xs)"), "=> [0, 1, 2, 3]")
+  assert_eq(run("$xs = [1, 2, 3]; [0].concat($xs)"), "=> [0, 1, 2, 3]")
   assert_eq(
-    run("xs = [1, 2, 3]; [xs.length, xs.get(0), xs.drop(1)]"),
+    run("$xs = [1, 2, 3]; [$xs.length, $xs.get(0), $xs.drop(1)]"),
     "=> [3, 1, [2, 3]]",
   )
   assert_eq(run("[1, 2].concat([3, 4])"), "=> [1, 2, 3, 4]")
@@ -49,7 +49,7 @@ test "vectors are persistent" {
 test "maps are persistent and ordered" {
   assert_eq(
     run(
-      "m = #{\"a\": 1}; n = m.set(\"b\", 2); [m.get(\"b\"), n.get(\"b\"), m.length, n.length]",
+      "$m = #{\"a\": 1}; $n = $m.set(\"b\", 2); [$m.get(\"b\"), $n.get(\"b\"), $m.length, $n.length]",
     ),
     "=> [nil, 2, 1, 2]",
   )
@@ -62,19 +62,19 @@ test "maps are persistent and ordered" {
 
 ///|
 test "dynamic scoping" {
-  assert_eq(run("x = 1; f() = x; g() = { x = 2; f() }; g()"), "=> 2")
-  assert_eq(run("x = 1; f() = x; x = 2; f()"), "=> 2")
+  assert_eq(run("$x = 1; f = $x; g = { $x = 2; f }; g"), "=> 2")
+  assert_eq(run("$x = 1; f = $x; $x = 2; f"), "=> 2")
 }
 
 ///|
 test "blocks scope immutable bindings" {
-  assert_eq(run("x = 1; { x = 2; x }"), "=> 2")
-  assert_eq(run("x = 1; { x = 2; x }; x"), "=> 1")
-  assert_eq(run("x = 1; y = { x = 2; x + 1 }; [x, y]"), "=> [1, 3]")
-  assert_eq(run("{ x = 1; y = 2; x + y }"), "=> 3")
-  assert_eq(run("{ x = 1; { x = 2; x }; x }"), "=> 1")
+  assert_eq(run("$x = 1; { $x = 2; $x }"), "=> 2")
+  assert_eq(run("$x = 1; { $x = 2; $x }; $x"), "=> 1")
+  assert_eq(run("$x = 1; $y = { $x = 2; $x + 1 }; [$x, $y]"), "=> [1, 3]")
+  assert_eq(run("{ $x = 1; $y = 2; $x + $y }"), "=> 3")
+  assert_eq(run("{ $x = 1; { $x = 2; $x }; $x }"), "=> 1")
   assert_true(
-    runtime_error_of("{ y = 2; y + 1 }; y").contains("undefined variable `y`"),
+    runtime_error_of("{ $y = 2; $y + 1 }; $y").contains("undefined name `$y`"),
   )
 }
 
@@ -83,59 +83,58 @@ test "block expressions" {
   // A block that ends in a binding, and the empty block, is the environment it
   // built; every other block is its last expression.
   assert_eq(run("{}"), "=> <env>")
-  assert_eq(run("{ x = 1; }"), "=> <env>")
+  assert_eq(run("{ $x = 1; }"), "=> <env>")
   assert_eq(run("{ nil }"), "=> nil")
-  assert_eq(run("{ x = 1; x }"), "=> 1")
-  assert_eq(run("{ println(\"a\"); y = 1 }"), "a\n=> <env>")
+  assert_eq(run("{ $x = 1; $x }"), "=> 1")
+  assert_eq(run("{ println(\"a\"); $y = 1 }"), "a\n=> <env>")
   assert_eq(run("{ println(\"a\"); 3 }"), "a\n=> 3")
-  assert_eq(run("{ f(x) = x + 1; f(2) }"), "=> 3")
-  assert_eq(run("f() = { 1 } f()"), "=> 1")
-  assert_eq(run("f(a) = { x = a + 1; x * 2 }; f(3)"), "=> 8")
+  assert_eq(run("{ f($x) = $x + 1; f(2) }"), "=> 3")
+  assert_eq(run("f = { 1 }; f"), "=> 1")
+  assert_eq(run("f($a) = { $x = $a + 1; $x * 2 }; f(3)"), "=> 8")
   assert_eq(run("if (true) { 1 } else { 2 }"), "=> 1")
 }
 
 ///|
 test "block arguments and trailing lambdas" {
-  assert_eq(run("apply0(thunk) = thunk(); apply0({ -> 41 + 1 })"), "=> 42")
-  assert_eq(run("apply0(thunk) = thunk(); apply0() { 41 + 1 }"), "=> 42")
-  assert_eq(run("apply0(thunk) = thunk(); apply0 { 41 + 1 }"), "=> 42")
-  assert_eq(run("apply0(thunk) = thunk(); 1 + apply0() { 41 }"), "=> 42")
-  assert_eq(run("pick(thunk, a) = thunk() + a; pick({ -> 40 }, 2)"), "=> 42")
-  assert_eq(run("apply1(a, thunk) = a + thunk(); apply1(1) { 41 }"), "=> 42")
+  assert_eq(run("apply0(&thunk) = thunk; apply0({ -> 41 + 1 })"), "=> 42")
+  assert_eq(run("apply0(&thunk) = thunk; apply0 { 41 + 1 }"), "=> 42")
+  assert_eq(run("apply0(&thunk) = thunk; 1 + apply0 { 41 }"), "=> 42")
+  assert_eq(run("pick(&thunk, $a) = thunk + $a; pick({ -> 40 }, 2)"), "=> 42")
+  assert_eq(run("apply1($a, &thunk) = $a + thunk; apply1(1) { 41 }"), "=> 42")
   // A block in parentheses is an ordinary value, so this passes `42` and then
   // tries to call it.
   assert_true(
-    runtime_error_of("apply0(thunk) = thunk(); apply0({ 41 + 1 })").contains(
+    runtime_error_of("apply0(&thunk) = thunk; apply0({ 41 + 1 })").contains(
       "cannot call a value of type number",
     ),
   )
-  assert_eq(run("id(x) = x; id({ 41 + 1 })"), "=> 42")
-  assert_eq(run("id(x) = x; id([{ 1 }]).type"), "=> \"vector\"")
-  assert_eq(run("x = { 41 + 1 }; x"), "=> 42")
+  assert_eq(run("id($x) = $x; id({ 41 + 1 })"), "=> 42")
+  assert_eq(run("id($x) = $x; id([{ 1 }]).type"), "=> \"vector\"")
+  assert_eq(run("$x = { 41 + 1 }; $x"), "=> 42")
   assert_eq(run("if (true) { 41 + 1 } else 0"), "=> 42")
 }
 
 ///|
 test "parameterized block lambdas" {
-  assert_eq(run("inc = { x -> x + 1 }; inc(2)"), "=> 3")
-  assert_eq(run("add = { x, y -> x + y }; add(2, 3)"), "=> 5")
-  assert_eq(run("thunk = { -> 41 + 1 }; thunk()"), "=> 42")
-  assert_eq(run("f = { x -> y = x + 1; y * 2 }; f(3)"), "=> 8")
-  assert_eq(run("[1, 2, 3].map { x -> x * 2 }"), "=> [2, 4, 6]")
-  assert_eq(run("[1, 2, 3, 4].filter { x -> x % 2 == 0 }"), "=> [2, 4]")
-  assert_eq(run("[1, 2, 3].fold(0) { acc, x -> acc + x }"), "=> 6")
-  assert_eq(run("[1, 2].map({ x -> x * 3 })"), "=> [3, 6]")
+  assert_eq(run("&inc = { $x -> $x + 1 }; inc(2)"), "=> 3")
+  assert_eq(run("&add = { $x, $y -> $x + $y }; add(2, 3)"), "=> 5")
+  assert_eq(run("&thunk = { -> 41 + 1 }; thunk"), "=> 42")
+  assert_eq(run("&f = { $x -> $y = $x + 1; $y * 2 }; f(3)"), "=> 8")
+  assert_eq(run("[1, 2, 3].map { $x -> $x * 2 }"), "=> [2, 4, 6]")
+  assert_eq(run("[1, 2, 3, 4].filter { $x -> $x % 2 == 0 }"), "=> [2, 4]")
+  assert_eq(run("[1, 2, 3].fold(0) { $acc, $x -> $acc + $x }"), "=> 6")
+  assert_eq(run("[1, 2].map({ $x -> $x * 3 })"), "=> [3, 6]")
 }
 
 ///|
 test "multiple trailing lambdas" {
-  assert_eq(run("pair(f, g) = [f(), g()]; pair { 1 } { 2 }"), "=> [1, 2]")
+  assert_eq(run("pair(&f, &g) = [f, g]; pair { 1 } { 2 }"), "=> [1, 2]")
   assert_eq(
-    run("both(f, g) = [f(1), g(2)]; both { x -> x + 1 } { y -> y * 10 }"),
+    run("both(&f, &g) = [f(1), g(2)]; both { $x -> $x + 1 } { $y -> $y * 10 }"),
     "=> [2, 20]",
   )
   assert_eq(
-    run("mix(f, g) = [f(), g(3)]; mix { 1 } { x -> x + 1 }"),
+    run("mix(&f, &g) = [f, g(3)]; mix { 1 } { $x -> $x + 1 }"),
     "=> [1, 4]",
   )
 }
@@ -143,12 +142,12 @@ test "multiple trailing lambdas" {
 ///|
 test "recursion and higher order builtins" {
   assert_eq(
-    run("fact(n) = if (n <= 1) 1 else n * fact(n - 1); fact(5)"),
+    run("fact($n) = if ($n <= 1) 1 else $n * fact($n - 1); fact(5)"),
     "=> 120",
   )
-  assert_eq(run("[1, 2, 3].map { x -> x * 2 }"), "=> [2, 4, 6]")
-  assert_eq(run("[1, 2, 3, 4].filter { x -> x % 2 == 0 }"), "=> [2, 4]")
-  assert_eq(run("[1, 2, 3, 4].fold(0) { acc, x -> acc + x }"), "=> 10")
+  assert_eq(run("[1, 2, 3].map { $x -> $x * 2 }"), "=> [2, 4, 6]")
+  assert_eq(run("[1, 2, 3, 4].filter { $x -> $x % 2 == 0 }"), "=> [2, 4]")
+  assert_eq(run("[1, 2, 3, 4].fold(0) { $acc, $x -> $acc + $x }"), "=> 10")
 }
 
 ///|
@@ -178,7 +177,7 @@ fn runtime_error_of(source : String) -> String raise {
 test "runtime errors carry positions" {
   let message = runtime_error_of("x = 1;\nnope + 1")
   assert_true(message.contains("line 2"))
-  assert_true(message.contains("undefined variable `nope`"))
+  assert_true(message.contains("undefined name `&nope`"))
 }
 
 ///|
@@ -209,8 +208,8 @@ fn incomplete_of(source : String) -> String raise {
 
 ///|
 test "top level statements are separated by semicolons" {
-  assert_eq(run("f() = 1; f()"), "=> 1")
-  assert_eq(run("x = 1; y = 2; 3"), "=> 3")
+  assert_eq(run("f = 1; f"), "=> 1")
+  assert_eq(run("$x = 1; $y = 2; 3"), "=> 3")
 }
 
 ///|
@@ -233,12 +232,15 @@ test "lexical details" {
 
 ///|
 test "bindings and recursion" {
-  assert_eq(run("{ x = 1; y = 2; x + y }"), "=> 3")
+  assert_eq(run("{ $x = 1; $y = 2; $x + $y }"), "=> 3")
   assert_eq(run("if (1 < 2) \"yes\" else \"no\""), "=> \"yes\"")
   assert_eq(run("if (1 > 2) \"yes\""), "=> nil")
-  assert_eq(run("sum(n) = if (n <= 0) 0 else n + sum(n - 1); sum(10)"), "=> 55")
   assert_eq(
-    run("{ fact(n) = if (n <= 1) 1 else n * fact(n - 1); fact(5) }"),
+    run("sum($n) = if ($n <= 0) 0 else $n + sum($n - 1); sum(10)"),
+    "=> 55",
+  )
+  assert_eq(
+    run("{ fact($n) = if ($n <= 1) 1 else $n * fact($n - 1); fact(5) }"),
     "=> 120",
   )
   assert_eq(run("1 + if (true) 10 else 20"), "=> 11")
@@ -254,22 +256,22 @@ test "short circuit evaluation" {
 
 ///|
 test "function values and rebinding" {
-  assert_eq(run("f = { x -> x + 1 }; f(4)"), "=> 5")
-  assert_eq(run("x = 1; x = x + 1; x"), "=> 2")
-  assert_eq(run("{ f = { a, b -> a + b }; f(2, 3) }"), "=> 5")
+  assert_eq(run("&f = { $x -> $x + 1 }; f(4)"), "=> 5")
+  assert_eq(run("$x = 1; $x = $x + 1; $x"), "=> 2")
+  assert_eq(run("{ &f = { $a, $b -> $a + $b }; f(2, 3) }"), "=> 5")
   assert_eq(
-    run("f = { x -> x }; [f == f, ({ x -> x }) == ({ x -> x })]"),
+    run("&f = { $x -> $x }; [&f == &f, ({ $x -> $x }) == ({ $x -> $x })]"),
     "=> [true, false]",
   )
-  assert_eq(run("k = 10; [1, 2].map { x -> x + k }"), "=> [11, 12]")
+  assert_eq(run("$k = 10; [1, 2].map { $x -> $x + $k }"), "=> [11, 12]")
 }
 
 ///|
 test "dynamic scope follows the caller" {
-  assert_eq(run("make() = { x = 1; { -> x } }; f = make(); x = 2; f()"), "=> 2")
-  assert_eq(run("f() = x; g() = { x = 42; f() }; g()"), "=> 42")
+  assert_eq(run("make = { $x = 1; { -> $x } }; &f = make; $x = 2; f"), "=> 2")
+  assert_eq(run("f = $x; g = { $x = 42; f }; g"), "=> 42")
   assert_eq(
-    run("x = \"outer\"; f() = x; { x = \"inner\"; f() }"),
+    run("$x = \"outer\"; f = $x; { $x = \"inner\"; f }"),
     "=> \"inner\"",
   )
 }
@@ -307,7 +309,7 @@ test "numeric helpers and range" {
 test "map operations" {
   assert_eq(
     run(
-      "m = #{\"a\": 1}; n = m.set(\"b\", 2).remove(\"a\"); [n.contains(\"a\"), n.contains(\"b\"), n.keys, n.values]",
+      "$m = #{\"a\": 1}; $n = $m.set(\"b\", 2).remove(\"a\"); [$n.contains(\"a\"), $n.contains(\"b\"), $n.keys, $n.values]",
     ),
     "=> [false, true, [\"b\"], [2]]",
   )
@@ -330,7 +332,7 @@ test "map operations" {
   // `keys` and `fold` hand keys over as Frost strings.
   assert_eq(run("#{1: \"one\"}.keys.get(0).type"), "=> \"string\"")
   assert_eq(
-    run("#{1: \"one\"}.fold(\"\", { acc, k, v -> acc + k })"),
+    run("#{1: \"one\"}.fold(\"\", { $acc, $k, $v -> $acc + $k })"),
     "=> \"1\"",
   )
 }
@@ -338,25 +340,25 @@ test "map operations" {
 ///|
 test "dynamic scope has no captured environment" {
   assert_true(
-    runtime_error_of("f = { x -> { y -> x + y } }; f(2)(3)").contains(
-      "undefined variable `x`",
+    runtime_error_of("&f = { $x -> { $y -> $x + $y } }; &g = f(2); g(3)").contains(
+      "undefined name `$x`",
     ),
   )
-  assert_eq(run("f = { x -> ({ y -> x + y })(3) }; f(2)"), "=> 5")
+  assert_eq(run("&f = { $x -> &g = { $y -> $x + $y }; g(3) }; f(2)"), "=> 5")
 }
 
 ///|
 test "immutable data structures" {
   assert_eq(
-    run("xs = [1, 2]; ys = xs.concat([3]); [xs, ys]"),
+    run("$xs = [1, 2]; $ys = $xs.concat([3]); [$xs, $ys]"),
     "=> [[1, 2], [1, 2, 3]]",
   )
   assert_eq(
-    run("m = #{\"a\": [1]}; n = m.set(\"b\", [2]); [m, n]"),
+    run("$m = #{\"a\": [1]}; $n = $m.set(\"b\", [2]); [$m, $n]"),
     "=> [#{\"a\": [1]}, #{\"a\": [1], \"b\": [2]}]",
   )
   assert_eq(
-    run("xs = [1]; ys = [0].concat(xs); [xs.get(0), ys.get(0)]"),
+    run("$xs = [1]; $ys = [0].concat($xs); [$xs.get(0), $ys.get(0)]"),
     "=> [1, 0]",
   )
 }
@@ -375,95 +377,102 @@ test "runtime failures" {
   // A key of another type is its `str` form, so neither a collection nor NaN
   // is an error: the lookup simply misses, and NaN becomes the key "NaN".
   assert_eq(run("#{}.get([1])"), "=> nil")
-  assert_eq(run("inf = 1e308 * 10; #{}.set(inf - inf, 1)"), "=> #{\"NaN\": 1}")
+  assert_eq(
+    run("$inf = 1e308 * 10; #{}.set($inf - $inf, 1)"),
+    "=> #{\"NaN\": 1}",
+  )
   assert_true(runtime_error_of("-\"a\"").contains("`-` expects a number"))
 }
 
 ///|
 test "syntax and incomplete errors" {
-  assert_true(syntax_error_of("x = ;").contains("line 1"))
+  assert_true(syntax_error_of("$x = ;").contains("line 1"))
   assert_true(syntax_error_of("1 + * 2").contains("expected an expression"))
   assert_true(
-    syntax_error_of("f(x, x) = x").contains("duplicate parameter `x`"),
+    syntax_error_of("f($x, $x) = $x").contains("duplicate parameter `$x`"),
   )
-  assert_true(syntax_error_of("f(1) = 2").contains("parameters must be names"))
+  assert_true(syntax_error_of("f(1) = 2").contains("parameters are names"))
   assert_true(
-    syntax_error_of("{ x, x -> x }").contains("duplicate parameter `x`"),
+    syntax_error_of("{ $x, $x -> $x }").contains("duplicate parameter `$x`"),
   )
-  assert_true(incomplete_of("x = ").contains("end of input"))
+  assert_true(incomplete_of("$x = ").contains("end of input"))
   assert_true(incomplete_of("(1 + 2").contains("end of input"))
-  assert_true(incomplete_of("{ x = 1;").contains("unclosed block"))
-  assert_true(incomplete_of("{ x ->").contains("unclosed block"))
-  assert_true(incomplete_of("f() = { 1").contains("unclosed block"))
-  assert_true(syntax_error_of("(x = 1)").contains("bindings are statements"))
+  assert_true(incomplete_of("{ $x = 1;").contains("unclosed block"))
+  assert_true(incomplete_of("{ $x ->").contains("unclosed block"))
+  assert_true(incomplete_of("f = { 1").contains("unclosed block"))
+  assert_true(syntax_error_of("(x = 1)").contains("expected `)`"))
 }
 
 ///|
 test "interpreter state persists across eval calls" {
   let interpreter = @frost.Interpreter::new()
-  ignore(interpreter.eval("x = 1"))
+  ignore(interpreter.eval("$x = 1"))
   ignore(interpreter.eval("println(\"first\")"))
   assert_eq(interpreter.take_output(), "first\n")
-  assert_eq(interpreter.eval("x + 1").repr(), "2")
+  assert_eq(interpreter.eval("$x + 1").repr(), "2")
 }
 
 ///|
 test "a binding list binds several names in one statement" {
-  assert_eq(run("x = 1, y = 2; x + y"), "=> 3")
-  assert_eq(run("a = 1, b = 2, c = 3; a + b + c"), "=> 6")
-  assert_eq(run("{ w = 2, h = 3; w * h }"), "=> 6")
-  assert_eq(run("{ x = 1, y = 2 }"), "=> <env>")
+  assert_eq(run("$x = 1, $y = 2; $x + $y"), "=> 3")
+  assert_eq(run("$a = 1, $b = 2, $c = 3; $a + $b + $c"), "=> 6")
+  assert_eq(run("{ $w = 2, $h = 3; $w * $h }"), "=> 6")
+  assert_eq(run("{ $x = 1, $y = 2 }"), "=> <env>")
   // Every value is evaluated before any of the names is bound, so a
   // right-hand side sees the environment the statement started in.
-  assert_eq(run("x = 10; { x = 1, y = x; y }"), "=> 10")
+  assert_eq(run("$x = 10; { $x = 1, $y = $x; $y }"), "=> 10")
   assert_eq(
-    runtime_error_of("{ a = 1, b = a; b }"),
-    "runtime error: line 1: undefined variable `a`",
+    runtime_error_of("{ $a = 1, $b = $a; $b }"),
+    "runtime error: line 1: undefined name `$a`",
   )
   // The names are local to the block, like a single binding.
   assert_true(
-    runtime_error_of("{ a = 1, b = 2; a }; a").contains(
-      "undefined variable `a`",
+    runtime_error_of("{ $a = 1, $b = 2; $a }; $a").contains(
+      "undefined name `$a`",
     ),
   )
   // A top level list binds into the global environment.
-  assert_eq(run("x = 1, y = 2; { z = x * y; z }"), "=> 2")
+  assert_eq(run("$x = 1, $y = 2; { $z = $x * $y; $z }"), "=> 2")
 }
 
 ///|
 test "a binding list rejects duplicates and stray commas" {
   assert_true(
-    syntax_error_of("x = 1, x = 2; x").contains(
-      "duplicate binding `x` in one statement",
+    syntax_error_of("$x = 1, $x = 2; $x").contains(
+      "duplicate binding `$x` in one statement",
     ),
   )
   assert_true(
-    syntax_error_of("x = 1, 2; x").contains("expected a binding after `,`"),
+    syntax_error_of("$x = 1, 2; $x").contains("expected a binding after `,`"),
   )
   assert_true(
-    syntax_error_of("x = 1, y 2; x").contains("expected `=` after `y`"),
+    syntax_error_of("$x = 1, y 2; $x").contains("expected a binding after `,`"),
   )
   assert_true(
-    incomplete_of("x = 1,").contains("expected another binding after `,`"),
+    incomplete_of("$x = 1,").contains("expected another binding after `,`"),
   )
 }
 
 ///|
 test "function definitions join a binding list" {
-  assert_eq(run("f(x) = x * 2, g = 10; f(g)"), "=> 20")
-  assert_eq(run("f(x) = x + 1, g(x) = x * 2; g(f(1))"), "=> 4")
-  assert_eq(run("{ f(x) = x + 1, y = 2; f(y) }"), "=> 3")
+  assert_eq(run("f($x) = $x * 2, g = 10; f(g)"), "=> 20")
+  assert_eq(run("f($x) = $x + 1, g($x) = $x * 2; g(f(1))"), "=> 4")
+  assert_eq(run("{ f($x) = $x + 1, $y = 2; f($y) }"), "=> 3")
   // A definition is a value like any other: the list cannot call the function
   // it is defining.
   assert_true(
-    runtime_error_of("f(x) = x, y = f(1); y").contains("undefined variable `f`"),
+    runtime_error_of("f($x) = $x, $y = f(1); $y").contains(
+      "undefined name `&f`",
+    ),
   )
   assert_true(
-    syntax_error_of("f(x) = x, f = 1; f(1)").contains("duplicate binding `f`"),
+    syntax_error_of("f($x) = $x, f = 1; f(1)").contains(
+      "duplicate binding `&f`",
+    ),
   )
   assert_true(
-    syntax_error_of("f(x) = x, g 2; g").contains(
-      "expected `=` after `g` in a binding list",
+    syntax_error_of("f($x) = $x, g 2; g").contains(
+      "expected a binding after `,`",
     ),
   )
 }
@@ -481,29 +490,29 @@ test "values print and compare through the standard traits" {
 }
 
 ///|
-test "a dot binds the receiver as `self`" {
-  assert_eq(run("[1, 2, 3].map { x -> x * 2 }"), "=> [2, 4, 6]")
-  assert_eq(run("\"abc\".upper()"), "=> \"ABC\"")
+test "a dot binds the receiver as `$self`" {
+  assert_eq(run("[1, 2, 3].map { $x -> $x * 2 }"), "=> [2, 4, 6]")
+  assert_eq(run("\"abc\".upper"), "=> \"ABC\"")
   assert_eq(run("[1, 2].length"), "=> 2")
   assert_eq(run("#{\"a\": 1}.get(\"a\")"), "=> 1")
-  assert_eq(run("[1, 2].concat([3]).rev()"), "=> [3, 2, 1]")
-  // A method written by the user reads its receiver from `self`; the receiver is
-  // never an argument.
-  assert_eq(run("add(b) = self + b; 1.add(2)"), "=> 3")
-  assert_eq(run("twice() = self * 2; 1 + 2.twice()"), "=> 5")
+  assert_eq(run("[1, 2].concat([3]).rev"), "=> [3, 2, 1]")
+  // A method written by the user reads its receiver from `$self`; the receiver
+  // is never an argument.
+  assert_eq(run("add($b) = $self + $b; 1.add(2)"), "=> 3")
+  assert_eq(run("twice = $self * 2; 1 + 2.twice"), "=> 5")
   assert_eq(
-    run("pick(a, b) = [self, a, b]; \"s\".pick(1, 2)"),
+    run("pick($a, $b) = [$self, $a, $b]; \"s\".pick(1, 2)"),
     "=> [\"s\", 1, 2]",
   )
-  assert_true(runtime_error_of("1.nope()").contains("undefined method `nope`"))
-  // A plain call still works when `self` is bound: `self` is an ordinary name,
-  // so a method body can call a method without repeating the dot.
-  assert_eq(run("self = [1, 2]; map { x -> x * 3 }"), "=> [3, 6]")
-  assert_eq(run("m() = self.length; [1, 2].m()"), "=> 2")
-  assert_eq(run("self = 3; add(b) = self + b; add(1)"), "=> 4")
-  // A method is not callable without a receiver, and the error says so.
+  assert_true(runtime_error_of("1.nope").contains("undefined method `&nope`"))
+  // A plain call still works when `$self` is bound: it is an ordinary name, so
+  // a method body can call a method without repeating the dot.
+  assert_eq(run("$self = [1, 2]; map { $x -> $x * 3 }"), "=> [3, 6]")
+  assert_eq(run("m = $self.length; [1, 2].m"), "=> 2")
+  assert_eq(run("$self = 3; add($b) = $self + $b; add(1)"), "=> 4")
+  // A builtin is not callable without a receiver, and the error says so.
   assert_true(
-    runtime_error_of("f = &map; f({ x -> x })").contains("works on a value"),
+    runtime_error_of("&f = &map; f({ $x -> $x })").contains("works on a value"),
   )
 }
 
@@ -518,77 +527,78 @@ test "maps compare equal regardless of insertion order or key spelling" {
 
 ///|
 test "parameters take defaults and can be named" {
-  assert_eq(run("f(a, b = 10) = a + b; f(1)"), "=> 11")
-  assert_eq(run("f(a, b = 10) = a + b; f(1, 2)"), "=> 3")
-  assert_eq(run("f(a, b = 10) = a + b; f(b = 5, a = 1)"), "=> 6")
-  assert_eq(run("f(a, b = 10) = a + b; f(1, b = 2)"), "=> 3")
-  assert_eq(run("f(a, b = a * 2) = b; f(3)"), "=> 6")
-  assert_eq(run("g = { a, b = 2 -> a + b }; g(1)"), "=> 3")
-  assert_eq(run("g = { a, b = 2 -> a + b }; g(b = 5, a = 1)"), "=> 6")
+  assert_eq(run("f($a, $b = 10) = $a + $b; f(1)"), "=> 11")
+  assert_eq(run("f($a, $b = 10) = $a + $b; f(1, 2)"), "=> 3")
+  assert_eq(run("f($a, $b = 10) = $a + $b; f($b = 5, $a = 1)"), "=> 6")
+  assert_eq(run("f($a, $b = 10) = $a + $b; f(1, $b = 2)"), "=> 3")
+  assert_eq(run("f($a, $b = $a * 2) = $b; f(3)"), "=> 6")
+  assert_eq(run("&g = { $a, $b = 2 -> $a + $b }; g(1)"), "=> 3")
+  assert_eq(run("&g = { $a, $b = 2 -> $a + $b }; g($b = 5, $a = 1)"), "=> 6")
 }
 
 ///|
 test "named arguments bind first, then positionals fill the rest" {
-  assert_eq(run("foo() = a + b; foo(a = 1, b = 2, c = 3)"), "=> 3")
-  assert_eq(run("f(a) = a; f(1, 2)"), "=> 1")
-  assert_eq(run("f(a) = a; f(b = 1)"), "=> nil")
-  assert_eq(run("f(a) = a; f(1, a = 2)"), "=> 2")
-  assert_eq(run("f(a, b = 10) = [a, b]; f()"), "=> [nil, 10]")
-  assert_eq(run("f(a, b = 10) = [a, b]; f(1, 2, 3)"), "=> [1, 2]")
-  assert_eq(run("f(a) = c; f(1, c = 9)"), "=> 9")
-  assert_eq(run("f(a = 1, b) = [a, b]; f()"), "=> [1, nil]")
-  assert_eq(run("f(a = 1, b) = [a, b]; f(2)"), "=> [2, nil]")
-  assert_eq(run("f(a = 1, b) = [a, b]; f(b = 5)"), "=> [1, 5]")
+  assert_eq(run("foo = $a + $b; foo($a = 1, $b = 2, $c = 3)"), "=> 3")
+  assert_eq(run("f($a) = $a; f(1, 2)"), "=> 1")
+  assert_eq(run("f($a) = $a; f($b = 1)"), "=> nil")
+  assert_eq(run("f($a) = $a; f(1, $a = 2)"), "=> 2")
+  assert_eq(run("f($a, $b = 10) = [$a, $b]; f"), "=> [nil, 10]")
+  assert_eq(run("f($a, $b = 10) = [$a, $b]; f(1, 2, 3)"), "=> [1, 2]")
+  assert_eq(run("f($a) = $c; f(1, $c = 9)"), "=> 9")
+  assert_eq(run("f($a = 1, $b) = [$a, $b]; f"), "=> [1, nil]")
+  assert_eq(run("f($a = 1, $b) = [$a, $b]; f(2)"), "=> [2, nil]")
+  assert_eq(run("f($a = 1, $b) = [$a, $b]; f($b = 5)"), "=> [1, 5]")
   assert_true(
-    runtime_error_of("f(a) = a; f(a = 1, a = 2)").contains("given twice"),
+    runtime_error_of("f($a) = $a; f($a = 1, $a = 2)").contains("given twice"),
   )
   assert_true(
-    runtime_error_of("map([1], function = { x -> x })").contains(
-      "named argument",
-    ),
+    runtime_error_of("map([1], $f = { $x -> $x })").contains("named argument"),
   )
 }
 
 ///|
 test "the dollar operator applies to the rest of the expression" {
-  assert_eq(run("inc(x) = x + 1; inc $ 41"), "=> 42")
-  assert_eq(run("inc(x) = x + 1; inc $ inc $ 40"), "=> 42")
-  assert_eq(run("f(a) = a; f $ 1 + 2 * 3"), "=> 7")
-  assert_eq(run("println $ [1, 2, 3].map { x -> x + 1 }"), "[2, 3, 4]\n=> nil")
-  assert_eq(run("f(g) = g(2); f $ { x -> x * 3 }"), "=> 6")
-  assert_eq(run("f(g) = g(); f $ { -> 41 + 1 }"), "=> 42")
-  assert_true(runtime_error_of("1 $ 2").contains("cannot call a value"))
-  assert_eq(run("add(a, b) = a + b; add(1) $ 2"), "=> 3")
-  assert_eq(run("f(a, b) = [a, b]; f(1) $ 2 + 3"), "=> [1, 5]")
-  assert_eq(run("f(b) = self + b; 1.f() $ 2"), "=> 3")
+  assert_eq(run("inc($x) = $x + 1; inc $ 41"), "=> 42")
+  assert_eq(run("inc($x) = $x + 1; inc $ inc $ 40"), "=> 42")
+  assert_eq(run("f($a) = $a; f $ 1 + 2 * 3"), "=> 7")
+  assert_eq(
+    run("println $ [1, 2, 3].map { $x -> $x + 1 }"),
+    "[2, 3, 4]\n=> nil",
+  )
+  assert_eq(run("f(&g) = g(2); f $ { $x -> $x * 3 }"), "=> 6")
+  assert_eq(run("f(&g) = g; f $ { -> 41 + 1 }"), "=> 42")
+  assert_true(syntax_error_of("1 $ 2").contains("applies a name call"))
+  assert_eq(run("add($a, $b) = $a + $b; add(1) $ 2"), "=> 3")
+  assert_eq(run("f($a, $b) = [$a, $b]; f(1) $ 2 + 3"), "=> [1, 5]")
+  assert_eq(run("f($b) = $self + $b; 1.f $ 2"), "=> 3")
 }
 
 ///|
 test "tail calls do not grow the stack" {
   assert_eq(
     run(
-      "sum(n, acc = 0) = if (n == 0) acc else sum(n - 1, acc + n); sum(100000)",
+      "sum($n, $acc = 0) = if ($n == 0) $acc else sum($n - 1, $acc + $n); sum(100000)",
     ),
     "=> 5000050000",
   )
   assert_eq(
     run(
-      "even(n) = if (n == 0) true else odd(n - 1); odd(n) = if (n == 0) false else even(n - 1); even(100001)",
+      "even($n) = if ($n == 0) true else odd($n - 1); odd($n) = if ($n == 0) false else even($n - 1); even(100001)",
     ),
     "=> false",
   )
-  assert_eq(run("count(n) = n == 0 || count(n - 1); count(50000)"), "=> true")
   assert_eq(
-    run("loop(n) = { m = n; if (m == 0) 0 else loop(m - 1) }; loop(50000)"),
-    "=> 0",
+    run("count($n) = $n == 0 || count($n - 1); count(50000)"),
+    "=> true",
   )
   assert_eq(
-    run("f() = if (self == 0) 0 else (self - 1).f(); 50000.f()"),
+    run("loop($n) = { $m = $n; if ($m == 0) 0 else loop($m - 1) }; loop(50000)"),
     "=> 0",
   )
-  assert_eq(run("g(x) = if (x == 0) 0 else g $ x - 1; g(50000)"), "=> 0")
+  assert_eq(run("f = if ($self == 0) 0 else ($self - 1).f; 50000.f"), "=> 0")
+  assert_eq(run("g($x) = if ($x == 0) 0 else g $ $x - 1; g(50000)"), "=> 0")
   assert_eq(
-    run("fib(n) = if (n <= 1) n else fib(n - 1) + fib(n - 2); fib(15)"),
+    run("fib($n) = if ($n <= 1) $n else fib($n - 1) + fib($n - 2); fib(15)"),
     "=> 610",
   )
 }
@@ -606,21 +616,21 @@ fn rendered_error(source : String) -> String raise {
 ///|
 test "an error quotes the source line and points at the column" {
   let variable =
-    #|runtime error: line 2: undefined variable `nope`
+    #|runtime error: line 2: undefined name `&nope`
     #|  2 | nope + 1
     #|    | ^
-  assert_eq(rendered_error("x = 1;\nnope + 1"), variable)
+  assert_eq(rendered_error("$x = 1;\nnope + 1"), variable)
   // A method call points at the method name, not at the receiver.
   let missing_method =
-    #|runtime error: line 1: undefined method `nope`
-    #|  1 | x = 1; x.nope()
-    #|    |          ^
-  assert_eq(rendered_error("x = 1; x.nope()"), missing_method)
+    #|runtime error: line 1: undefined method `&nope`
+    #|  1 | $x = 1; $x.nope
+    #|    |            ^
+  assert_eq(rendered_error("$x = 1; $x.nope"), missing_method)
   let syntax =
-    #|syntax error: line 1, column 5: expected an expression, found `;`
-    #|  1 | x = ;
-    #|    |     ^
-  assert_eq(rendered_error("x = ;"), syntax)
+    #|syntax error: line 1, column 6: expected an expression, found `;`
+    #|  1 | $x = ;
+    #|    |      ^
+  assert_eq(rendered_error("$x = ;"), syntax)
 }
 
 ///|
@@ -635,31 +645,31 @@ test "the one line message stays one line" {
 ///|
 test "indexing is sugar for get" {
   assert_eq(run("[10, 20, 30][1]"), "=> 20")
-  assert_eq(run("xs = [1, 2]; xs[0] + xs[1]"), "=> 3")
+  assert_eq(run("$xs = [1, 2]; $xs[0] + $xs[1]"), "=> 3")
   assert_eq(run("[[1, 2], [3]][0][1]"), "=> 2")
   // Like `get`, a missing index or key is `nil` rather than an error.
   assert_eq(run("[1, 2][2]"), "=> nil")
   assert_eq(run("[1, 2][-1]"), "=> nil")
   // A map can be indexed by key too.
-  assert_eq(run("m = #{\"a\": 1}; m[\"a\"]"), "=> 1")
-  assert_eq(run("m = #{\"a\": 1}; m[\"b\"]"), "=> nil")
+  assert_eq(run("$m = #{\"a\": 1}; $m[\"a\"]"), "=> 1")
+  assert_eq(run("$m = #{\"a\": 1}; $m[\"b\"]"), "=> nil")
   assert_true(runtime_error_of("1[0]").contains("`get` expects"))
 }
 
 ///|
 test "an env is the environment a block built" {
-  assert_eq(run("{}.type()"), "=> \"env\"")
+  assert_eq(run("{}.type"), "=> \"env\"")
   assert_eq(run("{}"), "=> <env>")
-  assert_eq(run("{ x = 1; y = 2 }"), "=> <env>")
-  assert_eq(run("{ println(\"a\"); y = 1 }"), "a\n=> <env>")
+  assert_eq(run("{ $x = 1; $y = 2 }"), "=> <env>")
+  assert_eq(run("{ println(\"a\"); $y = 1 }"), "a\n=> <env>")
   // It renders as one opaque value, nested collections included.
   assert_eq(run("[{}, [{}]]"), "=> [<env>, [<env>]]")
-  assert_eq(run("{}.repr()"), "=> \"<env>\"")
+  assert_eq(run("{}.repr"), "=> \"<env>\"")
   assert_true(
     runtime_error_of("{} == {}").contains("cannot compare env values"),
   )
   assert_true(
-    runtime_error_of("e = {}; #{ e: 1 }").contains(
+    runtime_error_of("$e = {}; #{ $e: 1 }").contains(
       "cannot be used as a map key",
     ),
   )
@@ -669,230 +679,205 @@ test "an env is the environment a block built" {
 
 ///|
 test "an env reads its own names before the caller's" {
-  assert_eq(run("e = { x = 1; y = 2 }; [e.x, e.y]"), "=> [1, 2]")
-  assert_eq(run("e = { x = 1; m() = x }; e.m()"), "=> 1")
-  // The receiver is not passed: `m` sees `v` beside its own `x`.
-  assert_eq(run("e = { x = 1; m(v) = [x, v] }; e.m(2)"), "=> [1, 2]")
+  assert_eq(run("$e = { $x = 1; $y = 2 }; [$e.$x, $e.$y]"), "=> [1, 2]")
+  assert_eq(run("$e = { $x = 1; m = $x }; $e.m"), "=> 1")
+  // The receiver is not passed: `m` sees `$v` beside its own `$x`.
+  assert_eq(run("$e = { $x = 1; m($v) = [$x, $v] }; $e.m(2)"), "=> [1, 2]")
   // The arguments of a method call are the caller's, not the receiver's.
-  assert_eq(run("x = 1; e = { x = 2; m(v) = v }; e.m(x)"), "=> 1")
+  assert_eq(run("$x = 1; $e = { $x = 2; m($v) = $v }; $e.m($x)"), "=> 1")
   // A parameter that gets no argument is `nil`, which shadows the env's field.
-  assert_eq(run("e = { x = 1; m(x) = x }; e.m()"), "=> nil")
+  assert_eq(run("$e = { $x = 1; m($x) = $x }; $e.m"), "=> nil")
   // A name captured in the env wins over a later caller binding; a name the
   // env never had comes from the caller.
-  assert_eq(run("x = 1; e = {}; x = 2; e.x"), "=> 1")
-  assert_eq(run("e = {}; later = 3; [e.later, e.{ later }]"), "=> [3, 3]")
+  assert_eq(run("$x = 1; $e = {}; $x = 2; $e.$x"), "=> 1")
+  assert_eq(run("$e = {}; $later = 3; [$e.$later, $e.{ $later }]"), "=> [3, 3]")
   // The dot block keeps the caller's whole environment, so nesting still finds a
   // name that only the outermost frame had.
-  assert_eq(run("e1 = {}; e2 = {}; later = 3; e1.{ e2.{ later } }"), "=> 3")
+  assert_eq(
+    run("$e1 = {}; $e2 = {}; $later = 3; $e1.{ $e2.{ $later } }"),
+    "=> 3",
+  )
   // A value built inside a dot block keeps the receiver's names, not the call
-  // site's: `q` was that call's local.
+  // site's: `$q` was that call's local.
   assert_true(
-    runtime_error_of("e = {}; make() = { q = 5; e.{} }; e2 = make(); e2.q").contains(
-      "env has no `q`",
+    runtime_error_of("$e = {}; make = { $q = 5; $e.{} }; $e2 = make; $e2.$q").contains(
+      "env has no `$q`",
     ),
   )
   // A method body keeps the env's names across an ordinary call.
-  assert_eq(run("e = { x = 7; m() = helper() }; helper() = x; e.m()"), "=> 7")
+  assert_eq(run("$e = { $x = 7; m = helper }; helper = $x; $e.m"), "=> 7")
   assert_eq(
-    run("e = { n = 3; f(k) = if (k == 0) n else f(k - 1) }; e.f(5000)"),
+    run("$e = { $n = 3; f($k) = if ($k == 0) $n else f($k - 1) }; $e.f(5000)"),
     "=> 3",
   )
   assert_true(
-    runtime_error_of("e = { x = 1 }; e.nope").contains("env has no `nope`"),
+    runtime_error_of("$e = { $x = 1 }; $e.$nope").contains("env has no `$nope`"),
   )
-  // `.name` on anything but an env is still a zero-argument method call.
+  // A bare name after a dot is still a zero-argument call.
   assert_eq(run("[1, 2, 3].rev"), "=> [3, 2, 1]")
 }
 
 ///|
 test "a dot block runs a body in an env" {
-  assert_eq(run("e = { x = 1; y = 2 }; e.{ x + y }"), "=> 3")
-  assert_eq(run("e = { x = 1 }; e.{ println(x); 0 }"), "1\n=> 0")
-  assert_eq(run("e = { x = 1 }; e.{ x = 2; x }"), "=> 2")
+  assert_eq(run("$e = { $x = 1; $y = 2 }; $e.{ $x + $y }"), "=> 3")
+  assert_eq(run("$e = { $x = 1 }; $e.{ println($x); 0 }"), "1\n=> 0")
+  assert_eq(run("$e = { $x = 1 }; $e.{ $x = 2; $x }"), "=> 2")
   // A method call and a dot block build the same environment.
-  assert_eq(run("e = { x = 1; m() = x }; [e.m(), e.{ m() }]"), "=> [1, 1]")
+  assert_eq(run("$e = { $x = 1; m = $x }; [$e.m, $e.{ m }]"), "=> [1, 1]")
   // A block that ends in a binding is the environment, so this derives one.
   assert_eq(
-    run("e = { x = 1; y = 2 }; e2 = e.{ x = 10 }; [e2.x, e2.y]"),
+    run("$e = { $x = 1; $y = 2 }; $e2 = $e.{ $x = 10 }; [$e2.$x, $e2.$y]"),
     "=> [10, 2]",
   )
-  assert_eq(run("e = { x = 1 }; [e.{}.type(), e.{}.x]"), "=> [\"env\", 1]")
-  // An env block binds no `self`: the env is a scope, not a receiver.
+  assert_eq(run("$e = { $x = 1 }; [$e.{}.type, $e.{}.$x]"), "=> [\"env\", 1]")
+  // An env block binds no `$self`: the env is a scope, not a receiver.
   assert_true(
-    runtime_error_of("e = { x = 1 }; e.{ self }").contains(
-      "undefined variable `self`",
+    runtime_error_of("$e = { $x = 1 }; $e.{ $self }").contains(
+      "undefined name `$self`",
     ),
   )
 }
 
 ///|
 test "a dot reads a builtin method before a binding" {
-  // The dot resolves the name in the builtin method table first, so an ordinary
+  // The dot resolves `&name` in the builtin table first, so an ordinary
   // binding of the same name cannot take a method away from every value.
-  assert_eq(run("abs() = \"hello\"; 42.abs"), "=> 42")
-  assert_eq(run("length = 0; [1, 2].length"), "=> 2")
-  assert_eq(run("map(f) = \"mine\"; [1, 2].map { x -> x * 2 }"), "=> [2, 4]")
-  assert_eq(run("type = 1; 42.type"), "=> \"number\"")
-  // The two spellings stay apart: a plain call still reads the binding.
-  assert_eq(run("abs() = \"hello\"; abs(-3)"), "=> \"hello\"")
-  assert_eq(run("length = 5; length"), "=> 5")
-  // A name no builtin claims resolves at the call site as before, so user
-  // methods and their dynamic scope keep working.
-  assert_eq(run("add(b) = self + b; 1.add(2)"), "=> 3")
-  assert_true(runtime_error_of("1.nope()").contains("undefined method `nope`"))
-  // An env receiver still answers from its own names, and a plain call inside
-  // its block still reaches them.
-  assert_eq(run("e = { length = 5 }; e.length"), "=> 5")
-  assert_eq(run("e = { length(xs) = 99 }; e.length([1, 2])"), "=> 99")
-  assert_eq(run("e = { length(xs) = 99 }; e.{ length([1, 2]) }"), "=> 99")
+  assert_eq(run("abs = \"hello\"; 42.abs"), "=> 42")
+  assert_eq(run("$length = 0; [1, 2].length"), "=> 2")
+  assert_eq(run("map(&f) = \"mine\"; [1, 2].map { $x -> $x * 2 }"), "=> [2, 4]")
+  assert_eq(run("$type = 1; 42.type"), "=> \"number\"")
+  // The two spellings stay apart: a plain call reads `&name` at the call site.
+  assert_eq(run("abs = \"hello\"; abs(-3)"), "=> \"hello\"")
+  assert_eq(run("$length = 5; $length"), "=> 5")
+  assert_eq(run("add($b) = $self + $b; 1.add(2)"), "=> 3")
+  assert_true(runtime_error_of("1.nope").contains("undefined method `&nope`"))
+  // An env receiver answers from its own names, and a plain call inside its
+  // block still reaches them.
+  assert_eq(run("$e = { $length = 5 }; $e.$length"), "=> 5")
+  assert_eq(run("$e = { length($xs) = 99 }; $e.length([1, 2])"), "=> 99")
+  assert_eq(run("$e = { length($xs) = 99 }; $e.{ length([1, 2]) }"), "=> 99")
   // On another receiver the builtin wins, even inside the env's block: the env
   // name a builtin claims is a method of the env, not of every value.
-  assert_eq(run("e = { length(xs) = 99 }; e.{ [1, 2].length }"), "=> 2")
+  assert_eq(run("$e = { length($xs) = 99 }; $e.{ [1, 2].length }"), "=> 2")
 }
 
 ///|
-test "a dot block on a value binds it as `self`" {
-  assert_eq(run("2.{ self * 10 + 1 }"), "=> 21")
-  assert_eq(run("[1, 2, 3].{ map { x -> x * 2 } }"), "=> [2, 4, 6]")
-  assert_eq(run("\"abc\".{ upper() }"), "=> \"ABC\"")
+test "a dot block on a value binds it as `$self`" {
+  assert_eq(run("2.{ $self * 10 + 1 }"), "=> 21")
+  assert_eq(run("[1, 2, 3].{ map { $x -> $x * 2 } }"), "=> [2, 4, 6]")
+  assert_eq(run("\"abc\".{ upper }"), "=> \"ABC\"")
   // The body keeps the caller's names, so a method body and its dot block see
   // the same environment.
-  assert_eq(run("n = 3; n.{ self + n }"), "=> 6")
-  // A block that ends in a binding yields an env of the frame it ran in: `self`
+  assert_eq(run("$n = 3; $n.{ $self + $n }"), "=> 6")
+  // A block that ends in a binding yields an env of the frame it ran in: `$self`
   // and the names it bound, not a snapshot of the caller's scope.
-  assert_eq(run("e = 1.{ y = 5 }; [e.self, e.y]"), "=> [1, 5]")
-  assert_eq(run("x = 1; e = 2.{}; x = 2; e.x"), "=> 2")
+  assert_eq(run("$e = 1.{ $y = 5 }; [$e.$self, $e.$y]"), "=> [1, 5]")
+  assert_eq(run("$x = 1; $e = 2.{}; $x = 2; $e.$x"), "=> 2")
   // The block form goes through the same tail-call path as any other tail
   // construct.
-  assert_eq(run("f(v) = v.{ self + 1 }; f(41)"), "=> 42")
+  assert_eq(run("f($v) = $v.{ $self + 1 }; f(41)"), "=> 42")
   // A nested dot block shadows the outer receiver.
-  assert_eq(run("1.{ 2.{ self } }"), "=> 2")
+  assert_eq(run("1.{ 2.{ $self } }"), "=> 2")
 }
 
 ///|
-test "a method is a named reference" {
-  // `&name = reference` binds a method: reading the name runs the reference with
-  // no arguments, and `&name` is the reference itself, labelled with the name.
-  assert_eq(run("&g = { x -> x }; [&g, g(1)]"), "=> [<function g>, 1]")
-  assert_eq(run("f(x) = x; [&f, f(1)]"), "=> [<function f>, 1]")
-  // A definition is the sugar: `f(x) = x` is `&f = { x -> x }`.
-  assert_eq(run("&f = { x -> x }; f(2)"), "=> 2")
+test "a function name holds the reference" {
+  // `&f = reference` binds a function: `f` calls it and `&f` is the function.
+  assert_eq(run("&g = { $x -> $x }; [&g, g(1)]"), "=> [<function g>, 1]")
+  assert_eq(run("f($x) = $x; [&f, f(1)]"), "=> [<function f>, 1]")
   assert_true(
-    runtime_error_of("&g = 5").contains("`&g` needs a reference, got number"),
+    runtime_error_of("&g = 5").contains("`&g` needs a function, got number"),
   )
-  // Any reference can become a method, which is what lets a computed function
-  // answer a dot.
-  assert_eq(run("add = { b -> self + b }; &plus = add; 1.plus(2)"), "=> 3")
-  // `&` copies a method's reference, so a method can be aliased; the label is
-  // the method name written after `&`, and identity stays the function.
+  // Aliasing keeps the function and takes the new name as its label.
   assert_eq(
-    run("double(x) = x * 2; &d2 = &double; [d2(3), &d2 == &double]"),
+    run("double($x) = $x * 2; &d2 = &double; [d2(3), &d2 == &double]"),
     "=> [6, true]",
   )
   assert_eq(
-    run("double(x) = x * 2; &d2 = &double; [&d2, &double]"),
+    run("double($x) = $x * 2; &d2 = &double; [&d2, &double]"),
     "=> [<function d2>, <function double>]",
   )
-  // A value binding keeps the reference, so a name read does not call it.
-  assert_eq(run("t = { -> 2 }; t"), "=> <function>")
+  // A bare name is always a call, so a value is handed over as `&f`.
+  assert_eq(run("&t = { -> 2 }; t"), "=> 2")
+  assert_eq(run("&t = { -> 2 }; &t"), "=> <function t>")
   assert_eq(
-    run("twice(thunk) = thunk() + thunk(); t = { -> 2 }; twice(t)"),
+    run("twice(&thunk) = thunk + thunk; &t = { -> 2 }; twice(&t)"),
     "=> 4",
   )
-  // Reading a method calls it; a name read never calls a value.
-  assert_eq(run("f() = 1; [f, f()]"), "=> [1, 1]")
-  assert_eq(run("f(a) = a; f"), "=> nil")
-  assert_eq(run("f(a, b) = [a, b]; f(1, 2)"), "=> [1, 2]")
-  // `&` is how a method becomes a value: a name or a field, never a computed
-  // expression.
-  assert_eq(
-    run("double(x) = x * 2; f = &double; [f(3), f == &double]"),
-    "=> [6, true]",
-  )
-  assert_eq(run("id(x) = x; f = id(&abs); f.repr"), "=> \"<function abs>\"")
-  assert_eq(
-    run("id(x) = x; f = id({ -> 3 }); [f.type, f()]"),
-    "=> [\"function\", 3]",
-  )
-  // A callee is read as a function only from a name or a field; a chosen
-  // reference has to be written as one.
-  assert_eq(run("g(a) = a; (if (true) &g else &g)(1)"), "=> 1")
+  assert_eq(run("f($a) = $a; f"), "=> nil")
+  assert_eq(run("f($a, $b) = [$a, $b]; f(1, 2)"), "=> [1, 2]")
+  // A call is a name, so a chosen function has to be given one first.
   assert_true(
-    runtime_error_of("g(a) = a; (if (true) g else g)(1)").contains(
-      "cannot call",
+    syntax_error_of("g($a) = $a; (if (true) &g else &g)(1)").contains(
+      "cannot call an expression",
     ),
   )
-  // Builtins are methods.
+  // Builtins are function names too.
   assert_eq(run("&map"), "=> <function map>")
   assert_true(runtime_error_of("map").contains("works on a value"))
-  // `&` takes a method and nothing else.
-  assert_true(syntax_error_of("&(1 + 2)").contains("expects a method name"))
+  // `&` starts a name and nothing else.
   assert_true(
-    syntax_error_of("f() = 1; &{ f }").contains("expects a method name"),
+    syntax_error_of("&(1 + 2)").contains("must start a function name"),
   )
-  assert_true(
-    syntax_error_of("foo = { bar() = 42 }; &foo.{bar}").contains(
-      "expects a method name",
-    ),
-  )
-  assert_true(
-    runtime_error_of("x = 5; &x").contains("expects a method, got number"),
-  )
-  assert_true(
-    runtime_error_of("t = { -> 2 }; &t").contains("already a reference"),
-  )
+  // A value and a function of the same name do not interfere.
+  assert_eq(run("$x = 1; &x = { -> 2 }; [x, $x]"), "=> [2, 1]")
+  // A function field is read with `&`; a bare name after a dot is a call.
   assert_eq(
-    run("foo = { bar() = 42 }; [foo.{bar}, foo.&bar]"),
+    run("foo = { bar = 42 }; [foo.bar, foo.&bar]"),
     "=> [42, <function bar>]",
-  )
-  // An env field follows the same rule.
-  assert_eq(
-    run("e = { m() = 1; t = { -> 2 } }; [e.m, e.t(), e.t.type]"),
-    "=> [1, 2, \"function\"]",
-  )
-  assert_eq(run("e = { m() = 1 }; e.&m"), "=> <function m>")
-  // A dotted reference is written after the dot, and the prefix form rejects it.
-  assert_eq(run("xs = [1]; xs.&map"), "=> <function map>")
-  assert_true(
-    syntax_error_of("xs = [1]; &xs.map").contains("write `receiver.&name`"),
   )
   // A bare name in tail position is a tail call.
   assert_eq(
-    run("n = 100000; go() = if (n == 0) 0 else { n = n - 1; go }; go()"),
+    run("$n = 100000; go = if ($n == 0) 0 else { $n = $n - 1; go }; go"),
     "=> 0",
   )
 }
 
 ///|
 test "augmented assignment rebinds a name" {
-  assert_eq(run("x = 1; x += 2; x"), "=> 3")
-  assert_eq(run("x = 10; x -= 4; x"), "=> 6")
-  assert_eq(run("x = 3; x *= 4; x"), "=> 12")
-  assert_eq(run("x = 12; x /= 4; x"), "=> 3")
-  assert_eq(run("x = 13; x %= 5; x"), "=> 3")
+  assert_eq(run("$x = 1; $x += 2; $x"), "=> 3")
+  assert_eq(run("$x = 10; $x -= 4; $x"), "=> 6")
+  assert_eq(run("$x = 3; $x *= 4; $x"), "=> 12")
+  assert_eq(run("$x = 12; $x /= 4; $x"), "=> 3")
+  assert_eq(run("$x = 13; $x %= 5; $x"), "=> 3")
   // `+` is also the string and vector operator, so the sugar follows it.
-  assert_eq(run("s = \"a\"; s += \"b\"; s"), "=> \"ab\"")
-  assert_eq(run("xs = [1]; xs += [2]; xs"), "=> [1, 2]")
+  assert_eq(run("$s = \"a\"; $s += \"b\"; $s"), "=> \"ab\"")
+  assert_eq(run("$xs = [1]; $xs += [2]; $xs"), "=> [1, 2]")
 }
 
 ///|
 test "augmented assignment is sugar, not mutation" {
   // The value is one expression, so the operator keeps its precedence.
-  assert_eq(run("n = 2; n *= 1 + 2; n"), "=> 6")
-  assert_eq(run("n = 1; n += 2 * 3; n"), "=> 7")
-  // A block rebinds its own `x` and leaves the outer one alone.
-  assert_eq(run("x = 1; { x += 1; x }; x"), "=> 1")
-  assert_eq(run("{ x = 1; x += 1; x }"), "=> 2")
-  assert_eq(run("bump(n) = { n += 1; n }; bump(1)"), "=> 2")
+  assert_eq(run("$n = 2; $n *= 1 + 2; $n"), "=> 6")
+  assert_eq(run("$n = 1; $n += 2 * 3; $n"), "=> 7")
+  // A block rebinds its own `$x` and leaves the outer one alone.
+  assert_eq(run("$x = 1; { $x += 1; $x }; $x"), "=> 1")
+  assert_eq(run("{ $x = 1; $x += 1; $x }"), "=> 2")
+  assert_eq(run("bump($n) = { $n += 1; $n }; bump(1)"), "=> 2")
   // A list element may read a name the statement itself does not bind.
-  assert_eq(run("b = 1; a = 2, b += 10; [a, b]"), "=> [2, 11]")
+  assert_eq(run("$b = 1; $a = 2, $b += 10; [$a, $b]"), "=> [2, 11]")
   // The name has to exist: the sugar reads it before it binds it.
-  assert_true(runtime_error_of("x += 1").contains("undefined variable `x`"))
+  assert_true(runtime_error_of("$x += 1").contains("undefined name `$x`"))
   // Two elements may not bind the same name, augmented or not.
-  assert_true(syntax_error_of("x = 0, x += 1").contains("duplicate binding"))
-  // Only a plain name can be rebound, and every value is immutable.
+  assert_true(syntax_error_of("$x = 0, $x += 1").contains("duplicate binding"))
+  // Only a value name can be rebound, and every value is immutable.
   assert_true(
-    syntax_error_of("point = { x = 1 }; point.x += 1").contains("plain name"),
+    syntax_error_of("$point = { $x = 1 }; $point.$x += 1").contains(
+      "takes a value name",
+    ),
   )
-  assert_true(syntax_error_of("1 += 2").contains("plain name"))
+  assert_true(syntax_error_of("1 += 2").contains("takes a value name"))
+}
+
+///|
+test "a zero-parameter definition wraps its body" {
+  // `f = expr` is `&f = { -> expr }`, so a lambda body comes back as a value:
+  // `f` is the lambda, and `f(1)` drops the argument.
+  assert_eq(run("f = { $x -> $x }; f(1).type"), "=> \"function\"")
+  assert_eq(run("f = { -> 2 }; f.type"), "=> \"function\"")
+  // Binding the lambda itself names it, and the name calls it.
+  assert_eq(run("&f = { $x -> $x }; f(1)"), "=> 1")
+  assert_eq(run("f($x) = $x; f(1)"), "=> 1")
+  // A block body is not a lambda, so this one is the plain value.
+  assert_eq(run("f = { 1 }; f"), "=> 1")
 }

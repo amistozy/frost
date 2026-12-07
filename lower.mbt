@@ -14,16 +14,11 @@ fn lower_program(statements : Array[Stmt]) -> Array[CoreStmt] {
 fn lower_stmt(statement : Stmt) -> CoreStmt {
   match statement {
     Bind(binding) =>
-      CBind({
-        name: binding.name,
-        is_method: binding.is_method,
-        value: lower_node(binding.value),
-      })
+      CBind({ name: binding.name, value: lower_node(binding.value), })
     BindMany(bindings) =>
       CBindMany(
         bindings.map(binding => {
           name: binding.name,
-          is_method: binding.is_method,
           value: lower_node(binding.value),
         }),
       )
@@ -60,14 +55,9 @@ fn lower_expr(expr : Expr) -> CoreExpr {
         CalleeMethod(name, name_pos),
         prepend_argument(lower_node(receiver), arguments),
       )
-    Apply(function, argument) =>
-      CCall(CalleeValue(lower_node(function)), [
-        { name: None, value: lower_node(argument), },
-      ])
     FieldAccess(receiver, name, name_pos) =>
       CField(lower_node(receiver), name, name_pos)
     With(receiver, body) => CWith(lower_node(receiver), lower_node(body))
-    Quote(node) => CQuote(lower_node(node))
     If(condition, then_branch, else_branch) => {
       let else_node = else_branch.map(lower_node)
       CIf(lower_node(condition), lower_node(then_branch), else_node)

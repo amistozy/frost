@@ -8,6 +8,10 @@ priv enum TokenKind {
   Number(Double)
   Str(String)
   Ident(String)
+  /// A value name: `$x`.
+  DollarName(String)
+  /// A function name: `&f`.
+  AmpName(String)
   If
   Else
   True
@@ -39,7 +43,6 @@ priv enum TokenKind {
   Gt
   Ge
   AndAnd
-  Amp
   OrOr
   Bang
   Arrow
@@ -69,6 +72,8 @@ fn TokenKind::describe(self : TokenKind) -> String {
     Number(_) => "a number"
     Str(_) => "a string"
     Ident(name) => "identifier `\{name}`"
+    DollarName(name) => "value name `$\{name}`"
+    AmpName(name) => "function name `&\{name}`"
     If => "`if`"
     Else => "`else`"
     True => "`true`"
@@ -99,7 +104,6 @@ fn TokenKind::describe(self : TokenKind) -> String {
     Gt => "`>`"
     Ge => "`>=`"
     AndAnd => "`&&`"
-    Amp => "`&`"
     OrOr => "`||`"
     Bang => "`!`"
     Arrow => "`->`"
@@ -143,7 +147,6 @@ fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
     (Gt, Gt) => true
     (Ge, Ge) => true
     (AndAnd, AndAnd) => true
-    (Amp, Amp) => true
     (OrOr, OrOr) => true
     (Bang, Bang) => true
     (Arrow, Arrow) => true
@@ -431,7 +434,17 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
     }
     '$' => {
       self.advance()
-      Dollar
+      // A `$` glued to a name starts a value name; a lone `$` applies a
+      // function to everything on its right.
+      if is_ident_start(self.peek()) {
+        let start = self.pos
+        while is_ident_continue(self.peek()) {
+          self.advance()
+        }
+        DollarName(self.src[start:self.pos].to_owned())
+      } else {
+        Dollar
+      }
     }
     '#' => {
       self.advance()
@@ -480,8 +493,17 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
       self.advance()
       if self.advance_if('&') {
         AndAnd
+      } else if is_ident_start(self.peek()) {
+        let start = self.pos
+        while is_ident_continue(self.peek()) {
+          self.advance()
+        }
+        AmpName(self.src[start:self.pos].to_owned())
       } else {
-        Amp
+        raise syntax_at(
+          Position::new(line, col),
+          "`&` must start a function name, like `&f`",
+        )
       }
     }
     '|' => {

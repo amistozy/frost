@@ -77,7 +77,7 @@ fn Env::layered(
 /// `self` plus what it bound — instead of snapshotting the whole call site.
 fn Env::with_self(self : Env, value : Value) -> Env {
   {
-    bindings: @sorted_map.from_iter([("self", value)].iter()),
+    bindings: @sorted_map.from_iter([("$self", value)].iter()),
     ambient: Some(self),
   }
 }

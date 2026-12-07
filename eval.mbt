@@ -95,21 +95,26 @@ fn bind_binding(
 }
 
 ///|
-/// A method dereferences the reference it is given, so the name holds the method
-/// form and `&name` gives the same reference back. A value binding keeps what it
-/// was given, a reference included.
+/// A function name must hold a function: `&f = value` binds a reference and
+/// labels it with the name, while a `$` name keeps whatever it was given.
 fn bind_name(
   env : Env,
   binding : CoreBinding,
   value : Value,
 ) -> Env raise FrostError {
-  if binding.is_method {
+  if binding.name.has_prefix("&") {
     match value.repr {
-      VRef(function) => env.bind(binding.name, Value::function(function))
+      VRef(function) => {
+        let label = binding.name[1:].to_owned()
+        env.bind(
+          binding.name,
+          Value::function_value(named_function(function, label)),
+        )
+      }
       _ =>
         raise eval_error(
           binding.value.pos,
-          "`&\{binding.name}` needs a reference, got \{value.type_name()}",
+          "`\{binding.name}` needs a function, got \{value.type_name()}",
         )
     }
   } else {
@@ -145,18 +150,6 @@ fn run_statements(
 }
 
 ///|
-/// The name a `&` expression gives the reference it takes: the method name the
-/// program wrote, when the operand is a name or a field. A computed operand has
-/// none.
-fn quoted_name(node : CoreNode) -> String {
-  match node.core {
-    CVarRef(name) => name
-    CField(_, name, _) => name
-    _ => ""
-  }
-}
-
-///|
 /// A copy of a function under a display name. Identity is the id, so the copy
 /// still compares equal to the reference it came from.
 fn named_function(function : Func, name : String) -> Func {
@@ -168,27 +161,8 @@ fn named_function(function : Func, name : String) -> Func {
 }
 
 ///|
-/// A name or a field that holds a method is a call: reading it runs the
-/// function with no arguments in `env`, with `receiver` as `self`. A function
-/// value is read as it is, and `&` and a callee position skip the call either
-/// way.
-fn call_if_function(
-  interp : Interpreter,
-  env : Env,
-  value : Value,
-  receiver : Value?,
-  pos : Position,
-) -> Value raise FrostError {
-  match value.repr {
-    VFunction(_) => apply(interp, env, value, [], pos, self=receiver)
-    _ => value
-  }
-}
-
-///|
-/// The value a name or a field denotes without calling the method it holds:
-/// what `&` takes, and what a call applies. A reference is written where it is
-/// needed, so `&` and a callee reject every other form instead of guessing.
+/// A name or a field denotes its value: a call is a spelling of its own, so
+/// reading a name never runs the function it holds.
 fn read_head(
   interp : Interpreter,
   env : Env,
@@ -199,7 +173,7 @@ fn read_head(
       if env.lookup(name) is Some(value) {
         value
       } else {
-        raise eval_error(node.pos, "undefined variable `\{name}`")
+        raise eval_error(node.pos, "undefined name `\{name}`")
       }
     CField(receiver_node, name, name_pos) => {
       let receiver = eval_core(interp, env, receiver_node)
@@ -234,9 +208,9 @@ fn eval_core(
     CStringLit(value) => Value::string(value)
     CVarRef(name) =>
       if env.lookup(name) is Some(value) {
-        call_if_function(interp, env, value, None, node.pos)
+        value
       } else {
-        raise eval_error(node.pos, "undefined variable `\{name}`")
+        raise eval_error(node.pos, "undefined name `\{name}`")
       }
     CVectorLit(items) => {
       let values = []
@@ -281,47 +255,20 @@ fn eval_core(
       match receiver.repr {
         VEnv(receiver_table) =>
           if Env::lookup_through(receiver_table, env, name) is Some(value) {
-            call_if_function(
-              interp,
-              Env::layered(receiver_table, env),
-              value,
-              Some(receiver),
-              name_pos,
-            )
+            value
           } else {
             raise eval_error(name_pos, "env has no `\{name}`")
           }
-        _ => {
-          // Not an env: `.name` names a method, and the receiver is never an
-          // argument.
-          let callee = resolve_method(interp, env, name, name_pos)
-          apply(interp, env, callee, [], node.pos, self=Some(receiver))
-        }
+        _ =>
+          raise eval_error(
+            name_pos,
+            "`\{name}` is a field, and only an env has fields",
+          )
       }
     }
     CWith(receiver_node, body) => {
       let receiver = eval_core(interp, env, receiver_node)
       eval_core(interp, with_env(env, receiver), body)
-    }
-    CQuote(inner) => {
-      // `&` reads a method and hands back its reference. Anything else is an
-      // error: a reference is written where it belongs, and a value is read
-      // without `&`.
-      let value = read_head(interp, env, inner)
-      match value.repr {
-        VFunction(function) =>
-          Value::function_value(named_function(function, quoted_name(inner)))
-        VRef(_) =>
-          raise eval_error(
-            node.pos,
-            "`&` expects a method; that is already a reference",
-          )
-        _ =>
-          raise eval_error(
-            node.pos,
-            "`&` expects a method, got \{value.type_name()}",
-          )
-      }
     }
     CIf(condition, then_branch, else_branch) =>
       if eval_core(interp, env, condition).is_truthy() {
@@ -527,16 +474,11 @@ fn eval_core_tail(
       let receiver = eval_core(interp, env, receiver_node)
       eval_core_tail(interp, with_env(env, receiver), body)
     }
-    // A name that reads a method runs it, so the call is a tail call; a function
-    // value and `&name` are values and end the chain.
     CVarRef(name) =>
       if env.lookup(name) is Some(value) {
-        match value.repr {
-          VFunction(_) => Tail(env, None, value, [], node.pos)
-          _ => Done(value)
-        }
+        Done(value)
       } else {
-        raise eval_error(node.pos, "undefined variable `\{name}`")
+        raise eval_error(node.pos, "undefined name `\{name}`")
       }
     CBlock(statements) => eval_core_tail_block(interp, env, statements)
     _ => Done(eval_core(interp, env, node))
@@ -604,14 +546,14 @@ fn apply(
   let mut result : Value? = None
   while result is None {
     match current_callee.repr {
-      VFunction(function) | VRef(function) =>
+      VRef(function) =>
         match function.kind {
           Closure(params, body) => {
             // Dynamic scoping: the call environment starts from the caller's
             // environment, not from the function's definition environment, with
             // the receiver bound as `self` when a dot supplied one.
             let base = if current_self is Some(value) {
-              current_caller.bind("self", value)
+              current_caller.bind("$self", value)
             } else {
               current_caller
             }

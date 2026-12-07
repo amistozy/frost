@@ -18,10 +18,7 @@ priv enum ValueRepr {
   VVector(@vector.Vector[Value])
   VMap(@sorted_map.SortedMap[String, Value])
   VEnv(@sorted_map.SortedMap[String, Value])
-  /// A method: a definition or a builtin. Reading it calls it.
-  VFunction(Func)
-  /// A function value: a lambda literal or `&name`. Reading it yields the
-  /// function itself, so it passes through parameters and bindings unchanged.
+  /// A function value: a lambda literal, a definition or a builtin.
   VRef(Func)
 }
 
@@ -102,17 +99,10 @@ fn Value::env(value : @sorted_map.SortedMap[String, Value]) -> Value {
 }
 
 ///|
-/// A **method**: the function a definition (`f(x) = ...`) or a builtin binds.
-/// Reading a name or a field that holds one calls it, which is what makes `f` a
-/// call and `&f` the function.
-fn Value::function(value : Func) -> Value {
-  { repr: VFunction(value), }
-}
-
-///|
-/// A **function value**: what a lambda literal and `&name` produce. Reading a
-/// name that holds one yields the function itself, so a function can be passed,
-/// returned and stored without being called.
+/// A **function value**: what a lambda literal, a definition and a builtin
+/// produce. Reading a name that holds one yields the function itself, so it can
+/// be passed, returned and stored; calling it is the job of a call, which only a
+/// name spelling can make.
 fn Value::function_value(value : Func) -> Value {
   { repr: VRef(value), }
 }
@@ -128,7 +118,7 @@ pub fn Value::type_name(self : Value) -> String {
     VVector(_) => "vector"
     VMap(_) => "map"
     VEnv(_) => "env"
-    VFunction(_) | VRef(_) => "function"
+    VRef(_) => "function"
   }
 }
 
@@ -176,7 +166,7 @@ pub fn Value::repr(self : Value) -> String {
     VVector(items) => vector_repr(items)
     VMap(entries) => map_repr(entries)
     VEnv(_) => "<env>"
-    VFunction(function) | VRef(function) => function.repr()
+    VRef(function) => function.repr()
   }
 }
 
@@ -245,7 +235,6 @@ pub impl Eq for Value with fn equal(self, other) {
     (VString(a), VString(b)) => a == b
     (VVector(a), VVector(b)) => a == b
     (VMap(a), VMap(b)) => a == b
-    (VFunction(a), VFunction(b)) => a.id == b.id
     (VRef(a), VRef(b)) => a.id == b.id
     _ => false
   }

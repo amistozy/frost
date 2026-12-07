@@ -26,7 +26,6 @@ priv enum CoreExpr {
   CCall(Callee, Array[Arg[CoreNode]])
   CField(CoreNode, String, Position)
   CWith(CoreNode, CoreNode)
-  CQuote(CoreNode)
   CIf(CoreNode, CoreNode, CoreNode?)
   CBlock(Array[CoreStmt])
   CUnary(UnOp, CoreNode)
@@ -66,6 +65,5 @@ priv enum CoreStmt {
 /// is set. The values are all evaluated before any name is bound.
 priv struct CoreBinding {
   name : String
-  is_method : Bool
   value : CoreNode
 }

@@ -12,16 +12,17 @@ Four choices shape the language:
 - **An immutable environment.** Names live in a persistent map. A binding
   returns a new map and leaves the previous one untouched, so there are no
   binding cells and no assignment.
-- **Two kinds of names.** `name = value` binds a value; `&name = reference`
-  binds a *method*, which reading the name calls. `f(x) = body` is sugar for the
-  second form, and a lambda is the anonymous function value both are built from.
+- **A sigil says what a name holds.** `$x` names a value and `&f` names a
+  function; the two never share a slot, so a value and a function can carry the
+  same letters. A bare name is a **call**: `f` runs `&f` with no arguments, and
+  `f($x) = body` defines it.
 - **Dynamic scoping.** A function stores no definition environment. Calling one
   extends the **caller's** environment with the parameters, so free names are
   resolved where the function is called. An environment is itself a value, so a
   scope can be handed to another expression.
 - **Immutable data.** Vectors and maps are the standard library's persistent
   `@immut/vector` and `@immut/sorted_map`: operations return new values and
-  share every untouched part. Map keys are strings, the same as variable names.
+  share every untouched part. Map keys are strings.
 
 ## Quick start
 
@@ -51,10 +52,10 @@ span several lines. Top-level bindings persist between inputs. `:help` lists the
 commands, `:clear` (or `:cls`) clears the screen, and `:quit` (or `:q`) leaves.
 
 ```text
-frost> double(x) = x * 2;
+frost> double($x) = $x * 2;
 frost> [1, 2, 3].map(&double)
 [2, 4, 6]
-frost> { count = 1; step = 2 }
+frost> { $count = 1; $step = 2 }
 <env>
 ```
 
@@ -62,15 +63,15 @@ frost> { count = 1; step = 2 }
 
 ```frost
 // Vectors and maps are immutable; builtins return new values.
-numbers = [1, 2, 3, 4, 5];
-println $ numbers.map { x -> x * 2 };          // [2, 4, 6, 8, 10]
-println $ numbers.filter { x -> x % 2 == 1 };  // [1, 3, 5]
+$numbers = [1, 2, 3, 4, 5];
+println $ $numbers.map { $x -> $x * 2 };          // [2, 4, 6, 8, 10]
+println $ $numbers.filter { $x -> $x % 2 == 1 };  // [1, 3, 5]
 
-counts = #{"one": 1, "two": 2};
-with_three = counts.set("three", 3);
-println $ [counts.get("three"), with_three.get("three")]; // [nil, 3]
+$counts = #{"one": 1, "two": 2};
+$with_three = $counts.set("three", 3);
+println $ [$counts.get("three"), $with_three.get("three")]; // [nil, 3]
 
-fact(n) = if (n <= 1) 1 else n * fact(n - 1);
+fact($n) = if ($n <= 1) 1 else $n * fact($n - 1);
 println(fact(6)); // 720
 ```
 
@@ -84,6 +85,9 @@ that ends in a braced block. Whitespace and newlines are otherwise not
 significant, so a program can be written on one line or many.
 
 - Identifiers are ASCII letters, digits and `_`, starting with a letter or `_`.
+  A name carries one of two sigils: `$x` holds a value, `&f` holds a function.
+- A bare name is a call with no arguments: `f` runs `&f`. Parentheses mean
+  arguments, so there is no `f()`.
 - Numbers are decimal: `42`, `3.5`, `1e3`, `1.5e-2`. Every number is an IEEE-754
   double, printed without a trailing `.0` when it is integral.
 - Strings are double-quoted. The escapes are `\n`, `\t`, `\r`, `\\`, `\"` and
@@ -99,8 +103,8 @@ significant, so a program can be written on one line or many.
 | `string` | `"hello"`, `"line\nbreak"` | Unicode text; `length` counts code points. |
 | `vector` | `[1, 2, 3]` | Persistent indexed sequence; `push`, `concat` and `set` return new vectors and share structure. |
 | `map` | `#{"a": 1}` | Persistent sorted map; keys are strings, and a key of another type is converted to its `str` form. |
-| `env` | `{ x = 1 }`, `{}` | The environment a block built. A scope, not data: printed as `<env>`, never equal, never a map key. |
-| `function` | `{ x -> x + 1 }`, `&f` | An anonymous reference, or a method taken with `&`. Reading a method calls it; reading a reference gives the function. |
+| `env` | `{ $x = 1 }`, `{}` | The environment a block built. A scope, not data: printed as `<env>`, never equal, never a map key. |
+| `function` | `{ $x -> $x + 1 }`, `&f` | An anonymous reference. Reading `&f` gives it; the bare `f` calls it. |
 
 A map key is its display form, so `1` and `"1"` name the same entry, `m[true]`
 is `m["true"]`, and a collection used as a key is its text form. Entries print
@@ -125,33 +129,33 @@ block that ends in a binding — the empty block included — evaluates to the
 environment it built, an `env` value.
 
 ```frost
-x = 1;
+$x = 1;
 {
-  x = 2;
-  println(x) // 2
+  $x = 2;
+  println($x) // 2
 };
-println(x); // 1: the block had its own x
+println($x); // 1: the block had its own $x
 
-println({ a = 1, b = 2; a + b }); // 3: one statement binds both names
-println({ f(n) = n * 2, n = 3; f(n) }); // 6: a definition can join the list
+println({ $a = 1, $b = 2; $a + $b }); // 3: one statement binds both names
+println({ f($n) = $n * 2, $n = 3; f($n) }); // 6: a definition can join the list
 ```
 
-A binding can also be written in augmented form: `count += 1` is
-`count = count + 1`, so it reads the name and rebinds it.
+A binding can also be written in augmented form: `$x += 1` is
+`$x = $x + 1`, so it reads the name and rebinds it.
 
 ```frost
-count = 0;
-count += 1;
-count += 2;
-count *= 10;
-println(count); // 30
+$count = 0;
+$count += 1;
+$count += 2;
+$count *= 10;
+println($count); // 30
 ```
 
 - A binding extends the current environment; the surrounding expression keeps
   the old one. Shadowing is local and disappears when the block ends.
-- `a = 1, b = 2;` binds several names in one statement, and an element may also
-  be a function definition: `f(x) = x * 2, g(y) = y + 1;`. Every right-hand side
-  is evaluated in the environment the statement started in, before any of the
+- `$a = 1, $b = 2;` binds several names in one statement, and an element may
+  also be a definition: `f($x) = $x * 2, $y = 1;`. Every right-hand side is
+  evaluated in the environment the statement started in, before any of the
   names is bound, so siblings cannot see each other and a name may not appear
   twice in one list.
 - At the top level a binding extends the interpreter's global environment for
@@ -159,85 +163,89 @@ println(count); // 30
   block.
 - Expression statements sequence effects: `println("step"); result`.
 - A block that ends in a binding is an `env` value; see [Envs](#envs).
-- `x += 1` is sugar for `x = x + 1`; `-=`, `*=`, `/=`, `%=` work the same way.
-  The value is one expression, so `n *= 1 + 2` is `n = n * (1 + 2)`, and the
-  name has to be a plain one: a field or an index has nothing to rebind.
-- There is no assignment and no mutable variable. `x = x + 1`, written out or
-  sugared, binds a new `x` in the current scope and leaves the old one alone.
+- `$x += 1` is sugar for `$x = $x + 1`; `-=`, `*=`, `/=`, `%=` work the same way.
+  The value is one expression, so `$n *= 1 + 2` is `$n = $n * (1 + 2)`, and the
+  name has to be a value name: a field or an index has nothing to rebind.
+- There is no assignment and no mutable variable. `$x = $x + 1`, written out or
+  sugared, binds a new `$x` in the current scope and leaves the old one alone.
 
 ### Functions, references and methods
 
-A function value is written as a lambda and bound like any other value:
+A function value is written as a lambda. Naming one is an ordinary binding with
+a `&` name:
 
 ```frost
-double = { x -> x * 2 };
-println(double(21)); // 42
-println(double);     // <function>: a reference has no name
+&double = { $x -> $x * 2 };
+println(double(21)); // 42: the bare name calls it
+println(&double);    // <function double>: reading it gives the function
 ```
 
-`f(a, b) = expr;` is sugar for a **method** binding: `&f = { a, b -> expr }`.
-The name is what makes the function a method; the reference itself is anonymous.
+`f($x) = expr` is sugar for that same binding, with one parameter per name. A
+definition with no parameters drops the parentheses entirely — `f = expr` is
+`&f = { -> expr }` — so `f` is a call and `&f` is the function:
 
 ```frost
-double(x) = x * 2;   // &double = { x -> x * 2 }
-println(double(21)); // 42: reading a method calls it with no arguments
-println(&double);    // <function double>: `&` takes the labelled reference
+double($x) = $x * 2;   // &double = { $x -> $x * 2 }
+greet = "hi";          // &greet = { -> "hi" }
+println([double(21), greet]); // [42, "hi"]
 ```
 
-The difference between reading a method and reading a value is the whole point:
+A zero-parameter definition wraps its body, so a lambda body is a value the call
+returns: `f = { $x -> $x }` is `&f = { -> { $x -> $x } }`, and `f(1)` drops the
+argument. Bind the lambda itself with `&f = { $x -> ... }` when that is what you
+mean.
 
-- Reading a **method** calls it, with no arguments.
-- Reading a **reference** hands the function back.
-
-So a method needs `&` to be passed around, while a lambda does not:
+The rule is one line long: **a `$` name holds a value, an `&` name holds a
+function, and a bare name calls one.** The two sigils live in separate slots,
+so a value and a function can carry the same letters:
 
 ```frost
-twice(f) = f() + f();
-t = { -> 21 };
-println(twice(t));    // 42: a value holding a reference
-println(twice { 2 }); // 4: a trailing block is a lambda
-
-double(x) = x * 2;
-println $ [1, 2, 3].map(&double); // [2, 4, 6]
-
-id(x) = x;             // parameters hold values, so this is the identity
-println(id(&double)); // <function double>
+$x = 42;
+&x = { -> 7 };
+println([x, $x]); // [7, 42]: the call and the value do not interfere
 ```
 
-`&` names a method and nothing else: a plain name (`&f`), or a name after a dot
-(`xs.&map`, `point.&shifted`). Any other form is a syntax error: `&{ f }` is told
-that `&` expects a method name, and `&xs.map` that a field is written
-`receiver.&name`. A name that does not hold a method is a runtime error
-(`x = 5; &x` reports `` `&` expects a method, got number ``).
-
-The reference `&` produces is labelled with the method name for `repr`
-(`<function double>`). The label is only a display name: `==` compares the
-function itself, so an alias compares equal to its source.
+A function bound as `&f` takes the name as its label for `repr`
+(`<function f>`), and `==` compares the function itself, so an alias compares
+equal to its source:
 
 ```frost
-double(x) = x * 2;
+double($x) = $x * 2;
 &d2 = &double;
 println([&d2, &d2 == &double]); // [<function d2>, true]
 ```
 
-A call's callee is read as a function only when it is a name or a field, so
-`f(1)` passes `1` instead of running `f` first. Any other callee is evaluated
-normally, which is why a chosen function is written with `&`:
+A function handed to another function is a value: `&f` reads it, while `f` is
+always a call. That is why the higher-order builtins take `&`:
 
 ```frost
-f(a) = a + 1;
-g(a) = a - 1;
-println((if (true) &f else &g)(1)); // 2
+double($x) = $x * 2;
+println $ [1, 2, 3].map(&double); // [2, 4, 6]
+
+twice(&thunk) = thunk + thunk;    // a function parameter is a `&` name
+&t = { -> 21 };
+println(twice(&t));               // 42
 ```
 
-Parameters may carry defaults, and calls may name their arguments:
+A function parameter is a `&` name because a bare name is a call: `twice(t)`
+would call `t` once and pass its result. `&f = value` checks that the value is a
+function, so an `&` name never holds anything else:
 
 ```frost
-greet(name, greeting = "Hello") = greeting + ", " + name;
-println(greet("Frost"));                          // Hello, Frost
-println $ greet(greeting = "Hi", name = "Frost"); // Hi, Frost
+&f = 1; // runtime error: `&f` needs a function, got number
 ```
 
+Parameters may carry defaults, and calls may name their arguments; both use the
+binding sugar:
+
+```frost
+greet($name, $greeting = "Hello") = $greeting + ", " + $name;
+println(greet("Frost"));                            // Hello, Frost
+println $ greet($greeting = "Hi", $name = "Frost"); // Hi, Frost
+```
+
+- A named argument is a binding: `$x = 1` binds the value `$x`, `&f = expr` the
+  function `&f`, and the definition form `f($x) = $x` the function `&f`.
 - Named arguments bind first, under their own names, even when no parameter has
   that name, so a dynamically scoped body can still read them.
 - The remaining parameters then take the positional arguments in order, fall
@@ -245,36 +253,36 @@ println $ greet(greeting = "Hi", name = "Frost"); // Hi, Frost
   ignored by user-defined functions, so their calls never fail on arity
   (builtins check their own).
 - Defaults are evaluated at call time, left to right, in the environment built
-  so far, so `f(a, b = a + 1)` works. They need not be trailing: `f(a = 1, b)`
-  is fine, with a positional argument still filling `a` first.
+  so far, so `f($a, $b = $a + 1)` works. They need not be trailing.
 
 A function stores no definition environment; a call extends the **caller's**
 environment with the parameters. Free names therefore resolve at the call site:
 
 ```frost
-x = "global";
-who() = x;
-with_local() = {
-  x = "local";
-  who()
+$x = "global";
+who = $x;
+with_local = {
+  $x = "local";
+  who
 };
-println(who());        // global
-println(with_local()); // local
+println(who);        // global
+println(with_local); // local
 ```
 
 The flip side is that a function returned from a call cannot see the caller's
 locals later, because the call is over:
 
 ```frost
-make_adder = { x -> { y -> x + y } };
-make_adder(2)(3) // runtime error: undefined variable `x`
+&make_adder = { $x -> { $y -> $x + $y } };
+&add2 = make_adder(2);
+add2(3) // runtime error: undefined name `$x`
 ```
 
 Calling the inner function before returning works, because the inner call
-extends the outer call's environment, which still binds `x`:
+extends the outer call's environment, which still binds `$x`:
 
 ```frost
-add = { x -> ({ y -> x + y })(3) };
+&add = { $x -> &inner = { $y -> $x + $y }; inner(3) };
 println(add(2)); // 5
 ```
 
@@ -284,19 +292,19 @@ returns are all in tail position, and the evaluator loops instead of recursing.
 That makes the usual recursive loop run in constant space:
 
 ```frost
-sum(n, acc = 0) = if (n == 0) acc else sum(n - 1, acc + n);
+sum($n, $acc = 0) = if ($n == 0) $acc else sum($n - 1, $acc + $n);
 println(sum(100000)); // 5000050000
 ```
 
-Non-tail recursion, such as `fib(n) = fib(n - 1) + fib(n - 2)`, still uses host
-stack proportional to its depth.
+Non-tail recursion, such as `fib($n) = fib($n - 1) + fib($n - 2)`, still uses
+host stack proportional to its depth.
 
 ### Operators
 
 From loosest to tightest:
 
 ```text
-$    ||    &&    == !=    < <= > >=    + -    * / %    ! - & (unary)    call, index
+$    ||    &&    == !=    < <= > >=    + -    * / %    ! - (unary)    call, index
 ```
 
 - `f $ x` applies `f` to everything on its right. `$` is right associative, so
@@ -315,16 +323,14 @@ $    ||    &&    == !=    < <= > >=    + -    * / %    ! - & (unary)    call, in
   dictionary order.
 - `&&` and `||` short-circuit and return one of their operands, not a coerced
   boolean: `nil || 5` is `5` and `0 && 5` is `5`.
-- `!` negates truthiness; unary `-` negates a number; `&` takes the reference of
-  a method name — a plain name (`&f`) or a name after a dot (`xs.&map`), never
-  an arbitrary expression. See
-  [Functions, references and methods](#functions-references-and-methods).
-- `name op= value` is a statement rather than an operator: it rebinds `name` as
-  `name = name op value`, with `op` one of `+`, `-`, `*`, `/` and `%`. See
+- `!` negates truthiness; unary `-` negates a number. `&` is not an operator:
+  it starts a function name, and `&f` reads the function.
+- `$x op= value` is a statement rather than an operator: it rebinds the value
+  name as `$x = $x op value`, with `op` one of `+`, `-`, `*`, `/` and `%`. See
   [Bindings and blocks](#bindings-and-blocks).
 
 ```frost
-f(x) = x;
+f($x) = $x;
 println(f $ 1 + 2);   // 3: f(3)
 println(nil || 5);    // 5
 println(0 && 5);      // 5: 0 is truthy
@@ -333,64 +339,67 @@ println([1, 2][0]);   // 1
 
 ### Calls
 
-There are three spellings of a call:
+A call's callee is always a name:
 
 | Spelling | Meaning |
 | --- | --- |
-| `f(a, b = 2)` | call `f` with a positional and a named argument |
-| `f $ x` | apply `f` to the rest of the expression |
-| `x.f(a)` | call `f` with `x` bound to `self` |
+| `f` | call `&f` with no arguments |
+| `f($x, $y = 2)` | call `&f` with a positional and a named argument |
+| `f $ x` | apply `&f` to the rest of the expression |
+| `$xs.f($x)` | call `&f` with the receiver bound to `$self` |
 
-The dot is the only way to hand a value to a method. `value.name(arguments)`
-consults the builtin method table first, so an ordinary binding cannot take over
-`length`, `map` or `type`; a name no builtin claims is then looked up like any
-other variable at the call site. The callee runs with the receiver bound to
-`self`, and the receiver is **not** an argument, so a function that wants it
-reads `self`. A call with no arguments may drop the parentheses, as `xs.rev` and
-`"a".upper` do; the one exception is an env on the left, where `e.name` reads a
-field — see [Envs](#envs). Calls chain left to right, so
-`[1, 2].concat([3]).rev` reverses `[1, 2, 3]`.
+A name is the only thing that can be called: `(expr)(1)`, `f(1)(2)` and
+`&f(1)` are syntax errors, so a computed function has to be given a name first
+(`&h = ...; h`).
+
+The dot is the only way to hand a value to a builtin or a method.
+`value.name(arguments)` consults the builtin table first, so an ordinary
+binding cannot take over `length`, `map` or `type`; a name no builtin claims is
+then looked up in the receiver's environment, and at the call site after it.
+The callee runs with the receiver bound to `$self`, and the receiver is **not**
+an argument. Calls chain left to right, so `[1, 2].concat([3]).rev` reverses
+`[1, 2, 3]`.
 
 ```frost
-println $ [1, 2, 3].map { x -> x * 2 }; // [2, 4, 6]
+println $ [1, 2, 3].map { $x -> $x * 2 }; // [2, 4, 6]
 println("abc".upper);                  // ABC
 println([1, 2].length);                // 2
-add(b) = self + b;
+add($b) = $self + $b;
 println(1.add(2));                     // 3
-length = 0;                            // a binding may still say `length`
-println([1, 2].length);                // 2: the builtin method wins the dot
-println(length);                       // 0: a plain call reads the binding
+$length = 0;                           // a binding may still say $length
+println([1, 2].length);                // 2: the builtin wins the dot
+println($length);                      // 0: a value name reads the binding
 ```
 
-`self` is an ordinary name in the call frame, so a parameter of that name
+`$self` is an ordinary value name in the call frame, so a parameter of that name
 shadows it, and a function called from inside a method still sees it.
 
-`value.{ ... }` is the block form of a method call: the body runs with `value`
-bound to `self`, over the caller's environment, so the receiver needs no name and
-the body may hold several statements. A block that ends in a binding returns that
-frame as an env — `1.{ y = 5 }` has `self` and `y`. An env receiver is the
-exception: `e.{ ... }` runs the block in `e`'s names and binds no `self` — see
-[Envs](#envs).
+`value.{ ... }` is the block form of a call: the body runs with `value` bound to
+`$self`, over the caller's environment, so the receiver needs no name and the
+body may hold several statements. A block that ends in a binding returns that
+frame as an env — `1.{ $y = 5 }` has `$self` and `$y`. An env receiver is the
+exception: `$e.{ ... }` runs the block in the env's names and binds no `$self` —
+see [Envs](#envs).
 
 ```frost
-println(2.{ self * 10 + 1 });               // 21
-println([1, 2, 3].{ map { x -> x * 2 } });  // [2, 4, 6]
+println(2.{ $self * 10 + 1 });               // 21
+println([1, 2, 3].{ map { $x -> $x * 2 } }); // [2, 4, 6]
 ```
 
 A trailing block is a zero-argument lambda, and several may follow:
 
 ```frost
-apply0(thunk) = thunk();
+apply0(&thunk) = thunk;
 println(apply0 { 41 + 1 }); // 42: the trailing block is a lambda
 
-pair(f, g) = [f(), g()];
+pair(&f, &g) = [f, g];
 println(pair { 1 } { 2 }); // [1, 2]
 
-both(f, g) = [f(1), g(2)];
-println $ both { x -> x + 1 } { y -> y * 10 }; // [2, 20]
+both(&f, &g) = [f(1), g(2)];
+println $ both { $x -> $x + 1 } { $y -> $y * 10 }; // [2, 20]
 ```
 
-- `{ x, y -> body }` is a lambda value anywhere it appears, not a block to run.
+- `{ $x, $y -> body }` is a lambda value anywhere it appears, not a block to run.
 - Only a **trailing** block becomes a lambda. A block anywhere else is an
   ordinary value: `apply0({ 41 + 1 })` passes `42`, `apply0({ -> 41 + 1 })`
   passes a lambda, and `f $ { ... }` passes the block's value too.
@@ -404,7 +413,7 @@ println $ both { x -> x + 1 } { y -> y * 10 }; // [2, 20]
 `if` is an expression, and a missing `else` yields `nil`:
 
 ```frost
-classify(n) = if (n < 0) "negative" else if (n == 0) "zero" else "positive";
+classify($n) = if ($n < 0) "negative" else if ($n == 0) "zero" else "positive";
 println $ [classify(-1), classify(0), classify(1)];
 // ["negative", "zero", "positive"]
 println(if (false) "yes"); // nil
@@ -412,10 +421,10 @@ println(if (false) "yes"); // nil
 
 Loops are written as recursive functions, with the loop's call in tail
 position. The accumulator form runs in constant stack space; the non-tail
-`sum_to(n) = if (n <= 0) 0 else n + sum_to(n - 1)` grows with `n`.
+`sum_to($n) = if ($n <= 0) 0 else $n + sum_to($n - 1)` grows with `$n`.
 
 ```frost
-sum_to(n, acc = 0) = if (n == 0) acc else sum_to(n - 1, acc + n);
+sum_to($n, $acc = 0) = if ($n == 0) $acc else sum_to($n - 1, $acc + $n);
 println(sum_to(10)); // 55
 ```
 
@@ -427,12 +436,12 @@ read.
 
 ```frost
 counter = {
-  count = 0;
-  step = 1;
+  $count = 0;
+  $step = 1;
 };
-println(counter.type()); // env
-println(counter);       // <env>, here and inside a collection
-println(counter.count); // 0
+println(counter.type);   // env
+println(counter);        // <env>, here and inside a collection
+println(counter.$count); // 0
 ```
 
 An env is deliberately opaque: it prints as `<env>`, `==` on one is an error,
@@ -440,70 +449,65 @@ and it cannot be a map key. There is no `keys`, `values`, `length` or indexing �
 to read a name, write it. Like every value other than `false` and `nil`, an env
 is truthy, the empty one included.
 
-`e.name` reads a field — or calls it, when the field holds a method —
-`e.name(args)` calls a name inside `e`'s scope, and `e.{ ... }` runs a block
-there:
+`$e.$x` reads a value field, `$e.&f` a function field, `$e.f(args)` calls a name
+inside the env's scope, and `$e.{ ... }` runs a block there:
 
 ```frost
-point = {
-  x = 1;
-  y = 2;
-  shifted(dx, dy) = { x = x + dx; y = y + dy };
-  t = { -> 9 };
+$point = {
+  $x = 1;
+  $y = 2;
+  shifted($dx, $dy) = { $x = $x + $dx; $y = $y + $dy }
 };
-println(point.x);            // 1
-println(point.t);            // <function>: a lambda field is a value
-println(point.{ x + y });    // 3
-moved = point.shifted(10, 20);
-println([moved.x, moved.y]); // [11, 22]
+println($point.$x);            // 1
+println($point.{ $x + $y });   // 3
+moved = $point.shifted(10, 20);
+println([moved.$x, moved.$y]); // [11, 22]
 ```
 
-- A method is a binding in the env, and the receiver is **not** passed as an
-  argument: `point.shifted(10, 20)` calls `shifted` with two arguments, in an
-  environment holding `point`'s names in front of the caller's. `point.shifted`
-  without parentheses calls it with no arguments; `point.&shifted` is the
-  function either way.
-- A field holding a lambda is a value: `point.t` gives the function and
-  `point.t()` runs it.
-- A dot reads the builtin methods before it reads any scope, so an env's method
-  that borrows a builtin name (`length`, `map`) answers calls on the env itself:
-  `e.length(xs)`, or a plain `length(xs)` inside `e.{ ... }`. For another
+- A method is a function binding in the env, and the receiver is **not** passed
+  as an argument: `$point.shifted(10, 20)` calls `shifted` with two arguments,
+  in an environment holding the env's names in front of the caller's.
+  `$point.&shifted` is the function itself.
+- A value field is read with `$`: `$point.$x`.
+- A dot reads the builtin table before any scope, so an env's method that
+  borrows a builtin name (`length`, `map`) answers calls on the env itself:
+  `$e.length($xs)`, or a plain `length($xs)` inside `$e.{ ... }`. For another
   receiver — `[1, 2].length` inside that block — the builtin wins.
 - The names a body sees, in order: the env's own names, then the caller's whole
-  environment — so `e1.{ e2.{ x } }` still finds a name only the outermost caller
-  had. The first match wins, a binding to `nil` included.
-- Arguments are evaluated in the **caller's** environment, so `e.m(x)` passes the
-  caller's `x` and never one of `e`'s fields.
+  environment — so `$e1.{ $e2.{ $x } }` still finds a name only the outermost
+  caller had. The first match wins, a binding to `nil` included.
+- Arguments are evaluated in the **caller's** environment, so `$e.m($x)` passes
+  the caller's `$x` and never one of the env's fields.
 - The env is a snapshot of the names it had when the block ran: those win over
   later caller bindings, and names the env never had come from the caller.
 
 ```frost
-x = 1;
-e = {};
-x = 2;
-println(e.x);     // 1: captured, not the caller's new x
-later = 3;
-println(e.later); // 3: the caller supplies what the env never had
+$x = 1;
+$e = {};
+$x = 2;
+println($e.$x);     // 1: captured, not the caller's new $x
+$later = 3;
+println($e.$later); // 3: the caller supplies what the env never had
 ```
 
 Because a block that ends in a binding is the environment, a dot block derives
 one:
 
 ```frost
-e = { x = 1; y = 2 };
-e2 = e.{ x = 10 };
-println([e2.x, e2.y]); // [10, 2]
-println(e.{}.type());   // env: e's own names
+$e = { $x = 1; $y = 2 };
+$e2 = $e.{ $x = 10 };
+println([$e2.$x, $e2.$y]); // [10, 2]
+println($e.{}.type);       // env: the env's own names
 ```
 
-`e.{}` is `e` itself: a value keeps the names of the scope it came from, not the
-call site the block was opened at — that link belongs to the running body.
+`$e.{}` is `e` itself: a value keeps the names of the scope it came from, not
+the call site the block was opened at — that link belongs to the running body.
 
-An env block binds neither `self` nor `caller`: the env is a scope, not a
-receiver, and `e.{ ... }` is the one dot block that has no `self`. A method that
-must pass the receiver somewhere takes it as an argument, and a caller whose name
-is shadowed passes its own value explicitly — `e.m(x)` above — because arguments
-are still read in the caller's environment.
+An env block binds no `$self`: the env is a scope, not a receiver, and
+`$e.{ ... }` is the one dot block without `$self`. A method that must pass the
+receiver somewhere takes it as an argument, and a caller whose name is shadowed
+passes its own value explicitly — `$e.m($x)` above — because arguments are still
+read in the caller's environment.
 
 ### Strings, vectors and maps
 
@@ -531,103 +535,104 @@ clip to the length of the vector.
 
 ### Builtins
 
-Thirty-two builtins work on a subject and are **methods**: they read it from
-`self`, so they are called with a dot — `xs.push(4)`, `m.set("k", 1)`,
-`"a".upper`. The arity counts only the arguments you write. A method called
-plainly falls back to a `self` binding, so inside a method body `map { ... }`
-works on that body's `self`; when there is neither a dot nor a `self` binding,
-the call is an error. The ten functions with no subject (`print`, `println`,
-`assert`, `error`, `min`, `max`, `range`, `make`, `makei`, `singleton`) are
-called plainly, without a dot.
+Thirty-two builtins work on a subject: they read it from `$self`, so they are
+called with a dot — `$xs.push($x)`, `$m.set("k", 1)`, `"a".upper`. The arity
+counts only the arguments you write. A builtin called plainly falls back to a
+`$self` binding, so inside a method body `map { ... }` works on that body's
+receiver; when there is neither a dot nor a `$self` binding, the call is an
+error. The ten functions with no subject (`print`, `println`, `assert`, `error`,
+`min`, `max`, `range`, `make`, `makei`, `singleton`) are called plainly, without
+a dot.
 
-A method is a function value like any other, so `&map` is the builtin itself; a
-bare `map` is a call, and a method without a receiver is an error.
+A builtin is a function under an `&` name, so `&map` is the builtin itself; a
+bare `map` is a call, and a builtin that needs a subject without one is an
+error.
 
-The method names are a namespace an ordinary binding cannot enter: a dot searches
-the builtin table before the environment, so `length = 0` leaves `[1, 2].length`
-at `2`, and `abs() = "hello"` leaves `42.abs` the builtin. The same binding is
-still what a plain `abs(...)` call finds, because a plain name resolves in the
-caller's environment. An env receiver is the one exception: `e.length(xs)` reads
-the env's own `length` first — see [Envs](#envs).
+The builtin names are a namespace an ordinary binding cannot enter: a dot
+searches the builtin table before the environment, so `$length = 0` leaves
+`[1, 2].length` at `2`, and `abs = "hello"` leaves `42.abs` the builtin. The
+same binding is still what a plain `abs(...)` call finds, because a bare name
+resolves `&abs` at the call site. An env receiver is the one exception:
+`$e.length($xs)` reads the env's own `length` first — see [Envs](#envs).
 
 #### Output, types and errors
 
 | Call | Arguments | Description |
 | --- | --- | --- |
-| `print(v)` | 1 | Write the display form of `v` (strings unquoted), without a newline. |
-| `println(v?)` | 0–1 | Like `print`, then a newline. |
-| `v.str()` | 0 | Display form as a string. |
-| `v.repr()` | 0 | Unambiguous form as a string (strings quoted). |
-| `v.type()` | 0 | Type name. |
-| `assert(cond, message)` | 2 | Raise a runtime error when `cond` is falsy. |
-| `error(message)` | 1 | Raise a runtime error with the display form of `message`. |
+| `print($v)` | 1 | Write the display form of `$v` (strings unquoted), without a newline. |
+| `println($v?)` | 0–1 | Like `print`, then a newline. |
+| `$v.str` | 0 | Display form as a string. |
+| `$v.repr` | 0 | Unambiguous form as a string (strings quoted). |
+| `$v.type` | 0 | Type name. |
+| `assert($cond, $message)` | 2 | Raise a runtime error when `$cond` is falsy. |
+| `error($message)` | 1 | Raise a runtime error with the display form of `$message`. |
 
 #### Vectors
 
 | Call | Arguments | Description |
 | --- | --- | --- |
-| `xs.length`, `xs.is_empty` | 0 | Number of elements; whether there are none. |
-| `xs.get(i)` | 1 | Element at `i`, or `nil` when missing. `xs[i]` is sugar for it. |
-| `xs.push(x)` | 1 | Vector with `x` appended. |
-| `xs.pop`, `xs.peek` | 0 | Vector without its last element / its last element; `nil` when empty. |
-| `xs.concat(ys)` | 1 | Concatenate two vectors (also `a + b`). |
-| `xs.slice(start, end)` | 2 | Elements `[start, end)`; out of range is an error. |
-| `xs.take(n)`, `xs.drop(n)` | 1 | First `n` / all but the first `n` elements, clipped to the vector. |
-| `xs.rev` | 0 | Reverse a vector. |
-| `make(n, x)`, `makei(n, f)`, `singleton(x)` | 1–2 | `n` copies of `x`, elements from `f(index)`, or a one-element vector. |
-| `xs.map(f)`, `xs.filter(f)` | 1 | Apply `f` to each element / keep the elements where `f` is truthy. |
-| `xs.fold(init, f)` | 2 | Left fold with `f(acc, item)`. |
-| `range(start, end)` | 2 | Integer vector from `start` up to `end`, exclusive. |
-| `xs.contains(x)` | 1 | Whether the vector has an element equal to `x`. |
-| `xs.set(i, x)` | 2 | New vector with index `i` replaced; out of range is an error. |
+| `$xs.length`, `$xs.is_empty` | 0 | Number of elements; whether there are none. |
+| `$xs.get($i)` | 1 | Element at `$i`, or `nil` when missing. `$xs[$i]` is sugar for it. |
+| `$xs.push($x)` | 1 | Vector with `$x` appended. |
+| `$xs.pop`, `$xs.peek` | 0 | Vector without its last element / its last element; `nil` when empty. |
+| `$xs.concat($ys)` | 1 | Concatenate two vectors (also `$a + $b`). |
+| `$xs.slice($start, $end)` | 2 | Elements `[$start, $end)`; out of range is an error. |
+| `$xs.take($n)`, `$xs.drop($n)` | 1 | First `$n` / all but the first `$n` elements, clipped to the vector. |
+| `$xs.rev` | 0 | Reverse a vector. |
+| `make($n, $x)`, `makei($n, &f)`, `singleton($x)` | 1–2 | `$n` copies of `$x`, elements from `f($i)`, or a one-element vector. |
+| `$xs.map(&f)`, `$xs.filter(&f)` | 1 | Apply `f` to each element / keep the elements where `f` is truthy. |
+| `$xs.fold($init, &f)` | 2 | Left fold with `f($acc, $item)`. |
+| `range($start, $end)` | 2 | Integer vector from `$start` up to `$end`, exclusive. |
+| `$xs.contains($x)` | 1 | Whether the vector has an element equal to `$x`. |
+| `$xs.set($i, $x)` | 2 | New vector with index `$i` replaced; out of range is an error. |
 
 #### Maps
 
 | Call | Arguments | Description |
 | --- | --- | --- |
-| `m.length`, `m.is_empty` | 0 | Number of entries; whether there are none. |
-| `m.get(k)` | 1 | Value for key `k`, or `nil` when missing. `m[k]` is sugar for it. |
-| `m.set(k, v)` | 2 | New map with `k` bound to `v`. |
-| `m.remove(k)` | 1 | New map without `k`. |
-| `m.contains(k)` | 1 | Whether the map has key `k`. |
-| `m.keys`, `m.values` | 0 | Keys as strings / values, in key order. |
-| `m.fold(init, f)` | 2 | Left fold with `f(acc, key, value)`. |
+| `$m.length`, `$m.is_empty` | 0 | Number of entries; whether there are none. |
+| `$m.get($k)` | 1 | Value for key `$k`, or `nil` when missing. `$m[$k]` is sugar for it. |
+| `$m.set($k, $v)` | 2 | New map with `$k` bound to `$v`. |
+| `$m.remove($k)` | 1 | New map without `$k`. |
+| `$m.contains($k)` | 1 | Whether the map has key `$k`. |
+| `$m.keys`, `$m.values` | 0 | Keys as strings / values, in key order. |
+| `$m.fold($init, &f)` | 2 | Left fold with `f($acc, $key, $value)`. |
 
 #### Strings
 
 | Call | Arguments | Description |
 | --- | --- | --- |
-| `s.length`, `s.is_empty` | 0 | Length in code points; whether it is empty. |
-| `s.contains(needle)` | 1 | Whether `s` contains `needle`. |
-| `s.split(sep)` | 1 | Split on a non-empty separator. |
-| `xs.join(sep)` | 1 | Join a vector of strings with `sep`. |
-| `s.trim`, `s.upper`, `s.lower` | 0 | Strip surrounding whitespace / change case. |
-| `s.substring(start, end)` | 2 | Code-point slice `[start, end)`; out of range is an error. |
-| `s.starts_with(p)`, `s.ends_with(p)` | 1 | Prefix / suffix test. |
-| `s.parse_number` | 0 | Parse a number, ignoring surrounding whitespace; `nil` on failure. |
+| `$s.length`, `$s.is_empty` | 0 | Length in code points; whether it is empty. |
+| `$s.contains($needle)` | 1 | Whether `$s` contains `$needle`. |
+| `$s.split($sep)` | 1 | Split on a non-empty separator. |
+| `$xs.join($sep)` | 1 | Join a vector of strings with `$sep`. |
+| `$s.trim`, `$s.upper`, `$s.lower` | 0 | Strip surrounding whitespace / change case. |
+| `$s.substring($start, $end)` | 2 | Code-point slice `[$start, $end)`; out of range is an error. |
+| `$s.starts_with($p)`, `$s.ends_with($p)` | 1 | Prefix / suffix test. |
+| `$s.parse_number` | 0 | Parse a number, ignoring surrounding whitespace; `nil` on failure. |
 
 #### Numbers
 
 | Call | Arguments | Description |
 | --- | --- | --- |
-| `n.abs` | 0 | Absolute value. |
-| `min(a, b)`, `max(a, b)` | 2 | Smaller / larger of two numbers. |
+| `$n.abs` | 0 | Absolute value. |
+| `min($a, $b)`, `max($a, $b)` | 2 | Smaller / larger of two numbers. |
 
 ### Errors
 
 A syntax or runtime error carries a `Position` — a line and a column. The
-position points at the token that names the failure: the undefined variable, the
+position points at the token that names the failure: the undefined name, the
 operator whose operands do not fit, the missing method. The CLI prints the
 message, the source line and a caret under that column to standard error, and
 exits with status 1:
 
 ```text
-frost: runtime error: line 1: undefined variable `nope`
+frost: runtime error: line 1: undefined name `&nope`
   1 | nope + 1
     | ^
-frost: syntax error: line 1, column 5: expected an expression, found `;`
-  1 | x = ;
-    |     ^
+frost: syntax error: line 1, column 6: expected an expression, found `;`
+  1 | $x = ;
+    |      ^
 ```
 
 A binary operator error points at the operator, and a missing method points at
@@ -647,15 +652,14 @@ input has no line to point at yet, so it renders as the message alone.
 Frost parses a program into a syntax tree, lowers that tree into a small core
 IR, and walks the IR.
 
-`parse_program` builds the syntax tree. It keeps `f(a)`, `f $ x`, `x.f(a)`,
-`x.f`, `x.{ ... }` and `&x` apart, because the parser has to tell the first from
-`f(a) = expr` before it knows whether it is reading a definition, and because
-`x.f` reads a field on an env and calls a zero-argument method otherwise.
-`lower_program` turns that tree into the core IR, where the three call spellings
-are one `CCall` whose callee is either an expression to evaluate or a method
-name to look up in the caller's environment. The dotted forms stay apart as
-`CField`, `CWith` and `CQuote`, and the evaluator decides whether the receiver
-contributes names, a `self`, or neither. `Interpreter` then evaluates the IR.
+`parse_program` builds the syntax tree. It keeps `f($x)`, `f $ $x`, `$xs.map($x)`,
+`$xs.map`, `$xs.$x` and `$xs.{ ... }` apart, because it has to tell a call from
+`f($x) = expr` before it knows whether it is reading a definition.
+`lower_program` turns that tree into the core IR, where the call spellings are
+one `CCall` whose callee is either a value to apply or a method name to look up
+in the caller's environment. The dotted forms stay apart as `CField` and
+`CWith`, and the evaluator decides whether the receiver contributes names or a
+`$self`. `Interpreter` then evaluates the IR.
 
 Merging the call forms once, at lowering time, keeps the evaluator's call path
 single: an expression has one call case, and the tail-call trampoline only ever
@@ -667,10 +671,10 @@ was written.
 | File | Purpose |
 | --- | --- |
 | `token.mbt` | Lexer: tokens, positions, string escapes, comments. |
-| `ast.mbt` | Syntax tree: the call spellings, bindings, field access, dot blocks and quotes. |
+| `ast.mbt` | Syntax tree: the call spellings, bindings, field access and dot blocks. |
 | `parser.mbt` | Recursive-descent parser for the precedence ladder above. |
 | `lower.mbt` | Lowers the syntax tree to the core IR: every call becomes one `CCall`. |
-| `ir.mbt` | Core IR: one call node for every spelling, plus `CField`, `CWith` and `CQuote`. |
+| `ir.mbt` | Core IR: one call node for every spelling, plus `CField` and `CWith`. |
 | `position.mbt` | Where a diagnostic points: line and column. |
 | `value.mbt` | Runtime values, display/repr for every kind, the map-key conversion, structural equality, `Show`/`Eq` impls. |
 | `env.mbt` | Immutable environment: the bindings table, plus the link a dot block opens. |
@@ -685,7 +689,7 @@ The library exposes `Interpreter`, `Value`, `Position` and `FrostError`.
 
 ```moonbit nocheck
 let interpreter = @frost.Interpreter::new()
-let value = interpreter.eval("x = 1; x + 1")
+let value = interpreter.eval("$x = 1; $x + 1")
 println(value.repr())        // 2
 println(interpreter.take_output())
 ```

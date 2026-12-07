@@ -1,22 +1,22 @@
 // FizzBuzz in Frost.
 // Run with: moon run cmd/main -- examples/fizzbuzz.frost
 
-label(i) = {
-  if (i % 15 == 0) {
+label($i) = {
+  if ($i % 15 == 0) {
     "FizzBuzz"
-  } else if (i % 3 == 0) {
+  } else if ($i % 3 == 0) {
     "Fizz"
-  } else if (i % 5 == 0) {
+  } else if ($i % 5 == 0) {
     "Buzz"
   } else {
-    i.str
+    $i.str
   }
 };
 
-loop(i) = {
-  if (i <= 15) {
-    println(label(i));
-    loop(i + 1)
+loop($i) = {
+  if ($i <= 15) {
+    println(label($i));
+    loop($i + 1)
   } else {
     nil
   }

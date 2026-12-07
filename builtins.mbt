@@ -91,20 +91,25 @@ fn install_builtins(interp : Interpreter) -> Unit {
   let methods : Array[(String, Value)] = []
   for entry in method_builtins() {
     let (name, body) = entry
-    let value = Value::function({
+    let key = "&" + name
+    let value = Value::function_value({
       id: interp.fresh_id(),
       name,
       kind: Builtin(body),
     })
-    methods.push((name, value))
-    entries.push((name, value))
+    methods.push((key, value))
+    entries.push((key, value))
   }
   for entry in plain_builtins() {
     let (name, body) = entry
     entries.push(
       (
-        name,
-        Value::function({ id: interp.fresh_id(), name, kind: Builtin(body), }),
+        "&" + name,
+        Value::function_value({
+          id: interp.fresh_id(),
+          name,
+          kind: Builtin(body),
+        }),
       ),
     )
   }
@@ -137,7 +142,7 @@ fn receiver_of(call : BuiltinCall, name : String) -> Value raise FrostError {
   if call.receiver is Some(value) {
     return value
   }
-  if call.caller.lookup("self") is Some(value) {
+  if call.caller.lookup("$self") is Some(value) {
     return value
   }
   raise eval_error(
@@ -260,7 +265,7 @@ fn expect_function(
   pos : Position,
 ) -> Unit raise FrostError {
   match value.repr {
-    VFunction(_) | VRef(_) => ()
+    VRef(_) => ()
     _ =>
       raise eval_error(
         pos,

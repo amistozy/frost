@@ -57,14 +57,12 @@ priv enum Expr {
   MethodCall(Node, String, Position, Array[Arg[Node]])
   FieldAccess(Node, String, Position)
   With(Node, Node)
-  Quote(Node)
   If(Node, Node, Node?)
   Block(Array[Stmt])
   Unary(UnOp, Node)
   Binary(BinOp, Node, Node)
   And(Node, Node)
   Or(Node, Node)
-  Apply(Node, Node)
 }
 
 ///|
@@ -90,7 +88,6 @@ priv enum Stmt {
 /// duplicate binding: the sugar rebinds the same name twice in one statement.
 priv struct Binding {
   name : String
-  is_method : Bool
   value : Node
 }
 
