@@ -780,18 +780,14 @@ fn eval_binary(
       }
       Value::number(a % b)
     }
-    Eq | Ne => {
-      // An env is a scope, not data: two envs are never equal, and the language
-      // says so rather than answering `false`.
-      if left is VEnv(_) || right is VEnv(_) {
-        raise eval_error(position, "`\{op.symbol()}` cannot compare env values")
-      }
+    Eq | Ne =>
+      // Equality never finds two envs or two functions equal — see `Value`'s
+      // `Eq` — so the comparison answers `false` instead of refusing to run.
       if op is Eq {
         Value::boolean(left == right)
       } else {
         Value::boolean(left != right)
       }
-    }
     Lt | Le | Gt | Ge => {
       let order = compare_operands(op, left, right, position)
       let result = match op {

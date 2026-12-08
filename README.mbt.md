@@ -417,9 +417,9 @@ $    ||    &&    == !=    < <= > >=    + -    * / %    ! - (unary)    call, inde
 - `+` adds two numbers, concatenates two strings, or appends two vectors.
   `-`, `*`, `/` and `%` require numbers; division by zero is an error.
 - `==` and `!=` compare structurally: numbers and strings by value, vectors and
-  maps by contents, functions by identity. Values of different types are not
-  equal, and `==` across types is never an error. An `env` is the one exception:
-  it has no equality at all, so `==` with an env on either side is an error.
+  maps by contents. Values of different types are not equal, and `==` is never an
+  error. A `function` and an `env` are not data, so neither is ever equal to
+  anything — `$e == $e` is `false`, and so is `&f == &f`.
 - `<`, `<=`, `>`, `>=` compare two numbers or two strings; strings compare in
   dictionary order.
 - `&&` and `||` short-circuit and return one of their operands, not a coerced
@@ -474,8 +474,8 @@ println(counter);        // <env>, here and inside a collection
 println(counter.$count); // 0
 ```
 
-An env is deliberately opaque: it prints as `<env>`, `==` on one is an error,
-and it cannot be a map key. There is no `keys`, `values`, `length` or indexing —
+An env is deliberately opaque: it prints as `<env>`, `==` on one answers
+`false` — even against itself — and it cannot be a map key. There is no `keys`, `values`, `length` or indexing —
 to read a name, write it. Like every value other than `false` and `nil`, an env
 is truthy, the empty one included.
 
@@ -732,10 +732,9 @@ fn run() -> Unit raise FrostError {
 
 `Value` implements the standard `Show` and `Eq` traits: interpolating a value
 renders it the way `str` does, and `==` is Frost's structural equality. An `env`
-is opaque in both: `Show` renders `<env>`, `Eq` answers `false`, and Frost's
-`==` rejects an env before reaching it. A `function` is opaque to `==` in the
-same way — two functions never compare equal — while `Show` renders its label,
-`<function f>`. A value is one enum rather than
+and a `function` are opaque to `==`: `Eq` never finds two of them equal, so
+Frost's `==` answers `false` for them as well. `Show` renders them as `<env>`
+and `<function f>`. A value is one enum rather than
 a struct around one, and the type is declared the way the standard library
 declares its containers: another package sees the type name and its methods, not
 the constructors. Building a value therefore costs one allocation, and reading

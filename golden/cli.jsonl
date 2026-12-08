@@ -37,5 +37,5 @@
 {"src":"&f = 1","err":"needs a function"}
 {"src":"(f)(1)","err":"cannot call an expression"}
 {"src":"$x = ;","err":"expected an expression"}
-{"src":"{} == {}","err":"cannot compare env values"}
+{"src":"{} == {}","out":"false\n"}
 {"src":"f = { $x -> $x }; f(1) + 1","err":"`+` expects"}

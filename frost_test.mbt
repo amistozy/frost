@@ -679,9 +679,9 @@ test "an env is the environment a block built" {
   // It renders as one opaque value, nested collections included.
   assert_eq(run("[{}, [{}]]"), "=> [<env>, [<env>]]")
   assert_eq(run("{}.repr"), "=> \"<env>\"")
-  assert_true(
-    runtime_error_of("{} == {}").contains("cannot compare env values"),
-  )
+  // An env is not data: two envs are never equal, and the comparison answers
+  // `false` rather than refusing.
+  assert_eq(run("$e = {}; [$e == $e, $e != $e]"), "=> [false, true]")
   assert_true(
     runtime_error_of("$e = {}; #{ $e: 1 }").contains(
       "cannot be used as a map key",
