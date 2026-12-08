@@ -38,13 +38,13 @@ priv enum CoreExpr {
 }
 
 ///|
-/// How a call finds its callee: by evaluating an expression, or by looking a
-/// method name up in the builtin method table and then at the call site, which
+/// How a call finds its callee: a name read at the call site, or a method name
+/// looked up in the builtin method table and then at the call site, which
 /// reports itself as a method when the name is missing. A method name carries
 /// its own position, so that error points at the name instead of at the
 /// receiver.
 priv enum Callee {
-  CalleeValue(CoreNode)
+  CalleeName(String)
   CalleeMethod(String, Position)
 }
 

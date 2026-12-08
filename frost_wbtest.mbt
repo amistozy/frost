@@ -601,8 +601,8 @@ test "the dollar operator desugars to a call" {
   match program[0] {
     Eval(node) =>
       match node.expr {
-        Call(callee, arguments) => {
-          assert_true(callee.expr is VarRef("&f"))
+        Call(name, arguments) => {
+          assert_eq(name, "&f")
           assert_eq(arguments.length(), 1)
           assert_true(arguments[0].value.expr is Binary(BinOp::Add, _, _))
         }
@@ -640,9 +640,8 @@ test "the three call spellings lower to one core call" {
   let (method_callee, method_arguments) = lowered_call("$x.f($a)")
   for callee in [plain_callee, dollar_callee] {
     match callee {
-      CalleeValue(node) =>
-        assert_true(node.core is CVarRef(name) && name == "&f")
-      CalleeMethod(name, _) => fail("expected a value callee, got `\{name}`")
+      CalleeName(name) => assert_eq(name, "&f")
+      CalleeMethod(name, _) => fail("expected a name callee, got `\{name}`")
     }
   }
   // A method call keeps the name for the lookup and puts the receiver first.

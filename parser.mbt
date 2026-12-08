@@ -268,10 +268,7 @@ fn Parser::parse_function_binding(
   self : Parser,
   expression : Node,
 ) -> Binding raise FrostError {
-  guard expression.expr is Call(callee, arguments) else {
-    raise self.error("a definition is `f(params) = expr` with a simple name")
-  }
-  guard callee.expr is VarRef(name) else {
+  guard expression.expr is Call(name, arguments) else {
     raise self.error("a definition is `f(params) = expr` with a simple name")
   }
   let value = self.parse_definition_value(arguments, expression.pos)
@@ -437,9 +434,9 @@ fn Parser::parse_dollar(self : Parser) -> Node raise FrostError {
     let right = self.parse_dollar()
     let argument : Arg[Node] = { name: None, value: right, }
     match left.expr {
-      Call(callee, arguments) => {
+      Call(name, arguments) => {
         arguments.push(argument)
-        return { expr: Call(callee, arguments), pos: left.pos, }
+        return { expr: Call(name, arguments), pos: left.pos, }
       }
       MethodCall(receiver, name, name_pos, arguments) => {
         arguments.push(argument)
@@ -625,14 +622,14 @@ fn Parser::parse_trailing_lambda(
   let block = self.parse_block()
   let lambda = lambda_from_block(block)
   match expression.expr {
-    VarRef(_) =>
+    VarRef(name) =>
       {
-        expr: Call(expression, [{ name: None, value: lambda, }]),
+        expr: Call(name, [{ name: None, value: lambda, }]),
         pos: expression.pos,
       }
-    Call(callee, arguments) => {
+    Call(name, arguments) => {
       arguments.push({ name: None, value: lambda, })
-      { expr: Call(callee, arguments), pos: expression.pos, }
+      { expr: Call(name, arguments), pos: expression.pos, }
     }
     MethodCall(receiver, name, name_pos, arguments) => {
       arguments.push({ name: None, value: lambda, })
@@ -765,7 +762,7 @@ fn Parser::parse_named_argument(
 /// that shape.
 fn definition_callee(expression : Node) -> (String, Array[Arg[Node]])? {
   match expression.expr {
-    Call({ expr: VarRef(name), .. }, arguments) => Some((name, arguments))
+    Call(name, arguments) => Some((name, arguments))
     _ => None
   }
 }
@@ -929,8 +926,5 @@ fn Parser::parse_identifier_call(self : Parser) -> Node raise FrostError {
   } else {
     []
   }
-  {
-    expr: Call({ expr: VarRef("&" + name), pos: token.position(), }, arguments),
-    pos: token.position(),
-  }
+  { expr: Call("&" + name, arguments), pos: token.position(), }
 }

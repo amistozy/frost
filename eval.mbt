@@ -138,37 +138,6 @@ fn run_statements(
 }
 
 ///|
-/// A name or a field denotes its value: a call is a spelling of its own, so
-/// reading a name never runs the function it holds.
-fn read_head(
-  interp : Interpreter,
-  env : Env,
-  node : CoreNode,
-) -> Value raise FrostError {
-  match node.core {
-    CVarRef(name) =>
-      if env.lookup(name) is Some(value) {
-        value
-      } else {
-        raise eval_error(node.pos, "undefined name `\{name}`")
-      }
-    CField(receiver_node, name, name_pos) => {
-      let receiver = eval_core(interp, env, receiver_node)
-      match receiver {
-        VEnv(receiver_table) =>
-          if Env::lookup_through(receiver_table, env, name) is Some(value) {
-            value
-          } else {
-            raise eval_error(name_pos, "env has no `\{name}`")
-          }
-        _ => resolve_method(interp, env, name, name_pos)
-      }
-    }
-    _ => raise eval_error(node.pos, "`&` expects a method name")
-  }
-}
-
-///|
 /// The tree-walking core. `env` is the current immutable environment: binding
 /// constructs return an extended copy for their body instead of mutating it.
 /// Every call spelling is already `CCall` here, so this match has one call case
@@ -214,7 +183,11 @@ fn eval_core(
     CFnLit(params, body) => Value::function_value(Closure(params, body))
     CCall(callee, argument_nodes) => {
       let (call_env, self_value, callee_value, arguments, names) = eval_call(
-        interp, env, callee, argument_nodes,
+        interp,
+        env,
+        callee,
+        argument_nodes,
+        node.pos,
       )
       apply(
         interp,
@@ -361,6 +334,9 @@ fn resolve_method(
 ///|
 /// Find a call's callee and evaluate its arguments, left to right.
 ///
+/// A name is read at the call site before its arguments, so `f(g())` reports a
+/// missing `f` without running `g`.
+///
 /// A dot call carries its receiver as the first node, so `x.f(a)` reads `x`
 /// before looking `f` up and reports a missing receiver before a missing method.
 /// The receiver is not an argument: it comes back as the `self` half of the
@@ -375,22 +351,20 @@ fn eval_call(
   env : Env,
   callee : Callee,
   argument_nodes : Array[Arg[CoreNode]],
+  position : Position,
 ) -> (Env, Value?, Value, Array[Value], Array[String?]?) raise FrostError {
   match callee {
-    CalleeValue(node) => {
-      // A name or a field is read as the function it holds; any other callee is
-      // evaluated normally, so a chosen reference has to be written as one:
-      // `(if (c) &f else &g)(1)`.
-      let value = match node.core {
-        CVarRef(_) | CField(_, _, _) => read_head(interp, env, node)
-        _ => eval_core(interp, env, node)
+    CalleeName(name) => {
+      guard env.lookup(name) is Some(value) else {
+        raise eval_error(position, "undefined name `\{name}`")
       }
       let (arguments, names) = eval_arguments(interp, env, argument_nodes)
       (env, None, value, arguments, names)
     }
     CalleeMethod(name, name_pos) => {
+      // `lower` puts the receiver first, so this list is never empty.
       guard argument_nodes is [receiver, .. rest] else {
-        raise eval_error(name_pos, "method `\{name}` called without a receiver")
+        abort("a method call carries its receiver as its first argument")
       }
       let receiver_value = eval_core(interp, env, receiver.value)
       let (call_env, callee_value) = match receiver_value {
@@ -433,7 +407,11 @@ fn eval_core_tail(
   match node.core {
     CCall(callee, argument_nodes) => {
       let (call_env, self_value, callee_value, arguments, names) = eval_call(
-        interp, env, callee, argument_nodes,
+        interp,
+        env,
+        callee,
+        argument_nodes,
+        node.pos,
       )
       Tail(call_env, self_value, callee_value, arguments, names, node.pos)
     }
@@ -597,8 +575,7 @@ fn apply(
         )
     }
   } nobreak {
-    // Unreachable: every arm above returns or raises.
-    Value::nil()
+    abort("`apply` returns from every arm: the loop never breaks")
   }
 }
 

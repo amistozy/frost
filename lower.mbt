@@ -48,8 +48,7 @@ fn lower_expr(expr : Expr) -> CoreExpr {
         }),
       )
     FnLit(params, body) => CFnLit(lower_params(params), lower_node(body))
-    Call(callee, arguments) =>
-      CCall(CalleeValue(lower_node(callee)), lower_arguments(arguments))
+    Call(name, arguments) => CCall(CalleeName(name), lower_arguments(arguments))
     MethodCall(receiver, name, name_pos, arguments) =>
       CCall(
         CalleeMethod(name, name_pos),

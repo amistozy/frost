@@ -21,6 +21,9 @@ priv struct Node {
 /// * `FnLit` is the internal representation of a reference: a lambda, and the
 ///   right-hand side of the sugar `f(a) = ...`. The literal is anonymous; the
 ///   name a method gives it is only the label `&name` puts on the copy it takes.
+/// * `Call` is a call of one name: `f(arguments)`. Every spelling that calls a
+///   name builds or extends this node, so the callee travels as a name and the
+///   evaluator never has to ask what a callee expression evaluated to.
 /// * `MethodCall` is `receiver.name(arguments)`. The UFCS form of a call means
 ///   `name(receiver, arguments)`, with `name` read from the builtin method table
 ///   before the call site, so it is a distinct node only so a definition can
@@ -53,7 +56,7 @@ priv enum Expr {
   VectorLit(Array[Node])
   MapLit(Array[(Node, Node)])
   FnLit(Array[Param], Node)
-  Call(Node, Array[Arg[Node]])
+  Call(String, Array[Arg[Node]])
   MethodCall(Node, String, Position, Array[Arg[Node]])
   FieldAccess(Node, String, Position)
   With(Node, Node)
