@@ -1,14 +1,19 @@
 ///|
 /// A Frost interpreter with its own global environment. Reusing one interpreter
 /// across `eval` calls is what makes the REPL stateful; `new` installs the
-/// builtins and starts with an empty immutable environment.
+/// builtins and starts from the environment they define.
 pub struct Interpreter {
+  /// The environment the program runs in: the builtins, `$self` bound to that
+  /// same environment, and every top-level binding made since. A program is a
+  /// dot block on the builtins that never ends, so its frame grows and its
+  /// value is never taken.
   priv mut global : Env
-  /// The builtin methods, kept out of `global` so a dot can search them before
-  /// it searches any scope. A binding of the same name in `global` shadows one
-  /// for a plain call, never for a dot. Installed once and only read, so a plain
-  /// hash table is the right shape: no shadowing, no persistence.
-  priv mut methods : Map[String, Value]
+  /// The builtins and nothing else: written once by `new` and only read
+  /// afterwards. A dot on a value searches it before any scope, which is what
+  /// keeps a binding from taking over `length`, `map` or `println` for a value.
+  /// The builtins live here, and in the table `global` started from, and nowhere
+  /// else.
+  priv mut initial : Env
   priv mut next_func_id : Int32
   priv output : StringBuilder
 }
@@ -17,7 +22,7 @@ pub struct Interpreter {
 pub fn Interpreter::new() -> Interpreter {
   let interpreter = {
     global: Env::empty(),
-    methods: Map([]),
+    initial: Env::empty(),
     next_func_id: 0,
     output: StringBuilder(),
   }
@@ -365,21 +370,20 @@ fn eval_arguments(
 }
 
 ///|
-/// The callee a dot names. The builtin method table comes first, so an ordinary
-/// binding cannot take over `length`, `map` or `type`; a name no builtin claims
-/// is then read at the call site like any other variable, which is what keeps a
-/// user method and its dynamic scope working.
+/// The callee a dot on a value names. The initial environment comes first, so an
+/// ordinary binding cannot take over `length`, `map`, `println` or `type`; a
+/// name no builtin claims is then read at the call site like any other
+/// variable, which is what keeps a user method and its dynamic scope working.
 ///
-/// An env receiver is resolved elsewhere: its own names answer before either
-/// table, so `e.length(xs)` calls the env's `length` even when the builtins
-/// claim the name.
+/// An env receiver is resolved elsewhere: it is a scope, so its own names answer
+/// first and the builtins are not consulted ahead of them.
 fn resolve_method(
   interp : Interpreter,
   env : Env,
   name : String,
   pos : Position,
 ) -> Value raise FrostError {
-  if interp.methods.get(name) is Some(value) {
+  if interp.initial.lookup(name) is Some(value) {
     value
   } else if env.lookup(name) is Some(value) {
     value

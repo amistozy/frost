@@ -292,12 +292,12 @@ A name is the only thing that can be called: `(expr)(1)`, `f(1)(2)` and
 (`&h = ...; h`).
 
 The dot is the only way to hand a value to a builtin or a method.
-`value.name(arguments)` consults the builtin table first, so an ordinary
-binding cannot take over `length`, `map` or `type`; a name no builtin claims is
-then looked up in the receiver's environment, and at the call site after it.
-The callee runs with the receiver bound to `$self`, and the receiver is **not**
-an argument. Calls chain left to right, so `[1, 2].concat([3]).rev` reverses
-`[1, 2, 3]`.
+`value.name(arguments)` consults the initial environment first — the builtins,
+frozen when the interpreter started — so an ordinary binding cannot take over
+`length`, `map`, `println` or `type` for a value; a name no builtin claims is
+then looked up at the call site. The callee runs with the receiver bound to
+`$self`, and the receiver is **not** an argument. Calls chain left to right, so
+`[1, 2].concat([3]).rev` reverses `[1, 2, 3]`.
 
 ```frost
 println $ [1, 2, 3].map { $x -> $x * 2 }; // [2, 4, 6]
@@ -308,10 +308,18 @@ println(1.add(2));                     // 3
 $length = 0;                           // a binding may still say $length
 println([1, 2].length);                // 2: the builtin wins the dot
 println($length);                      // 0: a value name reads the binding
+&map = { $f -> "user" };                // so may a function binding
+println $ [1, 2].map { $x -> $x * 2 };  // [2, 4]: the builtin wins the dot
+println(map { $x -> $x });              // user: a plain call reads the binding
 ```
 
 `$self` is an ordinary value name in the call frame, so a parameter of that name
 shadows it, and a function called from inside a method still sees it.
+
+The program itself is a dot block on the builtins, and that block never ends,
+so `$self` always has a value. At the top level it is the initial environment,
+frozen: `$self.type` is `env`, `$self.println(1)` works, and `$self.{ ... }`
+runs a block in the root scope. A binding of `$self` shadows it as usual.
 
 `value.{ ... }` is the block form of a call: the body runs with `value` bound to
 `$self`, over the caller's environment, so the receiver needs no name and the
@@ -489,10 +497,11 @@ println([moved.$x, moved.$y]); // [11, 22]
   as an argument: `$point.shifted(10, 20)` calls `shifted` with two arguments,
   in an environment holding the env's names in front of the caller's.
   `$point.&shifted` is the function itself.
-- A dot reads the builtin table before any scope, so an env's method that
-  borrows a builtin name (`length`, `map`) answers calls on the env itself:
-  `$e.length($xs)`, or a plain `length($xs)` inside `$e.{ ... }`. For another
-  receiver — `[1, 2].length` inside that block — the builtin wins.
+- An env receiver is a scope, so its own names answer first and the builtins
+  are not consulted ahead of them: an env's method that borrows a builtin name
+  (`length`, `map`) answers calls on the env itself — `$e.length($xs)`. A dot
+  on a value is the other way round: `[1, 2].length` inside that block is the
+  builtin.
 - The names a body sees, in order: the env's own names, then the caller's whole
   environment — so `$e1.{ $e2.{ $x } }` still finds a name only the outermost
   caller had. The first match wins, a binding to `nil` included.
@@ -523,11 +532,11 @@ println($e.{}.type);       // env: the env's own names
 `$e.{}` is `e` itself: a value keeps the names of the scope it came from, not
 the call site the block was opened at — that link belongs to the running body.
 
-An env block binds no `$self`: the env is a scope, not a receiver, and
-`$e.{ ... }` is the one dot block without `$self`. A method that must pass the
-receiver somewhere takes it as an argument, and a caller whose name is shadowed
-passes its own value explicitly — `$e.m($x)` above — because arguments are still
-read in the caller's environment.
+An env block binds no `$self` of its own: the env is a scope, not a receiver, so
+`$e.{ ... }` starts no receiver — the program's `$self` is still in scope, like
+any other name. A method that must pass the receiver somewhere takes it as an
+argument, and a caller whose name is shadowed passes its own value explicitly —
+`$e.m($x)` above — because arguments are still read in the caller's environment.
 
 ### Strings, vectors and maps
 
@@ -584,23 +593,23 @@ input has no line to point at yet, so it renders as the message alone.
 
 Thirty-two builtins work on a subject: they read it from `$self`, so they are
 called with a dot — `$xs.push($x)`, `$m.set("k", 1)`, `"a".upper`. The arity
-counts only the arguments you write. A builtin called plainly falls back to a
-`$self` binding, so inside a method body `map { ... }` works on that body's
-receiver; when there is neither a dot nor a `$self` binding, the call is an
-error. The ten functions with no subject (`print`, `println`, `assert`, `error`,
-`min`, `max`, `range`, `make`, `makei`, `singleton`) are called plainly, without
-a dot.
+counts only the arguments you write. A builtin called plainly takes its subject
+from whatever `$self` is in scope, so inside a method body `map { ... }` works
+on that body's receiver; at the top level the subject is the root environment,
+which is a scope rather than a vector, so a method that wants a vector says so.
+The ten functions with no subject (`print`, `println`, `assert`, `error`, `min`,
+`max`, `range`, `make`, `makei`, `singleton`) are called plainly, without a dot.
 
 A builtin is a function under an `&` name, so `&map` is the builtin itself; a
 bare `map` is a call, and a builtin that needs a subject without one is an
 error.
 
-The builtin names are a namespace an ordinary binding cannot enter: a dot
-searches the builtin table before the environment, so `$length = 0` leaves
-`[1, 2].length` at `2`, and `abs = "hello"` leaves `42.abs` the builtin. The
-same binding is still what a plain `abs(...)` call finds, because a bare name
-resolves `&abs` at the call site. An env receiver is the one exception:
-`$e.length($xs)` reads the env's own `length` first — see [Envs](#envs).
+The builtin names are a namespace an ordinary binding cannot enter: a dot on a
+value searches the initial environment before the call site, so `$length = 0`
+leaves `[1, 2].length` at `2`, and `&abs = ...` leaves `42.abs` the builtin. The
+same binding is still what a plain call finds, because a bare name resolves
+`&abs` at the call site. An env receiver is the one exception: it is a scope,
+so `$e.length($xs)` reads the env's own `length` first — see [Envs](#envs).
 
 ### Output, types and errors
 
@@ -677,7 +686,7 @@ IR, and walks the IR.
 `f($x) = expr` before it knows whether it is reading a definition.
 `lower_program` turns that tree into the core IR, where the call spellings are
 one `CCall` whose callee is either a value to apply or a method name to look up
-in the builtin table and then at the call site. The dotted forms stay apart as
+in the initial environment and then at the call site. The dotted forms stay apart as
 `CField` and `CWith`, and the evaluator decides whether the receiver contributes
 names or a `$self`. `Interpreter` then evaluates the IR.
 
@@ -699,7 +708,7 @@ was written.
 | `value.mbt` | Runtime values, display/repr for every kind, the map-key conversion, structural equality, `Show`/`Eq` impls. |
 | `env.mbt` | Immutable environment: the bindings table, plus the link a dot block opens. |
 | `eval.mbt` | Evaluator for the core IR, function application, operators, the trampoline. |
-| `builtins.mbt` | Builtin functions and the builtin table. |
+| `builtins.mbt` | Builtin functions and the environment they are installed in. |
 | `error.mbt` | `FrostError`, messages and source snippets. |
 | `cmd/main/main.mbt` | CLI: script, `-e`, standard input and REPL modes. |
 | `cmd/golden/main.mbt` | Replays `golden/cli.jsonl` through the interpreter and compares the output. |
@@ -732,8 +741,8 @@ one costs no indirection.
 `render(source)` for the line and caret, and reads `Position::line` and
 `Position::column` when it wants to place the message itself.
 
-`Interpreter` owns the global environment, the builtin method table, a
-function-identity counter and an output buffer. Top-level bindings replace the
+`Interpreter` owns the global environment, the initial environment (the
+builtins, frozen), a function-identity counter and an output buffer. Top-level bindings replace the
 global environment with an extended immutable map; they never mutate an existing
 environment. `print` and `println` append to the output buffer instead of
 writing to the process, which keeps evaluation deterministic for tests and lets
@@ -758,13 +767,13 @@ the CLI order program output around prompts and errors.
 - A literal carries the value it denotes, built once while the program is
   lowered rather than on every evaluation, and a map literal is built in one
   pass over its entries rather than one insertion per entry.
-- Builtin methods live in a table of their own as well as in the global
-  environment. A dot searches that table before any scope, which is what keeps a
-  binding from taking over `length` or `map`; a plain call searches scopes only,
-  so the same binding still answers `length(...)`. The table is a plain hash map:
-  it is installed once and only read, so it needs neither persistence nor order,
-  and a dot costs one lookup. A builtin method reads its receiver from the call
-  instead of an argument slot.
+- The builtins live in the initial environment, which is built once and never
+  extended. The program runs in a dot block on it, so its own frame starts from
+  that table with `$self` bound to the environment itself; a dot on a value
+  searches the initial environment first, which is what keeps a binding from
+  taking over `length` or `map`, while a plain call searches scopes only and
+  still finds the binding. A builtin reads its receiver from `$self` instead of
+  an argument slot.
 - `&f = ...` binds a function and `$x = ...` a value; a bare name calls `&f`, and
   reading a name never calls it. A call's callee is a name, so a computed
   function is given one first (`&h = ...; h`). A bare name in tail position is

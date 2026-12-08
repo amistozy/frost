@@ -16,10 +16,10 @@ priv struct BuiltinCall {
 /// method and holds its implementation, so installing a builtin and writing it
 /// cannot drift apart.
 ///
-/// A method works on a subject, which it reads from `self`, so a dot is the only
-/// way to hand it one. These names are also the ones a dot resolves before it
-/// looks at the call site, so no binding can take `length` or `map` away from a
-/// value — see `Interpreter.methods`.
+/// A method works on a subject, which it reads from `$self`, so a dot is the
+/// only way to hand it one. These names are also the ones a dot resolves in the
+/// initial environment before it looks at the call site, so no binding can take
+/// `length` or `map` away from a value — see `Interpreter.initial`.
 fn method_builtins() -> Array[(String, (BuiltinCall) -> Value raise FrostError)] {
   [
     ("str", builtin_str),
@@ -79,25 +79,29 @@ fn plain_builtins() -> Array[(String, (BuiltinCall) -> Value raise FrostError)] 
 }
 
 ///|
-/// Install both sets. Every entry becomes one function value with its own id,
-/// and the method table holds the same values the environment holds, so a
-/// builtin reached through a dot and through a plain call is one function for
-/// `==`.
+/// Install both sets into the environment the program runs in. Every entry
+/// becomes one function value with its own id, so a builtin reached through a
+/// dot and through a plain call is one function for `==`.
 ///
-/// Each table is built in a single pass, instead of one insertion per name.
+/// The table is built in a single pass, instead of one insertion per name. It
+/// becomes the initial environment — the builtins and nothing else, frozen —
+/// and the program runs in a dot block on it: the same names, with `$self`
+/// bound to that environment itself. The program's frame grows from there; the
+/// initial environment never does.
 fn install_builtins(interp : Interpreter) -> Unit {
   let entries : Array[(String, Value)] = []
-  let methods : Map[String, Value] = Map([])
   for entry in method_builtins() {
     let (name, body) = entry
-    let key = "&" + name
-    let value = Value::function_value({
-      id: interp.fresh_id(),
-      name,
-      kind: Builtin(body),
-    })
-    methods[key] = value
-    entries.push((key, value))
+    entries.push(
+      (
+        "&" + name,
+        Value::function_value({
+          id: interp.fresh_id(),
+          name,
+          kind: Builtin(body),
+        }),
+      ),
+    )
   }
   for entry in plain_builtins() {
     let (name, body) = entry
@@ -112,8 +116,9 @@ fn install_builtins(interp : Interpreter) -> Unit {
       ),
     )
   }
-  interp.methods = methods
-  interp.global = Env::from_bindings(entries)
+  let initial = Env::from_bindings(entries)
+  interp.initial = initial
+  interp.global = initial.bind("$self", Value::env(initial.bindings))
 }
 
 ///|

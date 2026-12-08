@@ -505,14 +505,26 @@ test "a dot binds the receiver as `$self`" {
     "=> [\"s\", 1, 2]",
   )
   assert_true(runtime_error_of("1.nope").contains("undefined method `&nope`"))
-  // A plain call still works when `$self` is bound: it is an ordinary name, so
-  // a method body can call a method without repeating the dot.
+  // A plain call works when `$self` is in scope: it is an ordinary name, so a
+  // method body can call a method without repeating the dot.
   assert_eq(run("$self = [1, 2]; map { $x -> $x * 3 }"), "=> [3, 6]")
   assert_eq(run("m = $self.length; [1, 2].m"), "=> 2")
   assert_eq(run("$self = 3; add($b) = $self + $b; add(1)"), "=> 4")
-  // A builtin is not callable without a receiver, and the error says so.
+  // A dot resolves the builtin before any binding of the same name, for every
+  // builtin and not only for the ones that take a subject.
+  assert_eq(
+    run("$r = { &map = { $f -> \"user\" }; [1, 2].map { $x -> $x * 2 } }; $r"),
+    "=> [2, 4]",
+  )
+  assert_eq(run("$r = { &str = { -> \"user\" }; 1.str }; $r"), "=> \"1\"")
+  // The program runs in a dot block on the builtins, so `$self` is that
+  // environment: a scope, which a builtin reached as a value takes as its
+  // subject.
+  assert_eq(run("[$self.type, $self.{ $x = 1 }.$x]"), "=> [\"env\", 1]")
   assert_true(
-    runtime_error_of("&f = &map; f({ $x -> $x })").contains("works on a value"),
+    runtime_error_of("&f = &map; f({ $x -> $x })").contains(
+      "`map` expects a vector, got env",
+    ),
   )
 }
 
@@ -730,12 +742,9 @@ test "a dot block runs a body in an env" {
     "=> [10, 2]",
   )
   assert_eq(run("$e = { $x = 1 }; [$e.{}.type, $e.{}.$x]"), "=> [\"env\", 1]")
-  // An env block binds no `$self`: the env is a scope, not a receiver.
-  assert_true(
-    runtime_error_of("$e = { $x = 1 }; $e.{ $self }").contains(
-      "undefined name `$self`",
-    ),
-  )
+  // An env block binds no `$self` of its own — the env is a scope, not a
+  // receiver — but the program's `$self` is in scope like any other name.
+  assert_eq(run("$e = { $x = 1 }; $e.{ $self }.type"), "=> \"env\"")
 }
 
 ///|
@@ -814,7 +823,9 @@ test "a function name holds the reference" {
   )
   // Builtins are function names too.
   assert_eq(run("&map"), "=> <function map>")
-  assert_true(runtime_error_of("map").contains("works on a value"))
+  // A plain call takes its subject from `$self`; at the top level that is the
+  // root environment, so a builtin that wants a vector reports the argument.
+  assert_true(runtime_error_of("map").contains("expects 1 argument(s)"))
   // `&` starts a name and nothing else.
   assert_true(
     syntax_error_of("&(1 + 2)").contains("must start a function name"),
