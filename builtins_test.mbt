@@ -1,0 +1,286 @@
+// Blackbox tests for the builtin methods and functions. `frost_test.mbt`
+// covers the language; this file walks the standard library a Frost program
+// sees — every builtin at least once, and every message a wrong argument
+// makes — through the same `run` and `runtime_error_of` helpers.
+
+///|
+test "push, pop and peek extend a vector" {
+  assert_eq(run("[1, 2].push(3)"), "=> [1, 2, 3]")
+  assert_eq(run("[].push(1)"), "=> [1]")
+  assert_eq(run("$xs = [1]; $xs.push(2); $xs"), "=> [1]")
+  assert_eq(run("[1, 2, 3].pop"), "=> [1, 2]")
+  assert_eq(run("[].pop"), "=> nil")
+  assert_eq(run("[1, 2, 3].peek"), "=> 3")
+  assert_eq(run("[].peek"), "=> nil")
+}
+
+///|
+test "slice, take and drop cut a vector" {
+  assert_eq(run("[1, 2, 3, 4].slice(1, 3)"), "=> [2, 3]")
+  assert_eq(run("[1, 2, 3].slice(0, 0)"), "=> []")
+  assert_eq(run("[1, 2, 3].slice(3, 3)"), "=> []")
+  assert_eq(run("[1, 2, 3].take(2)"), "=> [1, 2]")
+  assert_eq(run("[1, 2, 3].take(0)"), "=> []")
+  assert_eq(run("[1, 2, 3].take(9)"), "=> [1, 2, 3]")
+  assert_eq(run("[1, 2, 3].drop(1)"), "=> [2, 3]")
+  assert_eq(run("[1, 2, 3].drop(9)"), "=> []")
+}
+
+///|
+test "set patches one place and leaves the receiver" {
+  assert_eq(run("[1, 2].set(0, 9)"), "=> [9, 2]")
+  assert_eq(
+    run("$xs = [1, 2]; $ys = $xs.set(0, 9); [$xs, $ys]"),
+    "=> [[1, 2], [9, 2]]",
+  )
+  assert_eq(run("#{\"a\": 1}.set(\"b\", 2)"), "=> #{\"a\": 1, \"b\": 2}")
+  assert_eq(run("#{\"a\": 1}.set(\"a\", 2)"), "=> #{\"a\": 2}")
+}
+
+///|
+test "contains asks a collection or a string" {
+  assert_eq(run("[1, 2].contains(2)"), "=> true")
+  assert_eq(run("[1, 2].contains(3)"), "=> false")
+  assert_eq(run("#{\"a\": 1}.contains(\"a\")"), "=> true")
+  assert_eq(run("#{\"a\": 1}.contains(\"b\")"), "=> false")
+  assert_eq(run("\"abc\".contains(\"bc\")"), "=> true")
+  assert_eq(run("\"abc\".contains(\"z\")"), "=> false")
+}
+
+///|
+test "is_empty and length ask every sized value" {
+  assert_eq(run("\"\".is_empty"), "=> true")
+  assert_eq(run("[].is_empty"), "=> true")
+  assert_eq(run("#{}.is_empty"), "=> true")
+  assert_eq(run("\"a\".is_empty"), "=> false")
+  assert_eq(run("[1].is_empty"), "=> false")
+  assert_eq(run("#{\"a\": 1}.is_empty"), "=> false")
+  assert_eq(run("\"abc\".length"), "=> 3")
+  assert_eq(run("[1, 2].length"), "=> 2")
+  assert_eq(run("#{\"a\": 1, \"b\": 2}.length"), "=> 2")
+}
+
+///|
+test "a map hands out its keys and values" {
+  assert_eq(run("#{\"a\": 1, \"b\": 2}.keys"), "=> [\"a\", \"b\"]")
+  assert_eq(run("#{\"a\": 1, \"b\": 2}.values"), "=> [1, 2]")
+  assert_eq(run("#{}.keys"), "=> []")
+  assert_eq(run("#{\"a\": 1, \"b\": 2}.remove(\"a\")"), "=> #{\"b\": 2}")
+  assert_eq(run("#{\"a\": 1}.remove(\"z\")"), "=> #{\"a\": 1}")
+  // Folding a map visits three arguments: the accumulator, the key, the value.
+  assert_eq(
+    run(
+      "#{\"a\": 1, \"b\": 2}.fold(0, { $sum, $key, $value -> $sum + $value })",
+    ),
+    "=> 3",
+  )
+  assert_eq(
+    run("#{\"a\": 1}.fold(\"\", { $text, $key, $_ -> $text + $key })"),
+    "=> \"a\"",
+  )
+}
+
+///|
+test "strings split, join, trim and change case" {
+  assert_eq(run("\"a,b\".split(\",\")"), "=> [\"a\", \"b\"]")
+  assert_eq(run("\"abc\".split(\"b\")"), "=> [\"a\", \"c\"]")
+  assert_eq(run("\"abc\".split(\"z\")"), "=> [\"abc\"]")
+  assert_eq(run("[\"a\", \"b\"].join(\"-\")"), "=> \"a-b\"")
+  assert_eq(run("[].join(\"-\")"), "=> \"\"")
+  assert_eq(run("\"  x  \".trim"), "=> \"x\"")
+  assert_eq(run("\"aB\".upper"), "=> \"AB\"")
+  assert_eq(run("\"Ab\".lower"), "=> \"ab\"")
+}
+
+///|
+test "substring counts characters, not code units" {
+  assert_eq(run("\"abcdef\".substring(1, 4)"), "=> \"bcd\"")
+  assert_eq(run("\"abc\".substring(0, 0)"), "=> \"\"")
+  assert_eq(run("\"abc\".substring(3, 3)"), "=> \"\"")
+  assert_eq(run("\"héllo\".substring(1, 2)"), "=> \"é\"")
+}
+
+///|
+test "starts_with, ends_with and parse_number" {
+  assert_eq(run("\"hello\".starts_with(\"he\")"), "=> true")
+  assert_eq(run("\"hello\".starts_with(\"lo\")"), "=> false")
+  assert_eq(run("\"hello\".ends_with(\"lo\")"), "=> true")
+  assert_eq(run("\"hello\".ends_with(\"he\")"), "=> false")
+  assert_eq(run("\"42\".parse_number"), "=> 42")
+  assert_eq(run("\" 2.5 \".parse_number"), "=> 2.5")
+  assert_eq(run("\"x\".parse_number"), "=> nil")
+}
+
+///|
+test "make, makei, singleton and range build vectors" {
+  assert_eq(run("make(2, 7)"), "=> [7, 7]")
+  assert_eq(run("make(0, 7)"), "=> []")
+  assert_eq(run("makei(3, { $i -> $i * 2 })"), "=> [0, 2, 4]")
+  assert_eq(run("makei(0, { $i -> $i })"), "=> []")
+  assert_eq(run("singleton(1)"), "=> [1]")
+  assert_eq(run("range(1, 4)"), "=> [1, 2, 3]")
+  assert_eq(run("range(4, 1)"), "=> []")
+  assert_eq(run("range(-1, 2)"), "=> [-1, 0, 1]")
+}
+
+///|
+test "min, max and abs work on numbers" {
+  assert_eq(run("min(2, 3)"), "=> 2")
+  assert_eq(run("max(2, 3)"), "=> 3")
+  assert_eq(run("(-3).abs"), "=> 3")
+  assert_eq(run("3.abs"), "=> 3")
+}
+
+///|
+test "assert and error report through the runtime" {
+  assert_eq(run("assert(true, \"ok\")"), "=> nil")
+  assert_true(
+    runtime_error_of("assert(false, \"nope\")").contains(
+      "assertion failed: nope",
+    ),
+  )
+  assert_true(runtime_error_of("error(\"boom\")").contains("boom"))
+}
+
+///|
+test "a builtin rejects the wrong number of arguments" {
+  assert_true(
+    runtime_error_of("make(1)").contains("`make` expects 2 argument(s), got 1"),
+  )
+  assert_true(
+    runtime_error_of("min(1)").contains("`min` expects 2 argument(s), got 1"),
+  )
+  assert_true(
+    runtime_error_of("singleton(1, 2)").contains("expects 1 argument(s), got 2"),
+  )
+  assert_true(
+    runtime_error_of("println(1, 2)").contains(
+      "`println` expects 0 or 1 argument(s), got 2",
+    ),
+  )
+  assert_true(
+    runtime_error_of("\"a\".str(1)").contains(
+      "`str` expects 0 argument(s), got 1",
+    ),
+  )
+  assert_true(
+    runtime_error_of("[1].map(1, 2)").contains(
+      "`map` expects 1 argument(s), got 2",
+    ),
+  )
+}
+
+///|
+test "a builtin rejects the wrong type" {
+  assert_true(
+    runtime_error_of("\"a\".abs").contains("`abs` expects a number, got string"),
+  )
+  assert_true(
+    runtime_error_of("[1].map(1)").contains(
+      "`map` expects a function, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("1.split(\",\")").contains(
+      "`split` expects a string, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("1.remove(\"a\")").contains(
+      "`remove` expects a map, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("true.length").contains(
+      "`length` expects a string, vector or map, got bool",
+    ),
+  )
+  assert_true(
+    runtime_error_of("true.is_empty").contains(
+      "`is_empty` expects a string, vector or map, got bool",
+    ),
+  )
+  assert_true(
+    runtime_error_of("1.set(0, 1)").contains(
+      "`set` expects a vector or map, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("1.push(2)").contains(
+      "`push` expects a vector, got number",
+    ),
+  )
+}
+
+///|
+test "a builtin rejects an index it cannot use" {
+  assert_true(
+    runtime_error_of("[1].get(1.5)").contains(
+      "`get` expects an integer, got 1.5",
+    ),
+  )
+  assert_true(
+    runtime_error_of("[1].set(-1, 0)").contains(
+      "`set` expects a non-negative index, got -1",
+    ),
+  )
+  assert_true(
+    runtime_error_of("make(-1, 0)").contains(
+      "`make` expects a non-negative index, got -1",
+    ),
+  )
+  assert_true(
+    runtime_error_of("[1].slice(0, 2)").contains("`slice` range 0..2 is out of"),
+  )
+  assert_true(
+    runtime_error_of("\"abc\".substring(0, 5)").contains(
+      "`substring` range 0..5 is out of",
+    ),
+  )
+}
+
+///|
+test "a builtin refuses a size it would have to allocate" {
+  assert_true(
+    runtime_error_of("make(1000001, 0)").contains("the limit is 1000000"),
+  )
+  assert_true(
+    runtime_error_of("makei(1000001, { $i -> $i })").contains(
+      "`makei` would create 1000001 items",
+    ),
+  )
+  assert_true(
+    runtime_error_of("range(0, 1000001)").contains(
+      "`range` would create 1000001 items",
+    ),
+  )
+}
+
+///|
+test "an env is not a map key, wherever a key is taken" {
+  for
+    source in [
+      "#{}.get({})", "#{}.contains({})", "#{}.set({}, 1)", "#{}.remove({})",
+    ] {
+    assert_true(
+      runtime_error_of(source).contains("cannot be used as a map key"),
+    )
+  }
+}
+
+///|
+test "split needs a separator and fold a collection" {
+  assert_true(
+    runtime_error_of("\"a\".split(\"\")").contains("non-empty separator"),
+  )
+  assert_true(
+    runtime_error_of("1.fold(0, { $a -> $a })").contains(
+      "`fold` expects a vector or map, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("1.contains(1)").contains(
+      "`contains` expects a vector, map or string",
+    ),
+  )
+}

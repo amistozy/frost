@@ -897,3 +897,185 @@ test "a zero-parameter definition wraps its body" {
   // A block body is not a lambda, so this one is the plain value.
   assert_eq(run("f = { 1 }; f"), "=> 1")
 }
+
+///|
+test "the unary operators negate and invert" {
+  assert_eq(run("[-(-3), -3, -2 * -3]"), "=> [3, -3, 6]")
+  // Only `false` and `nil` are false, so inverting them and every other value
+  // is the rule of `if` applied to one operand.
+  assert_eq(
+    run("[!true, !false, !nil, !0, !\"\"]"),
+    "=> [false, true, true, false, false]",
+  )
+}
+
+///|
+test "equality covers every pair of data values" {
+  assert_eq(
+    run(
+      "[nil == nil, nil != nil, true == true, true == 1, 1 == 1.0, \"a\" == \"a\", [1, [2]] == [1, [2]], #{\"a\": 1} == #{\"a\": 1}, #{\"a\": 1} == #{\"b\": 1}]",
+    ),
+    "=> [true, false, true, false, true, true, true, true, false]",
+  )
+}
+
+///|
+test "type names every value the language has" {
+  assert_eq(
+    run("[true.type, nil.type, { -> 1 }.type, {}.type, 1.type]"),
+    "=> [\"bool\", \"nil\", \"function\", \"env\", \"number\"]",
+  )
+}
+
+///|
+test "comparison orders numbers and strings" {
+  assert_eq(
+    run(
+      "[1 < 2, 2 <= 2, 3 > 2, 3 >= 3, 1 >= 2, \"a\" < \"b\", \"b\" <= \"b\", \"c\" > \"b\", \"b\" >= \"b\"]",
+    ),
+    "=> [true, true, true, true, false, true, true, true, true]",
+  )
+}
+
+///|
+test "an operator names the types it cannot take" {
+  assert_true(
+    runtime_error_of("1 + true").contains(
+      "`+` expects two numbers, two strings, or two vectors, got number and bool",
+    ),
+  )
+  assert_true(
+    runtime_error_of("1 - \"a\"").contains(
+      "`-` expects two numbers, got number and string",
+    ),
+  )
+  assert_true(
+    runtime_error_of("1 < \"a\"").contains(
+      "`<` compares numbers or strings, got number and string",
+    ),
+  )
+  assert_true(runtime_error_of("1 % 0").contains("division by zero in `%`"))
+}
+
+///|
+test "only an env has fields" {
+  assert_true(
+    runtime_error_of("1.$x").contains(
+      "`$x` is a field, and only an env has fields",
+    ),
+  )
+}
+
+///|
+test "a body ends in a tail call whatever it ends in" {
+  // A body whose last statement is a binding is the env it built.
+  assert_eq(run("f = { $a = 1, $b = 2 }; f"), "=> <env>")
+  // The statements before the last one run first.
+  assert_eq(run("f = { println(\"a\"); println(\"b\"); 3 }; f"), "a\nb\n=> 3")
+  // An `if` without `else` is `nil` when it is not taken.
+  assert_eq(run("f($x) = if ($x) 1; [f(true), f(false)]"), "=> [1, nil]")
+  // `&&` and `||` hand back an operand, in tail position too.
+  assert_eq(run("f($x) = $x && 2; [f(nil), f(1)]"), "=> [nil, 2]")
+  assert_eq(run("f($x) = $x || 2; [f(nil), f(1)]"), "=> [2, 1]")
+  assert_true(
+    runtime_error_of("f = $nope; f").contains("undefined name `$nope`"),
+  )
+}
+
+///|
+test "a function parameter takes the function form" {
+  // A `&g` parameter is called by name, a `$x` one is a value.
+  assert_eq(run("&f = { &g -> g(2) }; f({ $x -> $x + 1 })"), "=> 3")
+}
+
+///|
+test "a named argument takes the function form too" {
+  assert_eq(run("use(&inc) = inc(3); use(inc($x) = $x + 1)"), "=> 4")
+  assert_eq(run("use(&g) = g(1); use(&g = { -> 2 })"), "=> 2")
+}
+
+///|
+test "a method call binds the receiver beside named arguments" {
+  assert_eq(run("f($a) = [$self, $a]; 7.f($a = 2)"), "=> [7, 2]")
+}
+
+///|
+test "a host asks whether a result is nil" {
+  let interpreter = @frost.Interpreter::new()
+  assert_true(interpreter.eval("nil").is_nil())
+  assert_false(interpreter.eval("0").is_nil())
+}
+
+///|
+/// Evaluate `source` and return the error it raises.
+fn raised_error(source : String) -> @frost.FrostError raise {
+  let interpreter = @frost.Interpreter::new()
+  ignore(interpreter.eval(source) catch { error => return error })
+  fail("expected an error, got a value")
+}
+
+///|
+test "an error knows whether more input could finish it" {
+  assert_true(raised_error("(1 + 2").is_incomplete())
+  assert_false(raised_error("$x = ;").is_incomplete())
+  // `Show` prints the one line message the CLI reports.
+  assert_true("\{raised_error("(1 + 2")}".has_prefix("incomplete input: "))
+  assert_true(
+    "\{raised_error("$x = ;")}".has_prefix("syntax error: line 1, column 6:"),
+  )
+}
+
+///|
+test "an error renders against a source that has no such line" {
+  // A host may hold a text other than the one that failed; when the line the
+  // error points at is not in it, the message stands alone.
+  let error = raised_error("1;\n$x = ;")
+  assert_eq(
+    error.render("1;"),
+    "syntax error: line 2, column 6: expected an expression, found `;`",
+  )
+  // The source it did fail against still gets the quoted line.
+  assert_true(error.render("1;\n$x = ;").contains("  2 | $x = ;"))
+}
+
+///|
+test "a tab in the source line is copied into the caret line" {
+  let rendered = rendered_error("\t1 + $nope")
+  let lines = rendered.split("\n").collect()
+  assert_eq(
+    lines[0].to_owned(),
+    "runtime error: line 1: undefined name `$nope`",
+  )
+  assert_eq(lines[1].to_owned(), "  1 | \t1 + $nope")
+  // Five characters precede column 6; the tab stays a tab so the caret lines
+  // up in a terminal, and every other character becomes a space.
+  assert_eq(lines[2].to_owned(), "    | \t    ^")
+}
+
+///|
+test "an env receiver reports the method it lacks" {
+  assert_true(
+    runtime_error_of("$e = {}; $e.nope(1)").contains("undefined method `&nope`"),
+  )
+  // A value receiver falls back to the call site, so the same name is found.
+  assert_eq(run("$e = {}; &nope = { -> 7 }; $e.nope"), "=> 7")
+}
+
+///|
+test "a binding list can hold a function name" {
+  assert_eq(run("$a = 2, &inc = { $x -> $x + 1 }; [$a, inc(1)]"), "=> [2, 2]")
+}
+
+///|
+test "a trailing block attaches to a call, not to a value" {
+  // A bare identifier is a call, so `f { ... }` appends the block to it.
+  assert_eq(run("&f = { &g -> g(1) }; f { 20 }"), "=> 20")
+  // A field access takes one too: `receiver.&f { ... }` calls the field.
+  assert_eq(run("$e = { apply(&g) = g(1) }; $e.&apply { 20 }"), "=> 20")
+  // A reference is not a call, so it cannot head one.
+  assert_true(
+    syntax_error_of("$f = { -> 1 }; $f { 2 }").contains(
+      "expected `;` between statements",
+    ),
+  )
+}

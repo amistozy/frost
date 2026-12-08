@@ -614,7 +614,8 @@ fn Parser::parse_call(self : Parser) -> Node raise FrostError {
 ///|
 /// Append the block that follows a call as its last argument: a block with
 /// `->` parameters stays a parameterized lambda, a plain block becomes a
-/// zero-argument lambda.
+/// zero-argument lambda. `can_take_trailing_lambda` already admitted the
+/// expression, so only the three call shapes arrive here.
 fn Parser::parse_trailing_lambda(
   self : Parser,
   expression : Node,
@@ -622,11 +623,6 @@ fn Parser::parse_trailing_lambda(
   let block = self.parse_block()
   let lambda = lambda_from_block(block)
   match expression.expr {
-    VarRef(name) =>
-      {
-        expr: Call(name, [{ name: None, value: lambda, }]),
-        pos: expression.pos,
-      }
     Call(name, arguments) => {
       arguments.push({ name: None, value: lambda, })
       { expr: Call(name, arguments), pos: expression.pos, }
@@ -645,7 +641,7 @@ fn Parser::parse_trailing_lambda(
         ]),
         pos: expression.pos,
       }
-    _ => expression
+    _ => abort("a trailing block attaches to a call, a method call or a field")
   }
 }
 
@@ -799,7 +795,9 @@ fn Parser::parse_arguments(self : Parser) -> Array[Arg[Node]] raise FrostError {
     arguments.push(self.parse_argument())
     if self.check(Comma) {
       self.advance()
-    } else if !self.check(RParen) {
+    } else if !self.check(RParen) && !self.check(Eof) {
+      // At end of input the loop above reports the unfinished call, so `f(1`
+      // stays incomplete instead of becoming a syntax error.
       raise self.error("expected `,` or `)` in argument list")
     }
   }
@@ -867,7 +865,8 @@ fn Parser::parse_list_literal(self : Parser) -> Node raise FrostError {
     items.push(self.parse_expression())
     if self.check(Comma) {
       self.advance()
-    } else if !self.check(RBracket) {
+    } else if !self.check(RBracket) && !self.check(Eof) {
+      // End of input is an unfinished literal, not a wrong one.
       raise self.error("expected `,` or `]` in vector literal")
     }
   }
@@ -889,7 +888,8 @@ fn Parser::parse_map_literal(self : Parser) -> Node raise FrostError {
     entries.push((key, value))
     if self.check(Comma) {
       self.advance()
-    } else if !self.check(RBrace) {
+    } else if !self.check(RBrace) && !self.check(Eof) {
+      // End of input is an unfinished literal, not a wrong one.
       raise self.error("expected `,` or `}` in map literal")
     }
   }

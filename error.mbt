@@ -83,8 +83,10 @@ pub fn FrostError::render(self : FrostError, source : String) -> String {
 /// line so that both lines advance alike in a terminal; every other character
 /// before the column becomes a space.
 fn snippet(source : String, position : Position) -> String? {
+  // A position is one based and only the lexer makes one, so its line is an
+  // index once one is subtracted; a source that does not reach that line has
+  // nothing to quote.
   let index = position.line - 1
-  guard index >= 0 else { return None }
   guard source.split("\n").nth(index) is Some(line) else { return None }
   let line = line.strip_suffix("\r").unwrap_or(line)
   let digits = position.line.to_string().length()

@@ -754,7 +754,9 @@ fn eval_binary(
         Le => order <= 0
         Gt => order > 0
         Ge => order >= 0
-        _ => false
+        // The arm above chose a comparison, so nothing else arrives here; a
+        // silent `false` would hide the mistake instead of reporting it.
+        _ => abort("`\{op.symbol()}` is not a comparison")
       }
       Value::boolean(result)
     }

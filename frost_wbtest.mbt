@@ -892,3 +892,193 @@ test "an augmented binding desugars to `$x = $x op value`" {
   // `+=` is one token: a spaced `+ =` stays the old error.
   assert_true(syntax_message("$x + = 1").contains("expected an expression"))
 }
+
+///|
+test "the lexer reads exponent notation" {
+  let tokens = tokenize("1e3 1E3 1e+3 1e-3 2.5e2 0.5") catch {
+    error => fail(error.message())
+  }
+  let numbers : Array[Double] = []
+  for token in tokens {
+    match token.kind {
+      Number(value) => numbers.push(value)
+      Eof => ()
+      _ => fail("expected a number")
+    }
+  }
+  assert_eq(numbers, [1000.0, 1000.0, 1000.0, 0.001, 250.0, 0.5])
+}
+
+///|
+test "the lexer reads a carriage return and an escaped quote" {
+  let tokens = tokenize("\"\\r\\'\"") catch { error => fail(error.message()) }
+  match tokens[0].kind {
+    Str(text) => assert_eq(text, "\r'")
+    _ => fail("expected a string")
+  }
+}
+
+///|
+test "a string literal cannot hold a raw newline" {
+  assert_true(syntax_message("\"a\nb\"").contains("use `\\n` for a newline"))
+  // A backslash that ends the input leaves the literal unfinished.
+  assert_true(
+    incomplete_message("\"abc\\").contains("unterminated string literal"),
+  )
+}
+
+///|
+test "the lexer rejects punctuation that starts nothing" {
+  assert_true(
+    tokenize_error("#").contains("expected `#{` to start a map literal"),
+  )
+  assert_true(tokenize_error("1 | 2").contains("did you mean `||`?"))
+  assert_true(tokenize_error("1 @ 2").contains("unexpected character `@`"))
+}
+
+///|
+test "punctuation tokens match themselves and nothing else" {
+  let kinds : Array[TokenKind] = [
+    TokenKind::If,
+    TokenKind::Else,
+    TokenKind::True,
+    TokenKind::False,
+    TokenKind::Nil,
+    TokenKind::LParen,
+    TokenKind::RParen,
+    TokenKind::LBrace,
+    TokenKind::RBrace,
+    TokenKind::LBracket,
+    TokenKind::RBracket,
+    TokenKind::HashBrace,
+    TokenKind::Comma,
+    TokenKind::Semicolon,
+    TokenKind::Colon,
+    TokenKind::Dot,
+    TokenKind::Plus,
+    TokenKind::Minus,
+    TokenKind::Star,
+    TokenKind::Slash,
+    TokenKind::Percent,
+    TokenKind::Eq,
+    TokenKind::EqEq,
+    TokenKind::NotEq,
+    TokenKind::Lt,
+    TokenKind::Le,
+    TokenKind::Gt,
+    TokenKind::Ge,
+    TokenKind::AndAnd,
+    TokenKind::OrOr,
+    TokenKind::Bang,
+    TokenKind::Arrow,
+    TokenKind::Dollar,
+    TokenKind::Eof,
+  ]
+  for kind in kinds {
+    assert_true(kind.is_same(kind))
+  }
+  assert_false(TokenKind::If.is_same(TokenKind::Else))
+  assert_false(TokenKind::Eq.is_same(TokenKind::EqEq))
+  assert_false(TokenKind::True.is_same(TokenKind::False))
+  // A token that carries a payload never matches, and `op=` has no case at
+  // all: a caller inspects those by pattern matching instead.
+  assert_false(TokenKind::Number(1.0).is_same(TokenKind::Number(1.0)))
+  assert_false(TokenKind::AugOp(Add).is_same(TokenKind::AugOp(Add)))
+}
+
+///|
+test "the parser says what it expected and what it found" {
+  let cases : Array[(String, String)] = [
+    ("(1 2)", "expected `)`, found a number"),
+    ("(1: 2)", "expected `)`, found `:`"),
+    ("1 + /", "expected an expression, found `/`"),
+    ("1 + ==", "expected an expression, found `==`"),
+    ("1 2", "expected `;` between statements"),
+    ("{ 1 2 }", "expected `;` or `}` after statement"),
+    ("1 { 2 }", "expected `;` between statements"),
+    ("1 = 2", "a definition is `f(params) = expr` with a simple name"),
+    ("$a = 1, $b 2", "a value name is bound with `$x = expr`"),
+    ("$a = 1, &f 2", "a function name is bound with `&f = expr`"),
+    (
+      "{ 1 -> 2 }", "expected a lambda parameter like `$x` or `&g`, found a number",
+    ),
+    ("$x.1", "expected a name after `.`, found a number"),
+    ("f(1 = 2)", "`=` in an argument list takes a name or `f(x)` on the left"),
+    (
+      "f()", "`()` is not allowed: write `f` to call with no arguments, or `f = expr` to define one",
+    ),
+    ("f(1 2)", "expected `,` or `)` in argument list"),
+    ("[1 2]", "expected `,` or `]` in vector literal"),
+    ("#{\"a\": 1 \"b\": 2}", "expected `,` or `}` in map literal"),
+  ]
+  for case in cases {
+    let (source, message) = case
+    assert_eq(syntax_message(source), message)
+  }
+}
+
+///|
+test "an unfinished literal or call is incomplete" {
+  let cases : Array[(String, String)] = [
+    ("f(", "unclosed argument list; expected `)`"),
+    ("f(1", "unclosed argument list; expected `)`"),
+    ("[", "unclosed vector literal; expected `]`"),
+    ("[1", "unclosed vector literal; expected `]`"),
+    ("#{", "unclosed map literal; expected `}`"),
+    ("#{\"a\": 1", "unclosed map literal; expected `}`"),
+  ]
+  for case in cases {
+    let (source, message) = case
+    let text = incomplete_message(source)
+    assert_true(text.has_prefix("line 1, column "))
+    assert_true(text.has_suffix(message))
+  }
+}
+
+///|
+test "every binary operator spells itself" {
+  // `symbol` writes the operator in a diagnostic, so every one of them needs a
+  // spelling even where only some can appear.
+  let cases : Array[(BinOp, String)] = [
+    (BinOp::Add, "+"),
+    (BinOp::Sub, "-"),
+    (BinOp::Mul, "*"),
+    (BinOp::Div, "/"),
+    (BinOp::Mod, "%"),
+    (BinOp::Eq, "=="),
+    (BinOp::Ne, "!="),
+    (BinOp::Lt, "<"),
+    (BinOp::Le, "<="),
+    (BinOp::Gt, ">"),
+    (BinOp::Ge, ">="),
+  ]
+  for case in cases {
+    let (op, text) = case
+    assert_eq(op.symbol(), text)
+  }
+}
+
+///|
+test "every kind of token can be the one an error found" {
+  let cases : Array[(String, String)] = [
+    ("(1 \"a\")", "expected `)`, found a string"),
+    ("(1 x)", "expected `)`, found identifier `x`"),
+    ("1 + .", "expected an expression, found `.`"),
+    ("1 + %", "expected an expression, found `%`"),
+    ("1 + !=", "expected an expression, found `!=`"),
+    ("1 + +", "expected an expression, found `+`"),
+    ("1 + <", "expected an expression, found `<`"),
+    ("1 + += 2", "expected an expression, found `+=`"),
+    ("(1 $x)", "expected `)`, found value name `$x`"),
+    ("$x.-", "expected a name after `.`, found `-`"),
+    ("$x.<=", "expected a name after `.`, found `<=`"),
+    ("$x.>", "expected a name after `.`, found `>`"),
+    ("(1 &g)", "expected `)`, found function name `&g`"),
+  ]
+  for case in cases {
+    let (source, message) = case
+    assert_eq(syntax_message(source), message)
+  }
+  // A number the standard library cannot read is reported while scanning.
+  assert_true(tokenize_error("1e999").contains("malformed number `1e999`"))
+}
