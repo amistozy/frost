@@ -601,8 +601,9 @@ The ten functions with no subject (`print`, `println`, `assert`, `error`, `min`,
 `max`, `range`, `make`, `makei`, `singleton`) are called plainly, without a dot.
 
 A builtin is a function under an `&` name, so `&map` is the builtin itself; a
-bare `map` is a call, and a builtin that needs a subject without one is an
-error.
+bare `map` is a call, and its subject is whatever `$self` is in scope — at the
+top level the root environment, so a builtin that wants a vector reports a type
+error rather than a missing subject.
 
 The builtin names are a namespace an ordinary binding cannot enter: a dot on a
 value searches the initial environment before the call site, so `$length = 0`

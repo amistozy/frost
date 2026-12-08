@@ -137,22 +137,19 @@ fn expect_arity(
 }
 
 ///|
-/// The value a dot called this builtin on. A builtin that works on a subject
-/// reads it from here, so the prefix form `map(xs, f)` is not part of the
-/// language: the dot is the only way to hand a value to a method. A plain call
-/// still works when `self` is bound in the calling environment, which keeps
-/// `self` an ordinary name rather than a keyword.
-fn receiver_of(call : BuiltinCall, name : String) -> Value raise FrostError {
+/// The value the call is about: what a dot handed over, or else the `$self` in
+/// scope at the call site. Every frame descends from the program's, which binds
+/// `$self` to the root environment, so the second lookup always answers; needing
+/// the abort would mean the interpreter lost its root, which is a bug here and
+/// not something a program can cause.
+fn receiver_of(call : BuiltinCall, name : String) -> Value {
   if call.receiver is Some(value) {
     return value
   }
-  if call.caller.lookup("$self") is Some(value) {
-    return value
+  guard call.caller.lookup("$self") is Some(value) else {
+    abort("`\{name}` found no `$self`: the call frame lost the program's root")
   }
-  raise eval_error(
-    call.pos,
-    "`\{name}` works on a value; call it as `value.\{name}(...)`",
-  )
+  value
 }
 
 ///|
