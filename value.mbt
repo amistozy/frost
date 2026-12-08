@@ -35,12 +35,11 @@ priv enum FuncKind {
 
 ///|
 /// A closure stores only its parameter names and body: because Frost uses
-/// dynamic scope, there is no captured definition environment. A reference is
-/// anonymous, except that `&method` labels the copy it produces with the method
-/// name for `repr`. The id is what `==` compares, so a labelled copy is the same
-/// function as the reference it came from.
+/// dynamic scope, there is no captured definition environment. A function is
+/// anonymous except for its label: `&method` names the copy it produces, and
+/// `repr` shows that name. A function has no identity to compare — see the `Eq`
+/// implementation below.
 priv struct Func {
-  id : Int32
   name : String
   kind : FuncKind
 }
@@ -224,10 +223,10 @@ fn map_repr(entries : @sorted_map.SortedMap[String, Value]) -> String {
 }
 
 ///|
-/// Structural equality: vectors and maps compare by value, functions by
-/// identity. An env is never equal to anything — the language's `==` rejects it
-/// before reaching here, so `[e] == [e]` is false. `==` on two values runs this
-/// implementation.
+/// Structural equality: numbers and strings by value, vectors and maps by
+/// contents. A function and an env are not data, so neither is ever equal to
+/// anything — not even to itself, which is why `[f] == [f]` and `[e] == [e]`
+/// are both false. `==` on two values runs this implementation.
 pub impl Eq for Value with fn equal(self, other) {
   match (self, other) {
     (VNil, VNil) => true
@@ -236,7 +235,6 @@ pub impl Eq for Value with fn equal(self, other) {
     (VString(a), VString(b)) => a == b
     (VVector(a), VVector(b)) => a == b
     (VMap(a), VMap(b)) => a == b
-    (VRef(a), VRef(b)) => a.id == b.id
     _ => false
   }
 }

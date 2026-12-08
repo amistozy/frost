@@ -259,9 +259,11 @@ test "function values and rebinding" {
   assert_eq(run("&f = { $x -> $x + 1 }; f(4)"), "=> 5")
   assert_eq(run("$x = 1; $x = $x + 1; $x"), "=> 2")
   assert_eq(run("{ &f = { $a, $b -> $a + $b }; f(2, 3) }"), "=> 5")
+  // A function is not data: two functions are never equal, not even a value
+  // and itself.
   assert_eq(
     run("&f = { $x -> $x }; [&f == &f, ({ $x -> $x }) == ({ $x -> $x })]"),
-    "=> [true, false]",
+    "=> [false, false]",
   )
   assert_eq(run("$k = 10; [1, 2].map { $x -> $x + $k }"), "=> [11, 12]")
 }
@@ -797,10 +799,11 @@ test "a function name holds the reference" {
   assert_true(
     runtime_error_of("&g = 5").contains("`&g` needs a function, got number"),
   )
-  // Aliasing keeps the function and takes the new name as its label.
+  // Aliasing keeps the function under a new label, and calls still work; only
+  // the label differs, and a function has no equality to compare.
   assert_eq(
     run("double($x) = $x * 2; &d2 = &double; [d2(3), &d2 == &double]"),
-    "=> [6, true]",
+    "=> [6, false]",
   )
   assert_eq(
     run("double($x) = $x * 2; &d2 = &double; [&d2, &double]"),

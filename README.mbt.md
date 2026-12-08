@@ -227,13 +227,14 @@ println([x, $x]); // [7, 42]: the call and the value do not interfere
 ```
 
 A function bound as `&f` takes the name as its label for `repr`
-(`<function f>`), and `==` compares the function itself, so an alias compares
-equal to its source:
+(`<function f>`). A function is not data, so like an `env` it has no
+equality: two functions are never equal, not even a value and itself, and an
+alias is no exception because only the label differs:
 
 ```frost
 double($x) = $x * 2;
 &d2 = &double;
-println([&d2, &d2 == &double]); // [<function d2>, true]
+println([&d2, &d2 == &double]); // [<function d2>, false]
 ```
 
 A function handed to another function is a value: `&f` reads it, while `f` is
@@ -731,8 +732,10 @@ fn run() -> Unit raise FrostError {
 
 `Value` implements the standard `Show` and `Eq` traits: interpolating a value
 renders it the way `str` does, and `==` is Frost's structural equality. An `env`
-is opaque in both: `Show` renders `<env>`, and `Eq` answers `false` because
-Frost's `==` rejects an env before reaching it. A value is one enum rather than
+is opaque in both: `Show` renders `<env>`, `Eq` answers `false`, and Frost's
+`==` rejects an env before reaching it. A `function` is opaque to `==` in the
+same way — two functions never compare equal — while `Show` renders its label,
+`<function f>`. A value is one enum rather than
 a struct around one, and the type is declared the way the standard library
 declares its containers: another package sees the type name and its methods, not
 the constructors. Building a value therefore costs one allocation, and reading

@@ -79,46 +79,28 @@ fn plain_builtins() -> Array[(String, (BuiltinCall) -> Value raise FrostError)] 
 }
 
 ///|
-/// Install both sets into the environment the program runs in. Every entry
-/// becomes one function value with its own id, so a builtin reached through a
-/// dot and through a plain call is one function for `==`.
+/// The table the program starts from: every builtin under its `&` name, built
+/// in a single pass instead of one insertion per name.
 ///
-/// The table is built in a single pass, instead of one insertion per name. It
-/// becomes the initial environment — the builtins and nothing else, frozen —
-/// and the program runs in a dot block on it: the same names, with `$self`
-/// bound to that environment itself. The program's frame grows from there; the
-/// initial environment never does.
-fn install_builtins(interp : Interpreter) -> Unit {
+/// It becomes the initial environment — the builtins and nothing else, frozen
+/// — and the program runs in a dot block on it: the same names, with `$self`
+/// bound to that table as a value. The program's frame grows from there; this
+/// table never does.
+fn builtin_environment() -> @sorted_map.SortedMap[String, Value] {
   let entries : Array[(String, Value)] = []
   for entry in method_builtins() {
     let (name, body) = entry
     entries.push(
-      (
-        "&" + name,
-        Value::function_value({
-          id: interp.fresh_id(),
-          name,
-          kind: Builtin(body),
-        }),
-      ),
+      ("&" + name, Value::function_value({ name, kind: Builtin(body), })),
     )
   }
   for entry in plain_builtins() {
     let (name, body) = entry
     entries.push(
-      (
-        "&" + name,
-        Value::function_value({
-          id: interp.fresh_id(),
-          name,
-          kind: Builtin(body),
-        }),
-      ),
+      ("&" + name, Value::function_value({ name, kind: Builtin(body), })),
     )
   }
-  let initial = Env::from_bindings(entries)
-  interp.initial = initial
-  interp.global = initial.bind("$self", Value::env(initial.bindings))
+  @sorted_map.from_iter(entries.iter())
 }
 
 ///|

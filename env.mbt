@@ -24,16 +24,12 @@ priv struct Env {
 }
 
 ///|
-fn Env::empty() -> Env {
-  { bindings: @sorted_map.SortedMap::empty(), ambient: None, }
-}
-
-///|
-/// Build an environment from entries that are already computed. The standard
-/// map turns the iterator into a tree in one pass, so installing a whole table
-/// of bindings costs one build rather than one insertion per name.
-fn Env::from_bindings(bindings : Array[(String, Value)]) -> Env {
-  { bindings: @sorted_map.from_iter(bindings.iter()), ambient: None, }
+/// A frame with nothing outside it: the program's frame is the root, and so is
+/// the table the builtins are installed in before `$self` is bound into it.
+/// The standard map turns an iterator into a tree in one pass, so a frame built
+/// from a whole table costs one build rather than one insertion per name.
+fn Env::root(bindings : @sorted_map.SortedMap[String, Value]) -> Env {
+  { bindings, ambient: None, }
 }
 
 ///|

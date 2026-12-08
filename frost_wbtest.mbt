@@ -429,7 +429,7 @@ test "map keys are strings" {
 
 ///|
 test "environment is an immutable persistent map" {
-  let empty = Env::empty()
+  let empty = Env::root(@sorted_map.SortedMap::empty())
   let one = empty.bind("x", Value::number(1.0))
   if empty.lookup("x") is Some(_) {
     fail("binding into a new environment must not change the old one")
@@ -464,11 +464,12 @@ test "environment is an immutable persistent map" {
   if empty.lookup("missing") is Some(_) {
     fail("unexpected binding")
   }
-  // `from_bindings` builds an environment from a whole table in one pass.
-  let built = Env::from_bindings([
-    ("b", Value::number(2.0)),
-    ("a", Value::number(1.0)),
-  ])
+  // `root` takes a whole table, which one build turns into an environment.
+  let built = Env::root(
+    @sorted_map.from_iter(
+      [("b", Value::number(2.0)), ("a", Value::number(1.0))].iter(),
+    ),
+  )
   if built.lookup("a") is Some(value) {
     assert_eq(value.repr(), "1")
   } else {
@@ -741,11 +742,14 @@ fn syntax_message(source : String) -> String raise {
 
 ///|
 test "a layered environment reads the caller underneath" {
-  let inner = Env::from_bindings([("x", Value::number(1.0))])
-  let outer = Env::from_bindings([
-    ("x", Value::number(2.0)),
-    ("y", Value::number(3.0)),
-  ])
+  let inner = Env::root(
+    @sorted_map.from_iter([("x", Value::number(1.0))].iter()),
+  )
+  let outer = Env::root(
+    @sorted_map.from_iter(
+      [("x", Value::number(2.0)), ("y", Value::number(3.0))].iter(),
+    ),
+  )
   let layered = Env::layered(inner.bindings, outer)
   // The receiver wins, the caller fills in what it does not bind.
   assert_eq(layered.lookup("x").unwrap().repr(), "1")

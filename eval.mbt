@@ -4,38 +4,26 @@
 /// builtins and starts from the environment they define.
 pub struct Interpreter {
   /// The environment the program runs in: the builtins, `$self` bound to that
-  /// same environment, and every top-level binding made since. A program is a
-  /// dot block on the builtins that never ends, so its frame grows and its
-  /// value is never taken.
+  /// same table, and every top-level binding made since. A program is a dot
+  /// block on the builtins that never ends, so its frame grows and its value is
+  /// never taken.
   priv mut global : Env
-  /// The builtins and nothing else: written once by `new` and only read
-  /// afterwards. A dot on a value searches it before any scope, which is what
-  /// keeps a binding from taking over `length`, `map` or `println` for a value.
-  /// The builtins live here, and in the table `global` started from, and nowhere
-  /// else.
-  priv mut initial : Env
-  priv mut next_func_id : Int32
+  /// The builtins and nothing else, in the table the program's frame starts
+  /// from; `$self` is that table as a value. A dot on a value searches it before
+  /// any scope, which is what keeps a binding from taking over `length`, `map`
+  /// or `println` for a value.
+  priv initial : @sorted_map.SortedMap[String, Value]
   priv output : StringBuilder
 }
 
 ///|
 pub fn Interpreter::new() -> Interpreter {
-  let interpreter = {
-    global: Env::empty(),
-    initial: Env::empty(),
-    next_func_id: 0,
+  let initial = builtin_environment()
+  {
+    global: Env::root(initial.insert("$self", Value::env(initial))),
+    initial,
     output: StringBuilder(),
   }
-  install_builtins(interpreter)
-  interpreter
-}
-
-///|
-/// Function identity, used by `==`. Builtins and closures share the counter.
-fn Interpreter::fresh_id(self : Interpreter) -> Int32 {
-  let id = self.next_func_id
-  self.next_func_id += 1
-  id
 }
 
 ///|
@@ -162,7 +150,7 @@ fn named_function(function : Func, name : String) -> Func {
   if name == "" {
     function
   } else {
-    { id: function.id, name, kind: function.kind, }
+    { name, kind: function.kind, }
   }
 }
 
@@ -241,11 +229,7 @@ fn eval_core(
       Value::map(@sorted_map.from_iter(pairs.iter()))
     }
     CFnLit(params, body) =>
-      Value::function_value({
-        id: interp.fresh_id(),
-        name: "",
-        kind: Closure(params, body),
-      })
+      Value::function_value({ name: "", kind: Closure(params, body), })
     CCall(callee, argument_nodes) => {
       let (call_env, self_value, callee_value, arguments, names) = eval_call(
         interp, env, callee, argument_nodes,
@@ -383,7 +367,7 @@ fn resolve_method(
   name : String,
   pos : Position,
 ) -> Value raise FrostError {
-  if interp.initial.lookup(name) is Some(value) {
+  if interp.initial.get(name) is Some(value) {
     value
   } else if env.lookup(name) is Some(value) {
     value
