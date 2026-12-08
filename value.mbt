@@ -20,28 +20,23 @@ enum Value {
   VMap(@sorted_map.SortedMap[String, Value])
   VEnv(@sorted_map.SortedMap[String, Value])
   /// A function value: a lambda literal, a definition or a builtin.
-  VRef(Func)
+  VRef(FuncKind)
 }
 
 ///|
-/// A builtin implementation. Builtins receive the caller's environment through
-/// `BuiltinCall` because the higher-order ones (`map`, `filter`, `reduce`) call
-/// back into Frost functions, and dynamic scope means such a call extends the
-/// caller's environment.
+/// What a function is. A closure stores only its parameter names and body:
+/// because Frost uses dynamic scope, there is no captured definition
+/// environment, and no name either — a binding does not stamp one on the value
+/// it holds. A builtin is the exception: its name is part of what it is, so it
+/// carries it, and only it prints as `<builtin map>`.
+///
+/// Builtins receive the caller's environment through `BuiltinCall` because the
+/// higher-order ones (`map`, `filter`, `reduce`) call back into Frost
+/// functions, and dynamic scope means such a call extends the caller's
+/// environment.
 priv enum FuncKind {
   Closure(Array[CoreParam], CoreNode)
-  Builtin((BuiltinCall) -> Value raise FrostError)
-}
-
-///|
-/// A closure stores only its parameter names and body: because Frost uses
-/// dynamic scope, there is no captured definition environment. A function is
-/// anonymous except for its label: `&method` names the copy it produces, and
-/// `repr` shows that name. A function has no identity to compare — see the `Eq`
-/// implementation below.
-priv struct Func {
-  name : String
-  kind : FuncKind
+  Builtin(String, (BuiltinCall) -> Value raise FrostError)
 }
 
 ///|
@@ -103,7 +98,7 @@ fn Value::env(value : @sorted_map.SortedMap[String, Value]) -> Value {
 /// produce. Reading a name that holds one yields the function itself, so it can
 /// be passed, returned and stored; calling it is the job of a call, which only a
 /// name spelling can make.
-fn Value::function_value(value : Func) -> Value {
+fn Value::function_value(value : FuncKind) -> Value {
   VRef(value)
 }
 
@@ -166,19 +161,8 @@ pub fn Value::repr(self : Value) -> String {
     VVector(items) => vector_repr(items)
     VMap(entries) => map_repr(entries)
     VEnv(_) => "<env>"
-    VRef(function) => function.repr()
-  }
-}
-
-///|
-/// A function prints as `<function>`, or `<function name>` when it carries a
-/// name: a method's label (`&double`) or a builtin's own name. The arity is part
-/// of the function, not of how it reads.
-fn Func::repr(self : Func) -> String {
-  if self.name == "" {
-    "<function>"
-  } else {
-    "<function \{self.name}>"
+    VRef(Closure(_)) => "<function>"
+    VRef(Builtin(name, _)) => "<builtin \{name}>"
   }
 }
 

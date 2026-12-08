@@ -198,7 +198,7 @@ a `&` name:
 ```frost
 &double = { $x -> $x * 2 };
 println(double(21)); // 42: the bare name calls it
-println(&double);    // <function double>: reading it gives the function
+println(&double);    // <function>: reading it gives the function
 ```
 
 `f($x) = expr` is sugar for that same binding, with one parameter per name. A
@@ -226,15 +226,16 @@ $x = 42;
 println([x, $x]); // [7, 42]: the call and the value do not interfere
 ```
 
-A function bound as `&f` takes the name as its label for `repr`
-(`<function f>`). A function is not data, so like an `env` it has no
-equality: two functions are never equal, not even a value and itself, and an
-alias is no exception because only the label differs:
+A reference has no name: binding one does not label the value, so `&double`
+and an alias of it both print `<function>`. Only a builtin carries a name,
+because its name is part of what it is, and it prints `<builtin map>`. A
+function is not data either, so it has no equality — two of them are never
+equal, not even a value and itself:
 
 ```frost
 double($x) = $x * 2;
 &d2 = &double;
-println([&d2, &d2 == &double]); // [<function d2>, false]
+println([&d2, &d2 == &double, &map]); // [<function>, false, <builtin map>]
 ```
 
 A function handed to another function is a value: `&f` reads it, while `f` is
@@ -734,7 +735,7 @@ fn run() -> Unit raise FrostError {
 renders it the way `str` does, and `==` is Frost's structural equality. An `env`
 and a `function` are opaque to `==`: `Eq` never finds two of them equal, so
 Frost's `==` answers `false` for them as well. `Show` renders them as `<env>`
-and `<function f>`. A value is one enum rather than
+`<function>` and `<builtin map>`. A value is one enum rather than
 a struct around one, and the type is declared the way the standard library
 declares its containers: another package sees the type name and its methods, not
 the constructors. Building a value therefore costs one allocation, and reading

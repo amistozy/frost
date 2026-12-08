@@ -794,24 +794,26 @@ test "a dot block on a value binds it as `$self`" {
 ///|
 test "a function name holds the reference" {
   // `&f = reference` binds a function: `f` calls it and `&f` is the function.
-  assert_eq(run("&g = { $x -> $x }; [&g, g(1)]"), "=> [<function g>, 1]")
-  assert_eq(run("f($x) = $x; [&f, f(1)]"), "=> [<function f>, 1]")
+  // A reference has no name: `&f` reads the function, and `repr` says only
+  // that it is one. A builtin is the exception, and prints its own name.
+  assert_eq(run("&g = { $x -> $x }; [&g, g(1)]"), "=> [<function>, 1]")
+  assert_eq(run("f($x) = $x; [&f, f(1)]"), "=> [<function>, 1]")
   assert_true(
     runtime_error_of("&g = 5").contains("`&g` needs a function, got number"),
   )
-  // Aliasing keeps the function under a new label, and calls still work; only
-  // the label differs, and a function has no equality to compare.
+  // Aliasing keeps the function, and calls still work; a function has no
+  // equality to compare and no label to show.
   assert_eq(
     run("double($x) = $x * 2; &d2 = &double; [d2(3), &d2 == &double]"),
     "=> [6, false]",
   )
   assert_eq(
     run("double($x) = $x * 2; &d2 = &double; [&d2, &double]"),
-    "=> [<function d2>, <function double>]",
+    "=> [<function>, <function>]",
   )
   // A bare name is always a call, so a value is handed over as `&f`.
   assert_eq(run("&t = { -> 2 }; t"), "=> 2")
-  assert_eq(run("&t = { -> 2 }; &t"), "=> <function t>")
+  assert_eq(run("&t = { -> 2 }; &t"), "=> <function>")
   assert_eq(
     run("twice(&thunk) = thunk + thunk; &t = { -> 2 }; twice(&t)"),
     "=> 4",
@@ -824,8 +826,8 @@ test "a function name holds the reference" {
       "cannot call an expression",
     ),
   )
-  // Builtins are function names too.
-  assert_eq(run("&map"), "=> <function map>")
+  // Builtins are function names too, and they carry their name.
+  assert_eq(run("&map"), "=> <builtin map>")
   // A plain call takes its subject from `$self`; at the top level that is the
   // root environment, so a builtin that wants a vector reports the argument.
   assert_true(runtime_error_of("map").contains("expects 1 argument(s)"))
@@ -838,7 +840,7 @@ test "a function name holds the reference" {
   // A function field is read with `&`; a bare name after a dot is a call.
   assert_eq(
     run("foo = { bar = 42 }; [foo.bar, foo.&bar]"),
-    "=> [42, <function bar>]",
+    "=> [42, <function>]",
   )
   // A bare name in tail position is a tail call.
   assert_eq(

@@ -90,15 +90,11 @@ fn builtin_environment() -> @sorted_map.SortedMap[String, Value] {
   let entries : Array[(String, Value)] = []
   for entry in method_builtins() {
     let (name, body) = entry
-    entries.push(
-      ("&" + name, Value::function_value({ name, kind: Builtin(body), })),
-    )
+    entries.push(("&" + name, Value::function_value(Builtin(name, body))))
   }
   for entry in plain_builtins() {
     let (name, body) = entry
-    entries.push(
-      ("&" + name, Value::function_value({ name, kind: Builtin(body), })),
-    )
+    entries.push(("&" + name, Value::function_value(Builtin(name, body))))
   }
   @sorted_map.from_iter(entries.iter())
 }

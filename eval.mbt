@@ -89,27 +89,21 @@ fn bind_binding(
 }
 
 ///|
-/// A function name must hold a function: `&f = value` binds a reference and
-/// labels it with the name, while a `$` name keeps whatever it was given.
+/// A function name must hold a function. A binding does not label the value it
+/// holds: a name belongs to a builtin, not to a reference.
 fn bind_name(
   env : Env,
   binding : CoreBinding,
   value : Value,
 ) -> Env raise FrostError {
   if binding.name.has_prefix("&") {
-    match value {
-      VRef(function) => {
-        let label = binding.name[1:].to_owned()
-        env.bind(
-          binding.name,
-          Value::function_value(named_function(function, label)),
-        )
-      }
-      _ =>
-        raise eval_error(
-          binding.value.pos,
-          "`\{binding.name}` needs a function, got \{value.type_name()}",
-        )
+    if value is VRef(_) {
+      env.bind(binding.name, value)
+    } else {
+      raise eval_error(
+        binding.value.pos,
+        "`\{binding.name}` needs a function, got \{value.type_name()}",
+      )
     }
   } else {
     env.bind(binding.name, value)
@@ -141,17 +135,6 @@ fn run_statements(
     }
   }
   (current, result)
-}
-
-///|
-/// A copy of a function under a display name. Identity is the id, so the copy
-/// still compares equal to the reference it came from.
-fn named_function(function : Func, name : String) -> Func {
-  if name == "" {
-    function
-  } else {
-    { name, kind: function.kind, }
-  }
 }
 
 ///|
@@ -228,8 +211,7 @@ fn eval_core(
       }
       Value::map(@sorted_map.from_iter(pairs.iter()))
     }
-    CFnLit(params, body) =>
-      Value::function_value({ name: "", kind: Closure(params, body), })
+    CFnLit(params, body) => Value::function_value(Closure(params, body))
     CCall(callee, argument_nodes) => {
       let (call_env, self_value, callee_value, arguments, names) = eval_call(
         interp, env, callee, argument_nodes,
@@ -556,8 +538,8 @@ fn apply(
   let mut current_position = position
   while true {
     match current_callee {
-      VRef(function) =>
-        match function.kind {
+      VRef(kind) =>
+        match kind {
           Closure(params, body) => {
             // Dynamic scoping: the call environment starts from the caller's
             // environment, not from the function's definition environment, and
@@ -585,7 +567,7 @@ fn apply(
               }
             }
           }
-          Builtin(builtin) => {
+          Builtin(builtin_name, builtin) => {
             // A builtin reads positional arguments only, so a call that named
             // one is rejected before it runs; the values a call evaluated are
             // already in the shape a builtin takes, so nothing is copied.
@@ -594,7 +576,7 @@ fn apply(
                 if name is Some(name) {
                   raise eval_error(
                     current_position,
-                    "builtin `\{function.name}` does not take the named argument `\{name}`",
+                    "builtin `\{builtin_name}` does not take the named argument `\{name}`",
                   )
                 }
               }
