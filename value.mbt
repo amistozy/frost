@@ -153,57 +153,60 @@ fn map_key(value : Value) -> String? {
 ///|
 /// Unambiguous rendering used inside collections, by `repr`, and by the REPL.
 pub fn Value::repr(self : Value) -> String {
+  let builder = StringBuilder()
+  self.write_repr(builder)
+  builder.to_string()
+}
+
+///|
+/// The same rendering, written into a builder. A collection hands the builder
+/// to its elements instead of asking each of them for a string and copying it,
+/// so rendering a nested value costs one buffer rather than one string per
+/// node. A vector renders as `[1, 2]` and a map as `#{"a": 1}`, entries in key
+/// order straight from the map's iterator; a string element is quoted, so it
+/// stays distinct from the text it holds.
+fn Value::write_repr(self : Value, builder : StringBuilder) -> Unit {
   match self {
-    VNil => "nil"
-    VBool(value) => if value { "true" } else { "false" }
-    VNumber(value) => value.to_string()
-    VString(text) => text.escape(quote=true)
-    VVector(items) => vector_repr(items)
-    VMap(entries) => map_repr(entries)
-    VEnv(_) => "<env>"
-    VRef(Closure(_)) => "<function>"
-    VRef(Builtin(name, _)) => "<builtin \{name}>"
-  }
-}
-
-///|
-/// Frost syntax for a vector: `[1, 2]`. The elements render with `repr`, so a
-/// string element stays distinct from the text it holds.
-fn vector_repr(items : @vector.Vector[Value]) -> String {
-  let builder = StringBuilder()
-  builder.write_char('[')
-  let mut first = true
-  for item in items {
-    if !first {
-      builder.write_string(", ")
+    VNil => builder.write_string("nil")
+    VBool(value) =>
+      if value {
+        builder.write_string("true")
+      } else {
+        builder.write_string("false")
+      }
+    VNumber(value) => builder.write_string(value.to_string())
+    VString(text) => builder.write_string(text.escape(quote=true))
+    VVector(items) => {
+      builder.write_char('[')
+      let mut first = true
+      for item in items {
+        if !first {
+          builder.write_string(", ")
+        }
+        first = false
+        item.write_repr(builder)
+      }
+      builder.write_char(']')
     }
-    first = false
-    builder.write_string(item.repr())
-  }
-  builder.write_char(']')
-  builder.to_string()
-}
-
-///|
-/// Frost syntax for a map: `#{"a": 1}`. Entries render in key order, straight
-/// from the map's own iterator. Keys are strings, so they render quoted the way
-/// string values do.
-fn map_repr(entries : @sorted_map.SortedMap[String, Value]) -> String {
-  let builder = StringBuilder()
-  builder.write_string("#{")
-  let mut first = true
-  for entry in entries {
-    if !first {
-      builder.write_string(", ")
+    VMap(entries) => {
+      builder.write_string("#{")
+      let mut first = true
+      for entry in entries {
+        if !first {
+          builder.write_string(", ")
+        }
+        first = false
+        let (key, value) = entry
+        builder.write_string(key.escape(quote=true))
+        builder.write_string(": ")
+        value.write_repr(builder)
+      }
+      builder.write_char('}')
     }
-    first = false
-    let (key, value) = entry
-    builder.write_string(key.escape(quote=true))
-    builder.write_string(": ")
-    builder.write_string(value.repr())
+    VEnv(_) => builder.write_string("<env>")
+    VRef(Closure(_)) => builder.write_string("<function>")
+    VRef(Builtin(name, _)) => builder.write_string("<builtin \{name}>")
   }
-  builder.write_char('}')
-  builder.to_string()
 }
 
 ///|

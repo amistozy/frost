@@ -337,13 +337,13 @@ test "persistent vector operations" {
     Value::number(3.0),
   ])
   assert_eq(items.length(), 3)
-  assert_eq(vector_repr(items), "[1, 2, 3]")
+  assert_eq(Value::vector(items).repr(), "[1, 2, 3]")
   assert_true(items.get(1) is Some(value) && value.repr() == "2")
   assert_true(items.get(3) is None)
   let appended = items.concat(@vector.from_array([Value::number(4.0)]))
-  assert_eq(vector_repr(appended), "[1, 2, 3, 4]")
-  assert_eq(vector_repr(items.rev()), "[3, 2, 1]")
-  assert_eq(vector_repr(empty), "[]")
+  assert_eq(Value::vector(appended).repr(), "[1, 2, 3, 4]")
+  assert_eq(Value::vector(items.rev()).repr(), "[3, 2, 1]")
+  assert_eq(Value::vector(empty).repr(), "[]")
   // Persistence: extending a vector leaves the receiver alone.
   let pushed = items.push(Value::number(4.0))
   assert_eq(items.length(), 3)
@@ -424,7 +424,10 @@ test "map keys are strings" {
   assert_eq(ordered.keys().collect(), ["1", "2", "10"])
   // The representation quotes keys the way it quotes string values.
   let spaced : @sorted_map.SortedMap[String, Value] = @sorted_map.SortedMap::empty()
-  assert_eq(map_repr(spaced.insert("a b", Value::number(1.0))), "#{\"a b\": 1}")
+  assert_eq(
+    Value::map(spaced.insert("a b", Value::number(1.0))).repr(),
+    "#{\"a b\": 1}",
+  )
 }
 
 ///|
