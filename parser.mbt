@@ -16,13 +16,11 @@ fn Parser::current(self : Parser) -> Token {
 }
 
 ///|
-fn Parser::kind_at(self : Parser, offset : Int32) -> TokenKind {
-  let index = self.pos + offset
-  if index < self.tokens.length() {
-    self.tokens[index].kind
-  } else {
-    Eof
-  }
+/// The kind of the token after the current one. Nothing advances past the
+/// trailing `Eof`, so a look-ahead from a token that is not that `Eof` always
+/// has one to read — which is every caller.
+fn Parser::next_kind(self : Parser) -> TokenKind {
+  self.tokens[self.pos + 1].kind
 }
 
 ///|
@@ -35,12 +33,9 @@ fn Parser::check(self : Parser, expected : TokenKind) -> Bool {
 /// braced block may be followed directly by the next statement without a
 /// semicolon.
 fn Parser::ended_with_block(self : Parser) -> Bool {
-  let index = self.pos - 1
-  if index >= 0 && index < self.tokens.length() {
-    self.tokens[index].kind.is_same(RBrace)
-  } else {
-    false
-  }
+  // A statement consumes at least one token, so the token before the current
+  // one is always there.
+  self.tokens[self.pos - 1].kind.is_same(RBrace)
 }
 
 ///|
@@ -125,13 +120,15 @@ fn parse_program(source : String) -> Array[Stmt] raise FrostError {
 /// binding goes into the global environment or a block-local environment.
 fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   let token = self.current()
-  if token.kind is DollarName(_) &&
-    (self.kind_at(1).is_same(Eq) || self.kind_at(1) is AugOp(_)) {
-    let first = self.parse_value_binding()
-    return self.parse_binding_tail(first)
-  }
-  if token.kind is AmpName(_) && self.kind_at(1).is_same(Eq) {
-    let first = self.parse_function_name_binding()
+  if token.kind is DollarName(name) {
+    if binding_operator(self.next_kind()) is Some(op) {
+      self.advance()
+      let first = self.parse_value_binding("$" + name, token.position(), op)
+      return self.parse_binding_tail(first)
+    }
+  } else if token.kind is AmpName(name) && self.next_kind().is_same(Eq) {
+    self.advance()
+    let first = self.parse_function_name_binding("&" + name)
     return self.parse_binding_tail(first)
   }
   let expression = self.parse_expression()
@@ -150,50 +147,61 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
 }
 
 ///|
-/// Parse `$x = value` or `$x op= value`: the only place a value name is bound.
-/// The augmented form is rebuilt as `$x = $x op value` with one expression on the
-/// right, so the operator keeps its precedence and the binary node carries the
-/// `op=` position.
-fn Parser::parse_value_binding(self : Parser) -> Binding raise FrostError {
-  let name_token = self.advance_token()
-  guard name_token.kind is DollarName(name) else {
-    raise syntax_at(name_token.position(), "expected a value name like `$x`")
-  }
-  let name = "$" + name
-  if self.check(Eq) {
-    self.advance()
-    return { name, value: self.parse_expression(), }
-  }
-  let op_token = self.advance_token()
-  guard op_token.kind is AugOp(op) else {
-    raise syntax_at(
-      op_token.position(),
-      "expected `=` or an augmented operator after `\{name}`",
-    )
-  }
-  let value = self.parse_expression()
-  let target = { expr: VarRef(name), pos: name_token.position(), }
-  {
-    name,
-    value: { expr: Binary(op, target, value), pos: op_token.position(), },
+/// What a binding writes after its name: `=` binds the value, `op=` binds the
+/// name to `name op value`. The statement reads it from the look-ahead, so the
+/// binding parsers receive it instead of checking the token again.
+priv enum BindingOperator {
+  Assign
+  Augmented(BinOp)
+}
+
+///|
+fn binding_operator(kind : TokenKind) -> BindingOperator? {
+  if kind.is_same(Eq) {
+    Some(Assign)
+  } else if kind is AugOp(operator) {
+    Some(Augmented(operator))
+  } else {
+    None
   }
 }
 
 ///|
-/// Parse `&f = value`: a function name. The value is checked to be a function
-/// when the binding runs, so a `&` name never holds anything else.
+/// Parse the value of a binding whose name the caller has already matched:
+/// `= value` or `op= value`, with the operator it read from the look-ahead. The
+/// augmented form is rebuilt as `$x = $x op value` with one expression on the
+/// right, so the operator keeps its precedence and the binary node carries the
+/// `op=` position.
+fn Parser::parse_value_binding(
+  self : Parser,
+  name : String,
+  name_pos : Position,
+  op : BindingOperator,
+) -> Binding raise FrostError {
+  // The caller matched the `=` or `op=` that is current now; an augmented
+  // binding points its binary node at it.
+  let op_pos = self.current().position()
+  self.advance()
+  let value = self.parse_expression()
+  match op {
+    Assign => { name, value, }
+    Augmented(operator) => {
+      let target = { expr: VarRef(name), pos: name_pos, }
+      { name, value: { expr: Binary(operator, target, value), pos: op_pos, }, }
+    }
+  }
+}
+
+///|
+/// Parse the value of `&f = value`, whose name the caller has already matched,
+/// starting at the `=`. The value is checked to be a function when the binding
+/// runs, so a `&` name never holds anything else.
 fn Parser::parse_function_name_binding(
   self : Parser,
+  name : String,
 ) -> Binding raise FrostError {
-  let name_token = self.advance_token()
-  guard name_token.kind is AmpName(name) else {
-    raise syntax_at(name_token.position(), "expected a function name like `&f`")
-  }
-  guard self.check(Eq) else {
-    raise self.error("a function name is bound with `&f = expr`")
-  }
   self.advance()
-  { name: "&" + name, value: self.parse_expression(), }
+  { name, value: self.parse_expression(), }
 }
 
 ///|
@@ -230,15 +238,17 @@ fn Parser::parse_binding_element(self : Parser) -> Binding raise FrostError {
   let token = self.current()
   match token.kind {
     Eof => raise self.incomplete("expected another binding after `,`")
-    DollarName(_) =>
-      if self.kind_at(1).is_same(Eq) || self.kind_at(1) is AugOp(_) {
-        self.parse_value_binding()
+    DollarName(name) =>
+      if binding_operator(self.next_kind()) is Some(op) {
+        self.advance()
+        self.parse_value_binding("$" + name, token.position(), op)
       } else {
         raise self.error("a value name is bound with `$x = expr`")
       }
-    AmpName(_) =>
-      if self.kind_at(1).is_same(Eq) {
-        self.parse_function_name_binding()
+    AmpName(name) =>
+      if self.next_kind().is_same(Eq) {
+        self.advance()
+        self.parse_function_name_binding("&" + name)
       } else {
         raise self.error("a function name is bound with `&f = expr`")
       }
@@ -566,17 +576,6 @@ fn lambda_from_block(node : Node) -> Node {
 }
 
 ///|
-/// Only a name call, a method call or a field access can take a trailing lambda.
-/// This keeps `f { ... }` and `f(a) { ... }` unambiguous without turning
-/// arbitrary expressions followed by a block into calls.
-fn can_take_trailing_lambda(expression : Node) -> Bool {
-  match expression.expr {
-    Call(_, _) | MethodCall(_, _, _, _) | FieldAccess(_, _, _) => true
-    _ => false
-  }
-}
-
-///|
 /// Parse the postfix operations of a call in one loop: method calls, indexing and
 /// trailing lambdas. A call itself is only ever built from a name, so an
 /// argument list here means an expression is being called and is an error.
@@ -602,8 +601,12 @@ fn Parser::parse_call(self : Parser) -> Node raise FrostError {
         ]),
         pos: expression.pos,
       }
-    } else if self.check(LBrace) && can_take_trailing_lambda(expression) {
-      expression = self.parse_trailing_lambda(expression)
+    } else if self.check(LBrace) {
+      if self.parse_trailing_lambda(expression) is Some(next) {
+        expression = next
+      } else {
+        break
+      }
     } else {
       break
     }
@@ -612,37 +615,45 @@ fn Parser::parse_call(self : Parser) -> Node raise FrostError {
 }
 
 ///|
-/// Append the block that follows a call as its last argument: a block with
-/// `->` parameters stays a parameterized lambda, a plain block becomes a
-/// zero-argument lambda. `can_take_trailing_lambda` already admitted the
-/// expression, so only the three call shapes arrive here.
+/// Append the block that follows a call as its last argument, or `None` when the
+/// expression cannot take one. A block with `->` parameters stays a
+/// parameterized lambda, a plain block becomes a zero-argument lambda.
+///
+/// Only a name call, a method call or a field access takes one, and the decision
+/// comes from the expression alone, before the block is parsed: that is what
+/// keeps `f { ... }` and `f(a) { ... }` unambiguous without turning an arbitrary
+/// expression followed by a block into a call.
 fn Parser::parse_trailing_lambda(
   self : Parser,
   expression : Node,
-) -> Node raise FrostError {
-  let block = self.parse_block()
-  let lambda = lambda_from_block(block)
+) -> Node? raise FrostError {
   match expression.expr {
     Call(name, arguments) => {
-      arguments.push({ name: None, value: lambda, })
-      { expr: Call(name, arguments), pos: expression.pos, }
+      arguments.push({ name: None, value: self.parse_trailing_block(), })
+      Some({ expr: Call(name, arguments), pos: expression.pos, })
     }
     MethodCall(receiver, name, name_pos, arguments) => {
-      arguments.push({ name: None, value: lambda, })
-      {
+      arguments.push({ name: None, value: self.parse_trailing_block(), })
+      Some({
         expr: MethodCall(receiver, name, name_pos, arguments),
         pos: expression.pos,
-      }
+      })
     }
     FieldAccess(receiver, name, name_pos) =>
-      {
+      Some({
         expr: MethodCall(receiver, name, name_pos, [
-          { name: None, value: lambda, },
+          { name: None, value: self.parse_trailing_block(), },
         ]),
         pos: expression.pos,
-      }
-    _ => abort("a trailing block attaches to a call, a method call or a field")
+      })
+    _ => None
   }
+}
+
+///|
+/// The lambda a trailing block becomes: a plain block is a zero-argument one.
+fn Parser::parse_trailing_block(self : Parser) -> Node raise FrostError {
+  lambda_from_block(self.parse_block())
 }
 
 ///|
@@ -717,11 +728,16 @@ fn Parser::parse_method_call(
 /// trailing block becomes a zero-argument lambda.
 fn Parser::parse_argument(self : Parser) -> Arg[Node] raise FrostError {
   let token = self.current()
-  if token.kind is DollarName(_) && self.kind_at(1).is_same(Eq) {
-    return self.parse_named_argument("$")
-  }
-  if token.kind is AmpName(_) && self.kind_at(1).is_same(Eq) {
-    return self.parse_named_argument("&")
+  if self.next_kind().is_same(Eq) {
+    // A name followed by `=` is a named argument; the sigil says which kind.
+    if token.kind is DollarName(name) {
+      self.advance()
+      return self.parse_named_argument("$" + name)
+    }
+    if token.kind is AmpName(name) {
+      self.advance()
+      return self.parse_named_argument("&" + name)
+    }
   }
   let value = self.parse_expression()
   if !self.check(Eq) {
@@ -737,20 +753,14 @@ fn Parser::parse_argument(self : Parser) -> Arg[Node] raise FrostError {
 }
 
 ///|
-/// Parse a named argument whose name carries a sigil: `$x = value` or
-/// `&f = value`. The `=` has not been consumed yet.
+/// Parse the value of a named argument whose name the caller has already
+/// matched: `$x = value` or `&f = value`, starting at the `=`.
 fn Parser::parse_named_argument(
   self : Parser,
-  sigil : String,
+  name : String,
 ) -> Arg[Node] raise FrostError {
-  let token = self.advance_token()
-  let name = match token.kind {
-    DollarName(name) => name
-    AmpName(name) => name
-    _ => raise syntax_at(token.position(), "expected a name before `=`")
-  }
   self.advance()
-  { name: Some(sigil + name), value: self.parse_expression(), }
+  { name: Some(name), value: self.parse_expression(), }
 }
 
 ///|
@@ -829,7 +839,7 @@ fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
       self.advance()
       { expr: NilLit, pos: token.position(), }
     }
-    Ident(_) => self.parse_identifier_call()
+    Ident(name) => self.parse_identifier_call("&" + name, token.position())
     DollarName(name) => {
       self.advance()
       { expr: VarRef("$" + name), pos: token.position(), }
@@ -914,17 +924,19 @@ fn Parser::parse_if(self : Parser) -> Node raise FrostError {
 }
 
 ///|
-/// Parse a bare name: a call of `&name`. The argument list is optional, and a
-/// call is the only thing a bare name can mean.
-fn Parser::parse_identifier_call(self : Parser) -> Node raise FrostError {
-  let token = self.advance_token()
-  guard token.kind is Ident(name) else {
-    raise syntax_at(token.position(), "expected a name")
-  }
+/// Parse a bare name: a call of `&name`, whose name the caller has already
+/// matched. The argument list is optional, and a call is the only thing a bare
+/// name can mean.
+fn Parser::parse_identifier_call(
+  self : Parser,
+  name : String,
+  pos : Position,
+) -> Node raise FrostError {
+  self.advance()
   let arguments : Array[Arg[Node]] = if self.check(LParen) {
     self.parse_arguments()
   } else {
     []
   }
-  { expr: Call("&" + name, arguments), pos: token.position(), }
+  { expr: Call(name, arguments), pos, }
 }
