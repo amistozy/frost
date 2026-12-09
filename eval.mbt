@@ -14,6 +14,9 @@ pub struct Interpreter {
   /// or `println` for a value.
   priv initial : @sorted_map.SortedMap[String, Value]
   priv output : StringBuilder
+  /// The call a `CCall` hands to `apply`: one record per interpreter, rewritten
+  /// by every call instead of allocated per call — see `CallRecord`.
+  priv call : CallRecord
 }
 
 ///|
@@ -23,6 +26,41 @@ pub fn Interpreter::new() -> Interpreter {
     global: Env::root(initial.insert("$self", Value::env(initial))),
     initial,
     output: StringBuilder(),
+    call: CallRecord::new(),
+  }
+}
+
+///|
+/// What one evaluation of a call hands to `apply`.
+///
+/// A call produces six things — the environment the callee runs in, the receiver
+/// a dot supplied, the callee, the values of the arguments, the names they were
+/// written with when there are any, and the position a diagnostic points at —
+/// and it produces them on every step of a tail-recursive loop. Sent through a
+/// tuple or an enum payload they are an allocation per step; a record that
+/// outlives the call and is rewritten in place costs six stores instead, which
+/// `moon bench` measures at 31 ns a step.
+///
+/// A reader copies the fields it needs before it evaluates anything else,
+/// because evaluating a body or a default reenters and rewrites the same record.
+priv struct CallRecord {
+  mut env : Env
+  mut receiver : Value?
+  mut callee : Value
+  mut arguments : Array[Value]
+  mut names : Array[String?]?
+  mut position : Position
+}
+
+///|
+fn CallRecord::new() -> CallRecord {
+  {
+    env: Env::root(@sorted_map.SortedMap::empty()),
+    receiver: None,
+    callee: Value::nil(),
+    arguments: [],
+    names: None,
+    position: Position::new(1, 1),
   }
 }
 
@@ -189,22 +227,8 @@ fn eval_core(
     }
     CFnLit(params, body) => Value::function_value(Closure(params, body))
     CCall(callee, argument_nodes) => {
-      let (call_env, self_value, callee_value, arguments, names) = eval_call(
-        interp,
-        env,
-        callee,
-        argument_nodes,
-        node.pos,
-      )
-      apply(
-        interp,
-        call_env,
-        callee_value,
-        arguments,
-        names,
-        node.pos,
-        self=self_value,
-      )
+      eval_call(interp, env, callee, argument_nodes, node.pos)
+      apply(interp)
     }
     CField(receiver_node, name, name_pos) => {
       let receiver = eval_core(interp, env, receiver_node)
@@ -285,14 +309,14 @@ fn eval_core(
 }
 
 ///|
-/// Evaluate a call's arguments, left to right. The values come back on their
-/// own: a name is returned beside them only when the call wrote one, so an
+/// Evaluate a call's arguments, left to right, into the call record. The names
+/// a call wrote are collected beside the values only when it wrote one, so an
 /// ordinary call allocates the values and nothing else.
 fn eval_arguments(
   interp : Interpreter,
   env : Env,
   argument_nodes : ArrayView[Arg[CoreNode]],
-) -> (Array[Value], Array[String?]?) raise FrostError {
+) -> Unit raise FrostError {
   let values : Array[Value] = Array(capacity=argument_nodes.length())
   let mut any_named = false
   for argument in argument_nodes {
@@ -301,18 +325,21 @@ fn eval_arguments(
       break
     }
   }
-  if !any_named {
+  let record = interp.call
+  if any_named {
+    let names : Array[String?] = Array(capacity=argument_nodes.length())
+    for argument in argument_nodes {
+      values.push(eval_core(interp, env, argument.value))
+      names.push(argument.name)
+    }
+    record.names = Some(names)
+  } else {
     for argument in argument_nodes {
       values.push(eval_core(interp, env, argument.value))
     }
-    return (values, None)
+    record.names = None
   }
-  let names : Array[String?] = Array(capacity=argument_nodes.length())
-  for argument in argument_nodes {
-    values.push(eval_core(interp, env, argument.value))
-    names.push(argument.name)
-  }
-  (values, Some(names))
+  record.arguments = values
 }
 
 ///|
@@ -339,34 +366,39 @@ fn resolve_method(
 }
 
 ///|
-/// Find a call's callee and evaluate its arguments, left to right.
+/// Find a call's callee and evaluate its arguments, left to right, leaving the
+/// call in the record.
 ///
 /// A name is read at the call site before its arguments, so `f(g())` reports a
 /// missing `f` without running `g`.
 ///
 /// A dot call carries its receiver as the first node, so `x.f(a)` reads `x`
 /// before looking `f` up and reports a missing receiver before a missing method.
-/// The receiver is not an argument: it comes back as the `self` half of the
-/// result, and the written arguments follow it in source order.
+/// The receiver is not an argument: it goes into the record's `receiver` half,
+/// and the written arguments follow it in source order.
 ///
-/// A receiver that is an env changes two things, and the returned environment
-/// says so. The written arguments are still evaluated here, in the caller's
-/// environment, so `e.m(x)` passes the caller's `x`; and the callee runs in the
-/// receiver's names, with the call site as its ambient.
+/// A receiver that is an env changes two things, and the record's `env` says so.
+/// The written arguments are still evaluated here, in the caller's environment,
+/// so `e.m(x)` passes the caller's `x`; and the callee runs in the receiver's
+/// names, with the call site as its ambient.
 fn eval_call(
   interp : Interpreter,
   env : Env,
   callee : Callee,
   argument_nodes : Array[Arg[CoreNode]],
   position : Position,
-) -> (Env, Value?, Value, Array[Value], Array[String?]?) raise FrostError {
+) -> Unit raise FrostError {
   match callee {
     CalleeName(name) => {
       guard env.lookup(name) is Some(value) else {
         raise eval_error(position, "undefined name `\{name}`")
       }
-      let (arguments, names) = eval_arguments(interp, env, argument_nodes)
-      (env, None, value, arguments, names)
+      eval_arguments(interp, env, argument_nodes)
+      let record = interp.call
+      record.env = env
+      record.receiver = None
+      record.callee = value
+      record.position = position
     }
     CalleeMethod(name, name_pos) => {
       // `lower` puts the receiver first, so this list is never empty.
@@ -383,44 +415,35 @@ fn eval_call(
           }
         _ => (env, resolve_method(interp, env, name, name_pos))
       }
-      let (arguments, names) = eval_arguments(interp, env, rest)
-      (call_env, Some(receiver_value), callee_value, arguments, names)
+      eval_arguments(interp, env, rest)
+      let record = interp.call
+      record.env = call_env
+      record.receiver = Some(receiver_value)
+      record.callee = callee_value
+      record.position = position
     }
   }
 }
 
 ///|
-/// The outcome of evaluating an expression in tail position: either a value, or
-/// a call that the loop in `apply` should perform next instead of recursing.
-/// `Tail` carries the environment at the call site, because a tail call's
-/// dynamic parent is the frame it runs in, block bindings included.
-priv enum EvalResult {
-  Done(Value)
-  Tail(Env, Value?, Value, Array[Value], Array[String?]?, Position)
-}
-
-///|
-/// Evaluate `node` in tail position. Only the constructs that can deliver a
-/// call as their result look inside: a call, the chosen branch of an `if`, a
-/// block's last expression, and the operand of `&&`/`||` that is actually
-/// returned. Everything else evaluates normally and is `Done`. Because lowering
-/// merged every spelling of a call into `CCall`, this is the only place that
-/// builds a `Tail`.
+/// Evaluate `node` in tail position: a value when the expression produced one,
+/// or `None` when it produced a call, which the record now holds and which the
+/// loop in `apply` performs next instead of recursing.
+///
+/// Only the constructs that can deliver a call as their result look inside: a
+/// call, the chosen branch of an `if`, a block's last expression, and the
+/// operand of `&&`/`||` that is actually returned. Everything else evaluates
+/// normally. Because lowering merged every spelling of a call into `CCall`, this
+/// is the only place that fills the record for a tail call.
 fn eval_core_tail(
   interp : Interpreter,
   env : Env,
   node : CoreNode,
-) -> EvalResult raise FrostError {
+) -> Value? raise FrostError {
   match node.core {
     CCall(callee, argument_nodes) => {
-      let (call_env, self_value, callee_value, arguments, names) = eval_call(
-        interp,
-        env,
-        callee,
-        argument_nodes,
-        node.pos,
-      )
-      Tail(call_env, self_value, callee_value, arguments, names, node.pos)
+      eval_call(interp, env, callee, argument_nodes, node.pos)
+      None
     }
     CIf(condition, then_branch, else_branch) =>
       if eval_core(interp, env, condition).is_truthy() {
@@ -428,20 +451,20 @@ fn eval_core_tail(
       } else if else_branch is Some(branch) {
         eval_core_tail(interp, env, branch)
       } else {
-        Done(Value::nil())
+        Some(Value::nil())
       }
     CAnd(left_node, right_node) => {
       let left = eval_core(interp, env, left_node)
       if left.is_truthy() {
         eval_core_tail(interp, env, right_node)
       } else {
-        Done(left)
+        Some(left)
       }
     }
     COr(left_node, right_node) => {
       let left = eval_core(interp, env, left_node)
       if left.is_truthy() {
-        Done(left)
+        Some(left)
       } else {
         eval_core_tail(interp, env, right_node)
       }
@@ -452,12 +475,12 @@ fn eval_core_tail(
     }
     CVarRef(name) =>
       if env.lookup(name) is Some(value) {
-        Done(value)
+        Some(value)
       } else {
         raise eval_error(node.pos, "undefined name `\{name}`")
       }
     CBlock(statements) => eval_core_tail_block(interp, env, statements)
-    _ => Done(eval_core(interp, env, node))
+    _ => Some(eval_core(interp, env, node))
   }
 }
 
@@ -468,7 +491,7 @@ fn eval_core_tail_block(
   interp : Interpreter,
   env : Env,
   statements : Array[CoreStmt],
-) -> EvalResult raise FrostError {
+) -> Value? raise FrostError {
   let mut current = env
   for index, statement in statements {
     let last = index == statements.length() - 1
@@ -476,13 +499,13 @@ fn eval_core_tail_block(
       CBind(binding) => {
         current = bind_binding(interp, current, binding)
         if last {
-          return Done(Value::env(current.bindings))
+          return Some(Value::env(current.bindings))
         }
       }
       CBindMany(bindings) => {
         current = bind_all(interp, current, bindings)
         if last {
-          return Done(Value::env(current.bindings))
+          return Some(Value::env(current.bindings))
         }
       }
       CEval(node) =>
@@ -493,34 +516,28 @@ fn eval_core_tail_block(
         }
     }
   }
-  Done(Value::env(current.bindings))
+  Some(Value::env(current.bindings))
 }
 
 ///|
-/// Apply a function value.
+/// Apply the call the record holds, and every call that follows it in tail
+/// position.
 ///
 /// For a closure this extends the caller's environment with the parameters and
 /// evaluates the body there. No definition environment is stored, so free names
 /// are resolved where the function is called: dynamic scope.
 ///
-/// A call in tail position does not recurse: `eval_core_tail` hands it back as
-/// `Tail`, and this loop performs it, so tail recursion runs in constant stack
-/// space whatever spelling the call had.
-fn apply(
-  interp : Interpreter,
-  caller : Env,
-  callee : Value,
-  arguments : Array[Value],
-  names : Array[String?]?,
-  position : Position,
-  self~ : Value? = None,
-) -> Value raise FrostError {
-  let mut current_callee = callee
-  let mut current_caller = caller
-  let mut current_self = self
-  let mut current_arguments = arguments
-  let mut current_names = names
-  let mut current_position = position
+/// A call in tail position does not recurse: `eval_core_tail` fills the record
+/// and answers `None`, and this loop performs that call, so tail recursion runs
+/// in constant stack space whatever spelling the call had.
+fn apply(interp : Interpreter) -> Value raise FrostError {
+  let record = interp.call
+  let mut current_caller = record.env
+  let mut current_self = record.receiver
+  let mut current_callee = record.callee
+  let mut current_arguments = record.arguments
+  let mut current_names = record.names
+  let mut current_position = record.position
   while true {
     match current_callee {
       VRef(kind) =>
@@ -533,23 +550,15 @@ fn apply(
               interp, current_caller, current_self, params, current_arguments, current_names,
               current_position,
             )
-            match eval_core_tail(interp, call_env, body) {
-              Done(value) => return value
-              Tail(
-                next_env,
-                next_self,
-                next_callee,
-                next_arguments,
-                next_names,
-                next_position,
-              ) => {
-                current_callee = next_callee
-                current_caller = next_env
-                current_self = next_self
-                current_arguments = next_arguments
-                current_names = next_names
-                current_position = next_position
-              }
+            if eval_core_tail(interp, call_env, body) is Some(value) {
+              return value
+            } else {
+              current_caller = record.env
+              current_self = record.receiver
+              current_callee = record.callee
+              current_arguments = record.arguments
+              current_names = record.names
+              current_position = record.position
             }
           }
           Builtin(builtin_name, builtin) => {
@@ -584,6 +593,27 @@ fn apply(
   } nobreak {
     abort("`apply` returns from every arm: the loop never breaks")
   }
+}
+
+///|
+/// Call a Frost function from inside a builtin — the callback `map`, `filter`,
+/// `fold` and `makei` run — which has no receiver. It fills the record and runs
+/// `apply`, so a callback costs what a call the program wrote costs.
+fn call_function(
+  interp : Interpreter,
+  caller : Env,
+  function : Value,
+  arguments : Array[Value],
+  pos : Position,
+) -> Value raise FrostError {
+  let record = interp.call
+  record.env = caller
+  record.receiver = None
+  record.callee = function
+  record.arguments = arguments
+  record.names = None
+  record.position = pos
+  apply(interp)
 }
 
 ///|

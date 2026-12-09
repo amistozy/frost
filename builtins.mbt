@@ -509,12 +509,11 @@ fn builtin_makei(call : BuiltinCall) -> Value raise FrostError {
   let function = arguments[1]
   Value::vector(
     @vector.makei(count, index => {
-      apply(
+      call_function(
         interp,
         caller,
         function,
         [Value::number(index.to_double())],
-        None,
         pos,
       )
     }),
@@ -543,7 +542,7 @@ fn builtin_map(call : BuiltinCall) -> Value raise FrostError {
   Value::vector(
     items.map(item => {
       call_arguments[0] = item
-      apply(interp, caller, function, call_arguments, None, pos)
+      call_function(interp, caller, function, call_arguments, pos)
     }),
   )
 }
@@ -560,7 +559,7 @@ fn builtin_filter(call : BuiltinCall) -> Value raise FrostError {
   Value::vector(
     items.filter(item => {
       call_arguments[0] = item
-      apply(interp, caller, function, call_arguments, None, pos).is_truthy()
+      call_function(interp, caller, function, call_arguments, pos).is_truthy()
     }),
   )
 }
@@ -579,7 +578,7 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
       items.fold(init=initial, (accumulator, item) => {
         call_arguments[0] = accumulator
         call_arguments[1] = item
-        apply(interp, caller, function, call_arguments, None, pos)
+        call_function(interp, caller, function, call_arguments, pos)
       })
     }
     VMap(entries) => {
@@ -592,7 +591,7 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
         call_arguments[0] = accumulator
         call_arguments[1] = Value::string(key)
         call_arguments[2] = value
-        apply(interp, caller, function, call_arguments, None, pos)
+        call_function(interp, caller, function, call_arguments, pos)
       })
     }
     _ =>
