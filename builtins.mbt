@@ -12,6 +12,11 @@ priv struct BuiltinCall {
 }
 
 ///|
+/// The most items a builtin will build in one call. A program asks for the
+/// length, so the interpreter has to refuse one that would exhaust memory.
+const MAX_ITEMS : Int32 = 1_000_000
+
+///|
 /// The builtin methods, in the order they are installed. Each entry names the
 /// method and holds its implementation, so installing a builtin and writing it
 /// cannot drift apart.
@@ -100,6 +105,18 @@ fn builtin_environment() -> @sorted_map.SortedMap[String, Value] {
 }
 
 ///|
+/// Report a call that wrote the wrong number of arguments. A method call does
+/// not count its receiver, which is not among the arguments it wrote.
+fn arity_error(
+  name : String,
+  expected : Int32,
+  got : Int32,
+  pos : Position,
+) -> Unit raise FrostError {
+  raise eval_error(pos, "`\{name}` expects \{expected} argument(s), got \{got}")
+}
+
+///|
 fn expect_arity(
   name : String,
   arguments : Array[Value],
@@ -107,10 +124,7 @@ fn expect_arity(
   pos : Position,
 ) -> Unit raise FrostError {
   if arguments.length() != expected {
-    raise eval_error(
-      pos,
-      "`\{name}` expects \{expected} argument(s), got \{arguments.length()}",
-    )
+    arity_error(name, expected, arguments.length(), pos)
   }
 }
 
@@ -140,10 +154,7 @@ fn method_arguments(
   expected : Int32,
 ) -> Array[Value] raise FrostError {
   if call.arguments.length() != expected {
-    raise eval_error(
-      call.pos,
-      "`\{name}` expects \{expected} argument(s), got \{call.arguments.length()}",
-    )
+    arity_error(name, expected, call.arguments.length(), call.pos)
   }
   call.arguments
 }
@@ -156,10 +167,7 @@ fn expect_no_arguments(
   name : String,
 ) -> Unit raise FrostError {
   if !call.arguments.is_empty() {
-    raise eval_error(
-      call.pos,
-      "`\{name}` expects 0 argument(s), got \{call.arguments.length()}",
-    )
+    arity_error(name, 0, call.arguments.length(), call.pos)
   }
 }
 
@@ -169,14 +177,13 @@ fn expect_vector(
   name : String,
   pos : Position,
 ) -> @vector.Vector[Value] raise FrostError {
-  match value {
-    VVector(items) => items
-    _ =>
-      raise eval_error(
-        pos,
-        "`\{name}` expects a vector, got \{value.type_name()}",
-      )
+  guard value is VVector(items) else {
+    raise eval_error(
+      pos,
+      "`\{name}` expects a vector, got \{value.type_name()}",
+    )
   }
+  items
 }
 
 ///|
@@ -185,14 +192,13 @@ fn expect_string(
   name : String,
   pos : Position,
 ) -> String raise FrostError {
-  match value {
-    VString(text) => text
-    _ =>
-      raise eval_error(
-        pos,
-        "`\{name}` expects a string, got \{value.type_name()}",
-      )
+  guard value is VString(text) else {
+    raise eval_error(
+      pos,
+      "`\{name}` expects a string, got \{value.type_name()}",
+    )
   }
+  text
 }
 
 ///|
@@ -201,11 +207,10 @@ fn expect_map(
   name : String,
   pos : Position,
 ) -> @sorted_map.SortedMap[String, Value] raise FrostError {
-  match value {
-    VMap(entries) => entries
-    _ =>
-      raise eval_error(pos, "`\{name}` expects a map, got \{value.type_name()}")
+  guard value is VMap(entries) else {
+    raise eval_error(pos, "`\{name}` expects a map, got \{value.type_name()}")
   }
+  entries
 }
 
 ///|
@@ -214,14 +219,13 @@ fn expect_number(
   name : String,
   pos : Position,
 ) -> Double raise FrostError {
-  match value {
-    VNumber(number) => number
-    _ =>
-      raise eval_error(
-        pos,
-        "`\{name}` expects a number, got \{value.type_name()}",
-      )
+  guard value is VNumber(number) else {
+    raise eval_error(
+      pos,
+      "`\{name}` expects a number, got \{value.type_name()}",
+    )
   }
+  number
 }
 
 ///|
@@ -230,13 +234,11 @@ fn expect_function(
   name : String,
   pos : Position,
 ) -> Unit raise FrostError {
-  match value {
-    VRef(_) => ()
-    _ =>
-      raise eval_error(
-        pos,
-        "`\{name}` expects a function, got \{value.type_name()}",
-      )
+  guard value is VRef(_) else {
+    raise eval_error(
+      pos,
+      "`\{name}` expects a function, got \{value.type_name()}",
+    )
   }
 }
 
@@ -294,7 +296,7 @@ fn builtin_print(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_println(call : BuiltinCall) -> Value raise FrostError {
   let { interp, arguments, pos, .. } = call
-  if arguments.length() == 0 {
+  if arguments.is_empty() {
     interp.write("\n")
     Value::nil()
   } else if arguments.length() == 1 {
@@ -360,9 +362,7 @@ fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
       items.get(index).unwrap_or(Value::nil())
     }
     VMap(entries) => {
-      guard map_key(arguments[0]) is Some(key) else {
-        raise eval_error(pos, "env cannot be used as a map key")
-      }
+      let key = map_key_of(arguments[0], pos)
       entries.get(key).unwrap_or(Value::nil())
     }
     _ =>
@@ -485,10 +485,10 @@ fn builtin_make(call : BuiltinCall) -> Value raise FrostError {
   let { arguments, pos, .. } = call
   expect_arity("make", arguments, 2, pos)
   let count = expect_index(arguments[0], "make", pos)
-  if count > 1_000_000 {
+  if count > MAX_ITEMS {
     raise eval_error(
       pos,
-      "`make` would create \{count} items; the limit is 1000000",
+      "`make` would create \{count} items; the limit is \{MAX_ITEMS}",
     )
   }
   Value::vector(@vector.make(count, arguments[1]))
@@ -500,10 +500,10 @@ fn builtin_makei(call : BuiltinCall) -> Value raise FrostError {
   expect_arity("makei", arguments, 2, pos)
   let count = expect_index(arguments[0], "makei", pos)
   expect_function(arguments[1], "makei", pos)
-  if count > 1_000_000 {
+  if count > MAX_ITEMS {
     raise eval_error(
       pos,
-      "`makei` would create \{count} items; the limit is 1000000",
+      "`makei` would create \{count} items; the limit is \{MAX_ITEMS}",
     )
   }
   let function = arguments[1]
@@ -609,10 +609,10 @@ fn builtin_range(call : BuiltinCall) -> Value raise FrostError {
   let start = expect_integer(arguments[0], "range", pos)
   let end = expect_integer(arguments[1], "range", pos)
   let length = end.to_int64() - start.to_int64()
-  if length > 1_000_000 {
+  if length > MAX_ITEMS.to_int64() {
     raise eval_error(
       pos,
-      "`range` would create \{length} items; the limit is 1000000",
+      "`range` would create \{length} items; the limit is \{MAX_ITEMS}",
     )
   }
   let count = if length > 0 { length.to_int() } else { 0 }
@@ -630,9 +630,7 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
   match receiver {
     VVector(items) => Value::boolean(items.contains(arguments[0]))
     VMap(entries) => {
-      guard map_key(arguments[0]) is Some(key) else {
-        raise eval_error(pos, "env cannot be used as a map key")
-      }
+      let key = map_key_of(arguments[0], pos)
       Value::boolean(entries.contains(key))
     }
     VString(text) => {
@@ -666,9 +664,7 @@ fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
       Value::vector(items.set(index, arguments[1]))
     }
     VMap(entries) => {
-      guard map_key(arguments[0]) is Some(key) else {
-        raise eval_error(pos, "env cannot be used as a map key")
-      }
+      let key = map_key_of(arguments[0], pos)
       Value::map(entries.insert(key, arguments[1]))
     }
     _ =>
@@ -685,9 +681,7 @@ fn builtin_remove(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call, "remove")
   let arguments = method_arguments(call, "remove", 1)
   let entries = expect_map(receiver, "remove", pos)
-  guard map_key(arguments[0]) is Some(key) else {
-    raise eval_error(pos, "env cannot be used as a map key")
-  }
+  let key = map_key_of(arguments[0], pos)
   Value::map(entries.remove(key))
 }
 

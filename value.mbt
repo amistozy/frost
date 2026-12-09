@@ -165,6 +165,18 @@ fn map_key(value : Value) -> String? {
 }
 
 ///|
+/// The string a map stores for `value`, or the error that says an env has no
+/// text form and so cannot be a key. Every place that takes a key reports it the
+/// same way: `#{$e: 1}`, `$m.get($e)`, `$m.contains($e)`, `$m.set($e, 1)` and
+/// `$m.remove($e)` say one thing.
+fn map_key_of(value : Value, pos : Position) -> String raise FrostError {
+  guard map_key(value) is Some(key) else {
+    raise eval_error(pos, "env cannot be used as a map key")
+  }
+  key
+}
+
+///|
 /// Unambiguous rendering used inside collections, by `repr`, and by the REPL.
 pub fn Value::repr(self : Value) -> String {
   let builder = StringBuilder()

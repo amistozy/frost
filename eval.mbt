@@ -183,6 +183,15 @@ fn run_statements(
 }
 
 ///|
+/// Read a name, or report the position of the expression that needed it.
+fn value_of(env : Env, name : String, pos : Position) -> Value raise FrostError {
+  guard env.lookup(name) is Some(value) else {
+    raise eval_error(pos, "undefined name `\{name}`")
+  }
+  value
+}
+
+///|
 /// The tree-walking core. `env` is the current immutable environment: binding
 /// constructs return an extended copy for their body instead of mutating it.
 /// Every call spelling is already `CCall` here, so this match has one call case
@@ -207,12 +216,7 @@ fn eval_core(
       }
       Value::string(builder.to_string())
     }
-    CVarRef(name) =>
-      if env.lookup(name) is Some(value) {
-        value
-      } else {
-        raise eval_error(node.pos, "undefined name `\{name}`")
-      }
+    CVarRef(name) => value_of(env, name, node.pos)
     CVectorLit(items) => {
       let values : Array[Value] = Array(capacity=items.length())
       for item in items {
@@ -227,9 +231,7 @@ fn eval_core(
       let pairs : Array[(String, Value)] = Array(capacity=entries.length())
       for entry in entries {
         let (key_node, value_node) = entry
-        guard map_key(eval_core(interp, env, key_node)) is Some(key) else {
-          raise eval_error(key_node.pos, "env cannot be used as a map key")
-        }
+        let key = map_key_of(eval_core(interp, env, key_node), key_node.pos)
         let value = eval_core(interp, env, value_node)
         pairs.push((key, value))
       }
@@ -242,19 +244,16 @@ fn eval_core(
     }
     CField(receiver_node, name, name_pos) => {
       let receiver = eval_core(interp, env, receiver_node)
-      match receiver {
-        VEnv(receiver_table) =>
-          if Env::lookup_through(receiver_table, env, name) is Some(value) {
-            value
-          } else {
-            raise eval_error(name_pos, "env has no `\{name}`")
-          }
-        _ =>
-          raise eval_error(
-            name_pos,
-            "`\{name}` is a field, and only an env has fields",
-          )
+      guard receiver is VEnv(receiver_table) else {
+        raise eval_error(
+          name_pos,
+          "`\{name}` is a field, and only an env has fields",
+        )
       }
+      guard Env::lookup_through(receiver_table, env, name) is Some(value) else {
+        raise eval_error(name_pos, "env has no `\{name}`")
+      }
+      value
     }
     CWith(receiver_node, body) => {
       let receiver = eval_core(interp, env, receiver_node)
@@ -283,14 +282,13 @@ fn eval_core(
     }
     CUnary(Neg, operand) => {
       let value = eval_core(interp, env, operand)
-      match value {
-        VNumber(number) => Value::number(-number)
-        _ =>
-          raise eval_error(
-            node.pos,
-            "`-` expects a number, got \{value.type_name()}",
-          )
+      guard value is VNumber(number) else {
+        raise eval_error(
+          node.pos,
+          "`-` expects a number, got \{value.type_name()}",
+        )
       }
+      Value::number(-number)
     }
     CUnary(Not, operand) =>
       Value::boolean(!eval_core(interp, env, operand).is_truthy())
@@ -400,9 +398,7 @@ fn eval_call(
 ) -> Unit raise FrostError {
   match callee {
     CalleeName(name) => {
-      guard env.lookup(name) is Some(value) else {
-        raise eval_error(position, "undefined name `\{name}`")
-      }
+      let value = value_of(env, name, position)
       eval_arguments(interp, env, argument_nodes)
       let record = interp.call
       record.env = env
@@ -483,12 +479,7 @@ fn eval_core_tail(
       let receiver = eval_core(interp, env, receiver_node)
       eval_core_tail(interp, with_env(env, receiver), body)
     }
-    CVarRef(name) =>
-      if env.lookup(name) is Some(value) {
-        Some(value)
-      } else {
-        raise eval_error(node.pos, "undefined name `\{name}`")
-      }
+    CVarRef(name) => Some(value_of(env, name, node.pos))
     CBlock(statements) => eval_core_tail_block(interp, env, statements)
     _ => Some(eval_core(interp, env, node))
   }

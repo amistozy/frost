@@ -209,11 +209,11 @@ async fn run_repl() -> Unit {
 /// are answered before parsing so the text stays Frost's own.
 fn main {
   let args = @env.args()[1:]
-  if args.length() > 0 && (args[0] == "--help" || args[0] == "-h") {
+  if !args.is_empty() && (args[0] == "--help" || args[0] == "-h") {
     write_stdout(usage())
     return
   }
-  if args.length() > 0 && (args[0] == "--version" || args[0] == "-V") {
+  if !args.is_empty() && (args[0] == "--version" || args[0] == "-V") {
     write_stdout("frost \{version()}\n")
     return
   }

@@ -856,6 +856,24 @@ cases: every line is one program with the output (or the error) it must produce,
 so a change in parsing, printing or diagnostics shows up as a diff even when the
 unit tests still pass. Add a case by appending one line.
 
+### Style
+
+The library follows the standard library's shape, and `moon fmt` decides the
+layout:
+
+- one `///|` block per item, with a doc comment on everything `pub`; a `priv`
+  type or helper is documented when its name does not say enough.
+- `guard … else` for the early exit when the rest is the success path, rather
+  than a `match` whose only other arm raises: `value_of`, `map_key_of`, the
+  `expect_*` family and the field case in `eval_core` all read that way.
+- a message written in one place. `arity_error` holds the only copy of "expects
+  N argument(s), got M", `map_key_of` the only copy of the env-as-key error, and
+  `value_of` the only copy of "undefined name".
+- a named constant for a number a program can ask for: `MAX_ITEMS` is the one
+  limit `make`, `makei` and `range` report.
+- `if value is Some(x)` over `match` for a single `Option` check — `moongrep
+  lint` rejects the other spelling — and `is_empty()` over `length() == 0`.
+
 `.github/workflows/stable_check.yml` runs on every push to `main`, on every pull
 request and on demand, on Ubuntu, macOS and Windows. Each job installs the latest
 toolchain, runs `moon update`, then `moon check --deny-warn`, `moon fmt` followed
