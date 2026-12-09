@@ -35,6 +35,13 @@ fn Interpreter::write(self : Interpreter, text : String) -> Unit {
 }
 
 ///|
+/// Append a value the way `print` and `println` do: its display text, written
+/// into the output buffer instead of into a string that is copied in.
+fn Interpreter::write_value(self : Interpreter, value : Value) -> Unit {
+  value.write_display(self.output)
+}
+
+///|
 /// Take everything written since the last call. The CLI drains this after each
 /// input in the REPL and at the end of a script.
 pub fn Interpreter::take_output(self : Interpreter) -> String {

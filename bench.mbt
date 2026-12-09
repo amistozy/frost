@@ -43,3 +43,15 @@ test "method calls on a function" (b : @bench.T) {
     #|loop(2000, 0)
   b.bench(fn() { ignore(interpreter.eval(source) catch { _ => Value::nil() }) })
 }
+
+///|
+/// Printing is a program's other hot path: `println` turns the value into text
+/// and copies it into the interpreter's buffer.
+test "printing" (b : @bench.T) {
+  let interpreter = Interpreter::new()
+  let source = "range(0, 2000).fold(0) { $acc, $x -> { println($x); $acc } }"
+  b.bench(fn() {
+    ignore(interpreter.eval(source) catch { _ => Value::nil() })
+    ignore(interpreter.take_output())
+  })
+}

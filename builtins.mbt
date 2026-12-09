@@ -287,7 +287,7 @@ fn try_parse_number(text : String) -> Double? {
 fn builtin_print(call : BuiltinCall) -> Value raise FrostError {
   let { interp, arguments, pos, .. } = call
   expect_arity("print", arguments, 1, pos)
-  interp.write(arguments[0].display())
+  interp.write_value(arguments[0])
   Value::nil()
 }
 
@@ -298,7 +298,7 @@ fn builtin_println(call : BuiltinCall) -> Value raise FrostError {
     interp.write("\n")
     Value::nil()
   } else if arguments.length() == 1 {
-    interp.write(arguments[0].display())
+    interp.write_value(arguments[0])
     interp.write("\n")
     Value::nil()
   } else {

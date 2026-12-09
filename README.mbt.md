@@ -746,11 +746,13 @@ one costs no indirection.
 `Position::column` when it wants to place the message itself.
 
 `Interpreter` owns the global environment, the initial environment (the
-builtins, frozen), a function-identity counter and an output buffer. Top-level bindings replace the
+builtins, frozen) and an output buffer. Top-level bindings replace the
 global environment with an extended immutable map; they never mutate an existing
-environment. `print` and `println` append to the output buffer instead of
-writing to the process, which keeps evaluation deterministic for tests and lets
-the CLI order program output around prompts and errors.
+environment. `print` and `println` write the value straight into that buffer —
+a string as it is, anything else as its `repr` — instead of building a string
+and copying it in; keeping output in the interpreter also keeps evaluation
+deterministic for tests and lets the CLI order program output around prompts
+and errors.
 
 ### Runtime notes
 
@@ -788,7 +790,11 @@ the CLI order program output around prompts and errors.
 - Maps are `@immut/sorted_map`: insertion and removal copy only the
   root-to-leaf path and share every untouched subtree, and iteration runs in key
   order. That insert is the remaining cost of a call, and the reason a call
-  still allocates: dynamic scope has to extend the caller's table.
+  still allocates: dynamic scope has to extend the caller's table. An
+  environment never iterates in key order, so `@immut/hashmap` was tried for it
+  too; on the call workload — two binds and three lookups in a four-entry table
+  — it measured twice as slow, because hashing a short name costs more than the
+  two or three comparisons a four-entry tree needs.
 - The whitebox tests insert, look up and remove 1000 keys, check that iteration
   is ordered, and check that binding into a map leaves the receiver unchanged.
 
@@ -807,9 +813,9 @@ moon run cmd/golden
 `--release` runs the same tests with optimisations on. `moon info` updates
 `pkg.generated.mbti`, so a public API change shows up as a diff.
 
-`bench.mbt` holds five hot-path benchmarks — the call chain, the higher-order
-builtins, zero- and one-argument method calls, and a dot call on a function —
-which `moon bench` runs but the test suite does not.
+`bench.mbt` holds six hot-path benchmarks — the call chain, the higher-order
+builtins, zero- and one-argument method calls, a dot call on a function, and
+printing — which `moon bench` runs but the test suite does not.
 
 `moon run cmd/golden` replays `golden/cli.jsonl`, a compact battery of CLI-level
 cases: every line is one program with the output (or the error) it must produce,

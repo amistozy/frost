@@ -133,7 +133,21 @@ pub fn Value::is_truthy(self : Value) -> Bool {
 /// collections render their elements with `repr`. This is the named form of
 /// `Show`, which holds the implementation.
 pub fn Value::display(self : Value) -> String {
-  "\{self}"
+  let builder = StringBuilder()
+  self.write_display(builder)
+  builder.to_string()
+}
+
+///|
+/// The same text `display` returns, written into a builder. A string is copied
+/// without quotes and every other value writes its `repr` form, so a host that
+/// already has a buffer — `print`, `println` — writes the value into it instead
+/// of building a string that is copied in afterwards.
+fn Value::write_display(self : Value, builder : StringBuilder) -> Unit {
+  match self {
+    VString(text) => builder.write_string(text)
+    _ => self.write_repr(builder)
+  }
 }
 
 ///|
@@ -239,8 +253,5 @@ pub fn Value::is_nil(self : Value) -> Bool {
 /// from `display`. `Debug` is deliberately absent: `repr` returns Frost syntax,
 /// not a `@debug.Repr` tree.
 pub impl Show for Value with fn to_string(self) {
-  match self {
-    VString(text) => text
-    _ => self.repr()
-  }
+  self.display()
 }
