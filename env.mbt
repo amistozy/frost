@@ -12,12 +12,13 @@
 /// the whole visible set at any call depth — a lookup is one map search, however
 /// deep the recursion goes.
 ///
-/// Only dotted forms open a frame: `e.{ ... }` and `e.m(...)` over an env use the
-/// receiver's names, and `value.{ ... }` on any other value uses a frame that
-/// holds `self` alone. Such a frame keeps the call site as `ambient`, and a
-/// lookup that misses it follows the link, so a name still costs one or two
-/// searches: the link's depth is the nesting of dot blocks, not the depth of the
-/// call stack.
+/// Only dotted forms open a frame, and each binds the receiver as `$self`:
+/// `e.{ ... }` and `e.m(...)` over an env also bring its names in front of the
+/// caller's, and `value.{ ... }` on any other value, which has no names to
+/// bring, starts from `$self` alone. Such a frame keeps the call site as
+/// `ambient`, and a lookup that misses it follows the link, so a name still
+/// costs one or two searches: the link's depth is the nesting of dot blocks,
+/// not the depth of the call stack.
 priv struct Env {
   bindings : @sorted_map.SortedMap[String, Value]
   ambient : Env?
@@ -67,10 +68,10 @@ fn Env::layered(
 }
 
 ///|
-/// The frame a dot block on an ordinary value runs in: `self` alone, with the
+/// The frame a dot block on an ordinary value runs in: `$self` alone, with the
 /// caller's environment underneath. Keeping the caller's names out of the table
 /// is what lets a block that ends in a binding yield an env of its own names —
-/// `self` plus what it bound — instead of snapshotting the whole call site.
+/// `$self` plus what it bound — instead of snapshotting the whole call site.
 fn Env::with_self(self : Env, value : Value) -> Env {
   // One entry: the standard library's `singleton` builds the node directly,
   // where an iterator would build an array and then a tree from it.

@@ -532,14 +532,17 @@ println([$e2.$x, $e2.$y]); // [10, 2]
 println($e.{}.type);       // env: the env's own names
 ```
 
-`$e.{}` is `e` itself: a value keeps the names of the scope it came from, not
-the call site the block was opened at — that link belongs to the running body.
+`$e.{}` carries `e`'s names, and `$self` bound to `e` like every dot block: a
+value keeps the names of the scope it came from, not the call site the block was
+opened at — that link belongs to the running body.
 
-An env block binds no `$self` of its own: the env is a scope, not a receiver, so
-`$e.{ ... }` starts no receiver — the program's `$self` is still in scope, like
-any other name. A method that must pass the receiver somewhere takes it as an
-argument, and a caller whose name is shadowed passes its own value explicitly —
-`$e.m($x)` above — because arguments are still read in the caller's environment.
+Every dot block binds `$self` to its receiver, an env included: `$e.{ ... }`
+runs on the env, so a subject builtin called plainly there takes the env. The
+program is the same shape — a dot block on the builtins — which is where its
+`$self` comes from. A method that must pass the receiver somewhere takes it as
+an argument, and a caller whose name is shadowed passes its own value
+explicitly — `$e.m($x)` above — because arguments are still read in the
+caller's environment.
 
 ### Strings, vectors and maps
 

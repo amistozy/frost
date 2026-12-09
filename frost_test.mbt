@@ -744,9 +744,20 @@ test "a dot block runs a body in an env" {
     "=> [10, 2]",
   )
   assert_eq(run("$e = { $x = 1 }; [$e.{}.type, $e.{}.$x]"), "=> [\"env\", 1]")
-  // An env block binds no `$self` of its own — the env is a scope, not a
-  // receiver — but the program's `$self` is in scope like any other name.
-  assert_eq(run("$e = { $x = 1 }; $e.{ $self }.type"), "=> \"env\"")
+  // Every dot block binds `$self` to its receiver, an env included; the program
+  // is one on the builtins, and that is where its own `$self` comes from.
+  assert_eq(
+    run("$e = { $x = 1 }; [$e.{ $self.$x }, $e.{ $self }.type]"),
+    "=> [1, \"env\"]",
+  )
+  // A method on the env runs in the same frame, so its body reads `$self` too.
+  assert_eq(run("$e = { $x = 1; who = $self.$x }; $e.who"), "=> 1")
+  // A subject builtin called plainly therefore takes the env as its subject.
+  assert_true(
+    runtime_error_of("$e = { $x = 1 }; $e.{ length }").contains(
+      "`length` expects a string, vector or map, got env",
+    ),
+  )
 }
 
 ///|

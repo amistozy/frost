@@ -439,7 +439,7 @@ fn eval_call(
       let (call_env, callee_value) = match receiver_value {
         VEnv(receiver_table) =>
           if Env::lookup_through(receiver_table, env, name) is Some(value) {
-            (Env::layered(receiver_table, env), value)
+            (with_env(env, receiver_value), value)
           } else {
             raise eval_error(name_pos, "undefined method `\{name}`")
           }
@@ -858,13 +858,14 @@ fn block_returns_env(statements : Array[CoreStmt]) -> Bool {
 }
 
 ///|
-/// The environment a `receiver.{ ... }` body runs in. An env hands over its
-/// names, with the caller's underneath; any other value has no scope to hand
-/// over, so it heads a frame of its own as `self`, over the caller's environment
-/// — the frame a method call on that value would build.
+/// The environment a `receiver.{ ... }` body runs in: the receiver bound as
+/// `$self` in the frame, over the caller's environment — the same frame a method
+/// call on that value builds. An env also hands over its names; any other value
+/// has none to offer.
 fn with_env(env : Env, receiver : Value) -> Env {
   match receiver {
-    VEnv(receiver_table) => Env::layered(receiver_table, env)
+    VEnv(receiver_table) =>
+      Env::layered(receiver_table.insert("$self", receiver), env)
     _ => env.with_self(receiver)
   }
 }
