@@ -1131,3 +1131,15 @@ test "an interpolation reports what it is missing" {
     syntax_error_of("\"a\" \"b\"").contains("expected `;` between statements"),
   )
 }
+///|
+test "a builtin is found through the frame link" {
+  // The program's frame links to the builtins, and a call frame links to the
+  // program's, so a builtin is reachable from any depth.
+  assert_eq(
+    run("f($n) = if ($n == 0) println(\"done\") else f($n - 1); f(5)"),
+    "done\n=> nil",
+  )
+  // An env value holds the names its block added; a field read falls back to the
+  // reader, which is where the builtins are.
+  assert_eq(run("$e = {}; $e.println(\"hi\")"), "hi\n=> nil")
+}

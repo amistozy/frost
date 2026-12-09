@@ -26,7 +26,9 @@ pub struct Interpreter {
 pub fn Interpreter::new() -> Interpreter {
   let initial = builtin_environment()
   {
-    global: Env::root(initial.insert("$self", Value::env(initial))),
+    global: Env::program(
+      Env::root(initial.insert("$self", Value::env(initial))),
+    ),
     initial,
     output: StringBuilder(),
     call: CallRecord::new(),
@@ -263,7 +265,7 @@ fn eval_core(
       eval_core(interp, with_env(env, receiver), body)
     }
     CIf(condition, then_branch, else_branch) =>
-      if eval_core(interp, env, condition).is_truthy() {
+      if eval_operand(interp, env, condition).is_truthy() {
         eval_core(interp, env, then_branch)
       } else if else_branch is Some(branch) {
         eval_core(interp, env, branch)
@@ -284,7 +286,7 @@ fn eval_core(
       }
     }
     CUnary(Neg, operand) => {
-      let value = eval_core(interp, env, operand)
+      let value = eval_operand(interp, env, operand)
       guard value is VNumber(number) else {
         raise eval_error(
           node.pos,
@@ -294,14 +296,14 @@ fn eval_core(
       Value::number(-number)
     }
     CUnary(Not, operand) =>
-      Value::boolean(!eval_core(interp, env, operand).is_truthy())
+      Value::boolean(!eval_operand(interp, env, operand).is_truthy())
     CBin(op, left_node, right_node) => {
-      let left = eval_core(interp, env, left_node)
-      let right = eval_core(interp, env, right_node)
+      let left = eval_operand(interp, env, left_node)
+      let right = eval_operand(interp, env, right_node)
       eval_binary(op, left, right, node.pos)
     }
     CAnd(left_node, right_node) => {
-      let left = eval_core(interp, env, left_node)
+      let left = eval_operand(interp, env, left_node)
       if left.is_truthy() {
         eval_core(interp, env, right_node)
       } else {
@@ -309,13 +311,34 @@ fn eval_core(
       }
     }
     COr(left_node, right_node) => {
-      let left = eval_core(interp, env, left_node)
+      let left = eval_operand(interp, env, left_node)
       if left.is_truthy() {
         left
       } else {
         eval_core(interp, env, right_node)
       }
     }
+  }
+}
+
+///|
+/// Evaluate one operand of an expression: the two forms that need no
+/// sub-evaluation are read here, and everything else goes back through
+/// `eval_core`.
+///
+/// An operand — the left and right of an operator, an argument of a call, the
+/// condition of an `if` — is usually a name or a literal, and this function is
+/// small enough for the compiler to inline, which keeps the call to `eval_core`
+/// out of the hot path.
+fn eval_operand(
+  interp : Interpreter,
+  env : Env,
+  node : CoreNode,
+) -> Value raise FrostError {
+  match node.core {
+    CNumberLit(value) => value
+    CVarRef(name) => value_of(env, name, node.pos)
+    _ => eval_core(interp, env, node)
   }
 }
 
@@ -340,13 +363,13 @@ fn eval_arguments(
   if any_named {
     let names : Array[String?] = Array(capacity=argument_nodes.length())
     for argument in argument_nodes {
-      values.push(eval_core(interp, env, argument.value))
+      values.push(eval_operand(interp, env, argument.value))
       names.push(argument.name)
     }
     record.names = Some(names)
   } else {
     for argument in argument_nodes {
-      values.push(eval_core(interp, env, argument.value))
+      values.push(eval_operand(interp, env, argument.value))
     }
     record.names = None
   }

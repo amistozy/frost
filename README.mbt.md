@@ -783,11 +783,13 @@ and errors.
 ### Runtime notes
 
 - The environment is a `SortedMap[String, Value]` plus an optional link to the
-  environment a dot block or a method call was opened over. An ordinary call
-  binds its parameters into the caller's table, so `bindings` at any call depth
-  is the whole visible set and a lookup is one map search. A dot block and an env
-  method call open a link, so a lookup follows one at most as deep as dot blocks
-  are nested — never as deep as the call stack.
+  environment it was opened over. An ordinary call binds its parameters into the
+  caller's table, so a name costs one search of the frame's own names; the
+  program's names and the builtins sit one link away instead of inside every
+  frame's table. Carrying the forty builtins into each frame made every lookup
+  and insert walk a forty-six entry tree, which was 40% of a call. A dot block
+  and an env method call open a link too, so a lookup follows at most as many
+  links as dot blocks are nested — never as deep as the call stack.
 - A call's frame is one map. The parameters and, for a dot call on a function,
   the receiver under `$self` are bound together, and the environment is built
   from that map once; only a default expression needs an environment of its own,
@@ -808,12 +810,12 @@ and errors.
   lowered rather than on every evaluation, and a map literal is built in one
   pass over its entries rather than one insertion per entry.
 - The builtins live in the initial environment, which is built once and never
-  extended. The program runs in a dot block on it, so its own frame starts from
-  that table with `$self` bound to the environment itself; a dot on a value
-  searches the initial environment first, which is what keeps a binding from
-  taking over `length` or `map`, while a plain call searches scopes only and
-  still finds the binding. A builtin reads its receiver from `$self` instead of
-  an argument slot.
+  extended, with `$self` bound to that environment itself. The program runs in a
+  dot block on it: its frame holds its own names and links to the builtins, so a
+  plain call finds a builtin one link away while a top-level binding stays in a
+  table of a few names. A dot on a value searches the initial environment before
+  any scope, which is what keeps a binding from taking over `length` or `map`. A
+  builtin reads its receiver from `$self` instead of an argument slot.
 - `&f = ...` binds a function and `$x = ...` a value; a bare name calls `&f`, and
   reading a name never calls it. A call's callee is a name, so a computed
   function is given one first (`&h = ...; h`). A bare name in tail position is
