@@ -39,3 +39,9 @@
 {"src":"$x = ;","err":"expected an expression"}
 {"src":"{} == {}","out":"false\n"}
 {"src":"f = { $x -> $x }; f(1) + 1","err":"`+` expects"}
+{"src":"\"n = \"(1 + 1)\"!\"","out":"\"n = 2!\"\n"}
+{"src":"\"say \"(\"hi\")","out":"\"say hi\"\n"}
+{"src":"\"a\"(1)\"b\"(2)","out":"\"a1b2\"\n"}
+{"src":"\"total: \"({ $n = 3; $n * 2 })","out":"\"total: 6\"\n"}
+{"src":"\"a\"()","err":"expected an expression"}
+{"src":"\"a\"(1","err":"expected `)` after an interpolated expression"}

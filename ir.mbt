@@ -22,6 +22,7 @@ priv enum CoreExpr {
   // allocation per occurrence in the source is enough.
   CNumberLit(Value)
   CStringLit(Value)
+  CInterpolated(Array[CorePiece])
   CVarRef(String)
   CVectorLit(Array[CoreNode])
   CMapLit(Array[(CoreNode, CoreNode)])
@@ -35,6 +36,16 @@ priv enum CoreExpr {
   CBin(BinOp, CoreNode, CoreNode)
   CAnd(CoreNode, CoreNode)
   COr(CoreNode, CoreNode)
+}
+
+///|
+/// One piece of an interpolated literal: text to copy, or an expression whose
+/// displayed value is copied. The text stays a `String` rather than a `Value`
+/// because it is never handed out on its own — the evaluator writes it straight
+/// into the builder that becomes the literal's value.
+priv enum CorePiece {
+  CText(String)
+  CHole(CoreNode)
 }
 
 ///|

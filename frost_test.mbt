@@ -1079,3 +1079,55 @@ test "a trailing block attaches to a call, not to a value" {
     ),
   )
 }
+
+///|
+test "a string interpolates the expressions written after it" {
+  assert_eq(run("\"n = \"(1 + 1)"), "=> \"n = 2\"")
+  assert_eq(run("\"n = \"(1 + 1)\"!\""), "=> \"n = 2!\"")
+  assert_eq(run("\"a\"(1)\"b\"(2)\"c\""), "=> \"a1b2c\"")
+  // An empty first or last piece of text is allowed, and a literal may end
+  // with a hole.
+  assert_eq(run("\"\"(1)"), "=> \"1\"")
+  assert_eq(run("\"x\"(1)"), "=> \"x1\"")
+}
+
+///|
+test "an interpolation writes a value the way str does" {
+  // A string loses its quotes, everything else is its repr, as `println` does.
+  assert_eq(run("\"say \"(\"hi\")"), "=> \"say hi\"")
+  assert_eq(run("\"x = \"([1, 2])"), "=> \"x = [1, 2]\"")
+  assert_eq(run("\"[\"(nil)\",\"(true)\"]\""), "=> \"[nil,true]\"")
+  assert_eq(run("\"e = \"({})"), "=> \"e = <env>\"")
+  assert_eq(run("\"f = \"({ -> 1 })"), "=> \"f = <function>\"")
+  // Which is the same text `str` gives for the same value.
+  assert_eq(run("m($x) = \"<\"($x)\">\"; m(1)"), "=> \"<1>\"")
+}
+
+///|
+test "a hole is an expression with the call site in scope" {
+  // A block can bind names for the hole.
+  assert_eq(run("\"total: \"({ $n = 3; $n * 2 })"), "=> \"total: 6\"")
+  // Dynamic scope: the hole sees the caller's names.
+  assert_eq(run("f($x) = \"x = \"($x); f(2)"), "=> \"x = 2\"")
+  // Holes evaluate left to right, once each.
+  assert_eq(
+    run("tick = { println(\"tick\"); 1 }; \"a\"(tick)\"b\"(tick)"),
+    "tick\ntick\n=> \"a1b1\"",
+  )
+  // The literal is one primary, so a method call applies to all of it.
+  assert_eq(run("\"a\"(1).length"), "=> 2")
+  // Escapes still belong to the text, not to the hole.
+  assert_eq(run("\"a\\n\"(1)"), "=> \"a\\n1\"")
+}
+
+///|
+test "an interpolation reports what it is missing" {
+  assert_true(syntax_error_of("\"a\"()").contains("expected an expression"))
+  assert_true(
+    incomplete_of("\"a\"(1").contains("`)` after an interpolated expression"),
+  )
+  // Two literals side by side are still two statements, not a concatenation.
+  assert_true(
+    syntax_error_of("\"a\" \"b\"").contains("expected `;` between statements"),
+  )
+}

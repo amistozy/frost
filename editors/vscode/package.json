@@ -1,0 +1,36 @@
+{
+  "name": "frost-language",
+  "displayName": "Frost",
+  "description": "Frost: syntax highlighting and brackets for the Frost language.",
+  "version": "0.1.0",
+  "publisher": "amistozy",
+  "license": "Apache-2.0",
+  "engines": {
+    "vscode": "^1.60.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "frost",
+        "aliases": [
+          "Frost",
+          "frost"
+        ],
+        "extensions": [
+          ".frost"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "frost",
+        "scopeName": "source.frost",
+        "path": "./frost.tmLanguage.json"
+      }
+    ]
+  }
+}

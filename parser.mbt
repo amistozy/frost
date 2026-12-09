@@ -823,10 +823,7 @@ fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
       self.advance()
       { expr: NumberLit(value), pos: token.position(), }
     }
-    Str(value) => {
-      self.advance()
-      { expr: StringLit(value), pos: token.position(), }
-    }
+    Str(text) => self.parse_string(token, text)
     True => {
       self.advance()
       { expr: BoolLit(true), pos: token.position(), }
@@ -862,6 +859,44 @@ fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
     _ =>
       raise self.error("expected an expression, found \{token.kind.describe()}")
   }
+}
+
+///|
+/// A string literal, and the expressions it interpolates.
+///
+/// A `(` straight after the closing quotes starts a hole, and the literal ends
+/// with the last piece of text or with a hole. The hole holds one ordinary
+/// expression, so a call, a block or a nested literal all work there without a
+/// grammar of their own; the text that follows it continues the same literal:
+///
+/// ```text
+/// "n = "(1 + 1)              "n = 2"
+/// "n = "(1 + 1)"!"           "n = 2!"
+/// "a"(1)"b"(2)               "a1b2"
+/// ```
+fn Parser::parse_string(
+  self : Parser,
+  token : Token,
+  text : String,
+) -> Node raise FrostError {
+  self.advance()
+  if !self.check(LParen) {
+    return { expr: StringLit(text), pos: token.position(), }
+  }
+  let pieces : Array[StrPiece] = [StrText(text)]
+  while self.check(LParen) {
+    self.advance()
+    let hole = self.parse_expression()
+    self.expect(RParen, "`)` after an interpolated expression")
+    pieces.push(StrHole(hole))
+    if self.current().kind is Str(text) {
+      self.advance()
+      pieces.push(StrText(text))
+    } else {
+      break
+    }
+  }
+  { expr: Interpolated(pieces), pos: token.position(), }
 }
 
 ///|

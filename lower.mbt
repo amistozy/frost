@@ -38,6 +38,7 @@ fn lower_expr(expr : Expr) -> CoreExpr {
     BoolLit(value) => CBoolLit(value)
     NumberLit(value) => CNumberLit(Value::number(value))
     StringLit(value) => CStringLit(Value::string(value))
+    Interpolated(pieces) => CInterpolated(pieces.map(lower_piece))
     VarRef(name) => CVarRef(name)
     VectorLit(items) => CVectorLit(items.map(lower_node))
     MapLit(entries) =>
@@ -66,6 +67,14 @@ fn lower_expr(expr : Expr) -> CoreExpr {
     Binary(op, left, right) => CBin(op, lower_node(left), lower_node(right))
     And(left, right) => CAnd(lower_node(left), lower_node(right))
     Or(left, right) => COr(lower_node(left), lower_node(right))
+  }
+}
+
+///|
+fn lower_piece(piece : StrPiece) -> CorePiece {
+  match piece {
+    StrText(text) => CText(text)
+    StrHole(node) => CHole(lower_node(node))
   }
 }
 

@@ -1082,3 +1082,57 @@ test "every kind of token can be the one an error found" {
   // A number the standard library cannot read is reported while scanning.
   assert_true(tokenize_error("1e999").contains("malformed number `1e999`"))
 }
+
+///|
+/// One piece of an interpolated literal in the shape a test can compare.
+fn piece_summary(piece : StrPiece) -> String {
+  match piece {
+    StrText(text) => "text:" + text
+    StrHole(node) =>
+      match node.expr {
+        NumberLit(_) => "number"
+        Interpolated(_) => "interpolated"
+        Call(name, _) => "call:" + name
+        _ => "other"
+      }
+  }
+}
+
+///|
+test "an interpolated literal keeps its text and holes in order" {
+  let program = parse_program("\"a\"(1 + 2)\"b\"(c)\"d\"") catch {
+    error => fail(error.message())
+  }
+  match program[0] {
+    Eval(node) =>
+      match node.expr {
+        Interpolated(pieces) =>
+          assert_eq(pieces.map(piece_summary), [
+            "text:a", "other", "text:b", "call:&c", "text:d",
+          ])
+        _ => fail("expected an interpolated literal")
+      }
+    Bind(_) | BindMany(_) => fail("expected an expression statement")
+  }
+  // A hole can hold another interpolated literal.
+  let nested = parse_program("\"a\"(\"b\"(1)\"c\")\"d\"") catch {
+    error => fail(error.message())
+  }
+  match nested[0] {
+    Eval(node) =>
+      match node.expr {
+        Interpolated(pieces) =>
+          assert_eq(pieces.map(piece_summary), [
+            "text:a", "interpolated", "text:d",
+          ])
+        _ => fail("expected an interpolated literal")
+      }
+    Bind(_) | BindMany(_) => fail("expected an expression statement")
+  }
+  // A literal with no hole keeps the plain form.
+  let plain = parse_program("\"a\"") catch { error => fail(error.message()) }
+  match plain[0] {
+    Eval(node) => assert_true(node.expr is StringLit("a"))
+    Bind(_) | BindMany(_) => fail("expected an expression statement")
+  }
+}

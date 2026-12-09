@@ -197,6 +197,16 @@ fn eval_core(
     CBoolLit(value) => Value::boolean(value)
     CNumberLit(value) => value
     CStringLit(value) => value
+    CInterpolated(pieces) => {
+      let builder = StringBuilder()
+      for piece in pieces {
+        match piece {
+          CText(text) => builder.write_string(text)
+          CHole(node) => eval_core(interp, env, node).write_display(builder)
+        }
+      }
+      Value::string(builder.to_string())
+    }
     CVarRef(name) =>
       if env.lookup(name) is Some(value) {
         value

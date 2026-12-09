@@ -47,11 +47,16 @@ priv struct Node {
 /// * `Apply` is the low-precedence application `f $ x`: one ordinary call with
 ///   one positional argument, kept apart from `Call` so that `f $ x = value`
 ///   is not mistaken for a definition of `f`.
+/// * `Interpolated` is a string literal with holes: `"n = "(n)"!"`. A `(` that
+///   follows the quotes holds one expression, and the text after it continues
+///   the same literal. Every hole is therefore ordinary code outside the
+///   string, which costs neither the lexer nor an editor grammar anything.
 priv enum Expr {
   NilLit
   BoolLit(Bool)
   NumberLit(Double)
   StringLit(String)
+  Interpolated(Array[StrPiece])
   VarRef(String)
   VectorLit(Array[Node])
   MapLit(Array[(Node, Node)])
@@ -66,6 +71,16 @@ priv enum Expr {
   Binary(BinOp, Node, Node)
   And(Node, Node)
   Or(Node, Node)
+}
+
+///|
+/// One piece of a string literal: the text between two pairs of quotes, or an
+/// expression the literal interpolates. The value of a hole is written the way
+/// `str` writes it, so `"n = "(1 + 1)` is `"n = 2"` and `"say "("hi")` is
+/// `"say hi"`.
+priv enum StrPiece {
+  StrText(String)
+  StrHole(Node)
 }
 
 ///|

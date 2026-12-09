@@ -1,0 +1,123 @@
+{
+  "name": "Frost",
+  "scopeName": "source.frost",
+  "fileTypes": [
+    "frost"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#map"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#names"
+    },
+    {
+      "include": "#operators"
+    },
+    {
+      "include": "#punctuation"
+    },
+    {
+      "include": "#illegal"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "name": "comment.line.double-slash.frost",
+      "match": "//.*"
+    },
+    "strings": {
+      "name": "string.quoted.double.frost",
+      "begin": "\"",
+      "end": "\"",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.frost"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.frost"
+        }
+      },
+      "patterns": [
+        {
+          "name": "constant.character.escape.frost",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "map": {
+      "name": "punctuation.section.map.begin.frost",
+      "match": "#\\{"
+    },
+    "numbers": {
+      "name": "constant.numeric.frost",
+      "match": "\\b[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?"
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.frost",
+          "match": "\\b(if|else)\\b"
+        },
+        {
+          "name": "constant.language.frost",
+          "match": "\\b(true|false|nil)\\b"
+        }
+      ]
+    },
+    "names": {
+      "patterns": [
+        {
+          "name": "variable.other.frost",
+          "match": "\\$[A-Za-z_][A-Za-z0-9_]*"
+        },
+        {
+          "name": "entity.name.function.frost",
+          "match": "&[A-Za-z_][A-Za-z0-9_]*"
+        },
+        {
+          "name": "entity.name.function.frost",
+          "match": "[A-Za-z_][A-Za-z0-9_]*"
+        }
+      ]
+    },
+    "operators": {
+      "name": "keyword.operator.frost",
+      "match": "==|!=|<=|>=|&&|\\|\\||\\+=|-=|\\*=|/=|%=|->|[+\\-*/%<>=!$]"
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "keyword.operator.accessor.frost",
+          "match": "\\."
+        },
+        {
+          "name": "punctuation.separator.frost",
+          "match": "[,;:]"
+        },
+        {
+          "name": "punctuation.section.frost",
+          "match": "[()\\[\\]{}]"
+        }
+      ]
+    },
+    "illegal": {
+      "name": "invalid.illegal.frost",
+      "match": "[#|\\\\@`]"
+    }
+  }
+}

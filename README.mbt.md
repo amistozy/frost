@@ -113,7 +113,8 @@ significant, so a program can be written on one line or many.
 - Numbers are decimal: `42`, `3.5`, `1e3`, `1.5e-2`. Every number is an IEEE-754
   double, printed without a trailing `.0` when it is integral.
 - Strings are double-quoted. The escapes are `\n`, `\t`, `\r`, `\\`, `\"` and
-  `\'`; a newline inside a string must be written as `\n`.
+  `\'`; a newline inside a string must be written as `\n`. A `(expression)`
+  written right after the quotes interpolates it: `"n = "(n)`.
 
 ### Values
 
@@ -564,6 +565,30 @@ println $ [n.keys, n.values];       // [["a", "b"], [1, 2]]
 `set` and `substring` check their bounds and report an error. `take` and `drop`
 clip to the length of the vector.
 
+### Interpolation
+
+A string literal continues with `(expression)` where a value belongs, and the
+text after the hole continues the same literal:
+
+```frost
+name = "Frost";
+println("hello "(name)"!");             // hello Frost!
+println("n = "(1 + 1));                 // n = 2
+println("a"(1)"b"(2));                  // a1b2
+println("total: "({ $n = 3; $n * 2 })); // total: 6
+```
+
+The hole is an expression like any other — it can call, index, bind inside a
+block, or hold another literal — and its value is written the way `str` writes
+it: a string loses its quotes, everything else is what `repr` shows. That is
+the text `println` writes, so interpolation and `+ str` agree. The literal is
+one primary, so `"a"(1).length` is the length of `"a1"`.
+
+Because a hole sits outside the quotes, an editor grammar needs no rule for it:
+the text is a string and the hole is code, exactly as at the top level. An
+interpolated literal with no closing `)` is unfinished input, so the REPL keeps
+reading instead of reporting a syntax error.
+
 ### Errors
 
 A syntax or runtime error carries a `Position` — a line and a column. The
@@ -715,6 +740,7 @@ was written.
 | `error.mbt` | `FrostError`, messages and source snippets. |
 | `cmd/main/main.mbt` | CLI: script, `-e`, standard input and REPL modes. |
 | `cmd/golden/main.mbt` | Replays `golden/cli.jsonl` through the interpreter and compares the output. |
+| `editors/vscode/` | VS Code extension: the TextMate grammar and language configuration. |
 
 ### Public API
 
