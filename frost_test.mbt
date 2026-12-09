@@ -1131,6 +1131,7 @@ test "an interpolation reports what it is missing" {
     syntax_error_of("\"a\" \"b\"").contains("expected `;` between statements"),
   )
 }
+
 ///|
 test "a builtin is found through the frame link" {
   // The program's frame links to the builtins, and a call frame links to the
