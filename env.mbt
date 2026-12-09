@@ -7,10 +7,10 @@
 /// statements and leaving the block is returning to the previous value.
 ///
 /// Frost is dynamically scoped: a function stores no definition environment, and
-/// a call extends the *caller's* environment with the parameters, so a name is
-/// found however deep the recursion goes. A frame's table holds the names its own
-/// scope added; whatever it was opened over sits one link away, which is why the
-/// builtins are not copied into every call.
+/// a call extends the *caller's* environment with the parameters. An ordinary
+/// call therefore binds straight into the caller's table, which makes `bindings`
+/// the whole visible set at any call depth — a lookup is one map search, however
+/// deep the recursion goes.
 ///
 /// Only dotted forms open a frame: `e.{ ... }` and `e.m(...)` over an env use the
 /// receiver's names, and `value.{ ... }` on any other value uses a frame that
@@ -24,21 +24,12 @@ priv struct Env {
 }
 
 ///|
-/// A frame with nothing outside it: the table the builtins are installed in,
-/// with `$self` bound into it, is one.
+/// A frame with nothing outside it: the program's frame is the root, and so is
+/// the table the builtins are installed in before `$self` is bound into it.
 /// The standard map turns an iterator into a tree in one pass, so a frame built
 /// from a whole table costs one build rather than one insertion per name.
 fn Env::root(bindings : @sorted_map.SortedMap[String, Value]) -> Env {
   { bindings, ambient: None, }
-}
-
-///|
-/// The frame a program runs in: no names yet, over the environment the builtins
-/// live in. A top-level binding extends the empty table rather than the
-/// builtins' table, so a frame carries the names its scope added instead of the
-/// forty the builtins would put in front of every lookup.
-fn Env::program(builtins : Env) -> Env {
-  { bindings: @sorted_map.SortedMap::empty(), ambient: Some(builtins), }
 }
 
 ///|

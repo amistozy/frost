@@ -1133,14 +1133,18 @@ test "an interpolation reports what it is missing" {
 }
 
 ///|
-test "a builtin is found through the frame link" {
-  // The program's frame links to the builtins, and a call frame links to the
-  // program's, so a builtin is reachable from any depth.
+test "a builtin is in the program's table" {
+  // The program's frame is the table the builtins live in, and a call extends
+  // the caller's table, so a builtin is reachable at any depth.
   assert_eq(
     run("f($n) = if ($n == 0) println(\"done\") else f($n - 1); f(5)"),
     "done\n=> nil",
   )
-  // An env value holds the names its block added; a field read falls back to the
-  // reader, which is where the builtins are.
+  // An env value is the table its block ran in, builtins included: a builtin
+  // rebound after the snapshot is not the one the snapshot holds.
   assert_eq(run("$e = {}; $e.println(\"hi\")"), "hi\n=> nil")
+  assert_eq(
+    run("$e = {}; &println = { $x -> 0 }; $e.println(\"hi\")"),
+    "hi\n=> nil",
+  )
 }

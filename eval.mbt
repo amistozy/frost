@@ -1,19 +1,17 @@
 ///|
 /// A Frost interpreter with its own global environment. Reusing one interpreter
 /// across `eval` calls is what makes the REPL stateful; `new` installs the
-/// builtins and opens the program's frame over them.
+/// builtins and starts from the environment they define.
 pub struct Interpreter {
-  /// The environment the program runs in: an empty table over the environment
-  /// the builtins live in, extended by every top-level binding since — see
-  /// `Env::program`. A program is a dot block on the builtins that never ends,
-  /// so its frame grows and its value is never taken. A name bound here stands
-  /// in front of the builtins for the rest of the program, and no binding made
-  /// here ever reaches the builtins' own table.
+  /// The environment the program runs in: the builtins, `$self` bound to that
+  /// same table, and every top-level binding made since. A program is a dot
+  /// block on the builtins that never ends, so its frame grows and its value is
+  /// never taken.
   priv mut global : Env
-  /// The builtins and nothing else, in the table the program's frame is opened
-  /// over; `$self` is that same table as a value. A dot on a value searches it
-  /// before any scope, which is what keeps a binding from taking over `length`,
-  /// `map` or `println` for a value.
+  /// The builtins and nothing else, in the table the program's frame starts
+  /// from; `$self` is that table as a value. A dot on a value searches it before
+  /// any scope, which is what keeps a binding from taking over `length`, `map`
+  /// or `println` for a value.
   priv initial : @sorted_map.SortedMap[String, Value]
   /// The text `print` and `println` produced since the last `take_output`, in
   /// the interpreter rather than on the process's standard output so that
@@ -28,9 +26,7 @@ pub struct Interpreter {
 pub fn Interpreter::new() -> Interpreter {
   let initial = builtin_environment()
   {
-    global: Env::program(
-      Env::root(initial.insert("$self", Value::env(initial))),
-    ),
+    global: Env::root(initial.insert("$self", Value::env(initial))),
     initial,
     output: StringBuilder(),
     call: CallRecord::new(),
