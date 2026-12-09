@@ -547,10 +547,17 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
             // Dynamic scoping: the call environment starts from the caller's
             // environment, not from the function's definition environment, and
             // a receiver a dot supplied is bound as `$self` in the same frame.
-            let call_env = bind_arguments(
-              interp, current_caller, current_self, params, current_arguments, current_names,
-              current_position,
-            )
+            // The named path is the exception, so it is the only branch here.
+            let call_env = if current_names is Some(names) {
+              bind_named_arguments(
+                interp, current_caller, current_self, params, current_arguments,
+                names, current_position,
+              )
+            } else {
+              bind_positional_arguments(
+                interp, current_caller, current_self, params, current_arguments,
+              )
+            }
             if eval_core_tail(interp, call_env, body) is Some(value) {
               return value
             } else {
@@ -615,30 +622,6 @@ fn call_function(
   record.names = None
   record.position = pos
   apply(interp)
-}
-
-///|
-/// Bind a call's arguments to a closure's parameters.
-///
-/// A call without named arguments — almost every call — binds its positionals
-/// straight away, skipping the bookkeeping the named path needs, because this
-/// runs once per call and its allocations are paid by every program.
-fn bind_arguments(
-  interp : Interpreter,
-  caller : Env,
-  self_value : Value?,
-  params : Array[CoreParam],
-  values : Array[Value],
-  names : Array[String?]?,
-  position : Position,
-) -> Env raise FrostError {
-  if names is Some(names) {
-    bind_named_arguments(
-      interp, caller, self_value, params, values, names, position,
-    )
-  } else {
-    bind_positional_arguments(interp, caller, self_value, params, values)
-  }
 }
 
 ///|
