@@ -13,6 +13,9 @@ pub struct Interpreter {
   /// any scope, which is what keeps a binding from taking over `length`, `map`
   /// or `println` for a value.
   priv initial : @sorted_map.SortedMap[String, Value]
+  /// The text `print` and `println` produced since the last `take_output`, in
+  /// the interpreter rather than on the process's standard output so that
+  /// evaluation stays deterministic and the CLI can order it around prompts.
   priv output : StringBuilder
   /// The call a `CCall` hands to `apply`: one record per interpreter, rewritten
   /// by every call instead of allocated per call — see `CallRecord`.
@@ -222,7 +225,7 @@ fn eval_core(
       for item in items {
         values.push(eval_core(interp, env, item))
       }
-      Value::vector(@vector.from_array(values[:]))
+      Value::vector(@vector.from_array(values))
     }
     CMapLit(entries) => {
       // One build from the entries the literal wrote, the way the standard

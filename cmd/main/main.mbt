@@ -80,7 +80,7 @@ async fn write_stderr(text : String) -> Unit {
 ///|
 async fn read_stdin() -> String {
   let bytes = @stdio.stdin.read_all()
-  @utf8.decode_lossy(bytes[:])
+  @utf8.decode_lossy(bytes)
 }
 
 ///|
@@ -88,9 +88,9 @@ async fn read_stdin() -> String {
 /// input.
 async fn read_line(prompt : String) -> String? {
   @stdio.stdout.write(@utf8.encode(prompt))
-  let bytes = @stdio.stdin.read_until(@utf8.encode("\n")[:])
+  let bytes = @stdio.stdin.read_until(@utf8.encode("\n"))
   if bytes is Some(data) {
-    let text = @utf8.decode_lossy(data[:])
+    let text = @utf8.decode_lossy(data)
     if text.has_suffix("\r") {
       Some(text[:text.length() - 1].to_owned())
     } else {

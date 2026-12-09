@@ -868,7 +868,9 @@ layout:
   `expect_*` family and the field case in `eval_core` all read that way.
 - a message written in one place. `arity_error` holds the only copy of "expects
   N argument(s), got M", `map_key_of` the only copy of the env-as-key error, and
-  `value_of` the only copy of "undefined name".
+  `value_of` the only copy of "undefined name". Every builtin reads its
+  arguments through `expect_arguments`, which is also where the number of them
+  is checked.
 - a named constant for a number a program can ask for: `MAX_ITEMS` is the one
   limit `make`, `makei` and `range` report.
 - `if value is Some(x)` over `match` for a single `Option` check — `moongrep
