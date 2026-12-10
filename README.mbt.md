@@ -19,9 +19,11 @@ Four choices shape the language:
 - **Dynamic scoping.** A function stores no definition environment: calling one
   extends the **caller's** frame with the parameters, so a free name resolves
   where it is written.
-- **A dot is a frame on its receiver.** `x.f(a)`, `x.{ ... }` and `x.$field` all
-  run against `x`: the frame brings `x`'s own environment, binds `x` to `$self`,
-  and reads anything else from the code that wrote the dot.
+- **A dot call or a dot block is a frame on its receiver.** `x.f(a)` and
+  `x.{ ... }` run against `x`: the frame brings `x`'s own environment, binds `x`
+  to `$self`, and reads anything else from the code that wrote the dot. `x.$field`
+  is the one dot form that builds no frame — it reads one of an env's names, and
+  only an env has names to read.
 
 ## Contents
 
@@ -295,15 +297,15 @@ A name is the only thing that can be called: `(expr)(1)`, `f(1)(2)` and
 `&f(1)` are syntax errors, so a computed function has to be given a name first
 (`&h = ...; h`).
 
-The dot is the only way to hand a value to a builtin or a method, and it is one
-thing: **a frame on the receiver.** `bindings` holds the environment the
-receiver brings — the builtin table for an ordinary value, its own table for an
-env — `$self` is the receiver, and `ambient` holds what the code that wrote the
-dot has bound. A value therefore brings `length`, `map`, `println` and `type`
-with it: an ordinary binding of one of those names cannot take it away from a
-value, while a name no builtin claims is read from the code that wrote the dot.
-The receiver is **not** an argument. Calls chain left to right, so
-`[1, 2].concat([3]).rev` reverses `[1, 2, 3]`.
+The dot is the only way to hand a value to a builtin or a method. Its two frame
+forms — `x.f(a)` and `x.{ ... }` — are one thing: **a frame on the receiver.**
+`bindings` holds the environment the receiver brings — the builtin table for an
+ordinary value, its own table for an env — `$self` is the receiver, and `ambient`
+holds what the code that wrote the dot has bound. A value therefore brings
+`length`, `map`, `println` and `type` with it: an ordinary binding of one of
+those names cannot take it away from a value, while a name no builtin claims is
+read from the code that wrote the dot. The receiver is **not** an argument.
+Calls chain left to right, so `[1, 2].concat([3]).rev` reverses `[1, 2, 3]`.
 
 ```frost
 println $ [1, 2, 3].map { $x -> $x * 2 }; // [2, 4, 6]
