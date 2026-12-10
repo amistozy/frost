@@ -311,10 +311,13 @@ println("abc".upper);                  // ABC
 println([1, 2].length);                // 2
 add($b) = $self + $b;
 println(1.add(2));                     // 3
-$length = 0;                           // a binding may still say $length
+&length = { $xs -> 99 };                // the name the dot looks up
 println([1, 2].length);                // 2: the frame brings the builtin
-println($length);                      // 0: a value name reads the binding
-&map = { $f -> "user" };                // so may a function binding
+println(length([1, 2]));               // 99: a plain call reads the binding
+$length = 0;                           // a value name, so it never competed
+println([1, 2].length);                // 2
+println($length);                      // 0
+&map = { $f -> "user" };
 println $ [1, 2].map { $x -> $x * 2 };  // [2, 4]: the builtin wins the dot
 println(map { $x -> $x });              // user: a plain call reads the binding
 ```
@@ -655,13 +658,12 @@ bare `map` is a call, and its subject is whatever `$self` is in scope — at the
 top level the root environment, so a builtin that wants a vector reports a type
 error rather than a missing subject.
 
-The builtin names are a namespace an ordinary binding cannot enter: the frame a
-dot opens on a value brings the builtin table, so `$length = 0` leaves
-`[1, 2].length` at `2`, and `&abs = ...` leaves `42.abs` the builtin. The same
-binding is still what a plain call finds, because a bare name resolves `&abs` in
-the code that wrote it. An env receiver is the other way round: it brings its
-own table, so `$e.length($xs)` reads the env's own `length` first — see
-[Envs](#envs).
+A dot reads a function name, so the builtin namespace it protects is the `&`
+one: a frame that a dot opens on a value brings the builtin table, and
+`&length = ...` therefore leaves `[1, 2].length` at `2` while a plain `length(...)`
+reads the binding. A `$` name never competed — `$length = 0` writes a different
+name. An env receiver is the other way round: it brings its own table, so
+`$e.length($xs)` reads the env's own `length` first — see [Envs](#envs).
 
 ### Output, types and errors
 
