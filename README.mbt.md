@@ -548,8 +548,10 @@ part of it.
 Every dot block binds `$self` to its receiver, an env included: `$e.{ ... }`
 runs on the env, so a subject builtin called plainly there takes the env. The
 program is the same shape — a dot block on the builtins — which is where its
-`$self` comes from. A method that must pass the receiver somewhere takes it as
-an argument, and a caller whose name is shadowed passes its own value
+`$self` comes from. A field read binds nothing, so `$e.$self` answers the name
+the env recorded: the receiver of the block that made it, or the root for one
+made at the top level. A method that must pass the receiver somewhere takes it
+as an argument, and a caller whose name is shadowed passes its own value
 explicitly — `$e.m($x)` above — because arguments are still read in the
 caller's environment.
 

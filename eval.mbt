@@ -253,12 +253,9 @@ fn eval_core(
           "`\{name}` is a field, and only an env has fields",
         )
       }
-      // A dot block on the env binds `$self` to it, so that name answers with
-      // the env itself; every other field is one of the env's names, and then
-      // one the code that wrote the read has bound.
-      if name == "$self" {
-        receiver
-      } else if table.get(name) is Some(value) {
+      // A read binds nothing: `$self` is answered from the name the frame that
+      // built the env recorded, like any other field.
+      if table.get(name) is Some(value) {
         value
       } else if env.bound(name) is Some(value) {
         value

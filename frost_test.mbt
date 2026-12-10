@@ -805,9 +805,8 @@ test "a dot block on a value binds it as `$self`" {
   // the same environment.
   assert_eq(run("$n = 3; $n.{ $self + $n }"), "=> 6")
   // A block that ends in a binding yields the frame's table: the subject's
-  // environment, `$self`, and the names it bound.
-  assert_eq(run("$e = 1.{ $y = 5 }; [$e.$self.type, $e.$y]"), "=> [\"env\", 5]")
-  assert_eq(run("$e = 1.{ $y = 5 }; $e.$self.$y"), "=> 5")
+  // environment, `$self` as the frame recorded it, and the names it bound.
+  assert_eq(run("$e = 1.{ $y = 5 }; [$e.$self, $e.$y]"), "=> [1, 5]")
   assert_eq(run("$x = 1; $e = 2.{}; $x = 2; $e.$x"), "=> 2")
   // The block form goes through the same tail-call path as any other tail
   // construct.
@@ -984,8 +983,12 @@ test "an operator names the types it cannot take" {
 
 ///|
 test "a field read is one of an env's names" {
-  // `$self` is the env itself: a dot block on it binds that name.
-  assert_eq(run("$e = 1.{ $y = 5 }; $e.$self.$y"), "=> 5")
+  // `$self` is a name the frame recorded; a read hands it back rather than
+  // binding a new one.
+  assert_eq(run("$e = 1.{ $y = 5 }; [$e.$self, $e.$y]"), "=> [1, 5]")
+  assert_eq(run("$e = { $y = 1 }; $e.$self.type"), "=> \"env\"")
+  // A dot block does bind it, to the env it runs on.
+  assert_eq(run("$e = { $y = 1 }; $e.{ $self }.$y"), "=> 1")
   // A name the env does not have comes from the ambient of the reader.
   assert_eq(run("$x = 1; $e = {}; $e.$x"), "=> 1")
   // Neither has it.
@@ -995,7 +998,6 @@ test "a field read is one of an env's names" {
   // Only an env is a table of names, so only an env answers a field read; on
   // any other value the block form is how `$self` is reached.
   assert_true(runtime_error_of("42.$self").contains("only an env has fields"))
-  assert_true(runtime_error_of("42.$x").contains("only an env has fields"))
   assert_eq(run("42.{ $self }"), "=> 42")
 }
 
