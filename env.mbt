@@ -77,20 +77,6 @@ fn Env::lookup(self : Env, name : String) -> Value? {
 }
 
 ///|
-/// What the code that opened this frame has bound: its own names and the ambient
-/// it was opened over. A field read asks this, skipping the subject's table,
-/// because the name is read in a frame built on the *receiver*, not on the code
-/// that wrote the read.
-fn Env::bound(self : Env, name : String) -> Value? {
-  let found = self.own.get(name)
-  if found is Some(_) {
-    found
-  } else {
-    self.ambient.get(name)
-  }
-}
-
-///|
 /// The frame's own names over its subject's table: what a block that ends in a
 /// binding hands over as an env value. The ambient is not part of it, because
 /// those are the caller's names and not this subject's.

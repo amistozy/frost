@@ -701,10 +701,15 @@ test "an env reads its own names before the caller's" {
   assert_eq(run("$x = 1; $e = { $x = 2; m($v) = $v }; $e.m($x)"), "=> 1")
   // A parameter that gets no argument is `nil`, which shadows the env's field.
   assert_eq(run("$e = { $x = 1; m($x) = $x }; $e.m"), "=> nil")
-  // A name captured in the env wins over a later caller binding; a name the
-  // env never had comes from the caller.
+  // A name captured in the env wins over a later caller binding, and a read
+  // hands back the snapshot and nothing else.
   assert_eq(run("$x = 1; $e = {}; $x = 2; $e.$x"), "=> 1")
-  assert_eq(run("$e = {}; $later = 3; [$e.$later, $e.{ $later }]"), "=> [3, 3]")
+  assert_eq(run("$e = {}; $later = 3; $e.{ $later }"), "=> 3")
+  assert_true(
+    runtime_error_of("$e = {}; $later = 3; $e.$later").contains(
+      "env has no `$later`",
+    ),
+  )
   // The dot block keeps the caller's whole environment, so nesting still finds a
   // name that only the outermost frame had.
   assert_eq(
@@ -807,7 +812,14 @@ test "a dot block on a value binds it as `$self`" {
   // A block that ends in a binding yields the frame's table: the subject's
   // environment, `$self` as the frame recorded it, and the names it bound.
   assert_eq(run("$e = 1.{ $y = 5 }; [$e.$self, $e.$y]"), "=> [1, 5]")
-  assert_eq(run("$x = 1; $e = 2.{}; $x = 2; $e.$x"), "=> 2")
+  // A value keeps what its block ran with: a read of a name it never had says
+  // so, and the block form is where the caller's name comes in.
+  assert_true(
+    runtime_error_of("$x = 1; $e = 2.{}; $x = 2; $e.$x").contains(
+      "env has no `$x`",
+    ),
+  )
+  assert_eq(run("$x = 1; $e = 2.{}; $x = 2; $e.{ $x }"), "=> 2")
   // The block form goes through the same tail-call path as any other tail
   // construct.
   assert_eq(run("f($v) = $v.{ $self + 1 }; f(41)"), "=> 42")

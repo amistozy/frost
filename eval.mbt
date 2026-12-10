@@ -253,11 +253,9 @@ fn eval_core(
           "`\{name}` is a field, and only an env has fields",
         )
       }
-      // A read binds nothing: `$self` is answered from the name the frame that
-      // built the env recorded, like any other field.
+      // A read binds nothing and looks nowhere else: it hands back one of the
+      // names the env recorded, which is what makes it a field and not a frame.
       if table.get(name) is Some(value) {
-        value
-      } else if env.bound(name) is Some(value) {
         value
       } else {
         raise eval_error(name_pos, "env has no `\{name}`")

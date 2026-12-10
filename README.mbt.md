@@ -520,16 +520,21 @@ println([moved.$x, moved.$y]); // [11, 22]
 - Arguments are evaluated in the **caller's** environment, so `$e.m($x)` passes
   the caller's `$x` and never one of the env's fields.
 - The env is a snapshot of the names it had when the block ran: those win over
-  later caller bindings, and names the env never had come from the caller.
+  later caller bindings. `$e.$x` hands back that snapshot and looks no further,
+  while the frame forms — `$e.{ $x }` and a method call — read the caller's
+  names after the env's, which is how a name the env never had is still found.
 
 ```frost
 $x = 1;
 $e = {};
 $x = 2;
-println($e.$x);     // 1: captured, not the caller's new $x
+println($e.$x);         // 1: the snapshot, not the caller's new $x
 $later = 3;
-println($e.$later); // 3: the caller supplies what the env never had
+println($e.{ $later }); // 3: the block's frame reads the caller's name
 ```
+
+`$e.$later` reports `env has no $later`: a field read is the env's own names,
+and reading further afield is the frame's job.
 
 Because a block that ends in a binding is the environment, a dot block derives
 one:
