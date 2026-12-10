@@ -192,29 +192,29 @@ field or an index has nothing to rebind.
 
 ### Functions and references
 
-A function value is written as a lambda. Naming one is an ordinary binding with
-a `&` name:
+A function is a lambda with a name. `f($x) = expr` binds one, and calling it is
+the bare name; `&f` is the function itself:
 
 ```frost
-&double = { $x -> $x * 2 };
+double($x) = $x * 2;
 println(double(21)); // 42: the bare name calls it
 println(&double);    // <function>: reading it gives the function
 ```
 
-`f($x) = expr` is sugar for that same binding, with one parameter per name. A
-definition with no parameters drops the parentheses entirely — `f = expr` is
-`&f = { -> expr }` — so `f` is a call and `&f` is the function:
+A definition with no parameters drops the parentheses entirely — `f = expr` —
+so `f` is a call and `&f` is the function:
 
 ```frost
-double($x) = $x * 2;   // &double = { $x -> $x * 2 }
-greet = "hi";          // &greet = { -> "hi" }
+double($x) = $x * 2;
+greet = "hi";
 println([double(21), greet]); // [42, "hi"]
 ```
 
-A zero-parameter definition wraps its body, so a lambda body is a value the call
-returns: `f = { $x -> $x }` is `&f = { -> { $x -> $x } }`, and `f(1)` drops the
-argument. Bind the lambda itself with `&f = { $x -> ... }` when that is what you
-mean.
+`f($x) = expr` is sugar: it binds a lambda under `&f`, with one parameter per
+name. The forms differ in exactly one place, and it is worth knowing: a
+definition with **no** parameters wraps its body, so `f = { $x -> $x }` binds a
+zero-parameter function whose body is that lambda and the call `f(1)` drops the
+argument — a body you meant as a function has to name its parameters to be one.
 
 The rule is one line long: **a `$` name holds a value, an `&` name holds a
 function, and a bare name calls one.** The two sigils live in separate slots, so
@@ -222,7 +222,7 @@ a value and a function can carry the same letters:
 
 ```frost
 $x = 42;
-&x = { -> 7 };
+x = 7;
 println([x, $x]); // [7, 42]: the call and the value do not interfere
 ```
 
@@ -246,7 +246,7 @@ double($x) = $x * 2;
 println $ [1, 2, 3].map(&double); // [2, 4, 6]
 
 twice(&thunk) = thunk + thunk;    // a function parameter is a `&` name
-&t = { -> 21 };
+t = 21;
 println(twice(&t));               // 42
 ```
 
@@ -311,13 +311,13 @@ println("abc".upper);                  // ABC
 println([1, 2].length);                // 2
 add($b) = $self + $b;
 println(1.add(2));                     // 3
-&length = { $xs -> 99 };                // the name the dot looks up
+length($xs) = 99;                // the name the dot looks up
 println([1, 2].length);                // 2: the frame brings the builtin
 println(length([1, 2]));               // 99: a plain call reads the binding
 $length = 0;                           // a value name, so it never competed
 println([1, 2].length);                // 2
 println($length);                      // 0
-&map = { $f -> "user" };
+map($f) = "user";
 println $ [1, 2].map { $x -> $x * 2 };  // [2, 4]: the builtin wins the dot
 println(map { $x -> $x });              // user: a plain call reads the binding
 ```
@@ -395,7 +395,7 @@ The flip side is that a function returned from a call cannot see the caller's
 locals later, because the call is over:
 
 ```frost
-&make_adder = { $x -> { $y -> $x + $y } };
+make_adder($x) = { $y -> $x + $y };
 &add2 = make_adder(2);
 add2(3) // runtime error: undefined name `$x`
 ```
@@ -404,7 +404,7 @@ Calling the inner function before returning works, because the inner call
 extends the outer call's frame, which still binds `$x`:
 
 ```frost
-&add = { $x -> &inner = { $y -> $x + $y }; inner(3) };
+add($x) = { inner($y) = $x + $y; inner(3) };
 println(add(2)); // 5
 ```
 
@@ -660,10 +660,11 @@ error rather than a missing subject.
 
 A dot reads a function name, so the builtin namespace it protects is the `&`
 one: a frame that a dot opens on a value brings the builtin table, and
-`&length = ...` therefore leaves `[1, 2].length` at `2` while a plain `length(...)`
-reads the binding. A `$` name never competed — `$length = 0` writes a different
-name. An env receiver is the other way round: it brings its own table, so
-`$e.length($xs)` reads the env's own `length` first — see [Envs](#envs).
+`length($xs) = 99` therefore leaves `[1, 2].length` at `2` while a plain
+`length([1, 2])` reads the binding. A `$` name never competed — `$length = 0`
+writes a different name. An env receiver is the other way round: it brings its
+own table, so `$e.length($xs)` reads the env's own `length` first — see
+[Envs](#envs).
 
 ### Output, types and errors
 
