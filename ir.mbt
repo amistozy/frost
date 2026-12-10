@@ -7,12 +7,12 @@ priv struct CoreNode {
 
 ///|
 /// The core IR: the syntax tree with every call spelling already merged into
-/// `CCall`, and one dot form left. The parser keeps the surface forms (see
-/// `ast.mbt`) because a definition has to tell `f $ x` and `x.f(a)` apart from
-/// `f(a)`; by the time code reaches this tree those decisions are made, and the
-/// evaluator only has to know one kind of call. `CWith` is not a call: it runs a
-/// body in a frame on its receiver, and `receiver.name` is that frame with a
-/// call, or a name alone, in it.
+/// `CCall`, and the dot's two other spellings kept apart. The parser keeps the
+/// surface forms (see `ast.mbt`) because a definition has to tell `f $ x` and
+/// `x.f(a)` apart from `f(a)`; by the time code reaches this tree those
+/// decisions are made, and the evaluator only has to know one kind of call.
+/// `CWith` runs a body in a frame on its receiver; `CField` reads one name out
+/// of an env, which is the only value that has names to read.
 priv enum CoreExpr {
   CNilLit
   CBoolLit(Bool)
@@ -27,6 +27,7 @@ priv enum CoreExpr {
   CMapLit(Array[(CoreNode, CoreNode)])
   CFnLit(Array[CoreParam], CoreNode)
   CCall(Callee, Array[Arg[CoreNode]])
+  CField(CoreNode, String, Position)
   CWith(CoreNode, CoreNode)
   CIf(CoreNode, CoreNode, CoreNode?)
   CBlock(Array[CoreStmt])

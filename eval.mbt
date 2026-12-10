@@ -245,25 +245,30 @@ fn eval_core(
       eval_call(interp, env, callee, argument_nodes, node.pos)
       apply(interp)
     }
+    CField(receiver_node, name, name_pos) => {
+      let receiver = eval_core(interp, env, receiver_node)
+      guard receiver is VEnv(table) else {
+        raise eval_error(
+          name_pos,
+          "`\{name}` is a field, and only an env has fields",
+        )
+      }
+      // A dot block on the env binds `$self` to it, so that name answers with
+      // the env itself; every other field is one of the env's names, and then
+      // one the code that wrote the read has bound.
+      if name == "$self" {
+        receiver
+      } else if table.get(name) is Some(value) {
+        value
+      } else if env.bound(name) is Some(value) {
+        value
+      } else {
+        raise eval_error(name_pos, "env has no `\{name}`")
+      }
+    }
     CWith(receiver_node, body) => {
       let receiver = eval_core(interp, env, receiver_node)
-      // A body that is one name reads it without building the frame, in the
-      // order a frame answers: `$self`, then the receiver's own environment,
-      // then what this code has bound.
-      match body.core {
-        CVarRef(name) =>
-          if name == "$self" {
-            receiver
-          } else if subject_environment(interp, receiver).get(name)
-            is Some(value) {
-            value
-          } else if env.bound(name) is Some(value) {
-            value
-          } else {
-            raise eval_error(body.pos, "undefined name `\{name}`")
-          }
-        _ => eval_core(interp, with_env(interp, env, receiver), body)
-      }
+      eval_core(interp, with_env(interp, env, receiver), body)
     }
     CIf(condition, then_branch, else_branch) =>
       if eval_operand(interp, env, condition).is_truthy() {

@@ -715,7 +715,7 @@ test "an env reads its own names before the caller's" {
   // site's: `$q` was that call's local.
   assert_true(
     runtime_error_of("$e = {}; make = { $q = 5; $e.{} }; $e2 = make; $e2.$q").contains(
-      "undefined name `$q`",
+      "env has no `$q`",
     ),
   )
   // A method body keeps the env's names across an ordinary call.
@@ -725,9 +725,7 @@ test "an env reads its own names before the caller's" {
     "=> 3",
   )
   assert_true(
-    runtime_error_of("$e = { $x = 1 }; $e.$nope").contains(
-      "undefined name `$nope`",
-    ),
+    runtime_error_of("$e = { $x = 1 }; $e.$nope").contains("env has no `$nope`"),
   )
   // A bare name after a dot is still a zero-argument call.
   assert_eq(run("[1, 2, 3].rev"), "=> [3, 2, 1]")
@@ -985,17 +983,20 @@ test "an operator names the types it cannot take" {
 }
 
 ///|
-test "a field read is a name read in the subject's frame" {
-  // Every value answers `$self` with itself.
-  assert_eq(run("42.$self"), "=> 42")
+test "a field read is one of an env's names" {
+  // `$self` is the env itself: a dot block on it binds that name.
   assert_eq(run("$e = 1.{ $y = 5 }; $e.$self.$y"), "=> 5")
-  // A name the subject does not bring comes from the ambient of the reader.
-  assert_eq(run("$x = 1; 42.$x"), "=> 1")
-  // Neither brings it: the read is a name read like any other.
+  // A name the env does not have comes from the ambient of the reader.
+  assert_eq(run("$x = 1; $e = {}; $e.$x"), "=> 1")
+  // Neither has it.
   assert_true(
-    runtime_error_of("$e = {}; $e.$nope").contains("undefined name `$nope`"),
+    runtime_error_of("$e = {}; $e.$nope").contains("env has no `$nope`"),
   )
-  assert_true(runtime_error_of("42.$nope").contains("undefined name `$nope`"))
+  // Only an env is a table of names, so only an env answers a field read; on
+  // any other value the block form is how `$self` is reached.
+  assert_true(runtime_error_of("42.$self").contains("only an env has fields"))
+  assert_true(runtime_error_of("42.$x").contains("only an env has fields"))
+  assert_eq(run("42.{ $self }"), "=> 42")
 }
 
 ///|

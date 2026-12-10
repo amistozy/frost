@@ -55,9 +55,8 @@ fn lower_expr(expr : Expr) -> CoreExpr {
         CalleeMethod(name, name_pos, lower_node(receiver)),
         lower_arguments(arguments),
       )
-    // A field read is the block form with one name in it: `x.$f` is `x.{ $f }`.
     FieldAccess(receiver, name, name_pos) =>
-      CWith(lower_node(receiver), { core: CVarRef(name), pos: name_pos, })
+      CField(lower_node(receiver), name, name_pos)
     With(receiver, body) => CWith(lower_node(receiver), lower_node(body))
     If(condition, then_branch, else_branch) => {
       let else_node = else_branch.map(lower_node)

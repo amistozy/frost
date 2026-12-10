@@ -289,22 +289,22 @@ A call's callee is always a name:
 | `f($x, $y = 2)` | call `&f` with a positional and a named argument |
 | `f $ x` | apply `&f` to the rest of the expression |
 | `$xs.f($x)` | call `&f` in a frame on `$xs`, with `$xs` bound to `$self` |
-| `$xs.$field` | read that name in a frame on `$xs` |
+| `$xs.$field` | read one of an env's names |
 | `$xs.{ ... }` | run a block in a frame on `$xs` |
 
 A name is the only thing that can be called: `(expr)(1)`, `f(1)(2)` and
 `&f(1)` are syntax errors, so a computed function has to be given a name first
 (`&h = ...; h`).
 
-The dot is the only way to hand a value to a builtin or a method. Every dot form
-opens a frame on its receiver: the receiver's own environment comes in as
-`bindings` — the builtin table for an ordinary value, the env's own table for an
-env — and what the code that wrote the dot has bound follows it. So a value
-brings `length`, `map`, `println` and `type` with it, and an ordinary binding of
-one of those names cannot take it away from a value; a name no builtin claims is
-read from the code that wrote the dot. The callee runs with the receiver bound
-to `$self`, and the receiver is **not** an argument. Calls chain left to right,
-so `[1, 2].concat([3]).rev` reverses `[1, 2, 3]`.
+The dot is the only way to hand a value to a builtin or a method. A dot call or
+a dot block opens a frame on its receiver: the receiver's own environment comes
+in as `bindings` — the builtin table for an ordinary value, the env's own table
+for an env — and what the code that wrote the dot has bound follows it. So a
+value brings `length`, `map`, `println` and `type` with it, and an ordinary
+binding of one of those names cannot take it away from a value; a name no
+builtin claims is read from the code that wrote the dot. The callee runs with
+the receiver bound to `$self`, and the receiver is **not** an argument. Calls
+chain left to right, so `[1, 2].concat([3]).rev` reverses `[1, 2, 3]`.
 
 ```frost
 println $ [1, 2, 3].map { $x -> $x * 2 }; // [2, 4, 6]
@@ -727,9 +727,10 @@ IR, and walks the IR.
 `f($x) = expr` before it knows whether it is reading a definition.
 `lower_program` turns that tree into the core IR, where the call spellings are
 one `CCall` whose callee is either a value to apply or a method name together
-with the receiver it runs on. Every dotted form is one `CWith` — `$xs.$x` is
-`$xs.{ $x }` — and the evaluator builds the frame the receiver belongs to.
-`Interpreter` then evaluates the IR.
+with the receiver it runs on. `CWith` runs a body in the frame a receiver opens
+and `CField` reads one of an env's names; the evaluator builds the frame in the
+first case and answers out of the env in the second. `Interpreter` then
+evaluates the IR.
 
 Merging the call forms once, at lowering time, keeps the evaluator's call path
 single: an expression has one call case, and the tail-call trampoline only ever
@@ -744,7 +745,7 @@ was written.
 | `ast.mbt` | Syntax tree: the call spellings, bindings, field access and dot blocks. |
 | `parser.mbt` | Recursive-descent parser for the precedence ladder above. |
 | `lower.mbt` | Lowers the syntax tree to the core IR: every call becomes one `CCall`. |
-| `ir.mbt` | Core IR: one call node for every spelling, and `CWith` for the dot. |
+| `ir.mbt` | Core IR: one call node for every spelling, plus `CField` and `CWith`. |
 | `position.mbt` | Where a diagnostic points: line and column. |
 | `value.mbt` | Runtime values, display/repr for every kind, the map-key conversion, structural equality, `Show`/`Eq` impls. |
 | `env.mbt` | Immutable environment: the frame's own names, the subject's table, and the ambient. |
