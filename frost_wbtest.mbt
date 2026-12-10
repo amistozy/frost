@@ -641,32 +641,29 @@ test "the three call spellings lower to one core call" {
   for callee in [plain_callee, dollar_callee] {
     match callee {
       CalleeName(name) => assert_eq(name, "&f")
-      CalleeMethod(name, _) => fail("expected a name callee, got `\{name}`")
+      CalleeMethod(name, _, _) => fail("expected a name callee, got `\{name}`")
     }
   }
-  // A method call keeps the name for the lookup and puts the receiver first.
-  guard method_callee is CalleeMethod(name, name_pos) else {
+  // A method call keeps the name for the lookup and the receiver it runs on.
+  guard method_callee is CalleeMethod(name, name_pos, receiver) else {
     fail("expected a method callee")
   }
   assert_eq(name, "&f")
   assert_eq(name_pos.column(), 4)
   assert_eq(plain_arguments.map(argument => argument.name), [None])
   assert_eq(dollar_arguments.map(argument => argument.name), [None])
-  assert_eq(method_arguments.map(argument => argument.name), [None, None])
-  // The three spellings now agree on their argument values.
-  for arguments in [plain_arguments, dollar_arguments] {
+  // The receiver is not an argument: the array holds what the call wrote.
+  assert_eq(method_arguments.map(argument => argument.name), [None])
+  // The three spellings agree on their argument values.
+  for arguments in [plain_arguments, dollar_arguments, method_arguments] {
     match arguments[0].value.core {
       CVarRef(argument) => assert_eq(argument, "$a")
       _ => fail("expected the argument to lower to a variable reference")
     }
   }
-  match method_arguments[0].value.core {
+  match receiver.core {
     CVarRef(receiver) => assert_eq(receiver, "$x")
-    _ => fail("expected the receiver to come first")
-  }
-  match method_arguments[1].value.core {
-    CVarRef(argument) => assert_eq(argument, "$a")
-    _ => fail("expected the written argument second")
+    _ => fail("expected the receiver to lower to a variable reference")
   }
 }
 
@@ -675,7 +672,7 @@ test "lowering keeps argument names, order and source lines" {
   let (_, named) = lowered_call("f($b = 1, $a)")
   assert_eq(named.map(argument => argument.name), [Some("$b"), None])
   let (_, method_named) = lowered_call("$x.f($y = 1)")
-  assert_eq(method_named.map(argument => argument.name), [None, Some("$y")])
+  assert_eq(method_named.map(argument => argument.name), [Some("$y")])
   // `foo($a) $ $b` appends one more positional argument to the same call.
   let (_, appended) = lowered_call("foo($a) $ $b")
   assert_eq(appended.map(argument => argument.name), [None, None])

@@ -726,10 +726,10 @@ IR, and walks the IR.
 `$xs.map`, `$xs.$x` and `$xs.{ ... }` apart, because it has to tell a call from
 `f($x) = expr` before it knows whether it is reading a definition.
 `lower_program` turns that tree into the core IR, where the call spellings are
-one `CCall` whose callee is either a value to apply or a method name to look up
-in the frame the dot opens. The dotted forms stay apart as `CField` and `CWith`,
-and the evaluator builds the frame the receiver belongs to. `Interpreter` then
-evaluates the IR.
+one `CCall` whose callee is either a value to apply or a method name together
+with the receiver it runs on. Every dotted form is one `CWith` — `$xs.$x` is
+`$xs.{ $x }` — and the evaluator builds the frame the receiver belongs to.
+`Interpreter` then evaluates the IR.
 
 Merging the call forms once, at lowering time, keeps the evaluator's call path
 single: an expression has one call case, and the tail-call trampoline only ever
@@ -744,7 +744,7 @@ was written.
 | `ast.mbt` | Syntax tree: the call spellings, bindings, field access and dot blocks. |
 | `parser.mbt` | Recursive-descent parser for the precedence ladder above. |
 | `lower.mbt` | Lowers the syntax tree to the core IR: every call becomes one `CCall`. |
-| `ir.mbt` | Core IR: one call node for every spelling, plus `CField` and `CWith`. |
+| `ir.mbt` | Core IR: one call node for every spelling, and `CWith` for the dot. |
 | `position.mbt` | Where a diagnostic points: line and column. |
 | `value.mbt` | Runtime values, display/repr for every kind, the map-key conversion, structural equality, `Show`/`Eq` impls. |
 | `env.mbt` | Immutable environment: the frame's own names, the subject's table, and the ambient. |

@@ -245,25 +245,25 @@ fn eval_core(
       eval_call(interp, env, callee, argument_nodes, node.pos)
       apply(interp)
     }
-    CField(receiver_node, name, name_pos) => {
-      let receiver = eval_core(interp, env, receiver_node)
-      // The frame a dot block on the receiver would run in: its environment
-      // with `$self` in it, then the ambient of this code.
-      if name == "$self" {
-        receiver
-      } else if subject_environment(interp, receiver).get(name) is Some(value) {
-        value
-      } else if env.bound(name) is Some(value) {
-        value
-      } else if receiver is VEnv(_) {
-        raise eval_error(name_pos, "env has no `\{name}`")
-      } else {
-        raise eval_error(name_pos, "undefined name `\{name}`")
-      }
-    }
     CWith(receiver_node, body) => {
       let receiver = eval_core(interp, env, receiver_node)
-      eval_core(interp, with_env(interp, env, receiver), body)
+      // A body that is one name reads it without building the frame, in the
+      // order a frame answers: `$self`, then the receiver's own environment,
+      // then what this code has bound.
+      match body.core {
+        CVarRef(name) =>
+          if name == "$self" {
+            receiver
+          } else if subject_environment(interp, receiver).get(name)
+            is Some(value) {
+            value
+          } else if env.bound(name) is Some(value) {
+            value
+          } else {
+            raise eval_error(body.pos, "undefined name `\{name}`")
+          }
+        _ => eval_core(interp, with_env(interp, env, receiver), body)
+      }
     }
     CIf(condition, then_branch, else_branch) =>
       if eval_operand(interp, env, condition).is_truthy() {
@@ -384,15 +384,14 @@ fn eval_arguments(
 /// A name is read at the call site before its arguments, so `f(g())` reports a
 /// missing `f` without running `g`.
 ///
-/// A dot call carries its receiver as the first node, so `x.f(a)` reads `x`
-/// before looking `f` up and reports a missing receiver before a missing method.
-/// The receiver is not an argument: it goes into the record's `receiver` half,
-/// and the written arguments follow it in source order.
+/// A dot call reads its receiver before the arguments it wrote — the receiver is
+/// the callee's node, so `x.f(a)` reports a missing receiver before a missing
+/// method — and evaluates those arguments in the caller's environment, so
+/// `e.m(x)` passes the caller's `x` and never one of the env's names. The
+/// receiver is not an argument: it goes into the record's `receiver` half.
 ///
-/// A receiver that is an env changes two things, and the record's `env` says so.
-/// The written arguments are still evaluated here, in the caller's environment,
-/// so `e.m(x)` passes the caller's `x`; and the callee runs in the receiver's
-/// names, with the call site as its ambient.
+/// The callee of a dot call is read in the frame the receiver opens, which is the
+/// frame the block form would build.
 fn eval_call(
   interp : Interpreter,
   env : Env,
@@ -410,12 +409,8 @@ fn eval_call(
       record.callee = value
       record.position = position
     }
-    CalleeMethod(name, name_pos) => {
-      // `lower` puts the receiver first, so this list is never empty.
-      guard argument_nodes is [receiver, .. rest] else {
-        abort("a method call carries its receiver as its first argument")
-      }
-      let receiver_value = eval_core(interp, env, receiver.value)
+    CalleeMethod(name, name_pos, receiver_node) => {
+      let receiver_value = eval_core(interp, env, receiver_node)
       // A dot call runs in the frame the block form builds, so a builtin name
       // is found in the receiver's own environment and a user method at the
       // call site.
@@ -423,7 +418,7 @@ fn eval_call(
       guard call_env.lookup(name) is Some(callee_value) else {
         raise eval_error(name_pos, "undefined method `\{name}`")
       }
-      eval_arguments(interp, env, rest)
+      eval_arguments(interp, env, argument_nodes)
       let record = interp.call
       record.env = call_env
       record.receiver = Some(receiver_value)

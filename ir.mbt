@@ -7,13 +7,12 @@ priv struct CoreNode {
 
 ///|
 /// The core IR: the syntax tree with every call spelling already merged into
-/// `CCall`, and the two dot forms kept apart. The parser keeps the surface forms
-/// (see `ast.mbt`) because a definition has to tell `f $ x` and `x.f(a)` apart
-/// from `f(a)`; by the time code reaches this tree those decisions are made, and
-/// the evaluator only has to know one kind of call. `CField`, `CWith` and
-/// `CQuote` are not calls: whether `receiver.name` reads a field, calls a
-/// function it holds, or names a method depends on the value the receiver
-/// evaluates to, so the evaluator decides.
+/// `CCall`, and one dot form left. The parser keeps the surface forms (see
+/// `ast.mbt`) because a definition has to tell `f $ x` and `x.f(a)` apart from
+/// `f(a)`; by the time code reaches this tree those decisions are made, and the
+/// evaluator only has to know one kind of call. `CWith` is not a call: it runs a
+/// body in a frame on its receiver, and `receiver.name` is that frame with a
+/// call, or a name alone, in it.
 priv enum CoreExpr {
   CNilLit
   CBoolLit(Bool)
@@ -28,7 +27,6 @@ priv enum CoreExpr {
   CMapLit(Array[(CoreNode, CoreNode)])
   CFnLit(Array[CoreParam], CoreNode)
   CCall(Callee, Array[Arg[CoreNode]])
-  CField(CoreNode, String, Position)
   CWith(CoreNode, CoreNode)
   CIf(CoreNode, CoreNode, CoreNode?)
   CBlock(Array[CoreStmt])
@@ -49,14 +47,13 @@ priv enum CorePiece {
 }
 
 ///|
-/// How a call finds its callee: a name read at the call site, or a method name
-/// looked up in the builtin method table and then at the call site, which
-/// reports itself as a method when the name is missing. A method name carries
-/// its own position, so that error points at the name instead of at the
-/// receiver.
+/// How a call finds its callee: a name read where the call is written, or a
+/// method name read in the frame the receiver opens, with the receiver node that
+/// frame is built on. A method name carries its own position, so a missing name
+/// points at the name instead of at the receiver.
 priv enum Callee {
   CalleeName(String)
-  CalleeMethod(String, Position)
+  CalleeMethod(String, Position, CoreNode)
 }
 
 ///|

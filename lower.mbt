@@ -52,11 +52,12 @@ fn lower_expr(expr : Expr) -> CoreExpr {
     Call(name, arguments) => CCall(CalleeName(name), lower_arguments(arguments))
     MethodCall(receiver, name, name_pos, arguments) =>
       CCall(
-        CalleeMethod(name, name_pos),
-        prepend_argument(lower_node(receiver), arguments),
+        CalleeMethod(name, name_pos, lower_node(receiver)),
+        lower_arguments(arguments),
       )
+    // A field read is the block form with one name in it: `x.$f` is `x.{ $f }`.
     FieldAccess(receiver, name, name_pos) =>
-      CField(lower_node(receiver), name, name_pos)
+      CWith(lower_node(receiver), { core: CVarRef(name), pos: name_pos, })
     With(receiver, body) => CWith(lower_node(receiver), lower_node(body))
     If(condition, then_branch, else_branch) => {
       let else_node = else_branch.map(lower_node)
@@ -92,17 +93,4 @@ fn lower_arguments(arguments : Array[Arg[Node]]) -> Array[Arg[CoreNode]] {
     name: argument.name,
     value: lower_node(argument.value),
   })
-}
-
-///|
-/// A method call's receiver is the callee's first positional argument: `x.f(a)`
-/// means `f(x, a)`. It is evaluated before the written arguments, in the order
-/// the source reads.
-fn prepend_argument(
-  receiver : CoreNode,
-  arguments : Array[Arg[Node]],
-) -> Array[Arg[CoreNode]] {
-  let lowered : Array[Arg[CoreNode]] = [{ name: None, value: receiver, }]
-  lowered.append(lower_arguments(arguments))
-  lowered
 }

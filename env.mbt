@@ -77,9 +77,10 @@ fn Env::lookup(self : Env, name : String) -> Value? {
 }
 
 ///|
-/// What the code that opened this frame had bound: its own names and the
-/// ambient it was opened over. A dot block written here carries this into its
-/// `ambient`, and a field read falls back to it.
+/// What the code that opened this frame has bound: its own names and the ambient
+/// it was opened over. A field read asks this, skipping the subject's table,
+/// because the name is read in a frame built on the *receiver*, not on the code
+/// that wrote the read.
 fn Env::bound(self : Env, name : String) -> Value? {
   let found = self.own.get(name)
   if found is Some(_) {

@@ -715,7 +715,7 @@ test "an env reads its own names before the caller's" {
   // site's: `$q` was that call's local.
   assert_true(
     runtime_error_of("$e = {}; make = { $q = 5; $e.{} }; $e2 = make; $e2.$q").contains(
-      "env has no `$q`",
+      "undefined name `$q`",
     ),
   )
   // A method body keeps the env's names across an ordinary call.
@@ -725,7 +725,9 @@ test "an env reads its own names before the caller's" {
     "=> 3",
   )
   assert_true(
-    runtime_error_of("$e = { $x = 1 }; $e.$nope").contains("env has no `$nope`"),
+    runtime_error_of("$e = { $x = 1 }; $e.$nope").contains(
+      "undefined name `$nope`",
+    ),
   )
   // A bare name after a dot is still a zero-argument call.
   assert_eq(run("[1, 2, 3].rev"), "=> [3, 2, 1]")
@@ -989,9 +991,9 @@ test "a field read is a name read in the subject's frame" {
   assert_eq(run("$e = 1.{ $y = 5 }; $e.$self.$y"), "=> 5")
   // A name the subject does not bring comes from the ambient of the reader.
   assert_eq(run("$x = 1; 42.$x"), "=> 1")
-  // Neither holds it: an env says so in its own words, a value names the name.
+  // Neither brings it: the read is a name read like any other.
   assert_true(
-    runtime_error_of("$e = {}; $e.$nope").contains("env has no `$nope`"),
+    runtime_error_of("$e = {}; $e.$nope").contains("undefined name `$nope`"),
   )
   assert_true(runtime_error_of("42.$nope").contains("undefined name `$nope`"))
 }

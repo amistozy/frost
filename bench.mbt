@@ -45,6 +45,18 @@ test "method calls on a function" (b : @bench.T) {
 }
 
 ///|
+/// A field read is a name read in a frame on the receiver: the frame a dot block
+/// would build, with one name read out of it.
+test "field reads" (b : @bench.T) {
+  let interpreter = Interpreter::new()
+  let source =
+    #|$e = { $x = 1 };
+    #|loop($n, $acc) = if ($n == 0) $acc else loop($n - 1, $acc + $e.$x);
+    #|loop(2000, 0)
+  b.bench(fn() { ignore(interpreter.eval(source) catch { _ => Value::nil() }) })
+}
+
+///|
 /// Printing is a program's other hot path: `println` turns the value into text
 /// and copies it into the interpreter's buffer.
 test "printing" (b : @bench.T) {
