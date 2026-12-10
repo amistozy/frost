@@ -344,6 +344,26 @@ $n = 3;
 println($n.{ $self + $n });                  // 6: the caller's $n is still here
 ```
 
+A definition with no parameters is a body that reads `$self` where it is called,
+so it needs no receiver of its own: the same two lines work as a block and as a
+method, because a method call builds the same frame.
+
+```frost
+add($x, $y) = $x + $y;
+sum = fold(0, &add);
+
+$xs = [1, 1, 4, 5, 1, 4];
+println $ $xs.{ sum / length }; // 2.6666666666666665
+
+avg = sum / length;
+println $ $xs.avg;              // 2.6666666666666665
+```
+
+`sum` was written once and used twice — in a block on `$xs` and as a method on
+it — and neither spelling passed the vector along. Called at the top level
+instead, `sum` reports that `fold` expects a vector and got an env: it is a body
+that wants a subject, and only a dot supplies one.
+
 A dot block **switches the subject**: the frame it opens brings the receiver's
 names, not the previous receiver's, so nesting two of them replaces the subject
 instead of stacking two tables. A name the enclosing block bound is still
