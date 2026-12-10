@@ -288,19 +288,23 @@ A call's callee is always a name:
 | `f` | call `&f` with no arguments |
 | `f($x, $y = 2)` | call `&f` with a positional and a named argument |
 | `f $ x` | apply `&f` to the rest of the expression |
-| `$xs.f($x)` | call `&f` with the receiver bound to `$self` |
+| `$xs.f($x)` | call `&f` in a frame on `$xs`, with `$xs` bound to `$self` |
+| `$xs.$field` | read that name in a frame on `$xs` |
+| `$xs.{ ... }` | run a block in a frame on `$xs` |
 
 A name is the only thing that can be called: `(expr)(1)`, `f(1)(2)` and
 `&f(1)` are syntax errors, so a computed function has to be given a name first
 (`&h = ...; h`).
 
-The dot is the only way to hand a value to a builtin or a method.
-`value.name(arguments)` consults the initial environment first — the builtins,
-frozen when the interpreter started — so an ordinary binding cannot take over
-`length`, `map`, `println` or `type` for a value; a name no builtin claims is
-then looked up at the call site. The callee runs with the receiver bound to
-`$self`, and the receiver is **not** an argument. Calls chain left to right, so
-`[1, 2].concat([3]).rev` reverses `[1, 2, 3]`.
+The dot is the only way to hand a value to a builtin or a method. Every dot form
+opens a frame on its receiver: the receiver's own environment comes in as
+`bindings` — the builtin table for an ordinary value, the env's own table for an
+env — and what the code that wrote the dot has bound follows it. So a value
+brings `length`, `map`, `println` and `type` with it, and an ordinary binding of
+one of those names cannot take it away from a value; a name no builtin claims is
+read from the code that wrote the dot. The callee runs with the receiver bound
+to `$self`, and the receiver is **not** an argument. Calls chain left to right,
+so `[1, 2].concat([3]).rev` reverses `[1, 2, 3]`.
 
 ```frost
 println $ [1, 2, 3].map { $x -> $x * 2 }; // [2, 4, 6]
@@ -324,12 +328,12 @@ so `$self` always has a value. At the top level it is the initial environment,
 frozen: `$self.type` is `env`, `$self.println(1)` works, and `$self.{ ... }`
 runs a block in the root scope. A binding of `$self` shadows it as usual.
 
-`value.{ ... }` is the block form of a call: the body runs with `value` bound to
-`$self`, over the caller's environment, so the receiver needs no name and the
-body may hold several statements. A block that ends in a binding returns that
-frame as an env — `1.{ $y = 5 }` has `$self` and `$y`. An env receiver is the
-exception: `$e.{ ... }` runs the block in the env's names and binds no `$self` —
-see [Envs](#envs).
+`value.{ ... }` is the block form of a call and builds the same frame: the
+receiver comes in as `bindings` with `$self` bound beside it, so the body needs
+no name for its receiver and may hold several statements. A block that ends in a
+binding returns that frame as an env — `1.{ $y = 5 }` has `$self` and `$y`. An
+env receiver brings its own names instead of the builtin table, which is what
+lets `$e.{ ... }` run in the env's scope — see [Envs](#envs).
 
 ```frost
 println(2.{ $self * 10 + 1 });               // 21
@@ -359,7 +363,8 @@ println $ both { $x -> $x + 1 } { $y -> $y * 10 }; // [2, 20]
   lambda.
 
 A function stores no definition environment; a call extends the **caller's**
-environment with the parameters. Free names therefore resolve at the call site:
+frame with the parameters. Free names therefore resolve where the name is
+written:
 
 ```frost
 $x = "global";
@@ -481,8 +486,9 @@ An env is deliberately opaque: it prints as `<env>`, `==` on one answers
 to read a name, write it. Like every value other than `false` and `nil`, an env
 is truthy, the empty one included.
 
-`$e.$x` reads a value field, `$e.&f` a function field, `$e.f(args)` calls a name
-inside the env's scope, and `$e.{ ... }` runs a block there:
+`$e.$x` reads a value name in the env's scope, `$e.&f` a function name,
+`$e.f(args)` calls a name inside the env's scope, and `$e.{ ... }` runs a block
+there:
 
 ```frost
 $point = {
@@ -505,9 +511,12 @@ println([moved.$x, moved.$y]); // [11, 22]
   (`length`, `map`) answers calls on the env itself — `$e.length($xs)`. A dot
   on a value is the other way round: `[1, 2].length` inside that block is the
   builtin.
-- The names a body sees, in order: the env's own names, then the caller's whole
-  environment — so `$e1.{ $e2.{ $x } }` still finds a name only the outermost
-  caller had. The first match wins, a binding to `nil` included.
+- The names a body sees, in order: the env's own names, then what the code that
+  wrote the dot has bound — the enclosing block's bindings and arguments, and a
+  name the outermost caller had, which is how `$e1.{ $e2.{ $x } }` finds one.
+  The other half of the rule is the subject switch: a name that only `$e1`
+  brings is not in the frame `$e2` opens, so that lookup reports
+  `undefined name $a`. The first match wins, a binding to `nil` included.
 - Arguments are evaluated in the **caller's** environment, so `$e.m($x)` passes
   the caller's `$x` and never one of the env's fields.
 - The env is a snapshot of the names it had when the block ran: those win over
@@ -533,8 +542,8 @@ println($e.{}.type);       // env: the env's own names
 ```
 
 `$e.{}` carries `e`'s names, and `$self` bound to `e` like every dot block: a
-value keeps the names of the scope it came from, not the call site the block was
-opened at — that link belongs to the running body.
+value keeps the names of the scope it came from, and the caller's names are not
+part of it.
 
 Every dot block binds `$self` to its receiver, an env included: `$e.{ ... }`
 runs on the env, so a subject builtin called plainly there takes the env. The
@@ -635,12 +644,13 @@ bare `map` is a call, and its subject is whatever `$self` is in scope — at the
 top level the root environment, so a builtin that wants a vector reports a type
 error rather than a missing subject.
 
-The builtin names are a namespace an ordinary binding cannot enter: a dot on a
-value searches the initial environment before the call site, so `$length = 0`
-leaves `[1, 2].length` at `2`, and `&abs = ...` leaves `42.abs` the builtin. The
-same binding is still what a plain call finds, because a bare name resolves
-`&abs` at the call site. An env receiver is the one exception: it is a scope,
-so `$e.length($xs)` reads the env's own `length` first — see [Envs](#envs).
+The builtin names are a namespace an ordinary binding cannot enter: the frame a
+dot opens on a value brings the builtin table, so `$length = 0` leaves
+`[1, 2].length` at `2`, and `&abs = ...` leaves `42.abs` the builtin. The same
+binding is still what a plain call finds, because a bare name resolves `&abs` in
+the code that wrote it. An env receiver is the other way round: it brings its
+own table, so `$e.length($xs)` reads the env's own `length` first — see
+[Envs](#envs).
 
 ### Output, types and errors
 
@@ -717,9 +727,9 @@ IR, and walks the IR.
 `f($x) = expr` before it knows whether it is reading a definition.
 `lower_program` turns that tree into the core IR, where the call spellings are
 one `CCall` whose callee is either a value to apply or a method name to look up
-in the initial environment and then at the call site. The dotted forms stay apart as
-`CField` and `CWith`, and the evaluator decides whether the receiver contributes
-names or a `$self`. `Interpreter` then evaluates the IR.
+in the frame the dot opens. The dotted forms stay apart as `CField` and `CWith`,
+and the evaluator builds the frame the receiver belongs to. `Interpreter` then
+evaluates the IR.
 
 Merging the call forms once, at lowering time, keeps the evaluator's call path
 single: an expression has one call case, and the tail-call trampoline only ever
@@ -737,7 +747,7 @@ was written.
 | `ir.mbt` | Core IR: one call node for every spelling, plus `CField` and `CWith`. |
 | `position.mbt` | Where a diagnostic points: line and column. |
 | `value.mbt` | Runtime values, display/repr for every kind, the map-key conversion, structural equality, `Show`/`Eq` impls. |
-| `env.mbt` | Immutable environment: the bindings table, plus the link a dot block opens. |
+| `env.mbt` | Immutable environment: the frame's own names, the subject's table, and the ambient. |
 | `eval.mbt` | Evaluator for the core IR, function application, operators, the trampoline. |
 | `builtins.mbt` | Builtin functions and the environment they are installed in. |
 | `error.mbt` | `FrostError`, messages and source snippets. |
@@ -785,16 +795,18 @@ and errors.
 
 ### Runtime notes
 
-- The environment is a `SortedMap[String, Value]` plus an optional link to the
-  environment a dot block or a method call was opened over. An ordinary call
-  binds its parameters into the caller's table, so `bindings` at any call depth
-  is the whole visible set and a lookup is one map search. A dot block and an env
-  method call open a link, so a lookup follows one at most as deep as dot blocks
-  are nested — never as deep as the call stack.
-- A call's frame is one map. The parameters and, for a dot call on a function,
-  the receiver under `$self` are bound together, and the environment is built
-  from that map once; only a default expression needs an environment of its own,
-  because it runs in the frame built so far.
+- The environment is three `SortedMap[String, Value]`s: the names this frame
+  bound, the names the subject brings, and what the code that opened the frame
+  had bound. A lookup tries them in that order, so it costs at most three map
+  searches at any depth of recursion. A bind writes only the frame's own table,
+  which holds one to three names — that is why a call inserts its parameters
+  without touching the forty-two the program starts with.
+- A call's frame is the caller's frame with the parameters bound into its own
+  table; only a default expression needs a frame of its own, because it runs in
+  the frame built so far. A frame hands its own names to the frames opened
+  inside it as their ambient, once per frame, and a block that ends in a binding
+  merges them over the subject's table to make the env it returns. Both merges
+  are a handful of insertions, and neither happens on a call.
 - A call hands `apply` six things — the environment the callee runs in, the
   receiver a dot supplied, the callee, the argument values, the names the call
   wrote when there are any, and the position — through one record the
@@ -811,12 +823,11 @@ and errors.
   lowered rather than on every evaluation, and a map literal is built in one
   pass over its entries rather than one insertion per entry.
 - The builtins live in the initial environment, which is built once and never
-  extended. The program runs in a dot block on it, so its own frame starts from
-  that table with `$self` bound to the environment itself; a dot on a value
-  searches the initial environment first, which is what keeps a binding from
-  taking over `length` or `map`, while a plain call searches scopes only and
-  still finds the binding. A builtin reads its receiver from `$self` instead of
-  an argument slot.
+  extended, and the program is a dot block on it: the frame's `bindings` are
+  that table with `$self` in them, and its ambient is empty. A dot on a value
+  opens a frame that brings the same table, which is what keeps a binding from
+  taking over `length` or `map`; an env brings its own. A builtin reads its
+  receiver from `$self` instead of an argument slot.
 - `&f = ...` binds a function and `$x = ...` a value; a bare name calls `&f`, and
   reading a name never calls it. A call's callee is a name, so a computed
   function is given one first (`&h = ...; h`). A bare name in tail position is
@@ -827,7 +838,7 @@ and errors.
 - Maps are `@immut/sorted_map`: insertion and removal copy only the
   root-to-leaf path and share every untouched subtree, and iteration runs in key
   order. That insert is the remaining cost of a call, and the reason a call
-  still allocates: dynamic scope has to extend the caller's table. An
+  still allocates: dynamic scope has to extend a table with the parameters. An
   environment never iterates in key order, so `@immut/hashmap` was tried for it
   too; on the call workload — two binds and three lookups in a four-entry table
   — it measured twice as slow, because hashing a short name costs more than the
