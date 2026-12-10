@@ -758,6 +758,19 @@ test "a dot block runs a body in an env" {
       "`length` expects a string, vector or map, got env",
     ),
   )
+  // A dot block switches the subject: the previous subject's table is not part
+  // of the frame, only the ambient of the code that wrote the dot is.
+  assert_true(
+    runtime_error_of("$e1 = { $a = 1 }; $e2 = {}; $e1.{ $e2.{ $a } }").contains(
+      "undefined name `$a`",
+    ),
+  )
+  // A binding made in the block goes into the ambient too, so a nested block
+  // still sees it.
+  assert_eq(
+    run("$e1 = { $a = 1 }; $e2 = {}; $e1.{ $y = 1; $e2.{ $y } }"),
+    "=> 1",
+  )
 }
 
 ///|
@@ -791,9 +804,10 @@ test "a dot block on a value binds it as `$self`" {
   // The body keeps the caller's names, so a method body and its dot block see
   // the same environment.
   assert_eq(run("$n = 3; $n.{ $self + $n }"), "=> 6")
-  // A block that ends in a binding yields an env of the frame it ran in: `$self`
-  // and the names it bound, not a snapshot of the caller's scope.
-  assert_eq(run("$e = 1.{ $y = 5 }; [$e.$self, $e.$y]"), "=> [1, 5]")
+  // A block that ends in a binding yields the frame's table: the subject's
+  // environment, `$self`, and the names it bound.
+  assert_eq(run("$e = 1.{ $y = 5 }; [$e.$self.type, $e.$y]"), "=> [\"env\", 5]")
+  assert_eq(run("$e = 1.{ $y = 5 }; $e.$self.$y"), "=> 5")
   assert_eq(run("$x = 1; $e = 2.{}; $x = 2; $e.$x"), "=> 2")
   // The block form goes through the same tail-call path as any other tail
   // construct.
@@ -969,12 +983,17 @@ test "an operator names the types it cannot take" {
 }
 
 ///|
-test "only an env has fields" {
+test "a field read is a name read in the subject's frame" {
+  // Every value answers `$self` with itself.
+  assert_eq(run("42.$self"), "=> 42")
+  assert_eq(run("$e = 1.{ $y = 5 }; $e.$self.$y"), "=> 5")
+  // A name the subject does not bring comes from the ambient of the reader.
+  assert_eq(run("$x = 1; 42.$x"), "=> 1")
+  // Neither holds it: an env says so in its own words, a value names the name.
   assert_true(
-    runtime_error_of("1.$x").contains(
-      "`$x` is a field, and only an env has fields",
-    ),
+    runtime_error_of("$e = {}; $e.$nope").contains("env has no `$nope`"),
   )
+  assert_true(runtime_error_of("42.$nope").contains("undefined name `$nope`"))
 }
 
 ///|

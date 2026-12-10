@@ -26,7 +26,7 @@ pub struct Interpreter {
 pub fn Interpreter::new() -> Interpreter {
   let initial = builtin_environment()
   {
-    global: Env::root(initial.insert("$self", Value::env(initial))),
+    global: Env::new(initial.insert("$self", Value::env(initial))),
     initial,
     output: StringBuilder(),
     call: CallRecord::new(),
@@ -58,7 +58,7 @@ priv struct CallRecord {
 ///|
 fn CallRecord::new() -> CallRecord {
   {
-    env: Env::root(@sorted_map.SortedMap::empty()),
+    env: Env::new(@sorted_map.SortedMap::empty()),
     receiver: None,
     callee: Value::nil(),
     arguments: [],
@@ -247,20 +247,23 @@ fn eval_core(
     }
     CField(receiver_node, name, name_pos) => {
       let receiver = eval_core(interp, env, receiver_node)
-      guard receiver is VEnv(receiver_table) else {
-        raise eval_error(
-          name_pos,
-          "`\{name}` is a field, and only an env has fields",
-        )
-      }
-      guard Env::lookup_through(receiver_table, env, name) is Some(value) else {
+      // The frame a dot block on the receiver would run in: its environment
+      // with `$self` in it, then the ambient of this code.
+      if name == "$self" {
+        receiver
+      } else if subject_environment(interp, receiver).get(name) is Some(value) {
+        value
+      } else if env.ambient.get(name) is Some(value) {
+        value
+      } else if receiver is VEnv(_) {
         raise eval_error(name_pos, "env has no `\{name}`")
+      } else {
+        raise eval_error(name_pos, "undefined name `\{name}`")
       }
-      value
     }
     CWith(receiver_node, body) => {
       let receiver = eval_core(interp, env, receiver_node)
-      eval_core(interp, with_env(env, receiver), body)
+      eval_core(interp, with_env(interp, env, receiver), body)
     }
     CIf(condition, then_branch, else_branch) =>
       if eval_operand(interp, env, condition).is_truthy() {
@@ -375,29 +378,6 @@ fn eval_arguments(
 }
 
 ///|
-/// The callee a dot on a value names. The initial environment comes first, so an
-/// ordinary binding cannot take over `length`, `map`, `println` or `type`; a
-/// name no builtin claims is then read at the call site like any other
-/// variable, which is what keeps a user method and its dynamic scope working.
-///
-/// An env receiver is resolved elsewhere: it is a scope, so its own names answer
-/// first and the builtins are not consulted ahead of them.
-fn resolve_method(
-  interp : Interpreter,
-  env : Env,
-  name : String,
-  pos : Position,
-) -> Value raise FrostError {
-  if interp.initial.get(name) is Some(value) {
-    value
-  } else if env.lookup(name) is Some(value) {
-    value
-  } else {
-    raise eval_error(pos, "undefined method `\{name}`")
-  }
-}
-
-///|
 /// Find a call's callee and evaluate its arguments, left to right, leaving the
 /// call in the record.
 ///
@@ -436,14 +416,12 @@ fn eval_call(
         abort("a method call carries its receiver as its first argument")
       }
       let receiver_value = eval_core(interp, env, receiver.value)
-      let (call_env, callee_value) = match receiver_value {
-        VEnv(receiver_table) =>
-          if Env::lookup_through(receiver_table, env, name) is Some(value) {
-            (with_env(env, receiver_value), value)
-          } else {
-            raise eval_error(name_pos, "undefined method `\{name}`")
-          }
-        _ => (env, resolve_method(interp, env, name, name_pos))
+      // A dot call runs in the frame the block form builds, so a builtin name
+      // is found in the receiver's own environment and a user method at the
+      // call site.
+      let call_env = with_env(interp, env, receiver_value)
+      guard call_env.lookup(name) is Some(callee_value) else {
+        raise eval_error(name_pos, "undefined method `\{name}`")
       }
       eval_arguments(interp, env, rest)
       let record = interp.call
@@ -501,7 +479,7 @@ fn eval_core_tail(
     }
     CWith(receiver_node, body) => {
       let receiver = eval_core(interp, env, receiver_node)
-      eval_core_tail(interp, with_env(env, receiver), body)
+      eval_core_tail(interp, with_env(interp, env, receiver), body)
     }
     CVarRef(name) => Some(value_of(env, name, node.pos))
     CBlock(statements) => eval_core_tail_block(interp, env, statements)
@@ -664,27 +642,28 @@ fn bind_positional_arguments(
   values : Array[Value],
 ) -> Env raise FrostError {
   let mut bindings = caller.bindings
+  let mut ambient = caller.ambient
   if self_value is Some(value) {
     bindings = bindings.insert("$self", value)
+    ambient = ambient.insert("$self", value)
   }
   let count = values.length()
   let mut next = 0
   for param in params {
     if next < count {
       bindings = bindings.insert(param.name, values[next])
+      ambient = ambient.insert(param.name, values[next])
       next += 1
     } else if param.default is Some(default_node) {
-      let value = eval_core(
-        interp,
-        { bindings, ambient: caller.ambient, },
-        default_node,
-      )
+      let value = eval_core(interp, { bindings, ambient, }, default_node)
       bindings = bindings.insert(param.name, value)
+      ambient = ambient.insert(param.name, value)
     } else {
       bindings = bindings.insert(param.name, Value::nil())
+      ambient = ambient.insert(param.name, Value::nil())
     }
   }
-  { bindings, ambient: caller.ambient, }
+  { bindings, ambient, }
 }
 
 ///|
@@ -858,14 +837,29 @@ fn block_returns_env(statements : Array[CoreStmt]) -> Bool {
 }
 
 ///|
-/// The environment a `receiver.{ ... }` body runs in: the receiver bound as
-/// `$self` in the frame, over the caller's environment — the same frame a method
-/// call on that value builds. An env also hands over its names; any other value
-/// has none to offer.
-fn with_env(env : Env, receiver : Value) -> Env {
+/// The environment a dot form runs in. A dot switches the subject: the frame's
+/// `bindings` are the receiver's own environment — the builtin table for an
+/// ordinary value, its own table for an env — with `$self` bound into them, and
+/// the `ambient` of the code that wrote the dot is carried over untouched. A
+/// method call builds the same frame, so `receiver.name` and `receiver.{ name }`
+/// resolve the name the same way.
+fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
+  {
+    bindings: subject_environment(interp, receiver).insert("$self", receiver),
+    ambient: env.ambient,
+  }
+}
+
+///|
+/// The names a receiver brings to a dot form: an env hands over its own table,
+/// and every other value brings the builtin table, which is the environment it
+/// was made in.
+fn subject_environment(
+  interp : Interpreter,
+  receiver : Value,
+) -> @sorted_map.SortedMap[String, Value] {
   match receiver {
-    VEnv(receiver_table) =>
-      Env::layered(receiver_table.insert("$self", receiver), env)
-    _ => env.with_self(receiver)
+    VEnv(table) => table
+    _ => interp.initial
   }
 }
