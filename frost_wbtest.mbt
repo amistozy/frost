@@ -750,7 +750,11 @@ test "a dot block switches the subject" {
   let outer = Env::new(@sorted_map.SortedMap::empty())
     .bind("x", Value::number(2.0))
     .bind("y", Value::number(3.0))
-  let frame = { bindings: inner.bindings, ambient: outer.ambient, }
+  let frame = {
+    own: @sorted_map.SortedMap::empty(),
+    bindings: inner.bindings,
+    ambient: outer.bound_table(),
+  }
   // The subject wins, the ambient fills in what it does not bring.
   assert_eq(frame.lookup("x").unwrap().repr(), "1")
   assert_eq(frame.lookup("y").unwrap().repr(), "3")
@@ -758,7 +762,7 @@ test "a dot block switches the subject" {
   let extended = frame.bind("z", Value::number(4.0))
   assert_eq(extended.lookup("y").unwrap().repr(), "3")
   assert_eq(extended.lookup("z").unwrap().repr(), "4")
-  assert_eq(extended.ambient.get("z").unwrap().repr(), "4")
+  assert_eq(extended.own.get("z").unwrap().repr(), "4")
   // The value form keeps the contents out of sight.
   let value = Value::env(frame.bindings)
   assert_eq(value.repr(), "<env>")

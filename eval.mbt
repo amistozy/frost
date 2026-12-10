@@ -253,7 +253,7 @@ fn eval_core(
         receiver
       } else if subject_environment(interp, receiver).get(name) is Some(value) {
         value
-      } else if env.ambient.get(name) is Some(value) {
+      } else if env.bound(name) is Some(value) {
         value
       } else if receiver is VEnv(_) {
         raise eval_error(name_pos, "env has no `\{name}`")
@@ -281,7 +281,7 @@ fn eval_core(
       // how an env value is written.
       let (block_env, value) = run_statements(interp, env, statements)
       if block_returns_env(statements) {
-        Value::env(block_env.bindings)
+        Value::env(block_env.snapshot())
       } else {
         value
       }
@@ -502,13 +502,13 @@ fn eval_core_tail_block(
       CBind(binding) => {
         current = bind_binding(interp, current, binding)
         if last {
-          return Some(Value::env(current.bindings))
+          return Some(Value::env(current.snapshot()))
         }
       }
       CBindMany(bindings) => {
         current = bind_all(interp, current, bindings)
         if last {
-          return Some(Value::env(current.bindings))
+          return Some(Value::env(current.snapshot()))
         }
       }
       CEval(node) =>
@@ -519,7 +519,7 @@ fn eval_core_tail_block(
         }
     }
   }
-  Some(Value::env(current.bindings))
+  Some(Value::env(current.snapshot()))
 }
 
 ///|
@@ -631,9 +631,10 @@ fn call_function(
 /// positional value, falls back to its default, or becomes `nil`, and extra
 /// positional arguments are ignored.
 ///
-/// One frame per call: the receiver and the parameters go into one map, and
-/// the environment is built from it once. A default is the only part that
-/// needs an environment of its own, because it runs in the frame built so far.
+/// One frame per call: the receiver and the parameters go into the frame's own
+/// table, which a bind extends one name at a time, and no table the caller holds
+/// is touched. A default is the only part that needs a frame of its own, because
+/// it runs in the frame built so far.
 fn bind_positional_arguments(
   interp : Interpreter,
   caller : Env,
@@ -641,29 +642,24 @@ fn bind_positional_arguments(
   params : Array[CoreParam],
   values : Array[Value],
 ) -> Env raise FrostError {
-  let mut bindings = caller.bindings
-  let mut ambient = caller.ambient
+  let mut frame = caller
   if self_value is Some(value) {
-    bindings = bindings.insert("$self", value)
-    ambient = ambient.insert("$self", value)
+    frame = frame.bind("$self", value)
   }
   let count = values.length()
   let mut next = 0
   for param in params {
     if next < count {
-      bindings = bindings.insert(param.name, values[next])
-      ambient = ambient.insert(param.name, values[next])
+      frame = frame.bind(param.name, values[next])
       next += 1
     } else if param.default is Some(default_node) {
-      let value = eval_core(interp, { bindings, ambient, }, default_node)
-      bindings = bindings.insert(param.name, value)
-      ambient = ambient.insert(param.name, value)
+      let value = eval_core(interp, frame, default_node)
+      frame = frame.bind(param.name, value)
     } else {
-      bindings = bindings.insert(param.name, Value::nil())
-      ambient = ambient.insert(param.name, Value::nil())
+      frame = frame.bind(param.name, Value::nil())
     }
   }
-  { bindings, ambient, }
+  frame
 }
 
 ///|
@@ -845,8 +841,9 @@ fn block_returns_env(statements : Array[CoreStmt]) -> Bool {
 /// resolve the name the same way.
 fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
   {
-    bindings: subject_environment(interp, receiver).insert("$self", receiver),
-    ambient: env.ambient,
+    own: @sorted_map.singleton("$self", receiver),
+    bindings: subject_environment(interp, receiver),
+    ambient: env.bound_table(),
   }
 }
 
