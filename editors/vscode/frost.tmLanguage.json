@@ -15,6 +15,9 @@
       "include": "#map"
     },
     {
+      "include": "#vector"
+    },
+    {
       "include": "#numbers"
     },
     {
@@ -62,6 +65,10 @@
     "map": {
       "name": "punctuation.section.map.begin.frost",
       "match": "#\\{"
+    },
+    "vector": {
+      "name": "punctuation.section.vector.begin.frost",
+      "match": "@\\{"
     },
     "numbers": {
       "name": "constant.numeric.frost",
