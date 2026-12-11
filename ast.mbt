@@ -12,41 +12,37 @@ priv struct Node {
 ///
 /// Notes on the shape:
 ///
-/// * `Block` is an expression that evaluates a sequence of statements in a new
-///   environment and returns the value of its last expression. `name = value;`
-///   is a statement that extends the current environment for the rest of the
-///   block, and `a = 1, b = 2;` binds several names in one statement. There is
-///   no assignment node because variables are immutable: `name op= value` is
-///   sugar for `name = name op value`, and the parser rewrites it away.
+/// * `Block` is an expression that evaluates a sequence of statements and
+///   returns the value of its last expression, or the environment it built when
+///   that last statement is a binding. `$name = value;` extends the environment
+///   for the rest of the block, and `$a = 1, $b = 2;` binds several names in one
+///   statement. There is no assignment node because variables are immutable:
+///   `$name op= value` is sugar for `$name = $name op value`, and the parser
+///   rewrites it away.
 /// * `FnLit` is the internal representation of a reference: a lambda, and the
-///   right-hand side of the sugar `f(a) = ...`. The literal is anonymous; the
-///   name a method gives it is only the label `&name` puts on the copy it takes.
+///   right-hand side of the sugar `f(a) = ...`. The literal is anonymous: a
+///   `&name` binding labels the slot it is stored in, not the function, so two
+///   names can hold the same function.
 /// * `Call` is a call of one name: `f(arguments)`. Every spelling that calls a
 ///   name builds or extends this node, so the callee travels as a name and the
 ///   evaluator never has to ask what a callee expression evaluated to.
-/// * `MethodCall` is `receiver.name(arguments)`. The UFCS form of a call means
-///   `name(receiver, arguments)`, with `name` read from the builtin method table
-///   before the call site, so it is a distinct node only so a definition can
-///   tell it apart from `f(a) = expr`. It carries the position of `name` as
-///   well, so a missing method points at the name rather than at the receiver.
-///   On an env receiver it means "call `name` inside the receiver's scope", and
-///   the receiver is not passed at all.
-/// * `Quote` is `&name` or `receiver.&name`: the reference of the method that
-///   read names, instead of the call a plain read would make. `&` takes nothing
-///   else, so a reference is written where it is needed.
-/// * `FieldAccess` is `receiver.name` without parentheses. On an env it reads a
-///   field, or calls it when the field holds a function; on anything else it
-///   keeps the UFCS meaning of a zero-argument call, `name(receiver)`, which is
-///   why it cannot be folded into `MethodCall`.
-/// * `With` is `receiver.{ statements }`. On an env the block runs with the
-///   receiver's bindings in front of the caller's, so an env can hand its scope
-///   to a body without being a closure; on any other value the body runs in a
-///   frame that binds the receiver as `self`, over the caller's environment.
+/// * `MethodCall` is `receiver.name(arguments)`, or `receiver.name` with none.
+///   A dot switches the subject: the name is read in the frame the receiver
+///   opens, the receiver is bound there as `$self`, and the arguments are still
+///   evaluated in the caller. It is a separate node so a definition can tell it
+///   from `f(a) = expr`, and it carries the position of `name`, so a missing
+///   method points at the name rather than at the receiver.
+/// * `VarRef` is a name read: `$x` for a value and `&f` for the function itself,
+///   which is how `$g = &f` stores a function instead of calling it.
+/// * `FieldAccess` is `receiver.$x` or `receiver.&f`: one name read out of an
+///   env, the only value that has fields. A read binds nothing and looks nowhere
+///   else, so it cannot be folded into `MethodCall`, which opens a frame first.
+/// * `With` is `receiver.{ statements }`. A dot switches the subject: the block
+///   runs in a frame over the receiver's own names, with the caller's names as
+///   its ambient, so an env can hand its scope to a body without being a
+///   closure, and any other value heads a frame that binds it as `$self`.
 /// * `And` / `Or` are separate nodes because they short-circuit and return one
 ///   of their operands rather than a coerced boolean.
-/// * `Apply` is the low-precedence application `f $ x`: one ordinary call with
-///   one positional argument, kept apart from `Call` so that `f $ x = value`
-///   is not mistaken for a definition of `f`.
 /// * `Interpolated` is a string literal with holes: `"n = "(n)"!"`. A `(` that
 ///   follows the quotes holds one expression, and the text after it continues
 ///   the same literal. Every hole is therefore ordinary code outside the
@@ -89,7 +85,7 @@ priv enum StrPiece {
 /// At the top level, `Bind` extends the interpreter's global environment for
 /// later items and later `eval` calls. Inside a block, `Bind` extends the
 /// block's local environment for the rest of that block. `BindMany` is the
-/// `a = 1, b = 2;` form of the same statement.
+/// `$a = 1, $b = 2;` form of the same statement.
 priv enum Stmt {
   Bind(Binding)
   BindMany(Array[Binding])
@@ -97,13 +93,14 @@ priv enum Stmt {
 }
 
 ///|
-/// One element of a binding statement. `name = value` binds a value;
-/// `&name = reference` binds a method, which a name read calls. `f(a) = expr` is
-/// sugar for `&f = { a -> expr }`, and `name op= value` is sugar for
-/// `name = name op value`. A `BindMany` statement supplies a list of them, and
-/// every value is evaluated before any name is bound, so the values all read the
-/// environment the statement started in. That is also why `x = 1, x += 2` is a
-/// duplicate binding: the sugar rebinds the same name twice in one statement.
+/// One element of a binding statement. `$name = value` binds a value;
+/// `&name = reference` binds a function, which the bare name calls and `&name`
+/// reads. `f($a) = expr` is sugar for `&f = { $a -> expr }`, and the augmented
+/// form `$name op= value` is sugar for `$name = $name op value`. A `BindMany`
+/// statement supplies a list of them, and every value is evaluated before any
+/// name is bound, so the values all read the environment the statement started
+/// in. That is also why `$x = 1, $x += 2` is a duplicate binding: the sugar
+/// rebinds the same name twice in one statement.
 priv struct Binding {
   name : String
   value : Node
@@ -111,7 +108,7 @@ priv struct Binding {
 
 ///|
 /// One parameter of a function or lambda. A default expression is evaluated at
-/// call time in the environment built so far, so `f(a, b = a + 1)` works.
+/// call time in the environment built so far, so `f($a, $b = $a + 1)` works.
 priv struct Param {
   name : String
   default : Node?

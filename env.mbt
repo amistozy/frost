@@ -80,23 +80,16 @@ fn Env::lookup(self : Env, name : String) -> Value? {
 /// The frame's own names over its subject's table: what a block that ends in a
 /// binding hands over as an env value. The ambient is not part of it, because
 /// those are the caller's names and not this subject's.
+///
+/// A key both sides hold resolves to the frame's own, the way `SortedMap::merge`
+/// resolves a key two maps hold to the right operand.
 fn Env::snapshot(self : Env) -> @sorted_map.SortedMap[String, Value] {
-  merge(self.bindings, self.own)
+  self.bindings.merge(self.own)
 }
 
 ///|
 /// What this frame hands to a frame opened inside it as its `ambient`: the names
 /// bound here, over the ambient this frame was opened over.
 fn Env::bound_table(self : Env) -> @sorted_map.SortedMap[String, Value] {
-  merge(self.ambient, self.own)
-}
-
-///|
-/// `from` laid over `table`: the entries of `from` win, and each is one insertion
-/// into the shared tree, so merging a handful of names is cheap.
-fn merge(
-  table : @sorted_map.SortedMap[String, Value],
-  from : @sorted_map.SortedMap[String, Value],
-) -> @sorted_map.SortedMap[String, Value] {
-  from.fold(init=table, (result, name, value) => result.insert(name, value))
+  self.ambient.merge(self.own)
 }

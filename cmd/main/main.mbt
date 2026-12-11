@@ -91,11 +91,7 @@ async fn read_line(prompt : String) -> String? {
   let bytes = @stdio.stdin.read_until(@utf8.encode("\n"))
   if bytes is Some(data) {
     let text = @utf8.decode_lossy(data)
-    if text.has_suffix("\r") {
-      Some(text[:text.length() - 1].to_owned())
-    } else {
-      Some(text)
-    }
+    Some(text.strip_suffix("\r").map(line => line.to_owned()).unwrap_or(text))
   } else {
     None
   }
@@ -123,17 +119,15 @@ async fn run_source(source : String, show_result : Bool) -> Unit {
   let interpreter = @frost.Interpreter::new()
   let (value, error_message, _) = eval_capture(interpreter, source)
   let output = interpreter.take_output()
-  if output != "" {
+  if !output.is_empty() {
     write_stdout(output)
   }
-  if error_message != "" {
+  if !error_message.is_empty() {
     write_stderr("frost: \{error_message}\n")
     @env.exit(1)
   }
-  if value is Some(result) {
-    if show_result && !result.is_nil() {
-      write_stdout("\{result.repr()}\n")
-    }
+  if show_result && value is Some(result) && !result.is_nil() {
+    write_stdout("\{result.repr()}\n")
   }
 }
 
@@ -186,15 +180,13 @@ async fn run_repl() -> Unit {
       pending = false
       buffer.reset()
       let output = interpreter.take_output()
-      if output != "" {
+      if !output.is_empty() {
         write_stdout(output)
       }
-      if error_message != "" {
+      if !error_message.is_empty() {
         write_stderr("frost: \{error_message}\n")
-      } else if value is Some(result) {
-        if !result.is_nil() {
-          write_stdout("\{result.repr()}\n")
-        }
+      } else if value is Some(result) && !result.is_nil() {
+        write_stdout("\{result.repr()}\n")
       }
     } else {
       write_stdout("\n")
@@ -209,11 +201,11 @@ async fn run_repl() -> Unit {
 /// are answered before parsing so the text stays Frost's own.
 fn main {
   let args = @env.args()[1:]
-  if !args.is_empty() && (args[0] == "--help" || args[0] == "-h") {
+  if args is ["--help" | "-h", ..] {
     write_stdout(usage())
     return
   }
-  if !args.is_empty() && (args[0] == "--version" || args[0] == "-V") {
+  if args is ["--version" | "-V", ..] {
     write_stdout("frost \{version()}\n")
     return
   }

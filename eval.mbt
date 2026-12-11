@@ -144,18 +144,16 @@ fn bind_name(
   binding : CoreBinding,
   value : Value,
 ) -> Env raise FrostError {
-  if binding.name.has_prefix("&") {
-    if value is VRef(_) {
-      env.bind(binding.name, value)
-    } else {
-      raise eval_error(
-        binding.value.pos,
-        "`\{binding.name}` needs a function, got \{value.type_name()}",
-      )
-    }
-  } else {
-    env.bind(binding.name, value)
+  if !binding.name.has_prefix("&") {
+    return env.bind(binding.name, value)
   }
+  guard value is VRef(_) else {
+    raise eval_error(
+      binding.value.pos,
+      "`\{binding.name}` needs a function, got \{value.type_name()}",
+    )
+  }
+  env.bind(binding.name, value)
 }
 
 ///|
@@ -232,8 +230,7 @@ fn eval_core(
       // library's `from_iter` builds a map: a later entry for the same key
       // still wins, exactly like `insert`.
       let pairs : Array[(String, Value)] = Array(capacity=entries.length())
-      for entry in entries {
-        let (key_node, value_node) = entry
+      for (key_node, value_node) in entries {
         let key = map_key_of(eval_core(interp, env, key_node), key_node.pos)
         let value = eval_core(interp, env, value_node)
         pairs.push((key, value))
@@ -353,13 +350,7 @@ fn eval_arguments(
   argument_nodes : ArrayView[Arg[CoreNode]],
 ) -> Unit raise FrostError {
   let values : Array[Value] = Array(capacity=argument_nodes.length())
-  let mut any_named = false
-  for argument in argument_nodes {
-    if argument.name is Some(_) {
-      any_named = true
-      break
-    }
-  }
+  let any_named = argument_nodes.any(argument => argument.name is Some(_))
   let record = interp.call
   if any_named {
     let names : Array[String?] = Array(capacity=argument_nodes.length())
@@ -521,9 +512,10 @@ fn eval_core_tail_block(
 /// Apply the call the record holds, and every call that follows it in tail
 /// position.
 ///
-/// For a closure this extends the caller's environment with the parameters and
-/// evaluates the body there. No definition environment is stored, so free names
-/// are resolved where the function is called: dynamic scope.
+/// For a closure this opens a frame on the caller's environment: the parameters
+/// go into the frame's own table and the caller's table is not copied, then the
+/// body runs there. No definition environment is stored, so free names are
+/// resolved where the function is called: dynamic scope.
 ///
 /// A call in tail position does not recurse: `eval_core_tail` fills the record
 /// and answers `None`, and this loop performs that call, so tail recursion runs

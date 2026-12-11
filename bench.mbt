@@ -45,8 +45,8 @@ test "method calls on a function" (b : @bench.T) {
 }
 
 ///|
-/// A field read is a name read in a frame on the receiver: the frame a dot block
-/// would build, with one name read out of it.
+/// A field read takes one name from a receiver that is an env: it opens no frame
+/// and never falls back to the caller.
 test "field reads" (b : @bench.T) {
   let interpreter = Interpreter::new()
   let source =

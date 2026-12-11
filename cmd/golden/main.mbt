@@ -29,7 +29,7 @@ fn main {
       { "src": String(source), .. } => source
       _ => ""
     }
-    if source == "" {
+    if source.is_empty() {
       failures += 1
       println("frost golden: no `src` in: \{line}")
       continue
@@ -38,12 +38,12 @@ fn main {
     let (output, message) = run_case(source)
     match case {
       { "out": String(want), .. } =>
-        if message != "" || output != want {
+        if !message.is_empty() || output != want {
           failures += 1
           println("FAIL \{source}")
           println("  want \{want.escape()}")
           println("  got  \{output.escape()}")
-          if message != "" {
+          if !message.is_empty() {
             println("  err  \{message.escape()}")
           }
         }
@@ -76,7 +76,7 @@ fn run_case(source : String) -> (String, String) {
   }
   let mut output = interpreter.take_output()
   if !value.is_nil() {
-    output = output + value.repr() + "\n"
+    output = "\{output}\{value.repr()}\n"
   }
   (output, "")
 }

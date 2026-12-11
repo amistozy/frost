@@ -58,10 +58,12 @@ fn lower_expr(expr : Expr) -> CoreExpr {
     FieldAccess(receiver, name, name_pos) =>
       CField(lower_node(receiver), name, name_pos)
     With(receiver, body) => CWith(lower_node(receiver), lower_node(body))
-    If(condition, then_branch, else_branch) => {
-      let else_node = else_branch.map(lower_node)
-      CIf(lower_node(condition), lower_node(then_branch), else_node)
-    }
+    If(condition, then_branch, else_branch) =>
+      CIf(
+        lower_node(condition),
+        lower_node(then_branch),
+        else_branch.map(lower_node),
+      )
     Block(statements) => CBlock(statements.map(lower_stmt))
     Unary(op, operand) => CUnary(op, lower_node(operand))
     Binary(op, left, right) => CBin(op, lower_node(left), lower_node(right))

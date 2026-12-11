@@ -31,7 +31,7 @@ enum Value {
 /// carries it, and only it prints as `<builtin map>`.
 ///
 /// Builtins receive the caller's environment through `BuiltinCall` because the
-/// higher-order ones (`map`, `filter`, `reduce`) call back into Frost
+/// higher-order ones (`map`, `filter`, `fold`, `makei`) call back into Frost
 /// functions, and dynamic scope means such a call extends the caller's
 /// environment.
 priv enum FuncKind {
@@ -217,12 +217,11 @@ fn Value::write_repr(self : Value, builder : StringBuilder) -> Unit {
     VMap(entries) => {
       builder.write_string("#{")
       let mut first = true
-      for entry in entries {
+      for (key, value) in entries {
         if !first {
           builder.write_string(", ")
         }
         first = false
-        let (key, value) = entry
         builder.write_string(key.escape(quote=true))
         builder.write_string(": ")
         value.write_repr(builder)

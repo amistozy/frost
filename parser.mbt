@@ -333,9 +333,8 @@ fn Parser::add_parameter(
 /// parentheses, brackets and braces are counted.
 fn Parser::looks_like_lambda(self : Parser) -> Bool {
   let mut depth = 0
-  let mut index = self.pos
-  while index < self.tokens.length() {
-    match self.tokens[index].kind {
+  for token in self.tokens[self.pos:] {
+    match token.kind {
       Arrow => if depth == 0 { return true }
       LParen | LBracket | LBrace | HashBrace => depth += 1
       RParen | RBracket | RBrace =>
@@ -348,7 +347,6 @@ fn Parser::looks_like_lambda(self : Parser) -> Bool {
       Eof => return false
       _ => ()
     }
-    index += 1
   }
   false
 }
@@ -504,14 +502,13 @@ fn Parser::parse_comparison(self : Parser) -> Node raise FrostError {
   let mut left = self.parse_sum()
   while self.check(Lt) || self.check(Le) || self.check(Gt) || self.check(Ge) {
     let token = self.advance_token()
-    let op = if token.kind.is_same(Lt) {
-      BinOp::Lt
-    } else if token.kind.is_same(Le) {
-      BinOp::Le
-    } else if token.kind.is_same(Gt) {
-      BinOp::Gt
-    } else {
-      BinOp::Ge
+    // The loop condition has already chosen a comparison, so `Ge` is the only
+    // operator left.
+    let op = match token.kind {
+      Lt => BinOp::Lt
+      Le => BinOp::Le
+      Gt => BinOp::Gt
+      _ => BinOp::Ge
     }
     let right = self.parse_sum()
     left = { expr: Binary(op, left, right), pos: token.position(), }
@@ -536,12 +533,10 @@ fn Parser::parse_product(self : Parser) -> Node raise FrostError {
   let mut left = self.parse_unary()
   while self.check(Star) || self.check(Slash) || self.check(Percent) {
     let token = self.advance_token()
-    let op = if token.kind.is_same(Star) {
-      Mul
-    } else if token.kind.is_same(Slash) {
-      Div
-    } else {
-      Mod
+    let op = match token.kind {
+      Star => BinOp::Mul
+      Slash => BinOp::Div
+      _ => BinOp::Mod
     }
     let right = self.parse_unary()
     left = { expr: Binary(op, left, right), pos: token.position(), }

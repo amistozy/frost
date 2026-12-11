@@ -118,40 +118,40 @@ fn TokenKind::describe(self : TokenKind) -> String {
 /// inspect those with pattern matching instead.
 fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
   match (self, other) {
-    (If, If) => true
-    (Else, Else) => true
-    (True, True) => true
-    (False, False) => true
-    (Nil, Nil) => true
-    (LParen, LParen) => true
-    (RParen, RParen) => true
-    (LBrace, LBrace) => true
-    (RBrace, RBrace) => true
-    (LBracket, LBracket) => true
-    (RBracket, RBracket) => true
-    (HashBrace, HashBrace) => true
-    (Comma, Comma) => true
-    (Semicolon, Semicolon) => true
-    (Colon, Colon) => true
-    (Dot, Dot) => true
-    (Plus, Plus) => true
-    (Minus, Minus) => true
-    (Star, Star) => true
-    (Slash, Slash) => true
-    (Percent, Percent) => true
-    (Eq, Eq) => true
-    (EqEq, EqEq) => true
-    (NotEq, NotEq) => true
-    (Lt, Lt) => true
-    (Le, Le) => true
-    (Gt, Gt) => true
-    (Ge, Ge) => true
-    (AndAnd, AndAnd) => true
-    (OrOr, OrOr) => true
-    (Bang, Bang) => true
-    (Arrow, Arrow) => true
-    (Dollar, Dollar) => true
-    (Eof, Eof) => true
+    (If, If)
+    | (Else, Else)
+    | (True, True)
+    | (False, False)
+    | (Nil, Nil)
+    | (LParen, LParen)
+    | (RParen, RParen)
+    | (LBrace, LBrace)
+    | (RBrace, RBrace)
+    | (LBracket, LBracket)
+    | (RBracket, RBracket)
+    | (HashBrace, HashBrace)
+    | (Comma, Comma)
+    | (Semicolon, Semicolon)
+    | (Colon, Colon)
+    | (Dot, Dot)
+    | (Plus, Plus)
+    | (Minus, Minus)
+    | (Star, Star)
+    | (Slash, Slash)
+    | (Percent, Percent)
+    | (Eq, Eq)
+    | (EqEq, EqEq)
+    | (NotEq, NotEq)
+    | (Lt, Lt)
+    | (Le, Le)
+    | (Gt, Gt)
+    | (Ge, Ge)
+    | (AndAnd, AndAnd)
+    | (OrOr, OrOr)
+    | (Bang, Bang)
+    | (Arrow, Arrow)
+    | (Dollar, Dollar)
+    | (Eof, Eof) => true
     _ => false
   }
 }

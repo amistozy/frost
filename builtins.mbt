@@ -92,16 +92,15 @@ fn plain_builtins() -> Array[(String, (BuiltinCall) -> Value raise FrostError)] 
 /// bound to that table as a value. The program's frame grows from there; this
 /// table never does.
 fn builtin_environment() -> @sorted_map.SortedMap[String, Value] {
-  let entries : Array[(String, Value)] = []
-  for entry in method_builtins() {
-    let (name, body) = entry
-    entries.push(("&" + name, Value::function_value(Builtin(name, body))))
-  }
-  for entry in plain_builtins() {
-    let (name, body) = entry
-    entries.push(("&" + name, Value::function_value(Builtin(name, body))))
-  }
-  @sorted_map.from_iter(entries.iter())
+  @sorted_map.from_iter(
+    method_builtins()
+    .iter()
+    .concat(plain_builtins().iter())
+    .map(entry => {
+      let (name, body) = entry
+      ("&" + name, Value::function_value(Builtin(name, body)))
+    }),
+  )
 }
 
 ///|
@@ -284,19 +283,19 @@ fn builtin_print(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_println(call : BuiltinCall) -> Value raise FrostError {
   let { interp, arguments, pos, .. } = call
-  if arguments.is_empty() {
-    interp.write("\n")
-    Value::nil()
-  } else if arguments.length() == 1 {
-    interp.write_value(arguments[0])
-    interp.write("\n")
-    Value::nil()
-  } else {
-    raise eval_error(
-      pos,
-      "`println` expects 0 or 1 argument(s), got \{arguments.length()}",
-    )
+  match arguments {
+    [] => interp.write("\n")
+    [value] => {
+      interp.write_value(value)
+      interp.write("\n")
+    }
+    _ =>
+      raise eval_error(
+        pos,
+        "`println` expects 0 or 1 argument(s), got \{arguments.length()}",
+      )
   }
+  Value::nil()
 }
 
 ///|
