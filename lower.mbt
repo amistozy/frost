@@ -1,11 +1,11 @@
 ///|
 /// Lowering from the syntax tree to the core IR.
 ///
-/// The trees differ in one place only: a call. `f(a)`, `f $ x` and `x.f(a)` are
-/// three `Expr` variants because a definition has to tell them apart from
-/// `f(a) = expr`, and because the three spell their arguments differently. They
-/// all mean "call this value with these arguments", so each becomes one `CCall`.
-/// Every other node lowers one to one.
+/// The trees differ in one place only: a call. `f(a)`, `f $ x`, `x.f(a)` and
+/// `[i]` are four `Expr` variants because a definition has to tell them apart
+/// from `f(a) = expr`, and because the four spell their arguments differently.
+/// They all mean "call this value with these arguments", so each becomes one
+/// `CCall`. Every other node lowers one to one.
 fn lower_program(statements : Array[Stmt]) -> Array[CoreStmt] {
   statements.map(lower_stmt)
 }
@@ -40,6 +40,9 @@ fn lower_expr(expr : Expr) -> CoreExpr {
     StringLit(value) => CStringLit(Value::string(value))
     Interpolated(pieces) => CInterpolated(pieces.map(lower_piece))
     VarRef(name) => CVarRef(name)
+    SelfRef => CSelfRef
+    Index(index) =>
+      CCall(CalleeName("&get"), [{ name: None, value: lower_node(index), }])
     VectorLit(items) => CVectorLit(items.map(lower_node))
     MapLit(entries) =>
       CMapLit(

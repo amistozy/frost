@@ -432,7 +432,7 @@ test "map keys are strings" {
 
 ///|
 test "environment is an immutable persistent map" {
-  let empty = Env::new(@sorted_map.SortedMap::empty())
+  let empty = Env::new(@sorted_map.SortedMap::empty(), Value::nil())
   let one = empty.bind("x", Value::number(1.0))
   if empty.lookup("x") is Some(_) {
     fail("binding into a new environment must not change the old one")
@@ -472,6 +472,7 @@ test "environment is an immutable persistent map" {
     @sorted_map.from_iter(
       [("b", Value::number(2.0)), ("a", Value::number(1.0))].iter(),
     ),
+    Value::nil(),
   )
   if built.lookup("a") is Some(value) {
     assert_eq(value.repr(), "1")
@@ -741,16 +742,16 @@ fn syntax_message(source : String) -> String raise {
 
 ///|
 test "a dot block switches the subject" {
-  let inner = Env::new(
-    @sorted_map.from_iter([("x", Value::number(1.0))].iter()),
-  )
-  let outer = Env::new(@sorted_map.SortedMap::empty())
+  let inner_table = @sorted_map.from_iter([("x", Value::number(1.0))].iter())
+  let inner = Env::new(inner_table, Value::env(inner_table))
+  let outer = Env::new(@sorted_map.SortedMap::empty(), Value::nil())
     .bind("x", Value::number(2.0))
     .bind("y", Value::number(3.0))
   let frame = {
     own: @sorted_map.SortedMap::empty(),
     bindings: inner.bindings,
     ambient: outer.bound_table(),
+    subject: inner.subject,
   }
   // The subject wins, the ambient fills in what it does not bring.
   assert_eq(frame.lookup("x").unwrap().repr(), "1")
@@ -765,6 +766,20 @@ test "a dot block switches the subject" {
   assert_eq(value.repr(), "<env>")
   assert_eq(value.type_name(), "env")
   assert_true(map_key(value) is None)
+  // Reading the subject answers a frame's own environment when the subject is an
+  // env, and the value itself otherwise.
+  match frame.bind("z", Value::number(4.0)).subject_value() {
+    VEnv(table) => assert_eq(table.get("z").unwrap().repr(), "4")
+    _ => fail("an env subject should read the frame's environment")
+  }
+  let value_subject = Env::new(
+    @sorted_map.SortedMap::empty(),
+    Value::number(7.0),
+  )
+  match value_subject.subject_value() {
+    VNumber(number) => assert_eq(number, 7.0)
+    _ => fail("a value subject should read the value")
+  }
 }
 
 ///|
@@ -1192,18 +1207,26 @@ test "an interpolated literal keeps its text and holes in order" {
 }
 
 ///|
-test "a bracket parses as a get call" {
+test "a bracket parses as an index, which lowers to a get call" {
   let bare = parse_program("[1]") catch { error => fail(error.message()) }
   match bare[0] {
     Eval(node) =>
       match node.expr {
-        Call(name, arguments) => {
+        Index(index) => assert_true(index.expr is NumberLit(1.0))
+        _ => fail("expected an index")
+      }
+    Bind(_) | BindMany(_) => fail("expected an expression statement")
+  }
+  match lower_program(bare)[0] {
+    CEval(node) =>
+      match node.core {
+        CCall(CalleeName(name), arguments) => {
           assert_eq(name, "&get")
           assert_eq(arguments.length(), 1)
         }
         _ => fail("expected a call")
       }
-    Bind(_) | BindMany(_) => fail("expected an expression statement")
+    CBind(_) | CBindMany(_) => fail("expected an expression statement")
   }
   let dotted = parse_program("$xs.[1]") catch { error => fail(error.message()) }
   match dotted[0] {
@@ -1221,5 +1244,55 @@ test "a bracket parses as a get call" {
   assert_true(syntax_message("[1, 2]").contains("expected `]` after an index"))
   assert_true(
     syntax_message("$xs[0]").contains("expected `;` between statements"),
+  )
+}
+
+///|
+test "a list of index entries merges into one subject binding" {
+  let program = parse_program("[0] = 1, [1] = 2") catch {
+    error => fail(error.message())
+  }
+  assert_eq(program.length(), 1)
+  match program[0] {
+    Bind(binding) => {
+      assert_eq(binding.name, "self")
+      // `self = set(0, 1).set(1, 2)`: one plain call, then a method per entry.
+      match binding.value.expr {
+        MethodCall(receiver, name, _, arguments) => {
+          assert_eq(name, "&set")
+          assert_eq(arguments.length(), 2)
+          match receiver.expr {
+            Call(callee, inner) => {
+              assert_eq(callee, "&set")
+              assert_eq(inner.length(), 2)
+            }
+            _ => fail("expected the first entry to be a plain call")
+          }
+        }
+        _ => fail("expected a method call")
+      }
+    }
+    BindMany(_) | Eval(_) => fail("expected one binding")
+  }
+  // A single entry is the plain call alone.
+  let single = parse_program("[0] = 1") catch { error => fail(error.message()) }
+  match single[0] {
+    Bind(binding) =>
+      match binding.value.expr {
+        Call(callee, arguments) => {
+          assert_eq(binding.name, "self")
+          assert_eq(callee, "&set")
+          assert_eq(arguments.length(), 2)
+        }
+        _ => fail("expected a plain call")
+      }
+    BindMany(_) | Eval(_) => fail("expected one binding")
+  }
+  // The two kinds never mix.
+  assert_true(
+    syntax_message("[0] = 1, $a = 2").contains("either names or index entries"),
+  )
+  assert_true(
+    syntax_message("$a = 2, [0] = 1").contains("either names or index entries"),
   )
 }

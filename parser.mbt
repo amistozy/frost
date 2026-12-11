@@ -115,26 +115,36 @@ fn parse_program(source : String) -> Array[Stmt] raise FrostError {
 /// A statement is a binding, a definition, an expression, or a binding list such
 /// as `$a = 1, &f = ref, g($x) = $x`. A name says what it binds: `$a` holds a
 /// value, `&f` holds a function, and the bare `g($x) = $x` form is sugar for
-/// `&g = { $x -> $x }`. `$a += 1` is parsed as `$a = $a + 1`, and `$a .= rev` as
-/// `$a = $a.rev`. The same statement parser is used at the top level and inside
-/// blocks; evaluation decides whether a binding goes into the global environment
-/// or a block-local environment.
+/// `&g = { $x -> $x }`. `self = value` binds no name and switches the subject,
+/// and `[i] = value` is that same statement with `set(i, value)` as its value.
+/// `$a += 1` is parsed as `$a = $a + 1`, and `$a .= rev` as `$a = $a.rev`. The
+/// same statement parser is used at the top level and inside blocks; evaluation
+/// decides whether a binding goes into the global environment or a block-local
+/// environment.
 fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   let token = self.current()
   if token.kind is DollarName(name) {
     if binding_operator(self.next_kind()) is Some(op) {
       self.advance()
-      let first = self.parse_value_binding("$" + name, token.position(), op)
-      return self.parse_binding_tail(first)
+      let target = { expr: VarRef("$" + name), pos: token.position(), }
+      let first = self.parse_value_binding("$" + name, target, op)
+      return self.parse_binding_tail(NameBinding(first))
+    }
+  } else if token.kind is Self {
+    if binding_operator(self.next_kind()) is Some(op) {
+      self.advance()
+      let target = { expr: SelfRef, pos: token.position(), }
+      let first = self.parse_value_binding("self", target, op)
+      return self.parse_binding_tail(NameBinding(first))
     }
   } else if token.kind is AmpName(name) && self.next_kind().is_same(Eq) {
     self.advance()
     let first = self.parse_function_name_binding("&" + name)
-    return self.parse_binding_tail(first)
+    return self.parse_binding_tail(NameBinding(first))
   }
   let expression = self.parse_expression()
   if self.current().kind is AugOp(op) {
-    // Only a value name holds something to add to, and every value is
+    // Only a value name or `self` holds something to add to, and every value is
     // immutable, so a call result has nowhere to go.
     raise self.error(
       "`\{op.symbol()}=` takes a value name on the left, like `$x \{op.symbol()}= 1`",
@@ -146,8 +156,11 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   if !self.check(Eq) {
     return Stmt::Eval(expression)
   }
+  if expression.expr is Index(index) {
+    return self.parse_binding_tail(self.parse_index_binding(index))
+  }
   let first = self.parse_function_binding(expression)
-  self.parse_binding_tail(first)
+  self.parse_binding_tail(NameBinding(first))
 }
 
 ///|
@@ -175,16 +188,18 @@ fn binding_operator(kind : TokenKind) -> BindingOperator? {
 }
 
 ///|
-/// Parse the value of a binding whose name the caller has already matched:
-/// `= value`, `op= value` or `.= dot form`, with the operator it read from the
-/// look-ahead. The augmented form is rebuilt as `$x = $x op value` with one
-/// expression on the right, so the operator keeps its precedence and the binary
-/// node carries the `op=` position; the dotted form is rebuilt as `$x = $x`
-/// followed by the dot tail that was written, so every node points at the name.
+/// Parse the value of a binding whose name and target the caller has already
+/// matched: `= value`, `op= value` or `.= dot form`, with the operator it read
+/// from the look-ahead. The target is the node the binding reads back — `$x` for a
+/// value name, `self` for the subject — so the augmented form rebuilds as
+/// `target = target op value` with one expression on the right, which keeps the
+/// operator's precedence and points the binary node at the `op=`; the dotted form
+/// applies the dot tail that was written to the same target, so `$x .= rev` is
+/// `$x = $x.rev` for a name and `self .= rev` is `self = self.rev`.
 fn Parser::parse_value_binding(
   self : Parser,
   name : String,
-  name_pos : Position,
+  target : Node,
   op : BindingOperator,
 ) -> Binding raise FrostError {
   // The caller matched the `=`, `op=` or `.=` that is current now; an augmented
@@ -195,12 +210,10 @@ fn Parser::parse_value_binding(
     Assign => { name, value: self.parse_expression(), }
     Augmented(operator) => {
       let value = self.parse_expression()
-      let target = { expr: VarRef(name), pos: name_pos, }
       { name, value: { expr: Binary(operator, target, value), pos: op_pos, }, }
     }
     Dotted => {
-      let receiver = { expr: VarRef(name), pos: name_pos, }
-      let tail = self.parse_dot_tail(receiver, "`.=`")
+      let tail = self.parse_dot_tail(target, "`.=`")
       { name, value: self.parse_postfix(tail), }
     }
   }
@@ -219,73 +232,160 @@ fn Parser::parse_function_name_binding(
 }
 
 ///|
-/// Continue a binding statement after its first binding. Each `,` starts
-/// another `$name = value`, `&name = reference`, `$name op= value`,
-/// `$name .= dot` or `f(a) = expr` element, and a statement with more than one
-/// element becomes `BindMany`.
+/// One element of a binding list, kept apart until the whole list is read: a name
+/// the statement binds, or an index entry `[i] = value`, which assigns a new
+/// subject instead. The two kinds never mix, and index entries merge into one
+/// `self = set(...)...` chain.
+priv enum BindingElement {
+  NameBinding(Binding)
+  IndexBinding(Node, Node)
+}
+
+///|
+/// Continue a binding statement after its first element. Each `,` starts another
+/// `$name = value`, `&name = reference`, `$name op= value`, `$name .= dot`,
+/// `f(a) = expr` or `[i] = value` element, and a statement with more than one name
+/// becomes `BindMany`. A list is either all names or all index entries: `self`
+/// counts as a name, and an index entry has no name to list beside, so a
+/// statement that wrote both kinds is rejected where the second kind starts.
 fn Parser::parse_binding_tail(
   self : Parser,
-  first : Binding,
+  first : BindingElement,
 ) -> Stmt raise FrostError {
-  let bindings = [first]
+  let indexed = first is IndexBinding(_, _)
+  let bindings : Array[Binding] = []
+  let entries : Array[(Node, Node)] = []
+  match first {
+    NameBinding(binding) => bindings.push(binding)
+    IndexBinding(index, value) => entries.push((index, value))
+  }
   while self.check(Comma) {
     self.advance()
     let start = self.current()
     let element = self.parse_binding_element()
-    if bindings.any(binding => binding.name == element.name) {
+    if (element is IndexBinding(_, _)) != indexed {
       raise syntax_at(
         start.position(),
-        "duplicate binding `\{element.name}` in one statement",
+        "a binding list is either names or index entries, not both",
       )
     }
-    bindings.push(element)
+    match element {
+      NameBinding(binding) =>
+        if bindings.any(other => other.name == binding.name) {
+          raise syntax_at(
+            start.position(),
+            "duplicate binding `\{binding.name}` in one statement",
+          )
+        } else {
+          bindings.push(binding)
+        }
+      IndexBinding(index, value) => entries.push((index, value))
+    }
   }
-  if bindings.length() == 1 {
-    Stmt::Bind(first)
+  if indexed {
+    Stmt::Bind(index_binding(entries))
+  } else if bindings.length() == 1 {
+    Stmt::Bind(bindings[0])
   } else {
     Stmt::BindMany(bindings)
   }
 }
 
 ///|
+/// The one binding a list of index entries becomes:
+/// `self = set(i1, v1).set(i2, v2)...`. The first entry is a plain call, so it takes
+/// the subject the frame has, and every later one is a method call on the subject
+/// the entry before it produced. All of them evaluate their arguments in the frame
+/// the statement started in, so every index and every value reads the old subject,
+/// and the last entry written for a key wins.
+fn index_binding(entries : Array[(Node, Node)]) -> Binding {
+  let (first_index, first_value) = entries[0]
+  let mut value : Node = {
+    expr: Call("&set", [
+      { name: None, value: first_index, },
+      { name: None, value: first_value, },
+    ]),
+    pos: first_index.pos,
+  }
+  for entry in entries[1:] {
+    let (index, item) = entry
+    value = {
+      expr: MethodCall(value, "&set", index.pos, [
+        { name: None, value: index, },
+        { name: None, value: item, },
+      ]),
+      pos: value.pos,
+    }
+  }
+  { name: "self", value, }
+}
+
+///|
 /// Parse one element of a binding list, after its `,` has been consumed.
-fn Parser::parse_binding_element(self : Parser) -> Binding raise FrostError {
+fn Parser::parse_binding_element(
+  self : Parser,
+) -> BindingElement raise FrostError {
   let token = self.current()
   match token.kind {
     Eof => raise self.incomplete("expected another binding after `,`")
+    Self =>
+      if binding_operator(self.next_kind()) is Some(op) {
+        self.advance()
+        let target = { expr: SelfRef, pos: token.position(), }
+        NameBinding(self.parse_value_binding("self", target, op))
+      } else {
+        raise self.error("`self` is bound with `self = expr`")
+      }
     DollarName(name) =>
       if binding_operator(self.next_kind()) is Some(op) {
         self.advance()
-        self.parse_value_binding("$" + name, token.position(), op)
+        let target = { expr: VarRef("$" + name), pos: token.position(), }
+        NameBinding(self.parse_value_binding("$" + name, target, op))
       } else {
         raise self.error("a value name is bound with `$x = expr`")
       }
     AmpName(name) =>
       if self.next_kind().is_same(Eq) {
         self.advance()
-        self.parse_function_name_binding("&" + name)
+        NameBinding(self.parse_function_name_binding("&" + name))
       } else {
         raise self.error("a function name is bound with `&f = expr`")
       }
-    _ => self.parse_list_function_binding(token)
+    _ => self.parse_list_element(token)
   }
 }
 
 ///|
-/// Parse a definition that shares its statement with other bindings, such as the
-/// `f($x) = $x` in `f($x) = $x, $a = 1`.
-fn Parser::parse_list_function_binding(
+/// Parse a binding-list element that starts with an expression: an index entry
+/// `[i] = value`, or a definition that shares its statement with other bindings,
+/// such as the `f($x) = $x` in `f($x) = $x, $a = 1`.
+fn Parser::parse_list_element(
   self : Parser,
   start : Token,
-) -> Binding raise FrostError {
+) -> BindingElement raise FrostError {
   let expression = self.parse_expression()
   if self.check(Eq) {
-    return self.parse_function_binding(expression)
+    if expression.expr is Index(index) {
+      return self.parse_index_binding(index)
+    }
+    return NameBinding(self.parse_function_binding(expression))
   }
   if self.check(DotEq) {
     raise self.error("`.=` takes a value name on the left, like `$x .= rev`")
   }
   raise syntax_at(start.position(), "expected a binding after `,`")
+}
+
+///|
+/// Parse the value of an index entry whose `[i]` the caller has already parsed:
+/// `= value`, starting at the `=`. The entry binds no name — it assigns a new
+/// subject — so this only collects what the merge needs.
+fn Parser::parse_index_binding(
+  self : Parser,
+  index : Node,
+) -> BindingElement raise FrostError {
+  self.advance()
+  IndexBinding(index, self.parse_expression())
 }
 
 ///|
@@ -670,8 +770,8 @@ fn Parser::parse_trailing_block(self : Parser) -> Node raise FrostError {
 /// receiver's scope. `.=` reads the same tail from the same place, which is what
 /// makes `$x .= rev` exactly `$x = $x.rev`.
 ///
-/// * `receiver.name(arguments)` calls the function `&name` with the receiver
-///   bound to `$self`, reading `&name` from the builtin table before the call
+/// * `receiver.name(arguments)` calls the function `&name` with the receiver as
+///   the frame's subject, reading `&name` from the builtin table before the call
 ///   site. A block that follows becomes the last argument, which is what makes
 ///   `xs.map { $x -> $x * 2 }` work.
 /// * `receiver.name` without parentheses is the same call with no arguments,
@@ -680,7 +780,7 @@ fn Parser::parse_trailing_block(self : Parser) -> Node raise FrostError {
 /// * `receiver.[expr]` reads one element: `receiver.get(expr)`, with the argument
 ///   evaluated in the caller like every method-call argument.
 /// * `receiver.{ statements }` is `With`: an env hands its bindings to the body,
-///   and any other value heads a frame that binds it as `$self`.
+///   and any other value heads a frame whose subject it is.
 fn Parser::parse_dot_tail(
   self : Parser,
   receiver : Node,
@@ -869,6 +969,10 @@ fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
       self.advance()
       { expr: NilLit, pos: token.position(), }
     }
+    Self => {
+      self.advance()
+      { expr: SelfRef, pos: token.position(), }
+    }
     Ident(name) => self.parse_identifier_call("&" + name, token.position())
     DollarName(name) => {
       self.advance()
@@ -934,17 +1038,16 @@ fn Parser::parse_string(
 }
 
 ///|
-/// `[expr]` reads one element of the current subject: it is sugar for
-/// `get(expr)`, a plain call, so the name resolves where the bracket is written
-/// and the subject comes from `$self`. `$xs.{ [0] }` therefore reads `$xs`.
+/// `[expr]` is one element of the subject: sugar for `get(expr)`, a plain call in
+/// the frame where the bracket is written, so `$xs.{ [0] }` reads `$xs` and an env
+/// that brings its own `get` answers the bracket itself. A statement reads the same
+/// node as an index entry — `[i] = value` assigns a new subject — which is why this
+/// is a node of its own rather than the call it lowers to.
 fn Parser::parse_index(self : Parser) -> Node raise FrostError {
   let start = self.expect_token(LBracket, "`[`")
   let index = self.parse_expression()
   self.expect(RBracket, "`]` after an index")
-  {
-    expr: Call("&get", [{ name: None, value: index, }]),
-    pos: start.position(),
-  }
+  { expr: Index(index), pos: start.position(), }
 }
 
 ///|

@@ -20,10 +20,10 @@ Four choices shape the language:
   extends the **caller's** frame with the parameters, so a free name resolves
   where it is written.
 - **A dot call or a dot block is a frame on its receiver.** `x.f(a)` and
-  `x.{ ... }` run against `x`: the frame brings `x`'s own environment, binds `x`
-  to `$self`, and reads anything else from the code that wrote the dot. `x.$field`
-  is the one dot form that builds no frame — it reads one of an env's names, and
-  only an env has names to read.
+  `x.{ ... }` run against `x`: the frame brings `x`'s own environment, makes `x`
+  its **subject** — the value `self` reads — and reads anything else from the code
+  that wrote the dot. `x.$field` is the one dot form that builds no frame — it
+  reads one of an env's names, and only an env has names to read.
 
 ## Contents
 
@@ -150,8 +150,10 @@ println $ #{"10": 1, "2": 2}.keys;
 
 Frost has immutable bindings, not mutable variables. A block is an expression:
 it runs its statements in a new scope and evaluates to its last expression. A
-block that ends in a binding — the empty block included — evaluates to the
-environment it built, an `env` value.
+block that ends in a binding — the empty block included — evaluates to its
+**subject**: the environment it built when that subject is an env, and the subject
+itself otherwise. At the top level, and in a dot block on an env, that is an `env`
+value.
 
 ```frost
 $x = 1;
@@ -175,10 +177,20 @@ println({ f($n) = $n * 2, $n = 3; f($n) }); // 6: a definition can join the list
 - At the top level a binding extends the program's frame for later statements
   and later REPL inputs. Inside a block it is local to that block.
 - Expression statements sequence effects: `println("step"); result`.
-- A block that ends in a binding is an `env` value; see [Envs](#envs).
+- A block that ends in a binding evaluates to its subject, so it is an `env`
+  value only when that subject is one; see [Envs](#envs).
 
 A binding can also be written in augmented form: `$x += 1` is `$x = $x + 1`, so
-it reads the name and rebinds it.
+it reads the name and rebinds it. `self` is a binding target too: `self = value`
+switches the frame's subject, and `[i] = value` is `self = set(i, value)`. A
+binding list is either all names or all index entries, never both.
+
+```frost
+$xs = @{1, 2};
+println($xs.{[0] = 9});              // @{9, 2}: one index entry
+println($xs.{[0] = [1], [1] = [0]}); // @{2, 1}: every entry reads the old subject
+println($xs.{$y = 1});               // @{1, 2}: a value stays the value
+```
 
 ```frost
 $count = 0;
@@ -316,7 +328,7 @@ A name is the only thing that can be called: `(expr)(1)`, `f(1)(2)` and
 The dot is the only way to hand a value to a builtin or a method. Its two frame
 forms — `x.f(a)` and `x.{ ... }` — are one thing: **a frame on the receiver.**
 `bindings` holds the environment the receiver brings — the builtin table for an
-ordinary value, its own table for an env — `$self` is the receiver, and `ambient`
+ordinary value, its own table for an env — `self` is the receiver, and `ambient`
 holds what the code that wrote the dot has bound. A value therefore brings
 `length`, `map`, `println` and `type` with it: an ordinary binding of one of
 those names cannot take it away from a value, while a name no builtin claims is
@@ -327,7 +339,7 @@ Calls chain left to right, so `@{1, 2}.concat(@{3}).rev` reverses `@{1, 2, 3}`.
 println $ @{1, 2, 3}.map { $x -> $x * 2 }; // @{2, 4, 6}
 println("abc".upper);                  // ABC
 println(@{1, 2}.length);                // 2
-add($b) = $self + $b;
+add($b) = self + $b;
 println(1.add(2));                     // 3
 length($xs) = 99;                // the name the dot looks up
 println(@{1, 2}.length);                // 2: the frame brings the builtin
@@ -340,27 +352,52 @@ println $ @{1, 2}.map { $x -> $x * 2 };  // @{2, 4}: the builtin wins the dot
 println(map { $x -> $x });              // user: a plain call reads the binding
 ```
 
-`$self` is an ordinary value name in the frame, so a parameter of that name
-shadows it, and a function called from inside a method still sees it.
+`self` is a keyword, not a name: no binding, parameter or argument can shadow it,
+so a method body always reads its receiver. A plain call takes the subject of the
+frame that wrote it, so a function called from inside a method reads the same
+`self` — that is how `sum` below uses `fold` and `length` without repeating the
+dot.
 
-The program is the first such frame: it is a dot block on the builtins, and it
-never ends, so `$self` always has a value. At the top level it is the initial
-environment, frozen: `$self.type` is `env`, `$self.println(1)` works, and
-`$self.{ ... }` runs a block in the root scope. A binding of `$self` shadows it
-as usual.
+The program is the first such frame: it never ends, and its subject is the builtin
+environment, so `self` is the environment in scope at the top level. `self.type`
+is `env`, `self.$x` reads a top-level `$x`, `self.println(1)` works, and
+`self.{ ... }` runs a block in the current scope.
+
+A frame whose subject is an env reads `self` as the environment it has built —
+the names in scope right there — so a block on an env can reach the names it bound
+through `self` too. On any other value `self` is the value itself:
+
+```frost
+println(2.{ self * 10 + 1 });                    // 21
+println(@{1, 2, 3}.{ map { $x -> $x * 2 } });    // @{2, 4, 6}
+$n = 3;
+println($n.{ self + $n });                       // 6: the caller's $n is still here
+$e = { $x = 1 };
+println($e.{ $x = 10; self.$x });                // 10: `self` is the scope
+```
+
+`self = value` writes the subject, and the frame then takes the table the new
+subject brings, the way a dot would:
+
+```frost
+self = @{1, 2};
+println(self.length); // 2: the subject is a vector now
+println(self.rev);    // @{2, 1}: a dot on it reads the same vector
+```
 
 `value.{ ... }` is the block form of the same frame, so the body needs no name
 for its receiver and may hold several statements. A block that ends in a binding
-returns that frame's names as an env — `1.{ $y = 5 }` has `$self` and `$y`:
+answers its subject: the environment it built when that subject is an env, and
+the value itself otherwise.
 
 ```frost
-println(2.{ $self * 10 + 1 });               // 21
-println(@{1, 2, 3}.{ map { $x -> $x * 2 } }); // @{2, 4, 6}
-$n = 3;
-println($n.{ $self + $n });                  // 6: the caller's $n is still here
+println(1.{ $y = 5 });                         // 1: a value stays the value
+println(@{1, 2}.{[0] = 9});                    // @{9, 2}: an index entry
+$e = { $x = 1 };
+println($e.{ $y = 2 }.$y);                     // 2: an env keeps its names
 ```
 
-A definition with no parameters is a body that reads `$self` where it is called,
+A definition with no parameters is a body that reads `self` where it is called,
 so it needs no receiver of its own: the same two lines work as a block and as a
 method, because a method call builds the same frame.
 
@@ -474,7 +511,8 @@ $    ||    &&    == !=    < <= > >=    + -    * / %    ! - (unary)    call, inde
   on vectors (by index) and maps (by key); a missing index or key is `nil`, and
   a non-collection on the left is a runtime error. A bare `[i]` is the same
   call without a receiver: it reads the current subject, so
-  `$xs.{ [$i] + [$j] }` adds two elements of `$xs`.
+  `$xs.{ [$i] + [$j] }` adds two elements of `$xs`. In statement position the
+  bracket writes instead: `[i] = value` is `self = set(i, value)`.
 - `+` adds two numbers, concatenates two strings, or appends two vectors.
   `-`, `*`, `/` and `%` require numbers; division by zero is an error.
 - `==` and `!=` compare structurally: numbers and strings by value, vectors and
@@ -489,8 +527,9 @@ $    ||    &&    == !=    < <= > >=    + -    * / %    ! - (unary)    call, inde
   it starts a function name, and `&f` reads the function.
 - `$x op= value` is a statement rather than an operator: it rebinds the value
   name as `$x = $x op value`, with `op` one of `+`, `-`, `*`, `/` and `%`. The
-  dot form `$x .= ...` is the same idea with a dot tail. See
-  [Bindings and blocks](#bindings-and-blocks).
+  same spelling writes the subject: `self += 1` is `self = self + 1`. The dot
+  form `$x .= ...` is the same idea with a dot tail, and `self .= rev` works too.
+  See [Bindings and blocks](#bindings-and-blocks).
 
 ```frost
 f($x) = $x;
@@ -588,14 +627,15 @@ println($e.{ $later }); // 3: the block's frame reads the caller's name
 $e.$later               // runtime error: env has no `$later`
 ```
 
-For the same reason `$e.$self` is the name the env recorded when it was built —
-the receiver of the block that made it, or the root for one made at the top
-level — while `$e.{ $self }` is `$e`, because that block is a frame. And only an
-env has fields: a field read on any other value reports that, and `42.{ $self }`
-is how a value reaches its own `$self`.
+`self` is not one of the names an env records: a block binds its own names and
+nothing else. What `self` reads is the frame — on an env subject, the environment
+it has built, so `$e.{ self }` has `e`'s names and a block that binds `$y` first
+reads it back as `self.$y`. On any other subject it is the value. And only an env
+has fields: a field read on any other value reports that, and `42.{ self }` is how
+a value reaches its subject.
 
-Because a block that ends in a binding is the environment, a dot block derives
-one:
+Because a block that ends in a binding answers its subject, a dot block on an env
+derives one:
 
 ```frost
 $e = { $x = 1; $y = 2 };
@@ -604,9 +644,10 @@ println(@{$e2.$x, $e2.$y}); // @{10, 2}
 println($e.{}.type);       // env: the env's own names
 ```
 
-`$e.{}` carries `e`'s names and `$self` bound to `e`, like every dot block: a
-value keeps the names of the scope it came from, and the caller's names are not
-part of it.
+`$e.{}` carries `e`'s names, like every dot block on an env: a value keeps the
+names of the scope it came from, and the caller's names are not part of it. On a
+value that is not an env there is no table to derive, so the block answers the
+value: `1.{}` is `1`, and `1.{ $y = 5 }` is `1` as well.
 
 ### Strings, vectors and maps
 
@@ -685,19 +726,19 @@ input has no line to point at yet, so it renders as the message alone.
 
 ## Builtins
 
-Thirty-two builtins work on a subject: they read it from `$self`, so they are
+Thirty-two builtins work on a subject: they read it as `self`, so they are
 called with a dot — `$xs.push($x)`, `$m.set("k", 1)`, `"a".upper`. The arity
-counts only the arguments you write. A builtin called plainly takes its subject
-from whatever `$self` is in scope, so inside a method body `map { ... }` works
-on that body's receiver; at the top level the subject is the root environment,
+counts only the arguments you write. A builtin called plainly takes the subject
+of the frame that wrote the call, so inside a method body `map { ... }` works on
+that body's receiver; at the top level the subject is the environment in scope,
 which is a scope rather than a vector, so a method that wants a vector says so.
 The ten functions with no subject (`print`, `println`, `assert`, `error`, `min`,
 `max`, `range`, `make`, `makei`, `singleton`) are called plainly, without a dot.
 
 A builtin is a function under an `&` name, so `&map` is the builtin itself; a
-bare `map` is a call, and its subject is whatever `$self` is in scope — at the
-top level the root environment, so a builtin that wants a vector reports a type
-error rather than a missing subject.
+bare `map` is a call, and its subject is `self` in the frame that wrote it — at
+the top level the environment in scope, so a builtin that wants a vector reports
+a type error rather than a missing subject.
 
 A dot reads a function name, so the builtin namespace it protects is the `&`
 one: a frame that a dot opens on a value brings the builtin table, and
@@ -778,14 +819,15 @@ Frost parses a program into a syntax tree, lowers that tree into a small core
 IR, and walks the IR.
 
 `parse_program` builds the syntax tree. It keeps `f($x)`, `f $ $x`, `$xs.map($x)`,
-`$xs.map`, `$xs.$x` and `$xs.{ ... }` apart, because it has to tell a call from
-`f($x) = expr` before it knows whether it is reading a definition.
-`lower_program` turns that tree into the core IR, where the call spellings are
-one `CCall` whose callee is either a value to apply or a method name together
-with the receiver it runs on. `CWith` runs a body in the frame a receiver opens
-and `CField` reads one of an env's names; the evaluator builds the frame in the
-first case and answers out of the env in the second. `Interpreter` then
-evaluates the IR.
+`$xs.map`, `$xs.$x`, `$xs.{ ... }` and `[i]` apart, because it has to tell a call
+from `f($x) = expr` before it knows whether it is reading a definition, and an
+index entry `[i] = value` from one. `lower_program` turns that tree into the core
+IR, where the call spellings are one `CCall` whose callee is either a value to
+apply or a method name together with the receiver it runs on. `[i]` lowers to
+`get(i)`. `CWith` runs a body in the frame a receiver opens, `CField` reads one of
+an env's names and `CSelfRef` the frame's subject; the evaluator builds the frame
+in the first case, answers out of the env in the second and out of the frame in
+the third. `Interpreter` then evaluates the IR.
 
 Merging the call forms once, at lowering time, keeps the evaluator's call path
 single: an expression has one call case, and the tail-call trampoline only ever
@@ -797,13 +839,13 @@ was written.
 | File | Purpose |
 | --- | --- |
 | `token.mbt` | Lexer: tokens, positions, string escapes, comments. |
-| `ast.mbt` | Syntax tree: the call spellings, bindings, field access and dot blocks. |
+| `ast.mbt` | Syntax tree: the call spellings, bindings, the subject, indexes, field access and dot blocks. |
 | `parser.mbt` | Recursive-descent parser for the precedence ladder above. |
 | `lower.mbt` | Lowers the syntax tree to the core IR: every call becomes one `CCall`. |
-| `ir.mbt` | Core IR: one call node for every spelling, plus `CField` and `CWith`. |
+| `ir.mbt` | Core IR: one call node for every spelling, plus `CField`, `CWith` and `CSelfRef`. |
 | `position.mbt` | Where a diagnostic points: line and column. |
 | `value.mbt` | Runtime values, display/repr for every kind, the map-key conversion, structural equality, `Show`/`Eq` impls. |
-| `env.mbt` | Immutable environment: the frame's own names, the subject's table, and the ambient. |
+| `env.mbt` | Immutable environment: the frame's own names, the subject's table, the ambient, and the subject itself. |
 | `eval.mbt` | Evaluator for the core IR, function application, operators, the trampoline. |
 | `builtins.mbt` | Builtin functions and the environment they are installed in. |
 | `error.mbt` | `FrostError`, messages and source snippets. |
@@ -851,12 +893,13 @@ and errors.
 
 ### Runtime notes
 
-- The environment is three `SortedMap[String, Value]`s: the names this frame
-  bound, the names the subject brings, and what the code that opened the frame
-  had bound. A lookup tries them in that order, so it costs at most three map
-  searches at any depth of recursion. A bind writes only the frame's own table,
-  which holds one to three names — that is why a call inserts its parameters
-  without touching the forty-two the program starts with.
+- The environment is three `SortedMap[String, Value]`s and a subject: the names
+  this frame bound, the names the subject brings, what the code that opened the
+  frame had bound, and the value `self` reads. A lookup tries the three tables in
+  that order, so it costs at most three map searches at any depth of recursion. A
+  bind writes only the frame's own table, which holds one to three names — that is
+  why a call inserts its parameters without touching the forty-two the program
+  starts with.
 - A call's frame is the caller's frame with the parameters bound into its own
   table; only a default expression needs a frame of its own, because it runs in
   the frame built so far. A frame hands its own names to the frames opened
@@ -879,11 +922,11 @@ and errors.
   lowered rather than on every evaluation, and a map literal is built in one
   pass over its entries rather than one insertion per entry.
 - The builtins live in the initial environment, which is built once and never
-  extended, and the program is a dot block on it: the frame's `bindings` are
-  that table with `$self` in them, and its ambient is empty. A dot on a value
-  opens a frame that brings the same table, which is what keeps a binding from
-  taking over `length` or `map`; an env brings its own. A builtin reads its
-  receiver from `$self` instead of an argument slot.
+  extended, and the program is a frame over it with that environment as its
+  subject: the frame's `bindings` are that table and its ambient is empty. A dot
+  on a value opens a frame that brings the same table, which is what keeps a
+  binding from taking over `length` or `map`; an env brings its own. A builtin
+  reads its subject as `self` instead of from an argument slot.
 - `&f = ...` binds a function and `$x = ...` a value; a bare name calls `&f`, and
   reading a name never calls it. A call's callee is a name, so a computed
   function is given one first (`&h = ...; h`). A bare name in tail position is

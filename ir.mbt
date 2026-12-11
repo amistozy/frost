@@ -12,7 +12,8 @@ priv struct CoreNode {
 /// `x.f(a)` apart from `f(a)`; by the time code reaches this tree those
 /// decisions are made, and the evaluator only has to know one kind of call.
 /// `CWith` runs a body in a frame on its receiver; `CField` reads one name out
-/// of an env, which is the only value that has names to read.
+/// of an env, which is the only value that has names to read; `CSelfRef` reads
+/// the frame's subject, which is not a name at all.
 priv enum CoreExpr {
   CNilLit
   CBoolLit(Bool)
@@ -23,6 +24,8 @@ priv enum CoreExpr {
   CStringLit(Value)
   CInterpolated(Array[CorePiece])
   CVarRef(String)
+  /// The subject of the frame the code runs in.
+  CSelfRef
   CVectorLit(Array[CoreNode])
   CMapLit(Array[(CoreNode, CoreNode)])
   CFnLit(Array[CoreParam], CoreNode)

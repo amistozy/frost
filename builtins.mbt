@@ -21,10 +21,11 @@ const MAX_ITEMS : Int32 = 1_000_000
 /// method, says what it reads, and holds its implementation, so installing a
 /// builtin and writing it cannot drift apart.
 ///
-/// A method works on a subject, which it reads from `$self`, so a dot is the
-/// only way to hand it one. These names are also the ones a dot resolves in the
-/// initial environment before it looks at the call site, so no binding can take
-/// `length` or `map` away from a value — see `Interpreter.initial`.
+/// A method works on a subject, which it reads as `self`, so a dot is the way to
+/// hand it one; a bare call takes the subject of the frame that wrote it. These
+/// names are also the ones a dot resolves in the initial environment before it
+/// looks at the call site, so no binding can take `length` or `map` away from a
+/// value — see `Interpreter.initial`.
 fn method_builtins() -> Array[
   (String, BuiltinShape, (BuiltinCall) -> Value raise FrostError),
 ] {
@@ -92,9 +93,9 @@ fn plain_builtins() -> Array[
 /// in a single pass instead of one insertion per name.
 ///
 /// It becomes the initial environment — the builtins and nothing else, frozen
-/// — and the program runs in a dot block on it: the same names, with `$self`
-/// bound to that table as a value. The program's frame grows from there; this
-/// table never does.
+/// — and the program runs in a frame over it, with the builtins themselves as
+/// its subject, so `self` is that environment. The program's frame grows from
+/// there; this table never does.
 fn builtin_environment() -> @sorted_map.SortedMap[String, Value] {
   @sorted_map.from_iter(
     method_builtins()
@@ -120,19 +121,16 @@ fn arity_error(
 }
 
 ///|
-/// The value the call is about: what a dot handed over, or else the `$self` in
-/// scope at the call site. Every frame descends from the program's, which binds
-/// `$self` to the root environment, so the second lookup always answers; needing
-/// the abort would mean the interpreter lost its root, which is a bug here and
-/// not something a program can cause.
-fn receiver_of(call : BuiltinCall, name : String) -> Value {
+/// The value the call is about: what a dot handed over, or else `self` in the
+/// frame that wrote the call. Every frame carries a subject — the program's is the
+/// builtin environment — so a bare call always has one, and a frame whose subject
+/// is an env answers the environment it has built, the way reading `self` does.
+fn receiver_of(call : BuiltinCall) -> Value {
   if call.receiver is Some(value) {
-    return value
+    value
+  } else {
+    call.caller.subject_value()
   }
-  guard call.caller.lookup("$self") is Some(value) else {
-    abort("`\{name}` found no `$self`: the call frame lost the program's root")
-  }
-  value
 }
 
 ///|
@@ -304,21 +302,21 @@ fn builtin_println(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 fn builtin_str(call : BuiltinCall) -> Value raise FrostError {
-  let receiver = receiver_of(call, "str")
+  let receiver = receiver_of(call)
   expect_no_arguments(call, "str")
   Value::string(receiver.display())
 }
 
 ///|
 fn builtin_repr(call : BuiltinCall) -> Value raise FrostError {
-  let receiver = receiver_of(call, "repr")
+  let receiver = receiver_of(call)
   expect_no_arguments(call, "repr")
   Value::string(receiver.repr())
 }
 
 ///|
 fn builtin_type(call : BuiltinCall) -> Value raise FrostError {
-  let receiver = receiver_of(call, "type")
+  let receiver = receiver_of(call)
   expect_no_arguments(call, "type")
   Value::string(receiver.type_name())
 }
@@ -326,7 +324,7 @@ fn builtin_type(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_length(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "length")
+  let receiver = receiver_of(call)
   expect_no_arguments(call, "length")
   match receiver {
     VString(text) => Value::number(text.char_length().to_double())
@@ -345,7 +343,7 @@ fn builtin_length(call : BuiltinCall) -> Value raise FrostError {
 /// `nil`, not an error.
 fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "get")
+  let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "get", 1)
   match receiver {
     VVector(items) => {
@@ -367,7 +365,7 @@ fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_push(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "push")
+  let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "push", 1)
   let items = expect_vector(receiver, "push", pos)
   Value::vector(items.push(arguments[0]))
@@ -376,7 +374,7 @@ fn builtin_push(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_pop(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "pop")
+  let receiver = receiver_of(call)
   expect_no_arguments(call, "pop")
   let items = expect_vector(receiver, "pop", pos)
   if items.pop() is Some(rest) {
@@ -389,7 +387,7 @@ fn builtin_pop(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_peek(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "peek")
+  let receiver = receiver_of(call)
   expect_no_arguments(call, "peek")
   let items = expect_vector(receiver, "peek", pos)
   if items.peek() is Some(value) {
@@ -402,7 +400,7 @@ fn builtin_peek(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_concat(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "concat")
+  let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "concat", 1)
   let first = expect_vector(receiver, "concat", pos)
   let second = expect_vector(arguments[0], "concat", pos)
@@ -412,7 +410,7 @@ fn builtin_concat(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_slice(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "slice")
+  let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "slice", 2)
   let items = expect_vector(receiver, "slice", pos)
   let start = expect_integer(arguments[0], "slice", pos)
@@ -429,7 +427,7 @@ fn builtin_slice(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_take(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "take")
+  let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "take", 1)
   let items = expect_vector(receiver, "take", pos)
   let count = expect_integer(arguments[0], "take", pos)
@@ -439,7 +437,7 @@ fn builtin_take(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_drop(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "drop")
+  let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "drop", 1)
   let items = expect_vector(receiver, "drop", pos)
   let count = expect_integer(arguments[0], "drop", pos)
@@ -449,7 +447,7 @@ fn builtin_drop(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_rev(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "rev")
+  let receiver = receiver_of(call)
   expect_no_arguments(call, "rev")
   Value::vector(expect_vector(receiver, "rev", pos).rev())
 }
@@ -457,7 +455,7 @@ fn builtin_rev(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_is_empty(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "is_empty")
+  let receiver = receiver_of(call)
   expect_no_arguments(call, "is_empty")
   match receiver {
     VString(text) => Value::boolean(text.is_empty())
@@ -520,7 +518,7 @@ fn builtin_singleton(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_map(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
-  let receiver = receiver_of(call, "map")
+  let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "map", 1)
   let items = expect_vector(receiver, "map", pos)
   expect_function(arguments[0], "map", pos)
@@ -540,7 +538,7 @@ fn builtin_map(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_filter(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
-  let receiver = receiver_of(call, "filter")
+  let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "filter", 1)
   let items = expect_vector(receiver, "filter", pos)
   expect_function(arguments[0], "filter", pos)
@@ -557,7 +555,7 @@ fn builtin_filter(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
-  let receiver = receiver_of(call, "fold")
+  let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "fold", 2)
   let initial = arguments[0]
   expect_function(arguments[1], "fold", pos)
@@ -615,7 +613,7 @@ fn builtin_range(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "contains")
+  let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "contains", 1)
   match receiver {
     VVector(items) => Value::boolean(items.contains(arguments[0]))
@@ -640,7 +638,7 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
 /// a map, like the standard library's `Vector::set` and `SortedMap::insert`.
 fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "set")
+  let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "set", 2)
   match receiver {
     VVector(items) => {
@@ -668,7 +666,7 @@ fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_remove(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "remove")
+  let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "remove", 1)
   let entries = expect_map(receiver, "remove", pos)
   let key = map_key_of(arguments[0], pos)
@@ -678,7 +676,7 @@ fn builtin_remove(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_keys(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "keys")
+  let receiver = receiver_of(call)
   expect_no_arguments(call, "keys")
   let entries = expect_map(receiver, "keys", pos)
   // The map's own key iterator feeds the vector directly.
@@ -690,7 +688,7 @@ fn builtin_keys(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_values(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "values")
+  let receiver = receiver_of(call)
   expect_no_arguments(call, "values")
   let entries = expect_map(receiver, "values", pos)
   Value::vector(@vector.from_iter(entries.values()))
@@ -699,7 +697,7 @@ fn builtin_values(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_split(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "split")
+  let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "split", 1)
   let text = expect_string(receiver, "split", pos)
   let separator = expect_string(arguments[0], "split", pos)
@@ -715,7 +713,7 @@ fn builtin_split(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_join(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "join")
+  let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "join", 1)
   let items = expect_vector(receiver, "join", pos)
   let separator = expect_string(arguments[0], "join", pos)
@@ -736,7 +734,7 @@ fn builtin_join(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_trim(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "trim")
+  let receiver = receiver_of(call)
   expect_no_arguments(call, "trim")
   let text = expect_string(receiver, "trim", pos)
   Value::string(text.trim().to_owned())
@@ -745,7 +743,7 @@ fn builtin_trim(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_upper(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "upper")
+  let receiver = receiver_of(call)
   expect_no_arguments(call, "upper")
   Value::string(expect_string(receiver, "upper", pos).to_upper())
 }
@@ -753,7 +751,7 @@ fn builtin_upper(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_lower(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "lower")
+  let receiver = receiver_of(call)
   expect_no_arguments(call, "lower")
   Value::string(expect_string(receiver, "lower", pos).to_lower())
 }
@@ -761,7 +759,7 @@ fn builtin_lower(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_substring(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "substring")
+  let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "substring", 2)
   let text = expect_string(receiver, "substring", pos)
   let start = expect_index(arguments[0], "substring", pos)
@@ -785,7 +783,7 @@ fn builtin_substring(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_starts_with(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "starts_with")
+  let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "starts_with", 1)
   let text = expect_string(receiver, "starts_with", pos)
   let prefix = expect_string(arguments[0], "starts_with", pos)
@@ -795,7 +793,7 @@ fn builtin_starts_with(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_ends_with(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "ends_with")
+  let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "ends_with", 1)
   let text = expect_string(receiver, "ends_with", pos)
   let suffix = expect_string(arguments[0], "ends_with", pos)
@@ -805,7 +803,7 @@ fn builtin_ends_with(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_parse_number(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "parse_number")
+  let receiver = receiver_of(call)
   expect_no_arguments(call, "parse_number")
   if try_parse_number(expect_string(receiver, "parse_number", pos))
     is Some(number) {
@@ -818,7 +816,7 @@ fn builtin_parse_number(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_abs(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let receiver = receiver_of(call, "abs")
+  let receiver = receiver_of(call)
   expect_no_arguments(call, "abs")
   Value::number(expect_number(receiver, "abs", pos).abs())
 }

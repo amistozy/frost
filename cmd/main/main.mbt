@@ -32,14 +32,16 @@ fn usage() -> String {
     $|  { -> body }               lambda with no parameters
     $|  { $x, $y -> body }        lambda with parameters
     $|  f(args) {..} {..}         trailing blocks become lambdas
-    $|  value.f, value.f(args)    method call: f runs with $self = value
+    $|  value.f, value.f(args)    method call: f runs with self = value
     $|  e.$x, e.f, e.f(args)      field read / call inside an env
     $|  e.{ stmt; expr }          run a block in an env
-    $|  v.{ stmt; expr }          run a block with $self = v
+    $|  v.{ stmt; expr }          run a block with self = v
+    $|  self, self = v            the subject a dot set: read it, or set it
     $|  if (cond) a else b        conditional expression
     $|  @{1, 2, 3}                immutable vector
     $|  $xs.[0]                   sugar for $xs.get(0)
     $|  [0]                       sugar for get(0): reads the current subject
+    $|  [0] = v                   sugar for self = set(0, v)
     $|  #{"a": 1}                 immutable map
     $|
     $|Values are dynamically typed and immutable; a bare name is a call, `$x` is
@@ -52,7 +54,7 @@ fn usage() -> String {
     $|`$a = 1, $b = 2;` to bind several names at once; a block introduces a local
     $|scope, and a block that ends in a binding is that scope as an `env` value:
     $|`e.$x` reads from it, `e.f(args)` calls in it, and `e.{ ... }` runs a block
-    $|there; on any other value `v.{ ... }` runs a block with `$self = v`.
+    $|there; on any other value `v.{ ... }` runs a block with `self = v`.
   text
 }
 

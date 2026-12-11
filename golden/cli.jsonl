@@ -24,8 +24,8 @@
 {"src":"@{1, 2, 3}.fold(0) { $acc, $x -> $acc + $x }","out":"6\n"}
 {"src":"println(@{1, 2}.length)","out":"2\n"}
 {"src":"\"abc\".upper","out":"\"ABC\"\n"}
-{"src":"add($b) = $self + $b; 1.add(2)","out":"3\n"}
-{"src":"2.{ $self * 10 + 1 }","out":"21\n"}
+{"src":"add($b) = self + $b; 1.add(2)","out":"3\n"}
+{"src":"2.{ self * 10 + 1 }","out":"21\n"}
 {"src":"#{\"a\": 1, \"b\": 2}.keys","out":"@{\"a\", \"b\"}\n"}
 {"src":"$e = { $x = 1; $y = 2 }; @{$e.$x, $e.{ $x + $y }}","out":"@{1, 3}\n"}
 {"src":"$e = { $x = 1; m = $x }; $e.m","out":"1\n"}
@@ -55,3 +55,14 @@
 {"src":"$m = #{\"a\": 1}; $m.[\"a\"]","out":"1\n"}
 {"src":"[0]","err":"`get` expects"}
 {"src":"$xs = @{1}; $xs[0]","err":"expected `;` between statements"}
+{"src":"self = @{1, 2}; self.length","out":"2\n"}
+{"src":"self = 1; self += 1; self","out":"2\n"}
+{"src":"self = { $a = 1 }; $b = 2; @{self.$a, self.$b}","out":"@{1, 2}\n"}
+{"src":"@{1, 2}.{[0] = 9}","out":"@{9, 2}\n"}
+{"src":"@{1, 2}.{[0] = [1], [1] = [0]}","out":"@{2, 1}\n"}
+{"src":"#{\"a\": 1}.{[\"a\"] = 2}","out":"#{\"a\": 2}\n"}
+{"src":"1.{ $y = 5 }","out":"1\n"}
+{"src":"$e = { $x = 1 }; $e.{ $y = 2; self.$y }","out":"2\n"}
+{"src":"$self","err":"`$self` is not a name any more"}
+{"src":"@{1}.{[0] = 1, $a = 2}","err":"either names or index entries"}
+{"src":"f(self) = 1","err":"function parameters are names"}

@@ -3,15 +3,15 @@
 /// across `eval` calls is what makes the REPL stateful; `new` installs the
 /// builtins and starts from the environment they define.
 pub struct Interpreter {
-  /// The environment the program runs in: the builtins, `$self` bound to that
-  /// same table, and every top-level binding made since. A program is a dot
+  /// The environment the program runs in: the builtins as its table, the builtins
+  /// as its subject, and every top-level binding made since. A program is a dot
   /// block on the builtins that never ends, so its frame grows and its value is
   /// never taken.
   priv mut global : Env
   /// The builtins and nothing else, in the table the program's frame starts
-  /// from; `$self` is that table as a value. A dot on a value searches it before
-  /// any scope, which is what keeps a binding from taking over `length`, `map`
-  /// or `println` for a value.
+  /// from. A dot on a value searches it before any scope, which is what keeps a
+  /// binding from taking over `length`, `map` or `println` for a value; a subject
+  /// that is not an env brings it back as its table.
   priv initial : @sorted_map.SortedMap[String, Value]
   /// The text `print` and `println` produced since the last `take_output`, in
   /// the interpreter rather than on the process's standard output so that
@@ -26,7 +26,7 @@ pub struct Interpreter {
 pub fn Interpreter::new() -> Interpreter {
   let initial = builtin_environment()
   {
-    global: Env::new(initial.insert("$self", Value::env(initial))),
+    global: Env::new(initial, Value::env(initial)),
     initial,
     output: StringBuilder(),
     call: CallRecord::new(),
@@ -62,7 +62,7 @@ priv struct CallRecord {
 ///|
 fn CallRecord::new() -> CallRecord {
   {
-    env: Env::new(@sorted_map.SortedMap::empty()),
+    env: Env::new(@sorted_map.SortedMap::empty(), Value::nil()),
     receiver: None,
     callee: Value::nil(),
     arguments: [],
@@ -124,7 +124,7 @@ fn bind_all(
   }
   let mut extended = env
   for index, binding in bindings {
-    extended = bind_name(extended, binding, values[index])
+    extended = bind_name(interp, extended, binding, values[index])
   }
   extended
 }
@@ -137,17 +137,23 @@ fn bind_binding(
   binding : CoreBinding,
 ) -> Env raise FrostError {
   let value = eval_core(interp, env, binding.value)
-  bind_name(env, binding, value)
+  bind_name(interp, env, binding, value)
 }
 
 ///|
-/// A function name must hold a function. A binding does not label the value it
+/// Bind one statement's value: a name into the frame's own table, or the subject,
+/// which `self = value` writes and which brings the table the new subject has. A
+/// function name must hold a function. A binding does not label the value it
 /// holds: a name belongs to a builtin, not to a reference.
 fn bind_name(
+  interp : Interpreter,
   env : Env,
   binding : CoreBinding,
   value : Value,
 ) -> Env raise FrostError {
+  if binding.name == "self" {
+    return set_subject(interp, env, value)
+  }
   if !binding.name.has_prefix("&") {
     return env.bind(binding.name, value)
   }
@@ -222,6 +228,7 @@ fn eval_core(
       Value::string(builder.to_string())
     }
     CVarRef(name) => value_of(env, name, node.pos)
+    CSelfRef => env.subject_value()
     CVectorLit(items) => {
       let values : Array[Value] = Array(capacity=items.length())
       for item in items {
@@ -278,11 +285,12 @@ fn eval_core(
       // A block introduces a scope by threading an extended environment
       // through its statements. Bindings are visible to later statements in
       // the block only; the outer environment is never mutated. A block that
-      // ends in a binding — and the empty block — is that environment, which is
-      // how an env value is written.
+      // ends in a binding — and the empty block — answers its subject when that
+      // subject is an env, which is how an env value is written, and the
+      // subject itself otherwise.
       let (block_env, value) = run_statements(interp, env, statements)
       if block_returns_env(statements) {
-        Value::env(block_env.snapshot())
+        block_env.subject_value()
       } else {
         value
       }
@@ -340,6 +348,7 @@ fn eval_operand(
   match node.core {
     CNumberLit(value) => value
     CVarRef(name) => value_of(env, name, node.pos)
+    CSelfRef => env.subject_value()
     _ => eval_core(interp, env, node)
   }
 }
@@ -390,12 +399,11 @@ fn eval_arguments(
 /// receiver is not an argument: it goes into the record's `receiver` half.
 ///
 /// The callee of a dot call is read in the frame the receiver opens, which is the
-/// frame the block form would build. That frame binds `$self` and nothing else
-/// in its own table, so the name is read from the subject's table and then from
-/// beside the frame — the same answer without building it. Only a callee that
-/// can look at the frame needs one: a builtin that calls back into Frost, or a
-/// closure. A pure builtin reads its receiver and arguments alone, so it runs in
-/// the caller's frame.
+/// frame the block form would build. That frame binds nothing of its own, so the
+/// name is read from the subject's table and then from beside the frame — the
+/// same answer without building it. Only a callee that can look at the frame
+/// needs one: a builtin that calls back into Frost, or a closure. A pure builtin
+/// reads its receiver and arguments alone, so it runs in the caller's frame.
 fn eval_call(
   interp : Interpreter,
   env : Env,
@@ -420,7 +428,7 @@ fn eval_call(
         raise eval_error(name_pos, "undefined method `\{name}`")
       }
       // A pure builtin cannot tell whether a frame was opened, so it runs in
-      // the caller's; anything else may read `$self` or the caller's names and
+      // the caller's; anything else may read `self` or the caller's names and
       // gets the frame the dot builds.
       let call_env = if callee_value is VRef(Builtin(_, Pure, _)) {
         env
@@ -486,6 +494,7 @@ fn eval_core_tail(
       eval_core_tail(interp, with_env(interp, env, receiver), body)
     }
     CVarRef(name) => Some(value_of(env, name, node.pos))
+    CSelfRef => Some(env.subject_value())
     CBlock(statements) => eval_core_tail_block(interp, env, statements)
     _ => Some(eval_core(interp, env, node))
   }
@@ -506,13 +515,13 @@ fn eval_core_tail_block(
       CBind(binding) => {
         current = bind_binding(interp, current, binding)
         if last {
-          return Some(Value::env(current.snapshot()))
+          return Some(current.subject_value())
         }
       }
       CBindMany(bindings) => {
         current = bind_all(interp, current, bindings)
         if last {
-          return Some(Value::env(current.snapshot()))
+          return Some(current.subject_value())
         }
       }
       CEval(node) =>
@@ -552,9 +561,9 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
         match kind {
           Closure(params, body) => {
             // Dynamic scoping: the call environment starts from the caller's
-            // environment, not from the function's definition environment, and
-            // a receiver a dot supplied is bound as `$self` in the same frame.
-            // The named path is the exception, so it is the only branch here.
+            // environment, not from the function's definition environment, and a
+            // receiver a dot supplied becomes that frame's subject. The named
+            // path is the exception, so it is the only branch here.
             let call_env = if current_names is Some(names) {
               bind_named_arguments(
                 interp, current_caller, current_self, params, current_arguments,
@@ -636,22 +645,24 @@ fn call_function(
 /// positional value, falls back to its default, or becomes `nil`, and extra
 /// positional arguments are ignored.
 ///
-/// One frame per call: the caller's tables are carried along and the receiver and
-/// the parameters go into one own table, built name by name and handed back as a
-/// single environment, so a call allocates one frame rather than one per name. A
-/// default is the only part that needs a frame of its own, because it runs in the
-/// frame built so far.
+/// One frame per call: the caller's tables are carried along, a receiver a dot
+/// supplied switches the frame's subject, and the parameters go into one own
+/// table, built name by name and handed back as a single environment, so a call
+/// allocates one frame rather than one per name. A default is the only part that
+/// needs a frame of its own, because it runs in the frame built so far.
 fn bind_positional_arguments(
   interp : Interpreter,
   caller : Env,
-  self_value : Value?,
+  subject : Value?,
   params : Array[CoreParam],
   values : Array[Value],
 ) -> Env raise FrostError {
-  let mut own = caller.own
-  if self_value is Some(value) {
-    own = own.insert("$self", value)
+  let frame = if subject is Some(value) {
+    caller.with_subject(value)
+  } else {
+    caller
   }
+  let mut own = frame.own
   let count = values.length()
   let mut next = 0
   for param in params {
@@ -659,13 +670,13 @@ fn bind_positional_arguments(
       own = own.insert(param.name, values[next])
       next += 1
     } else if param.default is Some(default_node) {
-      let value = eval_core(interp, caller.with_own(own), default_node)
+      let value = eval_core(interp, frame.with_own(own), default_node)
       own = own.insert(param.name, value)
     } else {
       own = own.insert(param.name, Value::nil())
     }
   }
-  caller.with_own(own)
+  frame.with_own(own)
 }
 
 ///|
@@ -677,15 +688,16 @@ fn bind_positional_arguments(
 fn bind_named_arguments(
   interp : Interpreter,
   caller : Env,
-  self_value : Value?,
+  subject : Value?,
   params : Array[CoreParam],
   values : Array[Value],
   names : Array[String?],
   position : Position,
 ) -> Env raise FrostError {
-  let mut call_env = caller
-  if self_value is Some(value) {
-    call_env = call_env.bind("$self", value)
+  let mut call_env = if subject is Some(value) {
+    caller.with_subject(value)
+  } else {
+    caller
   }
   let bound : Array[Bool] = Array::make(params.length(), false)
   let positionals : Array[Value] = []
@@ -825,9 +837,9 @@ fn compare_operands(
 }
 
 ///|
-/// Whether a block's value is the environment it built rather than its last
-/// expression. A block that ends in a binding, and the empty block, is that
-/// environment; every other block is its last expression.
+/// Whether a block's value is its subject rather than its last expression. A block
+/// that ends in a binding, and the empty block, answers its subject; every other
+/// block is its last expression.
 fn block_returns_env(statements : Array[CoreStmt]) -> Bool {
   if statements.is_empty() {
     return true
@@ -841,24 +853,39 @@ fn block_returns_env(statements : Array[CoreStmt]) -> Bool {
 ///|
 /// The environment a dot form runs in. A dot switches the subject: the frame's
 /// `bindings` are the receiver's own environment — the builtin table for an
-/// ordinary value, its own table for an env — with `$self` bound alone in `own`,
-/// and the `ambient` of the code that wrote the dot is carried over untouched. A
-/// method call builds the same frame, so `receiver.name` and `receiver.{ name }`
-/// resolve the name the same way. Only a callee that can look at the frame gets
-/// one: `eval_call` skips it for a pure builtin.
+/// ordinary value, its own table for an env — its `subject` is the receiver, its
+/// `own` is empty, and the `ambient` of the code that wrote the dot is carried
+/// over untouched. A method call builds the same frame, so `receiver.name` and
+/// `receiver.{ name }` resolve the name the same way. Only a callee that can look
+/// at the frame gets one: `eval_call` skips it for a pure builtin.
 fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
   {
-    own: @sorted_map.singleton("$self", receiver),
+    own: @sorted_map.SortedMap::empty(),
     bindings: subject_environment(interp, receiver),
     ambient: env.bound_table(),
+    subject: receiver,
+  }
+}
+
+///|
+/// Bind the subject: what `self = value` does. The frame keeps the names it bound
+/// and the ambient it was opened over, and takes the table the new subject brings
+/// — an env's own names, the builtins for any other value — so a read after the
+/// binding resolves the way a dot on that value would.
+fn set_subject(interp : Interpreter, env : Env, subject : Value) -> Env {
+  {
+    own: env.own,
+    bindings: subject_environment(interp, subject),
+    ambient: env.ambient,
+    subject,
   }
 }
 
 ///|
 /// The function a dot call names: the subject's own table first, then the names
-/// beside the frame the dot would open. A dot frame's own table holds `$self`
-/// alone, which is never a call name, so this is what looking the name up in that
-/// frame answers — without building the frame.
+/// beside the frame the dot would open. A dot frame binds nothing of its own, so
+/// this is what looking the name up in that frame answers — without building the
+/// frame.
 fn lookup_method(
   interp : Interpreter,
   env : Env,

@@ -492,26 +492,26 @@ test "values print and compare through the standard traits" {
 }
 
 ///|
-test "a dot binds the receiver as `$self`" {
+test "a dot makes the receiver the subject" {
   assert_eq(run("@{1, 2, 3}.map { $x -> $x * 2 }"), "=> @{2, 4, 6}")
   assert_eq(run("\"abc\".upper"), "=> \"ABC\"")
   assert_eq(run("@{1, 2}.length"), "=> 2")
   assert_eq(run("#{\"a\": 1}.get(\"a\")"), "=> 1")
   assert_eq(run("@{1, 2}.concat(@{3}).rev"), "=> @{3, 2, 1}")
-  // A method written by the user reads its receiver from `$self`; the receiver
-  // is never an argument.
-  assert_eq(run("add($b) = $self + $b; 1.add(2)"), "=> 3")
-  assert_eq(run("twice = $self * 2; 1 + 2.twice"), "=> 5")
+  // A method written by the user reads its receiver as `self`; the receiver is
+  // never an argument.
+  assert_eq(run("add($b) = self + $b; 1.add(2)"), "=> 3")
+  assert_eq(run("twice = self * 2; 1 + 2.twice"), "=> 5")
   assert_eq(
-    run("pick($a, $b) = @{$self, $a, $b}; \"s\".pick(1, 2)"),
+    run("pick($a, $b) = @{self, $a, $b}; \"s\".pick(1, 2)"),
     "=> @{\"s\", 1, 2}",
   )
   assert_true(runtime_error_of("1.nope").contains("undefined method `&nope`"))
-  // A plain call works when `$self` is in scope: it is an ordinary name, so a
+  // A plain call inherits the caller's subject, and `self = value` sets it, so a
   // method body can call a method without repeating the dot.
-  assert_eq(run("$self = @{1, 2}; map { $x -> $x * 3 }"), "=> @{3, 6}")
-  assert_eq(run("m = $self.length; @{1, 2}.m"), "=> 2")
-  assert_eq(run("$self = 3; add($b) = $self + $b; add(1)"), "=> 4")
+  assert_eq(run("self = @{1, 2}; map { $x -> $x * 3 }"), "=> @{3, 6}")
+  assert_eq(run("m = self.length; @{1, 2}.m"), "=> 2")
+  assert_eq(run("self = 3; add($b) = self + $b; add(1)"), "=> 4")
   // A dot resolves the builtin before any binding of the same name, for every
   // builtin and not only for the ones that take a subject.
   assert_eq(
@@ -519,10 +519,10 @@ test "a dot binds the receiver as `$self`" {
     "=> @{2, 4}",
   )
   assert_eq(run("$r = { &str = { -> \"user\" }; 1.str }; $r"), "=> \"1\"")
-  // The program runs in a dot block on the builtins, so `$self` is that
-  // environment: a scope, which a builtin reached as a value takes as its
-  // subject.
-  assert_eq(run("@{$self.type, $self.{ $x = 1 }.$x}"), "=> @{\"env\", 1}")
+  // The program runs in a frame whose subject is the builtins, so `self` is the
+  // environment in scope: a scope, which a builtin reached as a value takes as
+  // its subject.
+  assert_eq(run("@{self.type, self.{ $x = 1 }.$x}"), "=> @{\"env\", 1}")
   assert_true(
     runtime_error_of("&f = &map; f({ $x -> $x })").contains(
       "`map` expects a vector, got env",
@@ -584,7 +584,7 @@ test "the dollar operator applies to the rest of the expression" {
   assert_true(syntax_error_of("1 $ 2").contains("applies a name call"))
   assert_eq(run("add($a, $b) = $a + $b; add(1) $ 2"), "=> 3")
   assert_eq(run("f($a, $b) = @{$a, $b}; f(1) $ 2 + 3"), "=> @{1, 5}")
-  assert_eq(run("f($b) = $self + $b; 1.f $ 2"), "=> 3")
+  assert_eq(run("f($b) = self + $b; 1.f $ 2"), "=> 3")
 }
 
 ///|
@@ -609,7 +609,7 @@ test "tail calls do not grow the stack" {
     run("loop($n) = { $m = $n; if ($m == 0) 0 else loop($m - 1) }; loop(50000)"),
     "=> 0",
   )
-  assert_eq(run("f = if ($self == 0) 0 else ($self - 1).f; 50000.f"), "=> 0")
+  assert_eq(run("f = if (self == 0) 0 else (self - 1).f; 50000.f"), "=> 0")
   assert_eq(run("g($x) = if ($x == 0) 0 else g $ $x - 1; g(50000)"), "=> 0")
   assert_eq(
     run("fib($n) = if ($n <= 1) $n else fib($n - 1) + fib($n - 2); fib(15)"),
@@ -749,14 +749,14 @@ test "a dot block runs a body in an env" {
     "=> @{10, 2}",
   )
   assert_eq(run("$e = { $x = 1 }; @{$e.{}.type, $e.{}.$x}"), "=> @{\"env\", 1}")
-  // Every dot block binds `$self` to its receiver, an env included; the program
-  // is one on the builtins, and that is where its own `$self` comes from.
+  // Every dot block has a subject, an env included; the program is one on the
+  // builtins, and that is where its own subject comes from.
   assert_eq(
-    run("$e = { $x = 1 }; @{$e.{ $self.$x }, $e.{ $self }.type}"),
+    run("$e = { $x = 1 }; @{$e.{ self.$x }, $e.{ self }.type}"),
     "=> @{1, \"env\"}",
   )
-  // A method on the env runs in the same frame, so its body reads `$self` too.
-  assert_eq(run("$e = { $x = 1; who = $self.$x }; $e.who"), "=> 1")
+  // A method on the env runs in the same frame, so its body reads `self` too.
+  assert_eq(run("$e = { $x = 1; who = self.$x }; $e.who"), "=> 1")
   // A subject builtin called plainly therefore takes the env as its subject.
   assert_true(
     runtime_error_of("$e = { $x = 1 }; $e.{ length }").contains(
@@ -792,7 +792,7 @@ test "a dot reads a builtin method before a binding" {
   // The two spellings stay apart: a plain call reads `&name` at the call site.
   assert_eq(run("abs = \"hello\"; abs(-3)"), "=> \"hello\"")
   assert_eq(run("$length = 5; $length"), "=> 5")
-  assert_eq(run("add($b) = $self + $b; 1.add(2)"), "=> 3")
+  assert_eq(run("add($b) = self + $b; 1.add(2)"), "=> 3")
   assert_true(runtime_error_of("1.nope").contains("undefined method `&nope`"))
   // An env receiver answers from its own names, and a plain call inside its
   // block still reaches them.
@@ -805,29 +805,33 @@ test "a dot reads a builtin method before a binding" {
 }
 
 ///|
-test "a dot block on a value binds it as `$self`" {
-  assert_eq(run("2.{ $self * 10 + 1 }"), "=> 21")
+test "a dot block on a value has it as its subject" {
+  assert_eq(run("2.{ self * 10 + 1 }"), "=> 21")
   assert_eq(run("@{1, 2, 3}.{ map { $x -> $x * 2 } }"), "=> @{2, 4, 6}")
   assert_eq(run("\"abc\".{ upper }"), "=> \"ABC\"")
   // The body keeps the caller's names, so a method body and its dot block see
   // the same environment.
-  assert_eq(run("$n = 3; $n.{ $self + $n }"), "=> 6")
-  // A block that ends in a binding yields the frame's table: the subject's
-  // environment, `$self` as the frame recorded it, and the names it bound.
-  assert_eq(run("$e = 1.{ $y = 5 }; @{$e.$self, $e.$y}"), "=> @{1, 5}")
-  // A value keeps what its block ran with: a read of a name it never had says
-  // so, and the block form is where the caller's name comes in.
+  assert_eq(run("$n = 3; $n.{ self + $n }"), "=> 6")
+  // A block that ends in a binding answers its subject, so on a value it is the
+  // value itself: the names the block bound go with the frame.
+  assert_eq(run("$e = 1.{ $y = 5 }; $e"), "=> 1")
   assert_true(
-    runtime_error_of("$x = 1; $e = 2.{}; $x = 2; $e.$x").contains(
-      "env has no `$x`",
+    runtime_error_of("$e = 1.{ $y = 5 }; $e.$y").contains(
+      "only an env has fields",
     ),
   )
-  assert_eq(run("$x = 1; $e = 2.{}; $x = 2; $e.{ $x }"), "=> 2")
+  // A value keeps what its block ran with: a read of a name it never had says
+  // so, and the block form is where the caller's name comes in.
+  assert_eq(run("@{1, 2}.{}"), "=> @{1, 2}")
+  assert_true(
+    runtime_error_of("@{1, 2}.{}.$x").contains("only an env has fields"),
+  )
+  assert_eq(run("$x = 1; $x = 2; 2.{ $x }"), "=> 2")
   // The block form goes through the same tail-call path as any other tail
   // construct.
-  assert_eq(run("f($v) = $v.{ $self + 1 }; f(41)"), "=> 42")
+  assert_eq(run("f($v) = $v.{ self + 1 }; f(41)"), "=> 42")
   // A nested dot block shadows the outer receiver.
-  assert_eq(run("1.{ 2.{ $self } }"), "=> 2")
+  assert_eq(run("1.{ 2.{ self } }"), "=> 2")
 }
 
 ///|
@@ -867,7 +871,7 @@ test "a function name holds the reference" {
   )
   // Builtins are function names too, and they carry their name.
   assert_eq(run("&map"), "=> <builtin map>")
-  // A plain call takes its subject from `$self`; at the top level that is the
+  // A plain call takes its subject from `self`; at the top level that is the
   // root environment, so a builtin that wants a vector reports the argument.
   assert_true(runtime_error_of("map").contains("expects 1 argument(s)"))
   // `&` starts a name and nothing else.
@@ -1038,22 +1042,21 @@ test "an operator names the types it cannot take" {
 
 ///|
 test "a field read is one of an env's names" {
-  // `$self` is a name the frame recorded; a read hands it back rather than
-  // binding a new one.
-  assert_eq(run("$e = 1.{ $y = 5 }; @{$e.$self, $e.$y}"), "=> @{1, 5}")
-  assert_eq(run("$e = { $y = 1 }; $e.$self.type"), "=> \"env\"")
-  // A dot block does bind it, to the env it runs on.
-  assert_eq(run("$e = { $y = 1 }; $e.{ $self }.$y"), "=> 1")
+  // A field read hands back a name the env recorded; it binds nothing.
+  assert_eq(run("$e = { $y = 1 }; $e.$y"), "=> 1")
+  // `self` is the scope, so a dot block on an env reads its names through it
+  // and the block itself is the environment.
+  assert_eq(run("$e = { $y = 1 }; $e.{ self }.$y"), "=> 1")
   // A name the env does not have comes from the ambient of the reader.
   assert_eq(run("$x = 1; $e = {}; $e.$x"), "=> 1")
   // Neither has it.
   assert_true(
     runtime_error_of("$e = {}; $e.$nope").contains("env has no `$nope`"),
   )
-  // Only an env is a table of names, so only an env answers a field read; on
-  // any other value the block form is how `$self` is reached.
-  assert_true(runtime_error_of("42.$self").contains("only an env has fields"))
-  assert_eq(run("42.{ $self }"), "=> 42")
+  // Only an env is a table of names, so only an env answers a field read; on any
+  // other value the block form is how the subject is reached.
+  assert_true(runtime_error_of("42.$x").contains("only an env has fields"))
+  assert_eq(run("42.{ self }"), "=> 42")
 }
 
 ///|
@@ -1086,7 +1089,7 @@ test "a named argument takes the function form too" {
 
 ///|
 test "a method call binds the receiver beside named arguments" {
-  assert_eq(run("f($a) = @{$self, $a}; 7.f($a = 2)"), "=> @{7, 2}")
+  assert_eq(run("f($a) = @{self, $a}; 7.f($a = 2)"), "=> @{7, 2}")
 }
 
 ///|
@@ -1269,4 +1272,120 @@ test "a bracket needs a subject and a vector is `@{...}`" {
     ),
   )
   assert_true(syntax_error_of("@").contains("expected `@{` to start a vector"))
+}
+
+///|
+test "self is the subject a dot set" {
+  // A dot hands the receiver to the body as `self`, and the body reads it
+  // wherever a value belongs.
+  assert_eq(run("2.{ self }"), "=> 2")
+  assert_eq(run("@{\"a\"}.{ self }"), "=> @{\"a\"}")
+  assert_eq(run("add($b) = self + $b; 1.add(2)"), "=> 3")
+  // `self` is a keyword: no name, parameter or argument can take it.
+  assert_true(
+    syntax_error_of("$self").contains("`$self` is not a name any more"),
+  )
+  assert_true(syntax_error_of("&self").contains("not a name any more"))
+  assert_true(
+    syntax_error_of("f(self) = 1").contains("function parameters are names"),
+  )
+  assert_true(
+    syntax_error_of("{ self -> 1 }").contains("expected a lambda parameter"),
+  )
+  assert_true(
+    syntax_error_of("$e = {}; $e.self").contains("expected a name after `.`"),
+  )
+  assert_true(
+    syntax_error_of("use($n) = $n; use(self = 1)").contains(
+      "`=` in an argument list",
+    ),
+  )
+}
+
+///|
+test "self writes the subject and the table it brings" {
+  assert_eq(run("self = 3; self"), "=> 3")
+  assert_eq(run("self = @{1, 2}; self.length"), "=> 2")
+  // The augmented and dotted forms are the same sugar they are for a name.
+  assert_eq(run("self = 1; self += 1; self"), "=> 2")
+  assert_eq(run("self = @{1, 2}; self .= rev; self"), "=> @{2, 1}")
+  // A frame whose subject is an env answers the environment it has built, so
+  // the names it can see are readable through `self` — the top level's own
+  // bindings included.
+  assert_eq(run("$a = 1; $b = 2; @{self.$a, self.$b}"), "=> @{1, 2}")
+  assert_eq(run("self.type"), "=> \"env\"")
+  assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2; self.$y }"), "=> 2")
+  // Every value in a list is evaluated before the subject changes, so a name
+  // beside `self` still reads the old subject.
+  assert_eq(
+    run("$e = { $x = 1 }; $e.{ $a = self.$x, self = { $y = 2 }; $a }"),
+    "=> 1",
+  )
+  // A binding list counts `self` once, beside the names.
+  assert_eq(run("self = 1, $a = 2; self + $a"), "=> 3")
+  assert_true(
+    syntax_error_of("self = 1, self = 2").contains("duplicate binding `self`"),
+  )
+  // A subject a top-level binding set survives into the next input, the way the
+  // rest of the program's frame does.
+  let interpreter = @frost.Interpreter::new()
+  ignore(interpreter.eval("self = @{1, 2}"))
+  assert_eq(interpreter.eval("self.length").repr(), "2")
+}
+
+///|
+test "an index entry assigns a new subject" {
+  // `[i] = value` is `self = set(i, value)`, so a block on a vector answers the
+  // vector it built.
+  assert_eq(run("@{1, 2, 3}.{[0] = 9}"), "=> @{9, 2, 3}")
+  assert_eq(run("#{\"a\": 1}.{[\"a\"] = 2}"), "=> #{\"a\": 2}")
+  // Every entry of a list reads the old subject, so two of them swap.
+  assert_eq(run("@{1, 2}.{[0] = [1], [1] = [0]}"), "=> @{2, 1}")
+  // The last entry for a key wins, the way `set` does.
+  assert_eq(run("@{1, 2}.{[0] = 9, [0] = 8}"), "=> @{8, 2}")
+  // A block that only binds keeps the subject, so a value stays the value.
+  assert_eq(run("@{1, 2}.{$y = 1}"), "=> @{1, 2}")
+  // A list is either names or index entries, never both.
+  assert_true(
+    syntax_error_of("@{1}.{[0] = 1, $a = 2}").contains(
+      "either names or index entries",
+    ),
+  )
+  assert_true(
+    syntax_error_of("@{1}.{$a = 2, [0] = 1}").contains(
+      "either names or index entries",
+    ),
+  )
+  // A bracket is still a read where a value belongs.
+  assert_eq(run("@{1, 2}.{[0] + [1]}"), "=> 3")
+  // Indexing goes through the ordinary names `&get` and `&set`, so an env can
+  // answer both itself, and a definition of one is still a definition.
+  assert_eq(run("$e = { get($i) = 42 }; $e.{[0]}"), "=> 42")
+  assert_eq(run("$e = { set($i, $v) = @{9} }; $e.{[0] = 1}"), "=> @{9}")
+  assert_eq(run("get($i) = 7; [0]"), "=> 7")
+  assert_true(
+    syntax_error_of("@{1}.{[0] += 1}").contains(
+      "`+=` takes a value name on the left",
+    ),
+  )
+}
+
+///|
+test "a block that ends in a binding answers its subject" {
+  // On an env: the environment the block built, so its names come along.
+  assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2 }.$y"), "=> 2")
+  assert_eq(run("$e = { $x = 1 }; $e.{}.$x"), "=> 1")
+  assert_eq(run("$e = { $x = 1 }; $e.{}.type"), "=> \"env\"")
+  // On a value: the value itself, so a name the block bound goes with the frame.
+  assert_eq(run("1.{ $y = 5 }"), "=> 1")
+  assert_true(
+    runtime_error_of("$e = 1.{ $y = 5 }; $e.$y").contains(
+      "only an env has fields",
+    ),
+  )
+  // The empty block is its subject as well.
+  assert_eq(run("@{}.{}"), "=> @{}")
+  assert_eq(run("1.{}"), "=> 1")
+  // The tail-call path answers the same value.
+  assert_eq(run("f($xs) = $xs.{[0] = 9}; f(@{1, 2})"), "=> @{9, 2}")
 }

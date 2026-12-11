@@ -38,7 +38,7 @@ test "method calls with arguments" (b : @bench.T) {
 test "method calls on a function" (b : @bench.T) {
   let interpreter = Interpreter::new()
   let source =
-    #|&bump = { -> $self + 1 };
+    #|&bump = { -> self + 1 };
     #|loop($n, $acc) = if ($n == 0) $acc else loop($n - 1, $acc + $n.bump);
     #|loop(2000, 0)
   b.bench(fn() { ignore(interpreter.eval(source) catch { _ => Value::nil() }) })

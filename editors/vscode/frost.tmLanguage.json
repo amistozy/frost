@@ -76,6 +76,10 @@
         {
           "name": "constant.language.frost",
           "match": "\\b(true|false|nil)\\b"
+        },
+        {
+          "name": "variable.language.frost",
+          "match": "\\bself\\b"
         }
       ]
     },

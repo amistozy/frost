@@ -17,6 +17,8 @@ priv enum TokenKind {
   True
   False
   Nil
+  /// The subject: `self`. A keyword, so it can never be a name.
+  Self
   LParen
   RParen
   LBrace
@@ -83,6 +85,7 @@ fn TokenKind::describe(self : TokenKind) -> String {
     True => "`true`"
     False => "`false`"
     Nil => "`nil`"
+    Self => "`self`"
     LParen => "`(`"
     RParen => "`)`"
     LBrace => "`{`"
@@ -129,6 +132,7 @@ fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
     | (True, True)
     | (False, False)
     | (Nil, Nil)
+    | (Self, Self)
     | (LParen, LParen)
     | (RParen, RParen)
     | (LBrace, LBrace)
@@ -241,6 +245,7 @@ fn Lexer::scan_ident(self : Lexer) -> TokenKind {
     "true" => True
     "false" => False
     "nil" => Nil
+    "self" => Self
     _ => Ident(text.to_owned())
   }
 }
@@ -453,6 +458,12 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
         while is_ident_continue(self.peek()) {
           self.advance()
         }
+        if self.src[start:self.pos] == "self" {
+          raise syntax_at(
+            Position::new(line, col),
+            "`$self` is not a name any more; write `self`",
+          )
+        }
         DollarName(self.src[start:self.pos].to_owned())
       } else {
         Dollar
@@ -520,6 +531,12 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
         let start = self.pos
         while is_ident_continue(self.peek()) {
           self.advance()
+        }
+        if self.src[start:self.pos] == "self" {
+          raise syntax_at(
+            Position::new(line, col),
+            "`&self` is not a name any more; write `self`",
+          )
         }
         AmpName(self.src[start:self.pos].to_owned())
       } else {

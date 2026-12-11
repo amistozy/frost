@@ -1,8 +1,9 @@
 ///|
-/// The environment is three immutable tables: the names this frame bound, the
+/// The environment is three immutable tables — the names this frame bound, the
 /// names the current subject brings, and the names of the code that opened the
-/// frame. A lookup tries them in that order and stops, so it costs at most three
-/// searches whatever the depth of the recursion.
+/// frame — beside the subject itself. A lookup tries the tables in that order and
+/// stops, so it costs at most three searches whatever the depth of the
+/// recursion.
 ///
 /// Keeping the frame's own names in a table of their own is what makes a bind
 /// cheap: it never touches the subject's table, which is the whole visible set
@@ -12,17 +13,17 @@
 /// over.
 ///
 /// The program's frame is the first dot block and never ends: `bindings` holds
-/// the builtins with `$self` in them, `own` starts empty, and `ambient` stays
-/// empty for the whole program.
+/// the builtins, `own` starts empty, `ambient` stays empty for the whole program,
+/// and `subject` is the builtin environment as a value.
 ///
 /// A dot form switches the subject. `receiver.{ ... }`, `receiver.name(...)` and
 /// `receiver.$name` run in a frame whose `bindings` are the receiver's own
 /// environment — the builtin table for an ordinary value, its own table for an
-/// env — with `$self` bound alone in `own`, and whose `ambient` is what the code
-/// that wrote the dot had bound. The previous subject's table is not part of
-/// that frame, so two nested dot blocks switch subjects twice rather than
-/// stacking two tables. Because a dot frame's own table holds `$self` and
-/// nothing else, a call name resolves without looking in it.
+/// env — and whose `subject` is the receiver, with `own` empty and an `ambient`
+/// of what the code that wrote the dot had bound. The previous subject's table
+/// is not part of that frame, so two nested dot blocks switch subjects twice
+/// rather than stacking two tables. Because the frame binds nothing of its own,
+/// a call name resolves without looking in `own`.
 ///
 /// There are no binding cells: `bind` returns a new environment and leaves the
 /// old one intact, so a block threads an extended environment through its
@@ -34,18 +35,26 @@ priv struct Env {
   own : @sorted_map.SortedMap[String, Value]
   bindings : @sorted_map.SortedMap[String, Value]
   ambient : @sorted_map.SortedMap[String, Value]
+  /// The subject: the value a dot handed this frame, or the one `self = value`
+  /// bound. `self` reads `subject_value`, which answers this value for anything
+  /// but an env.
+  subject : Value
 }
 
 ///|
-/// The frame the program starts in: the builtins, with `$self` bound into them,
-/// in the table the subject brings. Nothing is bound beside it and the ambient
-/// is empty, so the outermost frame is a dot block on the builtins like any
-/// other.
-fn Env::new(bindings : @sorted_map.SortedMap[String, Value]) -> Env {
+/// A frame over `bindings` with `subject` as its subject. The program starts in
+/// one on the builtins, with the builtins themselves as the subject, so the
+/// outermost frame is a dot block on them like any other. Nothing is bound
+/// beside it and the ambient is empty.
+fn Env::new(
+  bindings : @sorted_map.SortedMap[String, Value],
+  subject : Value,
+) -> Env {
   {
     own: @sorted_map.SortedMap::empty(),
     bindings,
     ambient: @sorted_map.SortedMap::empty(),
+    subject,
   }
 }
 
@@ -62,7 +71,20 @@ fn Env::bind(self : Env, name : String, value : Value) -> Env {
 /// itself hands back, so a call builds one environment rather than one per name.
 /// The subject's table and the ambient are carried along untouched.
 fn Env::with_own(self : Env, own : @sorted_map.SortedMap[String, Value]) -> Env {
-  { own, bindings: self.bindings, ambient: self.ambient, }
+  {
+    own,
+    bindings: self.bindings,
+    ambient: self.ambient,
+    subject: self.subject,
+  }
+}
+
+///|
+/// The frame with another subject and its tables untouched: what a dot hands the
+/// call it makes. `self = value` goes through `set_subject` instead, because a new
+/// subject brings its own table along.
+fn Env::with_subject(self : Env, subject : Value) -> Env {
+  { own: self.own, bindings: self.bindings, ambient: self.ambient, subject, }
 }
 
 ///|
@@ -84,13 +106,29 @@ fn Env::lookup(self : Env, name : String) -> Value? {
 
 ///|
 /// The frame's own names over its subject's table: what a block that ends in a
-/// binding hands over as an env value. The ambient is not part of it, because
-/// those are the caller's names and not this subject's.
+/// binding hands over as an env value, when its subject is an env. The ambient is
+/// not part of it, because those are the caller's names and not this subject's.
 ///
 /// A key both sides hold resolves to the frame's own, the way `SortedMap::merge`
 /// resolves a key two maps hold to the right operand.
 fn Env::snapshot(self : Env) -> @sorted_map.SortedMap[String, Value] {
   self.bindings.merge(self.own)
+}
+
+///|
+/// What `self` reads in this frame: the subject itself, or — when the subject is
+/// an env — the environment the frame has now, its own names over the subject's
+/// table. An env subject is a scope rather than a piece of data, so reading it
+/// answers the names in scope; every other subject is a value, and reading it
+/// answers that value. The value of a block that ends in a binding is this, which
+/// is why such a block on a value answers the value and one on an env answers the
+/// environment it built.
+fn Env::subject_value(self : Env) -> Value {
+  if self.subject is VEnv(_) {
+    Value::env(self.snapshot())
+  } else {
+    self.subject
+  }
 }
 
 ///|
@@ -112,9 +150,9 @@ fn Env::bound_table(self : Env) -> @sorted_map.SortedMap[String, Value] {
 
 ///|
 /// What a frame answers beside a dot frame, without building one: the names this
-/// frame bound, then the ones it was opened over. A dot frame's own table holds
-/// `$self` alone, so a call name is read from the subject's table first and from
-/// here second.
+/// frame bound, then the ones it was opened over. A dot frame binds nothing of
+/// its own, so a call name is read from the subject's table first and from here
+/// second.
 fn Env::lookup_beside(self : Env, name : String) -> Value? {
   if self.own.get(name) is Some(value) {
     Some(value)

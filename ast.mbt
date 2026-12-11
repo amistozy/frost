@@ -28,19 +28,25 @@ priv struct Node {
 ///   evaluator never has to ask what a callee expression evaluated to.
 /// * `MethodCall` is `receiver.name(arguments)`, or `receiver.name` with none.
 ///   A dot switches the subject: the name is read in the frame the receiver
-///   opens, the receiver is bound there as `$self`, and the arguments are still
-///   evaluated in the caller. It is a separate node so a definition can tell it
-///   from `f(a) = expr`, and it carries the position of `name`, so a missing
-///   method points at the name rather than at the receiver.
+///   opens, the receiver becomes that frame's subject, and the arguments are
+///   still evaluated in the caller. It is a separate node so a definition can
+///   tell it from `f(a) = expr`, and it carries the position of `name`, so a
+///   missing method points at the name rather than at the receiver.
 /// * `VarRef` is a name read: `$x` for a value and `&f` for the function itself,
 ///   which is how `$g = &f` stores a function instead of calling it.
+/// * `SelfRef` is the subject: `self` reads the value the frame's dot set. It is
+///   a node of its own rather than a name because no table holds it — a frame
+///   carries it beside its bindings, and a call inherits the caller's.
+/// * `Index` is `[expr]`, one element of the subject: sugar for `get(expr)`,
+///   which is what it lowers to. It stays a node of its own so a statement can
+///   tell `[i] = value` from a definition of `get`.
 /// * `FieldAccess` is `receiver.$x` or `receiver.&f`: one name read out of an
 ///   env, the only value that has fields. A read binds nothing and looks nowhere
 ///   else, so it cannot be folded into `MethodCall`, which opens a frame first.
 /// * `With` is `receiver.{ statements }`. A dot switches the subject: the block
 ///   runs in a frame over the receiver's own names, with the caller's names as
 ///   its ambient, so an env can hand its scope to a body without being a
-///   closure, and any other value heads a frame that binds it as `$self`.
+///   closure, and any other value heads a frame whose subject it is.
 /// * `And` / `Or` are separate nodes because they short-circuit and return one
 ///   of their operands rather than a coerced boolean.
 /// * `Interpolated` is a string literal with holes: `"n = "(n)"!"`. A `(` that
@@ -54,6 +60,8 @@ priv enum Expr {
   StringLit(String)
   Interpolated(Array[StrPiece])
   VarRef(String)
+  SelfRef
+  Index(Node)
   VectorLit(Array[Node])
   MapLit(Array[(Node, Node)])
   FnLit(Array[Param], Node)
@@ -95,13 +103,18 @@ priv enum Stmt {
 ///|
 /// One element of a binding statement. `$name = value` binds a value;
 /// `&name = reference` binds a function, which the bare name calls and `&name`
-/// reads. `f($a) = expr` is sugar for `&f = { $a -> expr }`, the augmented form
-/// `$name op= value` is sugar for `$name = $name op value`, and the dotted form
-/// `$name .= f` is sugar for `$name = $name.f`. A `BindMany` statement supplies
-/// a list of them, and every value is evaluated before any name is bound, so the
-/// values all read the environment the statement started in. That is also why
-/// `$x = 1, $x += 2` is a duplicate binding: the sugar rebinds the same name
-/// twice in one statement.
+/// reads. `self = value` binds no name: it switches the frame's subject, and
+/// takes the table the new subject brings with it. `f($a) = expr` is sugar for
+/// `&f = { $a -> expr }`, the augmented form `$name op= value` is sugar for
+/// `$name = $name op value`, and the dotted form `$name .= f` is sugar for
+/// `$name = $name.f`. A `BindMany` statement supplies a list of them, and every
+/// value is evaluated before any name is bound, so the values all read the
+/// environment the statement started in. That is also why `$x = 1, $x += 2` is a
+/// duplicate binding: the sugar rebinds the same name twice in one statement.
+///
+/// The name is the one a binding writes, so the `self = ...` a list of index
+/// entries merges into carries `"self"` — a name no program can write, because
+/// `self` is a keyword.
 priv struct Binding {
   name : String
   value : Node

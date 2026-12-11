@@ -57,8 +57,9 @@ $total += 2 * 3;
 $total *= 2;
 println($total);
 
-// A dot binds the receiver to `$self`; the receiver is never an argument.
-add($b) = $self + $b;
+// A dot makes the receiver the subject, which `self` reads; the receiver is
+// never an argument.
+add($b) = self + $b;
 println(1.add(2));
 println(@{1, 2}.concat(@{3}).rev);
 
@@ -93,9 +94,9 @@ println(counter);
 // `$e.{ ... }` runs a body with the env's names in front of the caller's.
 println(counter.{ $count + $step });
 
-// On any other value a dot block binds the value as `$self`.
+// On any other value a dot block reads the value as `self`.
 seven = 7;
-println(seven.{ $self * 6 });
+println(seven.{ self * 6 });
 
 // An env method is a function binding in the env. The receiver is not passed;
 // the body reads the env's names first and the caller's after them.
