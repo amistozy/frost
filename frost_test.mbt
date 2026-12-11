@@ -438,12 +438,12 @@ test "a binding list binds several names in one statement" {
 }
 
 ///|
-test "a binding list rejects duplicates and stray commas" {
-  assert_true(
-    syntax_error_of("$x = 1, $x = 2; $x").contains(
-      "duplicate binding `$x` in one statement",
-    ),
-  )
+test "a binding list allows a repeated name but no stray commas" {
+  // A name may appear twice: the elements are applied in order, so the last
+  // binding wins while every value still reads the frame the statement started
+  // in.
+  assert_eq(run("$x = 1, $x = 2; $x"), "=> 2")
+  assert_eq(run("$x = 0; $x += 1, $x += 10; $x"), "=> 10")
   assert_true(
     syntax_error_of("$x = 1, 2; $x").contains("expected a binding after `,`"),
   )
@@ -467,11 +467,8 @@ test "function definitions join a binding list" {
       "undefined name `&f`",
     ),
   )
-  assert_true(
-    syntax_error_of("f($x) = $x, f = 1; f(1)").contains(
-      "duplicate binding `&f`",
-    ),
-  )
+  // A later element wins when two of them bind the same name, here `&f`.
+  assert_eq(run("f($x) = $x, f = 1; f(1)"), "=> 1")
   assert_true(
     syntax_error_of("f($x) = $x, g 2; g").contains(
       "expected a binding after `,`",
@@ -917,8 +914,9 @@ test "augmented assignment is sugar, not mutation" {
   assert_eq(run("$b = 1; $a = 2, $b += 10; @{$a, $b}"), "=> @{2, 11}")
   // The name has to exist: the sugar reads it before it binds it.
   assert_true(runtime_error_of("$x += 1").contains("undefined name `$x`"))
-  // Two elements may not bind the same name, augmented or not.
-  assert_true(syntax_error_of("$x = 0, $x += 1").contains("duplicate binding"))
+  // A later element wins when the same name is bound twice, augmented or not, and
+  // the sugar still reads the name the statement started with.
+  assert_eq(run("$x = 5; $x = 0, $x += 1; $x"), "=> 6")
   // Only a value name can be rebound, and every value is immutable.
   assert_true(
     syntax_error_of("$point = { $x = 1 }; $point.$x += 1").contains(
@@ -957,10 +955,8 @@ test "a dot binding is sugar, not mutation" {
   assert_eq(run("$b = 1; $a = 2, $b .= str; @{$a, $b}"), "=> @{2, \"1\"}")
   // The receiver has to exist: the sugar reads it before it binds it.
   assert_true(runtime_error_of("$x .= rev").contains("undefined name `$x`"))
-  // Two elements may not bind the same name, dotted or not.
-  assert_true(
-    syntax_error_of("$x = 0, $x .= rev").contains("duplicate binding"),
-  )
+  // A later element wins when the same name is bound twice, dotted or not.
+  assert_eq(run("$x = @{1}; $x = 0, $x .= rev; $x"), "=> @{1}")
   // Only a value name can be rebound, and `.=` needs a dot tail after it.
   assert_true(syntax_error_of("1 .= rev").contains("takes a value name"))
   assert_true(syntax_error_of("$e.$x .= rev").contains("takes a value name"))
@@ -1321,11 +1317,11 @@ test "self writes the subject and the table it brings" {
     run("$e = { $x = 1 }; $e.{ $a = self.$x, self = { $y = 2 }; $a }"),
     "=> 1",
   )
-  // A binding list counts `self` once, beside the names.
+  // A name may appear twice in one statement: the elements are applied in the
+  // order they were written, so the last one wins.
+  assert_eq(run("$x = 1, $x = 2; $x"), "=> 2")
   assert_eq(run("self = 1, $a = 2; self + $a"), "=> 3")
-  assert_true(
-    syntax_error_of("self = 1, self = 2").contains("duplicate binding `self`"),
-  )
+  assert_eq(run("self = 1, self = 2; self"), "=> 2")
   // A subject a top-level binding set survives into the next input, the way the
   // rest of the program's frame does.
   let interpreter = @frost.Interpreter::new()
@@ -1334,35 +1330,36 @@ test "self writes the subject and the table it brings" {
 }
 
 ///|
-test "an index entry assigns a new subject" {
-  // `[i] = value` is `self = set(i, value)`, so a block on a vector answers the
-  // vector it built.
+test "an index entry updates the subject" {
+  // `[i] = value` is `self = set(i, value)`, applied when it is reached, so a
+  // block on a vector answers the vector it built.
   assert_eq(run("@{1, 2, 3}.{[0] = 9}"), "=> @{9, 2, 3}")
   assert_eq(run("#{\"a\": 1}.{[\"a\"] = 2}"), "=> #{\"a\": 2}")
-  // Every entry of a list reads the old subject, so two of them swap.
+  // The entries of one statement compose, because each one sets the subject the
+  // entry before it produced; their values were all read from the old subject, so
+  // two of them swap.
+  assert_eq(run("@{1, 2}.{[0] = 9, [1] = 8}"), "=> @{9, 8}")
   assert_eq(run("@{1, 2}.{[0] = [1], [1] = [0]}"), "=> @{2, 1}")
   // The last entry for a key wins, the way `set` does.
   assert_eq(run("@{1, 2}.{[0] = 9, [0] = 8}"), "=> @{8, 2}")
   // A block that only binds keeps the subject, so a value stays the value.
   assert_eq(run("@{1, 2}.{$y = 1}"), "=> @{1, 2}")
-  // A list is either names or index entries, never both.
-  assert_true(
-    syntax_error_of("@{1}.{[0] = 1, $a = 2}").contains(
-      "either names or index entries",
-    ),
-  )
-  assert_true(
-    syntax_error_of("@{1}.{$a = 2, [0] = 1}").contains(
-      "either names or index entries",
-    ),
-  )
+  // Names and entries share one list and are applied in the order they were
+  // written.
+  assert_eq(run("@{1, 2}.{[0] = 9, $a = 1; $a}"), "=> 1")
+  assert_eq(run("@{1, 2}.{$a = 1, [0] = 9; $a}"), "=> 1")
+  assert_eq(run("@{1, 2}.{[0] = 9, $a = 1, [1] = 8}"), "=> @{9, 8}")
   // A bracket is still a read where a value belongs.
   assert_eq(run("@{1, 2}.{[0] + [1]}"), "=> 3")
   // Indexing goes through the ordinary names `&get` and `&set`, so an env can
-  // answer both itself, and a definition of one is still a definition.
+  // answer both itself, and a definition of one is still a definition. An entry
+  // reads the `&set` in force when it is applied, so an entry written before a
+  // definition of `set` still uses the builtin.
   assert_eq(run("$e = { get($i) = 42 }; $e.{[0]}"), "=> 42")
   assert_eq(run("$e = { set($i, $v) = @{9} }; $e.{[0] = 1}"), "=> @{9}")
   assert_eq(run("get($i) = 7; [0]"), "=> 7")
+  assert_eq(run("@{1, 2}.{set($i, $v) = @{9}, [0] = 1}"), "=> @{9}")
+  assert_eq(run("@{1, 2}.{[0] = 9, set($i, $v) = @{7}}"), "=> @{9, 2}")
   assert_true(
     syntax_error_of("@{1}.{[0] += 1}").contains(
       "`+=` takes a value name on the left",

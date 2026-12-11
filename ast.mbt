@@ -101,24 +101,29 @@ priv enum Stmt {
 }
 
 ///|
-/// One element of a binding statement. `$name = value` binds a value;
-/// `&name = reference` binds a function, which the bare name calls and `&name`
-/// reads. `self = value` binds no name: it opens a frame on the value the way a dot
-/// does, so the value's table answers first and the names the frame had bound
-/// become its ambient. `f($a) = expr` is sugar for
-/// `&f = { $a -> expr }`, the augmented form `$name op= value` is sugar for
-/// `$name = $name op value`, and the dotted form `$name .= f` is sugar for
-/// `$name = $name.f`. A `BindMany` statement supplies a list of them, and every
-/// value is evaluated before any name is bound, so the values all read the
-/// environment the statement started in. That is also why `$x = 1, $x += 2` is a
-/// duplicate binding: the sugar rebinds the same name twice in one statement.
+/// One element of a binding statement.
 ///
-/// The name is the one a binding writes, so the `self = ...` a list of index
-/// entries merges into carries `"self"` — a name no program can write, because
-/// `self` is a keyword.
-priv struct Binding {
-  name : String
-  value : Node
+/// `$name = value` binds a value and `&name = reference` binds a function, which
+/// the bare name calls and `&name` reads. `self = value` binds no name: it opens a
+/// frame on the value the way a dot does, so the value's table answers first and
+/// the names the frame had bound become its ambient. `[i] = value` is that same
+/// binding one step further — it is `self = set(i, value)` — but it is applied when
+/// the element's turn comes, not while the values are read, which is what lets the
+/// entries of one statement compose.
+///
+/// The sugar forms all belong to a name: `f($a) = expr` is `&f = { $a -> expr }`,
+/// the augmented `$name op= value` is `$name = $name op value`, and the dotted
+/// `$name .= f` is `$name = $name.f`. Index entries have their own `=` and no
+/// operator.
+///
+/// Every value — the index and the value of an entry included — is evaluated in the
+/// frame the statement started in, and the elements are then applied in the order
+/// they were written, so a later element sees the frame the earlier ones built and
+/// a name that appears twice is bound twice, the last one winning.
+priv enum Binding {
+  BindName(String, Node)
+  BindSelf(Node)
+  BindIndex(Node, Node)
 }
 
 ///|

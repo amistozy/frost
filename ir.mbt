@@ -76,9 +76,13 @@ priv enum CoreStmt {
 }
 
 ///|
-/// One binding of a core statement: `name = value`, or a method when `method`
-/// is set. The values are all evaluated before any name is bound.
-priv struct CoreBinding {
-  name : String
-  value : CoreNode
+/// One binding of a core statement. Every value is evaluated before any element is
+/// applied; the elements are then applied in the order they were written.
+priv enum CoreBinding {
+  /// A name: a value name or a function name.
+  CBNamed(String, CoreNode)
+  /// The subject: `self = value`, which opens a frame on the value.
+  CBSelf(CoreNode)
+  /// One index entry: `[i] = value`, which is `self = set(i, value)` applied now.
+  CBIndex(CoreNode, CoreNode)
 }

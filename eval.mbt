@@ -110,21 +110,35 @@ pub fn Interpreter::eval(
 }
 
 ///|
+/// The value or values one element of a binding statement evaluates to: one for a
+/// name or for the subject, two for an index entry. Kept apart from `Value` so the
+/// apply pass knows what it is holding without re-reading the binding.
+priv enum PreparedBinding {
+  PValue(Value)
+  PIndex(Value, Value)
+}
+
+///|
 /// Evaluate a binding statement in `env` and return the extended environment.
-/// Every initializer is evaluated before any name is bound, so `x = 1, y = x`
-/// reads the `x` that was in scope before the statement.
+///
+/// Every value is evaluated before any element is applied, so `x = 1, y = x` reads
+/// the `x` that was in scope before the statement. The elements are then applied in
+/// the order they were written: a name extends the frame, `self = value` opens one
+/// on the value, and an index entry is `self = set(i, value)` performed at that
+/// point — which is what lets the entries of one statement compose instead of
+/// replacing each other.
 fn bind_all(
   interp : Interpreter,
   env : Env,
   bindings : Array[CoreBinding],
 ) -> Env raise FrostError {
-  let values : Array[Value] = Array(capacity=bindings.length())
+  let prepared : Array[PreparedBinding] = Array(capacity=bindings.length())
   for binding in bindings {
-    values.push(eval_core(interp, env, binding.value))
+    prepared.push(eval_binding(interp, env, binding))
   }
   let mut extended = env
   for index, binding in bindings {
-    extended = bind_name(interp, extended, binding, values[index])
+    extended = apply_binding(interp, extended, binding, prepared[index])
   }
   extended
 }
@@ -136,36 +150,89 @@ fn bind_binding(
   env : Env,
   binding : CoreBinding,
 ) -> Env raise FrostError {
-  let value = eval_core(interp, env, binding.value)
-  bind_name(interp, env, binding, value)
+  let prepared = eval_binding(interp, env, binding)
+  apply_binding(interp, env, binding, prepared)
 }
 
 ///|
-/// Bind one statement's value: a name into the frame's own table, or the subject,
-/// which `self = value` writes by opening a frame on the value the way a dot does —
-/// see `with_env`. A function name must hold a function. A binding does not label
-/// the value it holds: a name belongs to a builtin, not to a reference.
-fn bind_name(
+/// Evaluate the values an element writes, in the frame the statement started in.
+fn eval_binding(
   interp : Interpreter,
   env : Env,
   binding : CoreBinding,
+) -> PreparedBinding raise FrostError {
+  match binding {
+    CBNamed(_, value) | CBSelf(value) => PValue(eval_core(interp, env, value))
+    CBIndex(index, value) =>
+      PIndex(eval_core(interp, env, index), eval_core(interp, env, value))
+  }
+}
+
+///|
+/// Apply one element to the frame the earlier elements built.
+fn apply_binding(
+  interp : Interpreter,
+  env : Env,
+  binding : CoreBinding,
+  prepared : PreparedBinding,
+) -> Env raise FrostError {
+  match (binding, prepared) {
+    (CBNamed(name, value_node), PValue(value)) =>
+      bind_name(env, name, value_node, value)
+    (CBSelf(_), PValue(value)) =>
+      // The value's table becomes the frame's, and the names the frame had bound
+      // become its ambient: still visible, but under the subject's names.
+      with_env(interp, env, value)
+    (CBIndex(index_node, _), PIndex(index, value)) =>
+      apply_index(interp, env, index, value, index_node.pos)
+    _ => abort("a binding's prepared value does not match its element")
+  }
+}
+
+///|
+/// Bind a value or function name into the frame's own table. A function name must
+/// hold a function. A binding does not label the value it holds: a name belongs to a
+/// builtin, not to a reference.
+fn bind_name(
+  env : Env,
+  name : String,
+  value_node : CoreNode,
   value : Value,
 ) -> Env raise FrostError {
-  if binding.name == "self" {
-    // The value's table becomes the frame's, and the names the frame had bound
-    // become its ambient: still visible, but under the subject's names.
-    return with_env(interp, env, value)
-  }
-  if !binding.name.has_prefix("&") {
-    return env.bind(binding.name, value)
+  if !name.has_prefix("&") {
+    return env.bind(name, value)
   }
   guard value is VRef(_) else {
     raise eval_error(
-      binding.value.pos,
-      "`\{binding.name}` needs a function, got \{value.type_name()}",
+      value_node.pos,
+      "`\{name}` needs a function, got \{value.type_name()}",
     )
   }
-  env.bind(binding.name, value)
+  env.bind(name, value)
+}
+
+///|
+/// Apply one index entry: `self = set(i, value)`, read and called now, so the
+/// entries of one statement compose. `set` is an ordinary name, resolved in the
+/// frame the entry is applied in, and the call takes the subject that frame has at
+/// this point; the result becomes the subject of the frame, the way a `self =`
+/// binding leaves it.
+fn apply_index(
+  interp : Interpreter,
+  env : Env,
+  index : Value,
+  value : Value,
+  pos : Position,
+) -> Env raise FrostError {
+  let set = value_of(env, "&set", pos)
+  let record = interp.call
+  record.env = env
+  record.receiver = Some(env.subject)
+  record.callee = set
+  record.arguments = [index, value]
+  record.names = None
+  record.position = pos
+  with_env(interp, env, apply(interp))
 }
 
 ///|

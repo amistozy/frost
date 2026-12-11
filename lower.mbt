@@ -13,16 +13,21 @@ fn lower_program(statements : Array[Stmt]) -> Array[CoreStmt] {
 ///|
 fn lower_stmt(statement : Stmt) -> CoreStmt {
   match statement {
-    Bind(binding) =>
-      CBind({ name: binding.name, value: lower_node(binding.value), })
-    BindMany(bindings) =>
-      CBindMany(
-        bindings.map(binding => {
-          name: binding.name,
-          value: lower_node(binding.value),
-        }),
-      )
+    Bind(binding) => CBind(lower_binding(binding))
+    BindMany(bindings) => CBindMany(bindings.map(lower_binding))
     Eval(node) => CEval(lower_node(node))
+  }
+}
+
+///|
+/// One element of a binding statement, with its value lowered. The three targets
+/// stay apart: a name is bound into the frame, the subject opens a frame on a
+/// value, and an index entry is `self = set(i, value)` applied when its turn comes.
+fn lower_binding(binding : Binding) -> CoreBinding {
+  match binding {
+    BindName(name, value) => CBNamed(name, lower_node(value))
+    BindSelf(value) => CBSelf(lower_node(value))
+    BindIndex(index, value) => CBIndex(lower_node(index), lower_node(value))
   }
 }
 

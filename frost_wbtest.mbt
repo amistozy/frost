@@ -1,6 +1,44 @@
 // Whitebox tests for the lexer, parser, persistent map and immutable environment.
 
 ///|
+/// The name an element writes, empty for the subject and index forms: the parser
+/// tests read it back to say what a statement bound.
+fn bound_name(binding : Binding) -> String {
+  match binding {
+    BindName(name, _) => name
+    BindSelf(_) | BindIndex(_, _) => ""
+  }
+}
+
+///|
+/// The value node of an element that writes one — a name or the subject. An index
+/// entry writes an index and a value, which only its own test reads.
+fn bound_value(binding : Binding) -> Node raise {
+  match binding {
+    BindName(_, value) | BindSelf(value) => value
+    BindIndex(_, _) => fail("an index entry writes an index and a value")
+  }
+}
+
+///|
+/// The value node of a core element that writes one.
+fn core_bound_value(binding : CoreBinding) -> CoreNode raise {
+  match binding {
+    CBNamed(_, value) | CBSelf(value) => value
+    CBIndex(_, _) => fail("an index entry writes an index and a value")
+  }
+}
+
+///|
+/// The name a core element writes, empty for the subject and index forms.
+fn core_bound_name(binding : CoreBinding) -> String {
+  match binding {
+    CBNamed(name, _) => name
+    CBSelf(_) | CBIndex(_, _) => ""
+  }
+}
+
+///|
 fn tokenize_error(source : String) -> String raise {
   let tokens = tokenize(source) catch {
     SyntaxError(_, _) as error => return error.message()
@@ -91,8 +129,8 @@ test "function definitions become bindings" {
   }
   match program[0] {
     Bind(binding) => {
-      assert_eq(binding.name, "&add")
-      match binding.value.expr {
+      assert_eq(bound_name(binding), "&add")
+      match bound_value(binding).expr {
         FnLit(params, _) =>
           assert_eq(params.map(param => param.name), ["$a", "$b"])
         _ => fail("expected a function literal")
@@ -174,7 +212,7 @@ test "a block argument is a value while a trailing block is a lambda" {
   }
   match block_value[0] {
     Bind(binding) =>
-      match binding.value.expr {
+      match bound_value(binding).expr {
         FnLit(params, body) => {
           assert_eq(params.length(), 0)
           assert_true(body.expr is Block(_))
@@ -193,7 +231,7 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
   }
   match lambda_value[0] {
     Bind(binding) =>
-      match binding.value.expr {
+      match bound_value(binding).expr {
         FnLit(params, _) => assert_eq(params.map(param => param.name), ["$x"])
         _ => fail("expected a parameterized lambda")
       }
@@ -249,7 +287,7 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
   }
   match zero_params[0] {
     Bind(binding) =>
-      match binding.value.expr {
+      match bound_value(binding).expr {
         FnLit(params, _) => assert_eq(params.length(), 0)
         _ => fail("expected a zero-parameter lambda")
       }
@@ -269,7 +307,7 @@ test "a block holds binding and expression statements" {
         Block(statements) => {
           assert_eq(statements.length(), 2)
           match statements[0] {
-            Bind(binding) => assert_eq(binding.name, "$x")
+            Bind(binding) => assert_eq(bound_name(binding), "$x")
             BindMany(_) => fail("expected a single binding")
             Eval(_) => fail("expected a binding statement")
           }
@@ -295,7 +333,7 @@ test "top level $x = 1; $x + 1 is a binding then an expression" {
   }
   assert_eq(program.length(), 2)
   match program[0] {
-    Bind(binding) => assert_eq(binding.name, "$x")
+    Bind(binding) => assert_eq(bound_name(binding), "$x")
     BindMany(_) => fail("expected a single binding")
     Eval(_) => fail("expected a top level binding")
   }
@@ -495,14 +533,14 @@ test "a binding list parses into one statement" {
   match program[0] {
     BindMany(bindings) => {
       assert_eq(bindings.length(), 2)
-      assert_eq(bindings[0].name, "$a")
-      assert_eq(bindings[1].name, "$b")
+      assert_eq(bound_name(bindings[0]), "$a")
+      assert_eq(bound_name(bindings[1]), "$b")
     }
     Bind(_) | Eval(_) => fail("expected a binding list")
   }
   let single = parse_program("$a = 1") catch { error => fail(error.message()) }
   match single[0] {
-    Bind(binding) => assert_eq(binding.name, "$a")
+    Bind(binding) => assert_eq(bound_name(binding), "$a")
     BindMany(_) | Eval(_) => fail("expected a single binding")
   }
 }
@@ -515,19 +553,19 @@ test "a binding list may hold function definitions" {
   match program[0] {
     BindMany(bindings) => {
       assert_eq(bindings.length(), 2)
-      assert_eq(bindings[0].name, "&f")
-      match bindings[0].value.expr {
+      assert_eq(bound_name(bindings[0]), "&f")
+      match bound_value(bindings[0]).expr {
         FnLit(params, _) => assert_eq(params.map(param => param.name), ["$x"])
         _ => fail("expected a function value")
       }
-      assert_eq(bindings[1].name, "$y")
+      assert_eq(bound_name(bindings[1]), "$y")
     }
     Bind(_) | Eval(_) => fail("expected a binding list")
   }
   // A single function definition stays a plain Bind statement.
   let single = parse_program("f = 1") catch { error => fail(error.message()) }
   match single[0] {
-    Bind(binding) => assert_eq(binding.name, "&f")
+    Bind(binding) => assert_eq(bound_name(binding), "&f")
     BindMany(_) | Eval(_) => fail("expected a single binding")
   }
 }
@@ -580,7 +618,7 @@ test "a definition with defaults parses into a parameter list" {
   }
   match program[0] {
     Bind(binding) =>
-      match binding.value.expr {
+      match bound_value(binding).expr {
         FnLit(params, _) => {
           assert_eq(params.length(), 2)
           assert_eq(params[0].name, "$a")
@@ -696,12 +734,12 @@ test "a binding list lowers into one core statement" {
   }
   match lower_program(program) {
     [CBindMany(bindings)] => {
-      assert_eq(bindings.map(binding => binding.name), ["$a", "&f"])
-      match bindings[0].value.core {
+      assert_eq(bindings.map(binding => core_bound_name(binding)), ["$a", "&f"])
+      match core_bound_value(bindings[0]).core {
         CNumberLit(VNumber(number)) => assert_eq(number, 1.0)
         _ => fail("expected a number")
       }
-      match bindings[1].value.core {
+      match core_bound_value(bindings[1]).core {
         CFnLit(params, _) => assert_eq(params.map(param => param.name), ["$x"])
         _ => fail("expected a function literal")
       }
@@ -850,8 +888,8 @@ test "a dot binding parses as the name rebound by one dot form" {
   }
   match parsed[0] {
     Bind(binding) => {
-      assert_eq(binding.name, "$xs")
-      match binding.value.expr {
+      assert_eq(bound_name(binding), "$xs")
+      match bound_value(binding).expr {
         MethodCall(receiver, name, _, arguments) => {
           assert_eq(name, "&push")
           assert_eq(arguments.length(), 1)
@@ -871,7 +909,7 @@ test "a dot binding parses as the name rebound by one dot form" {
   }
   match chained[0] {
     Bind(binding) =>
-      match binding.value.expr {
+      match bound_value(binding).expr {
         MethodCall(_, name, _, _) => assert_eq(name, "&rev")
         _ => fail("expected the outer call")
       }
@@ -883,7 +921,7 @@ test "a dot binding parses as the name rebound by one dot form" {
   }
   match block[0] {
     Bind(binding) =>
-      match binding.value.expr {
+      match bound_value(binding).expr {
         With(receiver, _) =>
           match receiver.expr {
             VarRef(name) => assert_eq(name, "$e")
@@ -896,7 +934,7 @@ test "a dot binding parses as the name rebound by one dot form" {
   let field = parse_program("$e .= $x") catch { error => fail(error.message()) }
   match field[0] {
     Bind(binding) =>
-      match binding.value.expr {
+      match bound_value(binding).expr {
         FieldAccess(_, name, _) => assert_eq(name, "$x")
         _ => fail("expected a field access")
       }
@@ -913,7 +951,7 @@ fn augmented_op(source : String) -> String raise {
   let program = parse_program(source) catch { error => fail(error.message()) }
   match program[0] {
     Bind(binding) =>
-      match binding.value.expr {
+      match bound_value(binding).expr {
         Binary(op, _, _) => op.symbol()
         _ => fail("expected the sugar to become a binary expression")
       }
@@ -933,11 +971,11 @@ test "an augmented binding desugars to `$x = $x op value`" {
   }
   match program[0] {
     Bind(binding) => {
-      assert_eq(binding.name, "$x")
+      assert_eq(bound_name(binding), "$x")
       // The binary node carries the `op=` position, so a failing operation
       // points at the operator the way `$x + (1 + 2)` would.
-      assert_eq(binding.value.pos.column(), 4)
-      match binding.value.expr {
+      assert_eq(bound_value(binding).pos.column(), 4)
+      match bound_value(binding).expr {
         Binary(BinOp::Add, target, value) => {
           match target.expr {
             VarRef(name) => assert_eq(name, "$x")
@@ -1248,51 +1286,43 @@ test "a bracket parses as an index, which lowers to a get call" {
 }
 
 ///|
-test "a list of index entries merges into one subject binding" {
+test "an index entry parses as a binding of its own" {
   let program = parse_program("[0] = 1, [1] = 2") catch {
     error => fail(error.message())
   }
   assert_eq(program.length(), 1)
   match program[0] {
-    Bind(binding) => {
-      assert_eq(binding.name, "self")
-      // `self = set(0, 1).set(1, 2)`: one plain call, then a method per entry.
-      match binding.value.expr {
-        MethodCall(receiver, name, _, arguments) => {
-          assert_eq(name, "&set")
-          assert_eq(arguments.length(), 2)
-          match receiver.expr {
-            Call(callee, inner) => {
-              assert_eq(callee, "&set")
-              assert_eq(inner.length(), 2)
-            }
-            _ => fail("expected the first entry to be a plain call")
+    BindMany(bindings) => {
+      assert_eq(bindings.length(), 2)
+      for binding in bindings {
+        match binding {
+          BindIndex(index, value) => {
+            assert_true(index.expr is NumberLit(_))
+            assert_true(value.expr is NumberLit(_))
           }
+          BindName(_, _) | BindSelf(_) => fail("expected an index entry")
         }
-        _ => fail("expected a method call")
       }
     }
-    BindMany(_) | Eval(_) => fail("expected one binding")
+    Bind(_) | Eval(_) => fail("expected a binding list")
   }
-  // A single entry is the plain call alone.
+  // A single entry is a plain binding statement.
   let single = parse_program("[0] = 1") catch { error => fail(error.message()) }
   match single[0] {
-    Bind(binding) =>
-      match binding.value.expr {
-        Call(callee, arguments) => {
-          assert_eq(binding.name, "self")
-          assert_eq(callee, "&set")
-          assert_eq(arguments.length(), 2)
-        }
-        _ => fail("expected a plain call")
-      }
-    BindMany(_) | Eval(_) => fail("expected one binding")
+    Bind(BindIndex(_, _)) => ()
+    Bind(_) | BindMany(_) | Eval(_) => fail("expected one index entry")
   }
-  // The two kinds never mix.
-  assert_true(
-    syntax_message("[0] = 1, $a = 2").contains("either names or index entries"),
-  )
-  assert_true(
-    syntax_message("$a = 2, [0] = 1").contains("either names or index entries"),
-  )
+  // Entries, names and the subject share one list.
+  let mixed = parse_program("[0] = 1, $a = 2, self = 3") catch {
+    error => fail(error.message())
+  }
+  match mixed[0] {
+    BindMany(bindings) => {
+      assert_eq(bindings.length(), 3)
+      assert_true(bindings[0] is BindIndex(_, _))
+      assert_eq(bound_name(bindings[1]), "$a")
+      assert_true(bindings[2] is BindSelf(_))
+    }
+    Bind(_) | Eval(_) => fail("expected a binding list")
+  }
 }

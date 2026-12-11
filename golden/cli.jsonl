@@ -64,10 +64,16 @@
 {"src":"1.{ $y = 5 }","out":"1\n"}
 {"src":"$e = { $x = 1 }; $e.{ $y = 2; self.$y }","out":"2\n"}
 {"src":"$self","err":"`$self` is not a name any more"}
-{"src":"@{1}.{[0] = 1, $a = 2}","err":"either names or index entries"}
+{"src":"@{1, 2}.{[0] = 9, [1] = 8}","out":"@{9, 8}\n"}
 {"src":"f(self) = 1","err":"function parameters are names"}
 {"src":"$value = 42; $s = {}; $value = 10; self = $s; $value","out":"42\n"}
 {"src":"$value = 42; $s = {}; $value = 10; self = $s; self = $s; @{$value, $s.type}","out":"@{42, \"env\"}\n"}
 {"src":"map($f) = \"user\"; self = @{1, 2}; map { $x -> $x }","out":"@{1, 2}\n"}
 {"src":"$e = { $x = 1 }; { $x = 2; self = $e; $x }","out":"1\n"}
 {"src":"$e = { $x = 1 }; @{$e.{ $x = 2; $x }, { self = $e; $x = 2; $x }}","out":"@{2, 2}\n"}
+{"src":"$x = 1, $x = 2; $x","out":"2\n"}
+{"src":"self = 1, self = 2; self","out":"2\n"}
+{"src":"@{1, 2}.{[0] = 9, $a = 1; $a}","out":"1\n"}
+{"src":"@{1, 2}.{set($i, $v) = @{9}, [0] = 1}","out":"@{9}\n"}
+{"src":"@{1, 2}.{[0] = 9, $a = 1, [1] = 8}","out":"@{9, 8}\n"}
+{"src":"@{1, 2}.{[0] = 9, [0] = 8}","out":"@{8, 2}\n"}

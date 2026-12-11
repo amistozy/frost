@@ -170,10 +170,10 @@ println({ f($n) = $n * 2, $n = 3; f($n) }); // 6: a definition can join the list
 - A binding extends the current environment; the surrounding expression keeps
   the old one. Shadowing is local and disappears when the block ends.
 - `$a = 1, $b = 2;` binds several names in one statement, and an element may
-  also be a definition: `f($x) = $x * 2, $y = 1;`. Every right-hand side is
-  evaluated in the environment the statement started in, before any of the
-  names is bound, so siblings cannot see each other and a name may not appear
-  twice in one list.
+  also be a definition: `f($x) = $x * 2, $y = 1;`. Every value is evaluated in
+  the environment the statement started in, before any element is applied, so
+  siblings cannot see each other; the elements are then applied in the order they
+  were written, so a name may appear twice and the last one wins.
 - At the top level a binding extends the program's frame for later statements
   and later REPL inputs. Inside a block it is local to that block.
 - Expression statements sequence effects: `println("step"); result`.
@@ -181,14 +181,18 @@ println({ f($n) = $n * 2, $n = 3; f($n) }); // 6: a definition can join the list
   value only when that subject is one; see [Envs](#envs).
 
 A binding can also be written in augmented form: `$x += 1` is `$x = $x + 1`, so
-it reads the name and rebinds it. `self` is a binding target too: `self = value`
-switches the frame's subject, and `[i] = value` is `self = set(i, value)`. A
-binding list is either all names or all index entries, never both.
+it reads the name and rebinds it. `self` is a binding target too, and so is an
+index: `self = value` opens a frame on the value, and `[i] = value` is
+`self = set(i, value)` applied where it is written. One list may mix all three,
+and several index entries compose because each one sets the subject the entry
+before it produced.
 
 ```frost
 $xs = @{1, 2};
 println($xs.{[0] = 9});              // @{9, 2}: one index entry
-println($xs.{[0] = [1], [1] = [0]}); // @{2, 1}: every entry reads the old subject
+println($xs.{[0] = 9, [1] = 8});     // @{9, 8}: the entries compose
+println($xs.{[0] = [1], [1] = [0]}); // @{2, 1}: values read the old subject
+println($xs.{[0] = 9, $a = 1; $a});  // 1: a name beside an entry
 println($xs.{$y = 1});               // @{1, 2}: a value stays the value
 ```
 
@@ -531,7 +535,8 @@ $    ||    &&    == !=    < <= > >=    + -    * / %    ! - (unary)    call, inde
   a non-collection on the left is a runtime error. A bare `[i]` is the same
   call without a receiver: it reads the current subject, so
   `$xs.{ [$i] + [$j] }` adds two elements of `$xs`. In statement position the
-  bracket writes instead: `[i] = value` is `self = set(i, value)`.
+  bracket writes instead: `[i] = value` is `self = set(i, value)`, applied when
+  its turn in the statement comes.
 - `+` adds two numbers, concatenates two strings, or appends two vectors.
   `-`, `*`, `/` and `%` require numbers; division by zero is an error.
 - `==` and `!=` compare structurally: numbers and strings by value, vectors and
@@ -843,10 +848,12 @@ from `f($x) = expr` before it knows whether it is reading a definition, and an
 index entry `[i] = value` from one. `lower_program` turns that tree into the core
 IR, where the call spellings are one `CCall` whose callee is either a value to
 apply or a method name together with the receiver it runs on. `[i]` lowers to
-`get(i)`. `CWith` runs a body in the frame a receiver opens, `CField` reads one of
-an env's names and `CSelfRef` the frame's subject; the evaluator builds the frame
-in the first case, answers out of the env in the second and out of the frame in
-the third. `Interpreter` then evaluates the IR.
+`get(i)`, and a binding keeps its three targets apart — `CBNamed`, `CBSelf` and
+`CBIndex` — because an index entry is applied when its turn comes, while every
+value was read with all the others. `CWith` runs a body in the frame a receiver
+opens, `CField` reads one of an env's names and `CSelfRef` the frame's subject;
+the evaluator builds the frame in the first case, answers out of the env in the
+second and out of the frame in the third. `Interpreter` then evaluates the IR.
 
 Merging the call forms once, at lowering time, keeps the evaluator's call path
 single: an expression has one call case, and the tail-call trampoline only ever
