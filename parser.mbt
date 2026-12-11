@@ -604,12 +604,6 @@ fn Parser::parse_postfix(
       )
     } else if self.check(Dot) {
       expression = self.parse_method_call(expression)
-    } else if self.check(LBracket) {
-      // Reading an element is a dot form: `$xs.[i]`. A bare `[i]` is the get
-      // form and reads the subject, so it cannot follow a value.
-      raise self.error(
-        "an index follows a dot, like `$xs.[0]`; `[i]` on its own reads the current subject",
-      )
     } else if self.check(LBrace) {
       if self.parse_trailing_lambda(expression) is Some(next) {
         expression = next
@@ -945,16 +939,7 @@ fn Parser::parse_string(
 /// and the subject comes from `$self`. `$xs.{ [0] }` therefore reads `$xs`.
 fn Parser::parse_index(self : Parser) -> Node raise FrostError {
   let start = self.expect_token(LBracket, "`[`")
-  if self.check(RBracket) {
-    raise self.error("an empty vector is `@{}`; `[i]` reads one element")
-  }
-  if self.check(Comma) {
-    raise self.error("a vector literal is `@{...}`; `[i]` reads one element")
-  }
   let index = self.parse_expression()
-  if self.check(Comma) {
-    raise self.error("a vector literal is `@{...}`; `[i]` reads one element")
-  }
   self.expect(RBracket, "`]` after an index")
   {
     expr: Call("&get", [{ name: None, value: index, }]),

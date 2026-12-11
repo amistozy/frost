@@ -1257,13 +1257,16 @@ test "a bracket reads the subject" {
 test "a bracket needs a subject and a vector is `@{...}`" {
   // At the top level the subject is the root environment.
   assert_true(runtime_error_of("[0]").contains("`get` expects"))
-  // Brackets no longer write a vector, and an index follows a dot.
+  // Brackets read one element, so a list of them and an index after a value
+  // are plain syntax errors.
+  assert_true(syntax_error_of("[1, 2]").contains("expected `]` after an index"))
   assert_true(
-    syntax_error_of("[1, 2]").contains("a vector literal is `@{...}`"),
+    syntax_error_of("[]").contains("expected an expression, found `]`"),
   )
-  assert_true(syntax_error_of("[]").contains("an empty vector is `@{}`"))
   assert_true(
-    syntax_error_of("$xs = @{1}; $xs[0]").contains("an index follows a dot"),
+    syntax_error_of("$xs = @{1}; $xs[0]").contains(
+      "expected `;` between statements",
+    ),
   )
   assert_true(syntax_error_of("@").contains("expected `@{` to start a vector"))
 }

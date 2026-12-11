@@ -1218,6 +1218,8 @@ test "a bracket parses as a get call" {
     Bind(_) | BindMany(_) => fail("expected an expression statement")
   }
   // A vector literal is `@{...}`, and an index cannot follow a value.
-  assert_true(syntax_message("[1, 2]").contains("a vector literal is `@{...}`"))
-  assert_true(syntax_message("$xs[0]").contains("an index follows a dot"))
+  assert_true(syntax_message("[1, 2]").contains("expected `]` after an index"))
+  assert_true(
+    syntax_message("$xs[0]").contains("expected `;` between statements"),
+  )
 }
