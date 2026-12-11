@@ -24,6 +24,8 @@ priv enum TokenKind {
   LBracket
   RBracket
   HashBrace
+  /// `@{`: one token, so `@ {` stays an error.
+  AtBrace
   Comma
   Semicolon
   Colon
@@ -88,6 +90,7 @@ fn TokenKind::describe(self : TokenKind) -> String {
     LBracket => "`[`"
     RBracket => "`]`"
     HashBrace => "`#{`"
+    AtBrace => "`@{`"
     Comma => "`,`"
     Semicolon => "`;`"
     Colon => "`:`"
@@ -133,6 +136,7 @@ fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
     | (LBracket, LBracket)
     | (RBracket, RBracket)
     | (HashBrace, HashBrace)
+    | (AtBrace, AtBrace)
     | (Comma, Comma)
     | (Semicolon, Semicolon)
     | (Colon, Colon)
@@ -462,6 +466,17 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
         raise syntax_at(
           Position::new(line, col),
           "expected `#{` to start a map literal",
+        )
+      }
+    }
+    '@' => {
+      self.advance()
+      if self.advance_if('{') {
+        AtBrace
+      } else {
+        raise syntax_at(
+          Position::new(line, col),
+          "expected `@{` to start a vector literal",
         )
       }
     }

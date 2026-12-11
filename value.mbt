@@ -197,7 +197,7 @@ pub fn Value::repr(self : Value) -> String {
 /// The same rendering, written into a builder. A collection hands the builder
 /// to its elements instead of asking each of them for a string and copying it,
 /// so rendering a nested value costs one buffer rather than one string per
-/// node. A vector renders as `[1, 2]` and a map as `#{"a": 1}`, entries in key
+/// node. A vector renders as `@{1, 2}` and a map as `#{"a": 1}`, entries in key
 /// order straight from the map's iterator; a string element is quoted, so it
 /// stays distinct from the text it holds.
 fn Value::write_repr(self : Value, builder : StringBuilder) -> Unit {
@@ -212,7 +212,7 @@ fn Value::write_repr(self : Value, builder : StringBuilder) -> Unit {
     VNumber(value) => builder.write_string(value.to_string())
     VString(text) => builder.write_string(text.escape(quote=true))
     VVector(items) => {
-      builder.write_char('[')
+      builder.write_string("@{")
       let mut first = true
       for item in items {
         if !first {
@@ -221,7 +221,7 @@ fn Value::write_repr(self : Value, builder : StringBuilder) -> Unit {
         first = false
         item.write_repr(builder)
       }
-      builder.write_char(']')
+      builder.write_char('}')
     }
     VMap(entries) => {
       builder.write_string("#{")

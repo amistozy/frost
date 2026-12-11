@@ -4,13 +4,13 @@
 println("Hello, Frost!");
 
 // Vectors and maps are immutable; builtins return new values.
-$numbers = [1, 2, 3, 4, 5];
+$numbers = @{1, 2, 3, 4, 5};
 println $ $numbers.map { $x -> $x * 2 };
 println $ $numbers.filter { $x -> $x % 2 == 1 };
 
 $counts = #{"one": 1, "two": 2};
 $with_three = $counts.set("three", 3);
-println $ [$counts.get("three"), $with_three.get("three")];
+println $ @{$counts.get("three"), $with_three.get("three")};
 
 // `f($x) = expr` defines a function; `f` calls it.
 fact($n) = {
@@ -27,10 +27,10 @@ run_twice { println("block lambda") };
 
 // A bare name is a call; `&double` is the function itself.
 double($x) = $x * 2;
-println $ [1, 2, 3].map(&double);
+println $ @{1, 2, 3}.map(&double);
 
 // Multiple trailing lambdas are appended in order.
-pair(&f, &g) = [f, g];
+pair(&f, &g) = @{f, g};
 println(pair { 1 } { 2 });
 
 // A block creates a scope for `$x = value;` bindings.
@@ -39,7 +39,7 @@ $inner = {
   $x = "local";
   $x
 };
-println([$x, $inner]);
+println(@{$x, $inner});
 
 // One statement can bind several names: `$a = 1, $b = 2;`. Both values are
 // computed in the surrounding environment, before either name exists.
@@ -48,7 +48,7 @@ println($w * $h);
 
 // A binding list may also hold a function definition.
 area($w, $h) = $w * $h, $side = 6;
-println $ [area(2, 3), $side];
+println $ @{area(2, 3), $side};
 
 // `$x += 1` is sugar for `$x = $x + 1`, and `-=`, `*=`, `/=`, `%=` follow.
 $total = 0;
@@ -60,16 +60,16 @@ println($total);
 // A dot binds the receiver to `$self`; the receiver is never an argument.
 add($b) = $self + $b;
 println(1.add(2));
-println([1, 2].concat([3]).rev);
+println(@{1, 2}.concat(@{3}).rev);
 
 // Parameters can carry defaults and be passed by name.
 greet($name, $greeting = "Hello") = $greeting + ", " + $name;
 println(greet("Frost"));
 
 // `f $ x` passes everything on the right as one argument.
-println $ [1, 2, 3].map { $x -> $x * 2 };
+println $ @{1, 2, 3}.map { $x -> $x * 2 };
 println $ greet($greeting = "Hi", $name = "Frost");
-println([3, 1, 2].rev);
+println(@{3, 1, 2}.rev);
 println("frost".upper);
 
 // Dynamic scope: `f` resolves `$x` in the environment of its caller.
@@ -87,7 +87,7 @@ counter = {
   $count = 0;
   $step = 1;
 };
-println([counter.type, counter.$count]);
+println(@{counter.type, counter.$count});
 println(counter);
 
 // `$e.{ ... }` runs a body with the env's names in front of the caller's.
@@ -105,7 +105,7 @@ $point = {
   shifted($dx, $dy) = { $x = $x + $dx; $y = $y + $dy }
 };
 moved = $point.shifted(10, 20);
-println([moved.$x, moved.$y]);
+println(@{moved.$x, moved.$y});
 
 // Recursion replaces loops.
 sum_to($n) = if ($n <= 0) 0 else $n + sum_to($n - 1);

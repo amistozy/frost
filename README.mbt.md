@@ -71,8 +71,8 @@ block may span several lines, and top-level bindings persist between inputs.
 
 ```text
 frost> double($x) = $x * 2;
-frost> [1, 2, 3].map(&double)
-[2, 4, 6]
+frost> @{1, 2, 3}.map(&double)
+@{2, 4, 6}
 frost> { $count = 1; $step = 2 }
 <env>
 ```
@@ -81,13 +81,13 @@ frost> { $count = 1; $step = 2 }
 
 ```frost
 // Vectors and maps are immutable; builtins return new values.
-$numbers = [1, 2, 3, 4, 5];
-println $ $numbers.map { $x -> $x * 2 };          // [2, 4, 6, 8, 10]
-println $ $numbers.filter { $x -> $x % 2 == 1 };  // [1, 3, 5]
+$numbers = @{1, 2, 3, 4, 5};
+println $ $numbers.map { $x -> $x * 2 };          // @{2, 4, 6, 8, 10}
+println $ $numbers.filter { $x -> $x % 2 == 1 };  // @{1, 3, 5}
 
 $counts = #{"one": 1, "two": 2};
 $with_three = $counts.set("three", 3);
-println $ [$counts.get("three"), $with_three.get("three")]; // [nil, 3]
+println $ @{$counts.get("three"), $with_three.get("three")}; // @{nil, 3}
 
 fact($n) = if ($n <= 1) 1 else $n * fact($n - 1);
 println(fact(6)); // 720
@@ -126,12 +126,12 @@ significant, so a program can be written on one line or many.
 | `bool` | `true`, `false` | Only `false` and `nil` are falsy. |
 | `number` | `42`, `3.5`, `1e3` | IEEE-754 doubles, printed without a trailing `.0` when integral. |
 | `string` | `"hello"`, `"line\nbreak"` | Unicode text; `length` counts code points. |
-| `vector` | `[1, 2, 3]` | Persistent indexed sequence; `push`, `concat` and `set` return new vectors and share structure. |
+| `vector` | `@{1, 2, 3}` | Persistent indexed sequence; `push`, `concat` and `set` return new vectors and share structure. |
 | `map` | `#{"a": 1}` | Persistent sorted map; keys are strings, and a key of another type is converted to its text form. |
 | `env` | `{ $x = 1 }`, `{}` | The environment a block built. A scope, not data: printed as `<env>`, never equal, never a map key. |
 | `function` | `{ $x -> $x + 1 }`, `&f` | An anonymous reference. Reading `&f` gives it; the bare `f` calls it. |
 
-A map key is its display form, so `1` and `"1"` name the same entry, `#{"a": 1}[true]`
+A map key is its display form, so `1` and `"1"` name the same entry, `#{"a": 1}.[true]`
 reads `"true"`, and a collection used as a key is its text form. Entries print
 in the standard library's string order — shorter strings first, then by code
 unit — which is also the order the environment gives names. That order is not
@@ -143,7 +143,7 @@ println $ #{"b": 2, "a": 1, 1: "one", true: "yes"};
 println $ #{"a": 1, "1": "text", 1: "one"};
 // #{"1": "one", "a": 1}: the later key overwrites the earlier one
 println $ #{"10": 1, "2": 2}.keys;
-// ["2", "10"], while "10" < "2" is true
+// @{"2", "10"}, while "10" < "2" is true
 ```
 
 ### Bindings and blocks
@@ -198,14 +198,14 @@ block — so `$xs .= take(2).rev` chains the same way and `$e .= { $y = 2 }`
 extends an env.
 
 ```frost
-$xs = [1, 2, 3];
+$xs = @{1, 2, 3};
 $xs .= take(2);
 $xs .= rev;
-println($xs); // [2, 1]
+println($xs); // @{2, 1}
 
 $e = { $x = 1 };
 $e .= { $y = 2 };
-println([$e.$x, $e.$y]); // [1, 2]
+println(@{$e.$x, $e.$y}); // @{1, 2}
 ```
 
 ### Functions and references
@@ -225,7 +225,7 @@ so `f` is a call and `&f` is the function:
 ```frost
 double($x) = $x * 2;
 greet = "hi";
-println([double(21), greet]); // [42, "hi"]
+println(@{double(21), greet}); // @{42, "hi"}
 ```
 
 `f($x) = expr` is sugar: it binds a lambda under `&f`, with one parameter per
@@ -241,7 +241,7 @@ a value and a function can carry the same letters:
 ```frost
 $x = 42;
 x = 7;
-println([x, $x]); // [7, 42]: the call and the value do not interfere
+println(@{x, $x}); // @{7, 42}: the call and the value do not interfere
 ```
 
 A reference has no name: binding one does not label the value, so `&double`
@@ -253,7 +253,7 @@ equal, not even a value and itself:
 ```frost
 double($x) = $x * 2;
 &d2 = &double;
-println([&d2, &d2 == &double, &map]); // [<function>, false, <builtin map>]
+println(@{&d2, &d2 == &double, &map}); // @{<function>, false, <builtin map>}
 ```
 
 A function handed to another function is a value: `&f` reads it, while `f` is
@@ -261,7 +261,7 @@ always a call. That is why the higher-order builtins take `&`:
 
 ```frost
 double($x) = $x * 2;
-println $ [1, 2, 3].map(&double); // [2, 4, 6]
+println $ @{1, 2, 3}.map(&double); // @{2, 4, 6}
 
 twice(&thunk) = thunk + thunk;    // a function parameter is a `&` name
 t = 21;
@@ -321,22 +321,22 @@ holds what the code that wrote the dot has bound. A value therefore brings
 `length`, `map`, `println` and `type` with it: an ordinary binding of one of
 those names cannot take it away from a value, while a name no builtin claims is
 read from the code that wrote the dot. The receiver is **not** an argument.
-Calls chain left to right, so `[1, 2].concat([3]).rev` reverses `[1, 2, 3]`.
+Calls chain left to right, so `@{1, 2}.concat(@{3}).rev` reverses `@{1, 2, 3}`.
 
 ```frost
-println $ [1, 2, 3].map { $x -> $x * 2 }; // [2, 4, 6]
+println $ @{1, 2, 3}.map { $x -> $x * 2 }; // @{2, 4, 6}
 println("abc".upper);                  // ABC
-println([1, 2].length);                // 2
+println(@{1, 2}.length);                // 2
 add($b) = $self + $b;
 println(1.add(2));                     // 3
 length($xs) = 99;                // the name the dot looks up
-println([1, 2].length);                // 2: the frame brings the builtin
-println(length([1, 2]));               // 99: a plain call reads the binding
+println(@{1, 2}.length);                // 2: the frame brings the builtin
+println(length(@{1, 2}));               // 99: a plain call reads the binding
 $length = 0;                           // a value name, so it never competed
-println([1, 2].length);                // 2
+println(@{1, 2}.length);                // 2
 println($length);                      // 0
 map($f) = "user";
-println $ [1, 2].map { $x -> $x * 2 };  // [2, 4]: the builtin wins the dot
+println $ @{1, 2}.map { $x -> $x * 2 };  // @{2, 4}: the builtin wins the dot
 println(map { $x -> $x });              // user: a plain call reads the binding
 ```
 
@@ -355,7 +355,7 @@ returns that frame's names as an env — `1.{ $y = 5 }` has `$self` and `$y`:
 
 ```frost
 println(2.{ $self * 10 + 1 });               // 21
-println([1, 2, 3].{ map { $x -> $x * 2 } }); // [2, 4, 6]
+println(@{1, 2, 3}.{ map { $x -> $x * 2 } }); // @{2, 4, 6}
 $n = 3;
 println($n.{ $self + $n });                  // 6: the caller's $n is still here
 ```
@@ -368,7 +368,7 @@ method, because a method call builds the same frame.
 add($x, $y) = $x + $y;
 sum = fold(0, &add);
 
-$xs = [1, 1, 4, 5, 1, 4];
+$xs = @{1, 1, 4, 5, 1, 4};
 println $ $xs.{ sum / length }; // 2.6666666666666665
 
 avg = sum / length;
@@ -398,11 +398,11 @@ A trailing block is a zero-argument lambda, and several may follow:
 apply0(&thunk) = thunk;
 println(apply0 { 41 + 1 }); // 42: the trailing block is a lambda
 
-pair(&f, &g) = [f, g];
-println(pair { 1 } { 2 }); // [1, 2]
+pair(&f, &g) = @{f, g};
+println(pair { 1 } { 2 }); // @{1, 2}
 
-both(&f, &g) = [f(1), g(2)];
-println $ both { $x -> $x + 1 } { $y -> $y * 10 }; // [2, 20]
+both(&f, &g) = @{f(1), g(2)};
+println $ both { $x -> $x + 1 } { $y -> $y * 10 }; // @{2, 20}
 ```
 
 - `{ $x, $y -> body }` is a lambda value anywhere it appears, not a block to run.
@@ -470,9 +470,11 @@ $    ||    &&    == !=    < <= > >=    + -    * / %    ! - (unary)    call, inde
 - `f $ x` applies `f` to everything on its right. `$` is right associative, so
   `f $ g $ x` is `f(g(x))`, and `f $ 1 + 2` is `f(3)`. When the left side is
   already a call, the argument is appended: `f(a) $ b` is `f(a, b)`.
-- `xs[i]` is sugar for `xs.get(i)` and binds tightest, like a call. It works on
-  vectors (by index) and maps (by key); a missing index or key is `nil`, and a
-  non-collection on the left is a runtime error.
+- `xs.[i]` is sugar for `xs.get(i)` and binds tightest, like a call. It works
+  on vectors (by index) and maps (by key); a missing index or key is `nil`, and
+  a non-collection on the left is a runtime error. A bare `[i]` is the same
+  call without a receiver: it reads the current subject, so
+  `$xs.{ [$i] + [$j] }` adds two elements of `$xs`.
 - `+` adds two numbers, concatenates two strings, or appends two vectors.
   `-`, `*`, `/` and `%` require numbers; division by zero is an error.
 - `==` and `!=` compare structurally: numbers and strings by value, vectors and
@@ -495,7 +497,7 @@ f($x) = $x;
 println(f $ 1 + 2);   // 3: f(3)
 println(nil || 5);    // 5
 println(0 && 5);      // 5: 0 is truthy
-println([1, 2][0]);   // 1
+println(@{1, 2}.[0]);   // 1
 ```
 
 ### Control flow
@@ -504,8 +506,8 @@ println([1, 2][0]);   // 1
 
 ```frost
 classify($n) = if ($n < 0) "negative" else if ($n == 0) "zero" else "positive";
-println $ [classify(-1), classify(0), classify(1)];
-// ["negative", "zero", "positive"]
+println $ @{classify(-1), classify(0), classify(1)};
+// @{"negative", "zero", "positive"}
 println(if (false) "yes"); // nil
 ```
 
@@ -551,7 +553,7 @@ $point = {
 println($point.$x);            // 1
 println($point.{ $x + $y });   // 3
 moved = $point.shifted(10, 20);
-println([moved.$x, moved.$y]); // [11, 22]
+println(@{moved.$x, moved.$y}); // @{11, 22}
 ```
 
 - A method is a function binding in the env, and the receiver is **not** passed
@@ -561,7 +563,7 @@ println([moved.$x, moved.$y]); // [11, 22]
 - An env receiver brings its own table, so its names answer first and the
   builtins are not consulted ahead of them: an env's method that borrows a
   builtin name (`length`, `map`) answers calls on the env itself —
-  `$e.length($xs)`. A dot on a value is the other way round: `[1, 2].length`
+  `$e.length($xs)`. A dot on a value is the other way round: `@{1, 2}.length`
   inside that block is the builtin.
 - The names a frame sees, in order: the env's own names, then what the code
   that wrote the dot has bound — the enclosing block's bindings and arguments,
@@ -598,7 +600,7 @@ one:
 ```frost
 $e = { $x = 1; $y = 2 };
 $e2 = $e.{ $x = 10 };
-println([$e2.$x, $e2.$y]); // [10, 2]
+println(@{$e2.$x, $e2.$y}); // @{10, 2}
 println($e.{}.type);       // env: the env's own names
 ```
 
@@ -612,18 +614,18 @@ part of it.
 println("你好".length);                  // 2: code points
 println("你好世界".substring(1, 3));     // 好世
 println $"a,b,c".split(",").join("-");   // a-b-c
-println $ ["aBc".upper, "  hi  ".trim];  // ["ABC", "hi"]
+println $ @{"aBc".upper, "  hi  ".trim};  // @{"ABC", "hi"}
 
-xs = [1, 2, 3];
-println(xs[1]);             // 2: sugar for xs.get(1)
-println([0].concat(xs));    // [0, 1, 2, 3]
-println(xs.rev);            // [3, 2, 1]
+xs = @{1, 2, 3};
+println(xs.[1]);             // 2: sugar for xs.get(1)
+println(@{0}.concat(xs));    // @{0, 1, 2, 3}
+println(xs.rev);            // @{3, 2, 1}
 println(xs.contains(2));    // true
 
 m = #{"a": 1};
 n = m.set("b", 2);
-println $ [m.get("b"), n.get("b")]; // [nil, 2]
-println $ [n.keys, n.values];       // [["a", "b"], [1, 2]]
+println $ @{m.get("b"), n.get("b")}; // @{nil, 2}
+println $ @{n.keys, n.values};       // @{@{"a", "b"}, @{1, 2}}
 ```
 
 `get` is forgiving — a missing index or key is `nil` — while `slice`, a vector
@@ -699,8 +701,8 @@ error rather than a missing subject.
 
 A dot reads a function name, so the builtin namespace it protects is the `&`
 one: a frame that a dot opens on a value brings the builtin table, and
-`length($xs) = 99` therefore leaves `[1, 2].length` at `2` while a plain
-`length([1, 2])` reads the binding. A `$` name never competed — `$length = 0`
+`length($xs) = 99` therefore leaves `@{1, 2}.length` at `2` while a plain
+`length(@{1, 2})` reads the binding. A `$` name never competed — `$length = 0`
 writes a different name. An env receiver is the other way round: it brings its
 own table, so `$e.length($xs)` reads the env's own `length` first — see
 [Envs](#envs).
@@ -722,7 +724,7 @@ own table, so `$e.length($xs)` reads the env's own `length` first — see
 | Call | Arguments | Description |
 | --- | --- | --- |
 | `$xs.length`, `$xs.is_empty` | 0 | Number of elements; whether there are none. |
-| `$xs.get($i)` | 1 | Element at `$i`, or `nil` when missing. `$xs[$i]` is sugar for it. |
+| `$xs.get($i)` | 1 | Element at `$i`, or `nil` when missing. `$xs.[$i]` is sugar for it. |
 | `$xs.push($x)` | 1 | Vector with `$x` appended. |
 | `$xs.pop`, `$xs.peek` | 0 | Vector without its last element / its last element; `nil` when empty. |
 | `$xs.concat($ys)` | 1 | Concatenate two vectors (also `$a + $b`). |
@@ -741,7 +743,7 @@ own table, so `$e.length($xs)` reads the env's own `length` first — see
 | Call | Arguments | Description |
 | --- | --- | --- |
 | `$m.length`, `$m.is_empty` | 0 | Number of entries; whether there are none. |
-| `$m.get($k)` | 1 | Value for key `$k`, or `nil` when missing. `$m[$k]` is sugar for it. |
+| `$m.get($k)` | 1 | Value for key `$k`, or `nil` when missing. `$m.[$k]` is sugar for it. |
 | `$m.set($k, $v)` | 2 | New map with `$k` bound to `$v`. |
 | `$m.remove($k)` | 1 | New map without `$k`. |
 | `$m.contains($k)` | 1 | Whether the map has key `$k`. |

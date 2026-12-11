@@ -337,13 +337,13 @@ test "persistent vector operations" {
     Value::number(3.0),
   ])
   assert_eq(items.length(), 3)
-  assert_eq(Value::vector(items).repr(), "[1, 2, 3]")
+  assert_eq(Value::vector(items).repr(), "@{1, 2, 3}")
   assert_true(items.get(1) is Some(value) && value.repr() == "2")
   assert_true(items.get(3) is None)
   let appended = items.concat(@vector.from_array([Value::number(4.0)]))
-  assert_eq(Value::vector(appended).repr(), "[1, 2, 3, 4]")
-  assert_eq(Value::vector(items.rev()).repr(), "[3, 2, 1]")
-  assert_eq(Value::vector(empty).repr(), "[]")
+  assert_eq(Value::vector(appended).repr(), "@{1, 2, 3, 4}")
+  assert_eq(Value::vector(items.rev()).repr(), "@{3, 2, 1}")
+  assert_eq(Value::vector(empty).repr(), "@{}")
   // Persistence: extending a vector leaves the receiver alone.
   let pushed = items.push(Value::number(4.0))
   assert_eq(items.length(), 3)
@@ -533,7 +533,7 @@ test "a binding list may hold function definitions" {
 
 ///|
 test "method calls parse as MethodCall nodes" {
-  let program = parse_program("[1].map($f)") catch {
+  let program = parse_program("@{1}.map($f)") catch {
     error => fail(error.message())
   }
   match program[0] {
@@ -542,7 +542,7 @@ test "method calls parse as MethodCall nodes" {
         MethodCall(receiver, name, name_pos, arguments) => {
           assert_eq(name, "&map")
           // The name's own position is what `undefined method` points at.
-          assert_eq(name_pos.column(), 5)
+          assert_eq(name_pos.column(), 6)
           assert_eq(arguments.length(), 1)
           match receiver.expr {
             VectorLit(_) => ()
@@ -985,7 +985,9 @@ test "the lexer rejects punctuation that starts nothing" {
     tokenize_error("#").contains("expected `#{` to start a map literal"),
   )
   assert_true(tokenize_error("1 | 2").contains("did you mean `||`?"))
-  assert_true(tokenize_error("1 @ 2").contains("unexpected character `@`"))
+  assert_true(
+    tokenize_error("1 @ 2").contains("expected `@{` to start a vector literal"),
+  )
 }
 
 ///|
@@ -1060,7 +1062,7 @@ test "the parser says what it expected and what it found" {
       "f()", "`()` is not allowed: write `f` to call with no arguments, or `f = expr` to define one",
     ),
     ("f(1 2)", "expected `,` or `)` in argument list"),
-    ("[1 2]", "expected `,` or `]` in vector literal"),
+    ("@{1 2}", "expected `,` or `}` in vector literal"),
     ("#{\"a\": 1 \"b\": 2}", "expected `,` or `}` in map literal"),
   ]
   for case in cases {
@@ -1074,8 +1076,8 @@ test "an unfinished literal or call is incomplete" {
   let cases : Array[(String, String)] = [
     ("f(", "unclosed argument list; expected `)`"),
     ("f(1", "unclosed argument list; expected `)`"),
-    ("[", "unclosed vector literal; expected `]`"),
-    ("[1", "unclosed vector literal; expected `]`"),
+    ("@{", "unclosed vector literal; expected `}`"),
+    ("@{1", "unclosed vector literal; expected `}`"),
     ("#{", "unclosed map literal; expected `}`"),
     ("#{\"a\": 1", "unclosed map literal; expected `}`"),
   ]
@@ -1187,4 +1189,35 @@ test "an interpolated literal keeps its text and holes in order" {
     Eval(node) => assert_true(node.expr is StringLit("a"))
     Bind(_) | BindMany(_) => fail("expected an expression statement")
   }
+}
+
+///|
+test "a bracket parses as a get call" {
+  let bare = parse_program("[1]") catch { error => fail(error.message()) }
+  match bare[0] {
+    Eval(node) =>
+      match node.expr {
+        Call(name, arguments) => {
+          assert_eq(name, "&get")
+          assert_eq(arguments.length(), 1)
+        }
+        _ => fail("expected a call")
+      }
+    Bind(_) | BindMany(_) => fail("expected an expression statement")
+  }
+  let dotted = parse_program("$xs.[1]") catch { error => fail(error.message()) }
+  match dotted[0] {
+    Eval(node) =>
+      match node.expr {
+        MethodCall(_, name, _, arguments) => {
+          assert_eq(name, "&get")
+          assert_eq(arguments.length(), 1)
+        }
+        _ => fail("expected a method call")
+      }
+    Bind(_) | BindMany(_) => fail("expected an expression statement")
+  }
+  // A vector literal is `@{...}`, and an index cannot follow a value.
+  assert_true(syntax_message("[1, 2]").contains("a vector literal is `@{...}`"))
+  assert_true(syntax_message("$xs[0]").contains("an index follows a dot"))
 }

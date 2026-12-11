@@ -37,8 +37,9 @@ fn usage() -> String {
     $|  e.{ stmt; expr }          run a block in an env
     $|  v.{ stmt; expr }          run a block with $self = v
     $|  if (cond) a else b        conditional expression
-    $|  [1, 2, 3]                 immutable vector
-    $|  $xs[0]                    sugar for $xs.get(0)
+    $|  @{1, 2, 3}                immutable vector
+    $|  $xs.[0]                   sugar for $xs.get(0)
+    $|  [0]                       sugar for get(0): reads the current subject
     $|  #{"a": 1}                 immutable map
     $|
     $|Values are dynamically typed and immutable; a bare name is a call, `$x` is

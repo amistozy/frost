@@ -354,7 +354,7 @@ fn Parser::looks_like_lambda(self : Parser) -> Bool {
   for token in self.tokens[self.pos:] {
     match token.kind {
       Arrow => if depth == 0 { return true }
-      LParen | LBracket | LBrace | HashBrace => depth += 1
+      LParen | LBracket | LBrace | HashBrace | AtBrace => depth += 1
       RParen | RBracket | RBrace =>
         if depth == 0 {
           return false
@@ -589,9 +589,9 @@ fn lambda_from_block(node : Node) -> Node {
 }
 
 ///|
-/// Parse the postfix operations of an expression in one loop: method calls,
-/// indexing and trailing lambdas. A call itself is only ever built from a name,
-/// so an argument list here means an expression is being called and is an error.
+/// Parse the postfix operations of an expression in one loop: dot forms and
+/// trailing lambdas. A call itself is only ever built from a name, so an
+/// argument list here means an expression is being called and is an error.
 fn Parser::parse_postfix(
   self : Parser,
   expression : Node,
@@ -605,18 +605,11 @@ fn Parser::parse_postfix(
     } else if self.check(Dot) {
       expression = self.parse_method_call(expression)
     } else if self.check(LBracket) {
-      // `xs[i]` is sugar for `xs.get(i)`, so it follows the same rules: a
-      // missing index or key is `nil`, and the name `get` resolves like any
-      // other method name at the call site.
-      let bracket = self.advance_token()
-      let index = self.parse_expression()
-      self.expect(RBracket, "`]`")
-      expression = {
-        expr: MethodCall(expression, "&get", bracket.position(), [
-          { name: None, value: index, },
-        ]),
-        pos: expression.pos,
-      }
+      // Reading an element is a dot form: `$xs.[i]`. A bare `[i]` is the get
+      // form and reads the subject, so it cannot follow a value.
+      raise self.error(
+        "an index follows a dot, like `$xs.[0]`; `[i]` on its own reads the current subject",
+      )
     } else if self.check(LBrace) {
       if self.parse_trailing_lambda(expression) is Some(next) {
         expression = next
@@ -690,6 +683,8 @@ fn Parser::parse_trailing_block(self : Parser) -> Node raise FrostError {
 /// * `receiver.name` without parentheses is the same call with no arguments,
 ///   which is how `xs.rev` and `"a".upper` are written.
 /// * `receiver.$x` reads a value field and `receiver.&f` a function field.
+/// * `receiver.[expr]` reads one element: `receiver.get(expr)`, with the argument
+///   evaluated in the caller like every method-call argument.
 /// * `receiver.{ statements }` is `With`: an env hands its bindings to the body,
 ///   and any other value heads a frame that binds it as `$self`.
 fn Parser::parse_dot_tail(
@@ -699,6 +694,17 @@ fn Parser::parse_dot_tail(
 ) -> Node raise FrostError {
   let token = self.current()
   match token.kind {
+    LBracket => {
+      let bracket = self.advance_token()
+      let index = self.parse_expression()
+      self.expect(RBracket, "`]` after an index")
+      {
+        expr: MethodCall(receiver, "&get", bracket.position(), [
+          { name: None, value: index, },
+        ]),
+        pos: receiver.pos,
+      }
+    }
     LBrace => {
       let body = self.parse_block()
       if body.expr is FnLit(_, _) {
@@ -884,8 +890,9 @@ fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
       self.expect(RParen, "`)`")
       inner
     }
-    LBracket => self.parse_list_literal()
+    LBracket => self.parse_index()
     HashBrace => self.parse_map_literal()
+    AtBrace => self.parse_vector_literal()
     LBrace => self.parse_block()
     If => self.parse_if()
     Eof => raise self.incomplete("expected an expression, found end of input")
@@ -933,22 +940,46 @@ fn Parser::parse_string(
 }
 
 ///|
-fn Parser::parse_list_literal(self : Parser) -> Node raise FrostError {
+/// `[expr]` reads one element of the current subject: it is sugar for
+/// `get(expr)`, a plain call, so the name resolves where the bracket is written
+/// and the subject comes from `$self`. `$xs.{ [0] }` therefore reads `$xs`.
+fn Parser::parse_index(self : Parser) -> Node raise FrostError {
   let start = self.expect_token(LBracket, "`[`")
+  if self.check(RBracket) {
+    raise self.error("an empty vector is `@{}`; `[i]` reads one element")
+  }
+  if self.check(Comma) {
+    raise self.error("a vector literal is `@{...}`; `[i]` reads one element")
+  }
+  let index = self.parse_expression()
+  if self.check(Comma) {
+    raise self.error("a vector literal is `@{...}`; `[i]` reads one element")
+  }
+  self.expect(RBracket, "`]` after an index")
+  {
+    expr: Call("&get", [{ name: None, value: index, }]),
+    pos: start.position(),
+  }
+}
+
+///|
+/// A vector literal: `@{1, 2, 3}`, and `@{}` for the empty vector.
+fn Parser::parse_vector_literal(self : Parser) -> Node raise FrostError {
+  let start = self.expect_token(AtBrace, "`@{`")
   let items = []
-  while !self.check(RBracket) {
+  while !self.check(RBrace) {
     if self.check(Eof) {
-      raise self.incomplete("unclosed vector literal; expected `]`")
+      raise self.incomplete("unclosed vector literal; expected `}`")
     }
     items.push(self.parse_expression())
     if self.check(Comma) {
       self.advance()
-    } else if !self.check(RBracket) && !self.check(Eof) {
+    } else if !self.check(RBrace) && !self.check(Eof) {
       // End of input is an unfinished literal, not a wrong one.
-      raise self.error("expected `,` or `]` in vector literal")
+      raise self.error("expected `,` or `}` in vector literal")
     }
   }
-  self.expect(RBracket, "`]`")
+  self.expect(RBrace, "`}`")
   { expr: VectorLit(items), pos: start.position(), }
 }
 

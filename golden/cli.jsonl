@@ -1,10 +1,10 @@
 {"src":"1 + 2 * 3","out":"7\n"}
 {"src":"(1 + 2) * 3","out":"9\n"}
 {"src":"\"a\" + \"b\"","out":"\"ab\"\n"}
-{"src":"[1, 2] + [3]","out":"[1, 2, 3]\n"}
+{"src":"@{1, 2} + @{3}","out":"@{1, 2, 3}\n"}
 {"src":"nil || 5","out":"5\n"}
 {"src":"0 && 5","out":"5\n"}
-{"src":"[1, 2][5]","out":""}
+{"src":"@{1, 2}.[5]","out":""}
 {"src":"1 + 2 == 3","out":"true\n"}
 {"src":"$x = 1; $x + 1","out":"2\n"}
 {"src":"$x = 1; $x += 2; $x","out":"3\n"}
@@ -14,22 +14,22 @@
 {"src":"double($x) = $x * 2; double(21)","out":"42\n"}
 {"src":"&f = { $x -> $x + 1 }; f(1)","out":"2\n"}
 {"src":"&f = { $x -> $x + 1 }; &f","out":"<function>\n"}
-{"src":"f = 1; &f = { -> 2 }; [f, &f]","out":"[2, <function>]\n"}
-{"src":"f($a, $b = 10) = $a + $b; [f(1), f(1, 2), f($b = 5, $a = 1)]","out":"[11, 3, 6]\n"}
+{"src":"f = 1; &f = { -> 2 }; @{f, &f}","out":"@{2, <function>}\n"}
+{"src":"f($a, $b = 10) = $a + $b; @{f(1), f(1, 2), f($b = 5, $a = 1)}","out":"@{11, 3, 6}\n"}
 {"src":"apply(&g, $x) = g($x); double($x) = $x * 2; apply(&double, 3)","out":"6\n"}
 {"src":"f = { $x -> $x }; f(1).type","out":"\"function\"\n"}
 {"src":"sum($n, $acc = 0) = if ($n == 0) $acc else sum($n - 1, $acc + $n); sum(1000)","out":"500500\n"}
-{"src":"double($x) = $x * 2; [1, 2, 3].map(&double)","out":"[2, 4, 6]\n"}
-{"src":"[1, 2, 3].map { $x -> $x * 2 }","out":"[2, 4, 6]\n"}
-{"src":"[1, 2, 3].fold(0) { $acc, $x -> $acc + $x }","out":"6\n"}
-{"src":"println([1, 2].length)","out":"2\n"}
+{"src":"double($x) = $x * 2; @{1, 2, 3}.map(&double)","out":"@{2, 4, 6}\n"}
+{"src":"@{1, 2, 3}.map { $x -> $x * 2 }","out":"@{2, 4, 6}\n"}
+{"src":"@{1, 2, 3}.fold(0) { $acc, $x -> $acc + $x }","out":"6\n"}
+{"src":"println(@{1, 2}.length)","out":"2\n"}
 {"src":"\"abc\".upper","out":"\"ABC\"\n"}
 {"src":"add($b) = $self + $b; 1.add(2)","out":"3\n"}
 {"src":"2.{ $self * 10 + 1 }","out":"21\n"}
-{"src":"#{\"a\": 1, \"b\": 2}.keys","out":"[\"a\", \"b\"]\n"}
-{"src":"$e = { $x = 1; $y = 2 }; [$e.$x, $e.{ $x + $y }]","out":"[1, 3]\n"}
+{"src":"#{\"a\": 1, \"b\": 2}.keys","out":"@{\"a\", \"b\"}\n"}
+{"src":"$e = { $x = 1; $y = 2 }; @{$e.$x, $e.{ $x + $y }}","out":"@{1, 3}\n"}
 {"src":"$e = { $x = 1; m = $x }; $e.m","out":"1\n"}
-{"src":"$e = { $x = 1; $y = 2 }; $e2 = $e.{ $x = 10 }; [$e2.$x, $e2.$y]","out":"[10, 2]\n"}
+{"src":"$e = { $x = 1; $y = 2 }; $e2 = $e.{ $x = 10 }; @{$e2.$x, $e2.$y}","out":"@{10, 2}\n"}
 {"src":"$e = {}; $later = 3; $e.{ $later }","out":"3\n"}
 {"src":"$e = {}; $later = 3; $e.$later","err":"env has no `$later`"}
 {"src":"1 / 0","err":"division by zero"}
@@ -46,6 +46,12 @@
 {"src":"\"total: \"({ $n = 3; $n * 2 })","out":"\"total: 6\"\n"}
 {"src":"\"a\"()","err":"expected an expression"}
 {"src":"\"a\"(1","err":"expected `)` after an interpolated expression"}
-{"src":"$xs = [1]; $xs .= push(2); $xs","out":"[1, 2]\n"}
-{"src":"$xs = [1, 2, 3]; $xs .= take(2).rev; $xs","out":"[2, 1]\n"}
-{"src":"$e = { $x = 1 }; $e .= { $y = 2 }; [$e.$x, $e.$y]","out":"[1, 2]\n"}
+{"src":"$xs = @{1}; $xs .= push(2); $xs","out":"@{1, 2}\n"}
+{"src":"$xs = @{1, 2, 3}; $xs .= take(2).rev; $xs","out":"@{2, 1}\n"}
+{"src":"$e = { $x = 1 }; $e .= { $y = 2 }; @{$e.$x, $e.$y}","out":"@{1, 2}\n"}
+{"src":"@{1, 2, 3}","out":"@{1, 2, 3}\n"}
+{"src":"@{1, 2, 3}.[1]","out":"2\n"}
+{"src":"$xs = @{1, 2, 3}; $xs.{[0] + [2]}","out":"4\n"}
+{"src":"$m = #{\"a\": 1}; $m.[\"a\"]","out":"1\n"}
+{"src":"[0]","err":"`get` expects"}
+{"src":"$xs = @{1}; $xs[0]","err":"an index follows a dot"}
