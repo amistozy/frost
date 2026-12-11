@@ -30,13 +30,22 @@ enum Value {
 /// it holds. A builtin is the exception: its name is part of what it is, so it
 /// carries it, and only it prints as `<builtin map>`.
 ///
-/// Builtins receive the caller's environment through `BuiltinCall` because the
-/// higher-order ones (`map`, `filter`, `fold`, `makei`) call back into Frost
-/// functions, and dynamic scope means such a call extends the caller's
-/// environment.
+/// A builtin also says what it reads: `Pure` reads only its receiver and its
+/// arguments, so the frame a dot would open is unobservable and is not built;
+/// `Callback` calls a Frost function, which runs in that frame, so the builtin
+/// carries the caller's environment to make that call.
 priv enum FuncKind {
   Closure(Array[CoreParam], CoreNode)
-  Builtin(String, (BuiltinCall) -> Value raise FrostError)
+  Builtin(String, BuiltinShape, (BuiltinCall) -> Value raise FrostError)
+}
+
+///|
+/// What a builtin reads beside its arguments.
+priv enum BuiltinShape {
+  /// Reads the receiver and the arguments only: it never calls back into Frost.
+  Pure
+  /// Calls a Frost function, which then runs in the frame the dot opened.
+  Callback
 }
 
 ///|
@@ -230,7 +239,7 @@ fn Value::write_repr(self : Value, builder : StringBuilder) -> Unit {
     }
     VEnv(_) => builder.write_string("<env>")
     VRef(Closure(_)) => builder.write_string("<function>")
-    VRef(Builtin(name, _)) => builder.write_string("<builtin \{name}>")
+    VRef(Builtin(name, _, _)) => builder.write_string("<builtin \{name}>")
   }
 }
 

@@ -34,6 +34,11 @@ pub fn Interpreter::new() -> Interpreter {
 }
 
 ///|
+/// The argument list of a call that wrote none. Arguments are only read, so every
+/// zero-argument call shares this array instead of building one.
+let empty_arguments : Array[Value] = []
+
+///|
 /// What one evaluation of a call hands to `apply`.
 ///
 /// A call produces six things — the environment the callee runs in, the receiver
@@ -41,8 +46,7 @@ pub fn Interpreter::new() -> Interpreter {
 /// written with when there are any, and the position a diagnostic points at —
 /// and it produces them on every step of a tail-recursive loop. Sent through a
 /// tuple or an enum payload they are an allocation per step; a record that
-/// outlives the call and is rewritten in place costs six stores instead, which
-/// `moon bench` measures at 31 ns a step.
+/// outlives the call and is rewritten in place costs six stores instead.
 ///
 /// A reader copies the fields it needs before it evaluates anything else,
 /// because evaluating a body or a default reenters and rewrites the same record.
@@ -349,7 +353,11 @@ fn eval_arguments(
   env : Env,
   argument_nodes : ArrayView[Arg[CoreNode]],
 ) -> Unit raise FrostError {
-  let values : Array[Value] = Array(capacity=argument_nodes.length())
+  let values : Array[Value] = if argument_nodes.is_empty() {
+    empty_arguments
+  } else {
+    Array(capacity=argument_nodes.length())
+  }
   let any_named = argument_nodes.any(argument => argument.name is Some(_))
   let record = interp.call
   if any_named {
@@ -382,7 +390,12 @@ fn eval_arguments(
 /// receiver is not an argument: it goes into the record's `receiver` half.
 ///
 /// The callee of a dot call is read in the frame the receiver opens, which is the
-/// frame the block form would build.
+/// frame the block form would build. That frame binds `$self` and nothing else
+/// in its own table, so the name is read from the subject's table and then from
+/// beside the frame — the same answer without building it. Only a callee that
+/// can look at the frame needs one: a builtin that calls back into Frost, or a
+/// closure. A pure builtin reads its receiver and arguments alone, so it runs in
+/// the caller's frame.
 fn eval_call(
   interp : Interpreter,
   env : Env,
@@ -402,12 +415,17 @@ fn eval_call(
     }
     CalleeMethod(name, name_pos, receiver_node) => {
       let receiver_value = eval_core(interp, env, receiver_node)
-      // A dot call runs in the frame the block form builds, so a builtin name
-      // is found in the receiver's own environment and a user method at the
-      // call site.
-      let call_env = with_env(interp, env, receiver_value)
-      guard call_env.lookup(name) is Some(callee_value) else {
+      guard lookup_method(interp, env, receiver_value, name)
+        is Some(callee_value) else {
         raise eval_error(name_pos, "undefined method `\{name}`")
+      }
+      // A pure builtin cannot tell whether a frame was opened, so it runs in
+      // the caller's; anything else may read `$self` or the caller's names and
+      // gets the frame the dot builds.
+      let call_env = if callee_value is VRef(Builtin(_, Pure, _)) {
+        env
+      } else {
+        with_env(interp, env, receiver_value)
       }
       eval_arguments(interp, env, argument_nodes)
       let record = interp.call
@@ -558,7 +576,7 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
               current_position = record.position
             }
           }
-          Builtin(builtin_name, builtin) => {
+          Builtin(builtin_name, _, builtin) => {
             // A builtin reads positional arguments only, so a call that named
             // one is rejected before it runs; the values a call evaluated are
             // already in the shape a builtin takes, so nothing is copied.
@@ -618,10 +636,11 @@ fn call_function(
 /// positional value, falls back to its default, or becomes `nil`, and extra
 /// positional arguments are ignored.
 ///
-/// One frame per call: the receiver and the parameters go into the frame's own
-/// table, which a bind extends one name at a time, and no table the caller holds
-/// is touched. A default is the only part that needs a frame of its own, because
-/// it runs in the frame built so far.
+/// One frame per call: the caller's tables are carried along and the receiver and
+/// the parameters go into one own table, built name by name and handed back as a
+/// single environment, so a call allocates one frame rather than one per name. A
+/// default is the only part that needs a frame of its own, because it runs in the
+/// frame built so far.
 fn bind_positional_arguments(
   interp : Interpreter,
   caller : Env,
@@ -629,24 +648,24 @@ fn bind_positional_arguments(
   params : Array[CoreParam],
   values : Array[Value],
 ) -> Env raise FrostError {
-  let mut frame = caller
+  let mut own = caller.own
   if self_value is Some(value) {
-    frame = frame.bind("$self", value)
+    own = own.insert("$self", value)
   }
   let count = values.length()
   let mut next = 0
   for param in params {
     if next < count {
-      frame = frame.bind(param.name, values[next])
+      own = own.insert(param.name, values[next])
       next += 1
     } else if param.default is Some(default_node) {
-      let value = eval_core(interp, frame, default_node)
-      frame = frame.bind(param.name, value)
+      let value = eval_core(interp, caller.with_own(own), default_node)
+      own = own.insert(param.name, value)
     } else {
-      frame = frame.bind(param.name, Value::nil())
+      own = own.insert(param.name, Value::nil())
     }
   }
-  frame
+  caller.with_own(own)
 }
 
 ///|
@@ -822,15 +841,34 @@ fn block_returns_env(statements : Array[CoreStmt]) -> Bool {
 ///|
 /// The environment a dot form runs in. A dot switches the subject: the frame's
 /// `bindings` are the receiver's own environment — the builtin table for an
-/// ordinary value, its own table for an env — with `$self` bound into them, and
-/// the `ambient` of the code that wrote the dot is carried over untouched. A
+/// ordinary value, its own table for an env — with `$self` bound alone in `own`,
+/// and the `ambient` of the code that wrote the dot is carried over untouched. A
 /// method call builds the same frame, so `receiver.name` and `receiver.{ name }`
-/// resolve the name the same way.
+/// resolve the name the same way. Only a callee that can look at the frame gets
+/// one: `eval_call` skips it for a pure builtin.
 fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
   {
     own: @sorted_map.singleton("$self", receiver),
     bindings: subject_environment(interp, receiver),
     ambient: env.bound_table(),
+  }
+}
+
+///|
+/// The function a dot call names: the subject's own table first, then the names
+/// beside the frame the dot would open. A dot frame's own table holds `$self`
+/// alone, which is never a call name, so this is what looking the name up in that
+/// frame answers — without building the frame.
+fn lookup_method(
+  interp : Interpreter,
+  env : Env,
+  receiver : Value,
+  name : String,
+) -> Value? {
+  if subject_environment(interp, receiver).get(name) is Some(value) {
+    Some(value)
+  } else {
+    env.lookup_beside(name)
   }
 }
 

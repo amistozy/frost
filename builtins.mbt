@@ -18,47 +18,49 @@ const MAX_ITEMS : Int32 = 1_000_000
 
 ///|
 /// The builtin methods, in the order they are installed. Each entry names the
-/// method and holds its implementation, so installing a builtin and writing it
-/// cannot drift apart.
+/// method, says what it reads, and holds its implementation, so installing a
+/// builtin and writing it cannot drift apart.
 ///
 /// A method works on a subject, which it reads from `$self`, so a dot is the
 /// only way to hand it one. These names are also the ones a dot resolves in the
 /// initial environment before it looks at the call site, so no binding can take
 /// `length` or `map` away from a value — see `Interpreter.initial`.
-fn method_builtins() -> Array[(String, (BuiltinCall) -> Value raise FrostError)] {
+fn method_builtins() -> Array[
+  (String, BuiltinShape, (BuiltinCall) -> Value raise FrostError),
+] {
   [
-    ("str", builtin_str),
-    ("repr", builtin_repr),
-    ("type", builtin_type),
-    ("length", builtin_length),
-    ("is_empty", builtin_is_empty),
-    ("get", builtin_get),
-    ("push", builtin_push),
-    ("pop", builtin_pop),
-    ("peek", builtin_peek),
-    ("concat", builtin_concat),
-    ("slice", builtin_slice),
-    ("take", builtin_take),
-    ("drop", builtin_drop),
-    ("rev", builtin_rev),
-    ("map", builtin_map),
-    ("filter", builtin_filter),
-    ("fold", builtin_fold),
-    ("contains", builtin_contains),
-    ("set", builtin_set),
-    ("remove", builtin_remove),
-    ("keys", builtin_keys),
-    ("values", builtin_values),
-    ("split", builtin_split),
-    ("join", builtin_join),
-    ("trim", builtin_trim),
-    ("upper", builtin_upper),
-    ("lower", builtin_lower),
-    ("substring", builtin_substring),
-    ("starts_with", builtin_starts_with),
-    ("ends_with", builtin_ends_with),
-    ("parse_number", builtin_parse_number),
-    ("abs", builtin_abs),
+    ("str", Pure, builtin_str),
+    ("repr", Pure, builtin_repr),
+    ("type", Pure, builtin_type),
+    ("length", Pure, builtin_length),
+    ("is_empty", Pure, builtin_is_empty),
+    ("get", Pure, builtin_get),
+    ("push", Pure, builtin_push),
+    ("pop", Pure, builtin_pop),
+    ("peek", Pure, builtin_peek),
+    ("concat", Pure, builtin_concat),
+    ("slice", Pure, builtin_slice),
+    ("take", Pure, builtin_take),
+    ("drop", Pure, builtin_drop),
+    ("rev", Pure, builtin_rev),
+    ("map", Callback, builtin_map),
+    ("filter", Callback, builtin_filter),
+    ("fold", Callback, builtin_fold),
+    ("contains", Pure, builtin_contains),
+    ("set", Pure, builtin_set),
+    ("remove", Pure, builtin_remove),
+    ("keys", Pure, builtin_keys),
+    ("values", Pure, builtin_values),
+    ("split", Pure, builtin_split),
+    ("join", Pure, builtin_join),
+    ("trim", Pure, builtin_trim),
+    ("upper", Pure, builtin_upper),
+    ("lower", Pure, builtin_lower),
+    ("substring", Pure, builtin_substring),
+    ("starts_with", Pure, builtin_starts_with),
+    ("ends_with", Pure, builtin_ends_with),
+    ("parse_number", Pure, builtin_parse_number),
+    ("abs", Pure, builtin_abs),
   ]
 }
 
@@ -68,18 +70,20 @@ fn method_builtins() -> Array[(String, (BuiltinCall) -> Value raise FrostError)]
 /// method table misses — which it never does, because the two sets of names are
 /// disjoint. They are listed separately so the method namespace stays visible in
 /// one place.
-fn plain_builtins() -> Array[(String, (BuiltinCall) -> Value raise FrostError)] {
+fn plain_builtins() -> Array[
+  (String, BuiltinShape, (BuiltinCall) -> Value raise FrostError),
+] {
   [
-    ("print", builtin_print),
-    ("println", builtin_println),
-    ("make", builtin_make),
-    ("makei", builtin_makei),
-    ("singleton", builtin_singleton),
-    ("range", builtin_range),
-    ("min", builtin_min),
-    ("max", builtin_max),
-    ("assert", builtin_assert),
-    ("error", builtin_error),
+    ("print", Pure, builtin_print),
+    ("println", Pure, builtin_println),
+    ("make", Pure, builtin_make),
+    ("makei", Callback, builtin_makei),
+    ("singleton", Pure, builtin_singleton),
+    ("range", Pure, builtin_range),
+    ("min", Pure, builtin_min),
+    ("max", Pure, builtin_max),
+    ("assert", Pure, builtin_assert),
+    ("error", Pure, builtin_error),
   ]
 }
 
@@ -97,8 +101,8 @@ fn builtin_environment() -> @sorted_map.SortedMap[String, Value] {
     .iter()
     .concat(plain_builtins().iter())
     .map(entry => {
-      let (name, body) = entry
-      ("&" + name, Value::function_value(Builtin(name, body)))
+      let (name, shape, body) = entry
+      ("&" + name, Value::function_value(Builtin(name, shape, body)))
     }),
   )
 }
