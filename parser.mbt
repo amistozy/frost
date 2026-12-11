@@ -115,9 +115,10 @@ fn parse_program(source : String) -> Array[Stmt] raise FrostError {
 /// A statement is a binding, a definition, an expression, or a binding list such
 /// as `$a = 1, &f = ref, g($x) = $x`. A name says what it binds: `$a` holds a
 /// value, `&f` holds a function, and the bare `g($x) = $x` form is sugar for
-/// `&g = { $x -> $x }`. `$a += 1` is parsed as `$a = $a + 1`. The same statement
-/// parser is used at the top level and inside blocks; evaluation decides whether a
-/// binding goes into the global environment or a block-local environment.
+/// `&g = { $x -> $x }`. `$a += 1` is parsed as `$a = $a + 1`, and `$a .= rev` as
+/// `$a = $a.rev`. The same statement parser is used at the top level and inside
+/// blocks; evaluation decides whether a binding goes into the global environment
+/// or a block-local environment.
 fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   let token = self.current()
   if token.kind is DollarName(name) {
@@ -139,6 +140,9 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
       "`\{op.symbol()}=` takes a value name on the left, like `$x \{op.symbol()}= 1`",
     )
   }
+  if self.current().kind is DotEq {
+    raise self.error("`.=` takes a value name on the left, like `$x .= rev`")
+  }
   if !self.check(Eq) {
     return Stmt::Eval(expression)
   }
@@ -148,11 +152,13 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
 
 ///|
 /// What a binding writes after its name: `=` binds the value, `op=` binds the
-/// name to `name op value`. The statement reads it from the look-ahead, so the
+/// name to `name op value`, and `.=` binds it to the value with the dot form
+/// that follows applied to it. The statement reads it from the look-ahead, so the
 /// binding parsers receive it instead of checking the token again.
 priv enum BindingOperator {
   Assign
   Augmented(BinOp)
+  Dotted
 }
 
 ///|
@@ -161,6 +167,8 @@ fn binding_operator(kind : TokenKind) -> BindingOperator? {
     Some(Assign)
   } else if kind is AugOp(operator) {
     Some(Augmented(operator))
+  } else if kind.is_same(DotEq) {
+    Some(Dotted)
   } else {
     None
   }
@@ -168,26 +176,32 @@ fn binding_operator(kind : TokenKind) -> BindingOperator? {
 
 ///|
 /// Parse the value of a binding whose name the caller has already matched:
-/// `= value` or `op= value`, with the operator it read from the look-ahead. The
-/// augmented form is rebuilt as `$x = $x op value` with one expression on the
-/// right, so the operator keeps its precedence and the binary node carries the
-/// `op=` position.
+/// `= value`, `op= value` or `.= dot form`, with the operator it read from the
+/// look-ahead. The augmented form is rebuilt as `$x = $x op value` with one
+/// expression on the right, so the operator keeps its precedence and the binary
+/// node carries the `op=` position; the dotted form is rebuilt as `$x = $x`
+/// followed by the dot tail that was written, so every node points at the name.
 fn Parser::parse_value_binding(
   self : Parser,
   name : String,
   name_pos : Position,
   op : BindingOperator,
 ) -> Binding raise FrostError {
-  // The caller matched the `=` or `op=` that is current now; an augmented
+  // The caller matched the `=`, `op=` or `.=` that is current now; an augmented
   // binding points its binary node at it.
   let op_pos = self.current().position()
   self.advance()
-  let value = self.parse_expression()
   match op {
-    Assign => { name, value, }
+    Assign => { name, value: self.parse_expression(), }
     Augmented(operator) => {
+      let value = self.parse_expression()
       let target = { expr: VarRef(name), pos: name_pos, }
       { name, value: { expr: Binary(operator, target, value), pos: op_pos, }, }
+    }
+    Dotted => {
+      let receiver = { expr: VarRef(name), pos: name_pos, }
+      let tail = self.parse_dot_tail(receiver, "`.=`")
+      { name, value: self.parse_postfix(tail), }
     }
   }
 }
@@ -206,8 +220,9 @@ fn Parser::parse_function_name_binding(
 
 ///|
 /// Continue a binding statement after its first binding. Each `,` starts
-/// another `name = value`, `&name = reference` or `f(a) = expr` element, and a
-/// statement with more than one element becomes `BindMany`.
+/// another `$name = value`, `&name = reference`, `$name op= value`,
+/// `$name .= dot` or `f(a) = expr` element, and a statement with more than one
+/// element becomes `BindMany`.
 fn Parser::parse_binding_tail(
   self : Parser,
   first : Binding,
@@ -266,6 +281,9 @@ fn Parser::parse_list_function_binding(
   let expression = self.parse_expression()
   if self.check(Eq) {
     return self.parse_function_binding(expression)
+  }
+  if self.check(DotEq) {
+    raise self.error("`.=` takes a value name on the left, like `$x .= rev`")
   }
   raise syntax_at(start.position(), "expected a binding after `,`")
 }
@@ -571,11 +589,14 @@ fn lambda_from_block(node : Node) -> Node {
 }
 
 ///|
-/// Parse the postfix operations of a call in one loop: method calls, indexing and
-/// trailing lambdas. A call itself is only ever built from a name, so an
-/// argument list here means an expression is being called and is an error.
-fn Parser::parse_call(self : Parser) -> Node raise FrostError {
-  let mut expression = self.parse_primary()
+/// Parse the postfix operations of an expression in one loop: method calls,
+/// indexing and trailing lambdas. A call itself is only ever built from a name,
+/// so an argument list here means an expression is being called and is an error.
+fn Parser::parse_postfix(
+  self : Parser,
+  expression : Node,
+) -> Node raise FrostError {
+  let mut expression = expression
   while true {
     if self.check(LParen) {
       raise self.error(
@@ -607,6 +628,11 @@ fn Parser::parse_call(self : Parser) -> Node raise FrostError {
     }
   }
   expression
+}
+
+///|
+fn Parser::parse_call(self : Parser) -> Node raise FrostError {
+  self.parse_postfix(self.parse_primary())
 }
 
 ///|
@@ -652,8 +678,10 @@ fn Parser::parse_trailing_block(self : Parser) -> Node raise FrostError {
 }
 
 ///|
-/// What a `.` introduces: a name call, a field read, or a block to run in the
-/// receiver's scope.
+/// What a `.` introduces, with the receiver it applies to and the dot itself
+/// already consumed: a name call, a field read, or a block to run in the
+/// receiver's scope. `.=` reads the same tail from the same place, which is what
+/// makes `$x .= rev` exactly `$x = $x.rev`.
 ///
 /// * `receiver.name(arguments)` calls the function `&name` with the receiver
 ///   bound to `$self`, reading `&name` from the builtin table before the call
@@ -664,11 +692,11 @@ fn Parser::parse_trailing_block(self : Parser) -> Node raise FrostError {
 /// * `receiver.$x` reads a value field and `receiver.&f` a function field.
 /// * `receiver.{ statements }` is `With`: an env hands its bindings to the body,
 ///   and any other value heads a frame that binds it as `$self`.
-fn Parser::parse_method_call(
+fn Parser::parse_dot_tail(
   self : Parser,
   receiver : Node,
+  what : String,
 ) -> Node raise FrostError {
-  self.advance()
   let token = self.current()
   match token.kind {
     LBrace => {
@@ -707,12 +735,22 @@ fn Parser::parse_method_call(
         pos: receiver.pos,
       }
     }
-    Eof => raise self.incomplete("expected a name after `.`")
+    Eof => raise self.incomplete("expected a name after \{what}")
     _ =>
       raise self.error(
-        "expected a name after `.`, found \{token.kind.describe()}",
+        "expected a name after \{what}, found \{token.kind.describe()}",
       )
   }
+}
+
+///|
+/// A dot after an expression: consume it and parse what it introduces.
+fn Parser::parse_method_call(
+  self : Parser,
+  receiver : Node,
+) -> Node raise FrostError {
+  self.advance()
+  self.parse_dot_tail(receiver, "`.`")
 }
 
 ///|

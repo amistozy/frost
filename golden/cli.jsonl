@@ -46,3 +46,6 @@
 {"src":"\"total: \"({ $n = 3; $n * 2 })","out":"\"total: 6\"\n"}
 {"src":"\"a\"()","err":"expected an expression"}
 {"src":"\"a\"(1","err":"expected `)` after an interpolated expression"}
+{"src":"$xs = [1]; $xs .= push(2); $xs","out":"[1, 2]\n"}
+{"src":"$xs = [1, 2, 3]; $xs .= take(2).rev; $xs","out":"[2, 1]\n"}
+{"src":"$e = { $x = 1 }; $e .= { $y = 2 }; [$e.$x, $e.$y]","out":"[1, 2]\n"}

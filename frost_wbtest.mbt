@@ -829,6 +829,70 @@ test "dot forms parse as a call, a field access or a dot block" {
 }
 
 ///|
+test "a dot binding parses as the name rebound by one dot form" {
+  let parsed = parse_program("$xs .= push(42)") catch {
+    error => fail(error.message())
+  }
+  match parsed[0] {
+    Bind(binding) => {
+      assert_eq(binding.name, "$xs")
+      match binding.value.expr {
+        MethodCall(receiver, name, _, arguments) => {
+          assert_eq(name, "&push")
+          assert_eq(arguments.length(), 1)
+          match receiver.expr {
+            VarRef(name) => assert_eq(name, "$xs")
+            _ => fail("expected the receiver")
+          }
+        }
+        _ => fail("expected a method call")
+      }
+    }
+    BindMany(_) | Eval(_) => fail("expected a binding")
+  }
+  // The tail continues like any postfix chain.
+  let chained = parse_program("$xs .= take(2).rev") catch {
+    error => fail(error.message())
+  }
+  match chained[0] {
+    Bind(binding) =>
+      match binding.value.expr {
+        MethodCall(_, name, _, _) => assert_eq(name, "&rev")
+        _ => fail("expected the outer call")
+      }
+    BindMany(_) | Eval(_) => fail("expected a binding")
+  }
+  // A block tail is the dot block form, and a field tail a field read.
+  let block = parse_program("$e .= { $y = 2 }") catch {
+    error => fail(error.message())
+  }
+  match block[0] {
+    Bind(binding) =>
+      match binding.value.expr {
+        With(receiver, _) =>
+          match receiver.expr {
+            VarRef(name) => assert_eq(name, "$e")
+            _ => fail("expected the receiver")
+          }
+        _ => fail("expected a dot block")
+      }
+    BindMany(_) | Eval(_) => fail("expected a binding")
+  }
+  let field = parse_program("$e .= $x") catch { error => fail(error.message()) }
+  match field[0] {
+    Bind(binding) =>
+      match binding.value.expr {
+        FieldAccess(_, name, _) => assert_eq(name, "$x")
+        _ => fail("expected a field access")
+      }
+    BindMany(_) | Eval(_) => fail("expected a binding")
+  }
+  // A dot binding is a statement form: the name has to be a value name.
+  assert_true(syntax_message("x .= rev").contains("takes a value name"))
+  assert_true(syntax_message("$x .= 1").contains("expected a name after `.=`"))
+}
+
+///|
 /// The operator an augmented binding desugars to, read back from `$x op= 1`.
 fn augmented_op(source : String) -> String raise {
   let program = parse_program(source) catch { error => fail(error.message()) }

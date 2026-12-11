@@ -28,6 +28,8 @@ priv enum TokenKind {
   Semicolon
   Colon
   Dot
+  /// `.=`: one token, so `. =` stays an error.
+  DotEq
   Plus
   Minus
   Star
@@ -90,6 +92,7 @@ fn TokenKind::describe(self : TokenKind) -> String {
     Semicolon => "`;`"
     Colon => "`:`"
     Dot => "`.`"
+    DotEq => "`.=`"
     Plus => "`+`"
     Minus => "`-`"
     Star => "`*`"
@@ -134,6 +137,7 @@ fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
     | (Semicolon, Semicolon)
     | (Colon, Colon)
     | (Dot, Dot)
+    | (DotEq, DotEq)
     | (Plus, Plus)
     | (Minus, Minus)
     | (Star, Star)
@@ -388,7 +392,11 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
     }
     '.' => {
       self.advance()
-      Dot
+      if self.advance_if('=') {
+        DotEq
+      } else {
+        Dot
+      }
     }
     '+' => {
       self.advance()

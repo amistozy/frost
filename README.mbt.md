@@ -192,6 +192,22 @@ println($count); // 30
 `$n *= 1 + 2` is `$n = $n * (1 + 2)`, and the name has to be a value name: a
 field or an index has nothing to rebind.
 
+A binding can also apply a dot form: `$x .= rev` is `$x = $x.rev`. The tail
+after `.=` is exactly what a dot takes — a method call, a field read or a
+block — so `$xs .= take(2).rev` chains the same way and `$e .= { $y = 2 }`
+extends an env.
+
+```frost
+$xs = [1, 2, 3];
+$xs .= take(2);
+$xs .= rev;
+println($xs); // [2, 1]
+
+$e = { $x = 1 };
+$e .= { $y = 2 };
+println([$e.$x, $e.$y]); // [1, 2]
+```
+
 ### Functions and references
 
 A function is a lambda with a name. `f($x) = expr` binds one, and calling it is
@@ -470,7 +486,8 @@ $    ||    &&    == !=    < <= > >=    + -    * / %    ! - (unary)    call, inde
 - `!` negates truthiness; unary `-` negates a number. `&` is not an operator:
   it starts a function name, and `&f` reads the function.
 - `$x op= value` is a statement rather than an operator: it rebinds the value
-  name as `$x = $x op value`, with `op` one of `+`, `-`, `*`, `/` and `%`. See
+  name as `$x = $x op value`, with `op` one of `+`, `-`, `*`, `/` and `%`. The
+  dot form `$x .= ...` is the same idea with a dot tail. See
   [Bindings and blocks](#bindings-and-blocks).
 
 ```frost

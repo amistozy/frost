@@ -22,6 +22,8 @@ fn usage() -> String {
     $|  f($x) = expr;             the definition sugar for &f
     $|  f = expr;                 zero-parameter definition: &f = { -> expr }
     $|  $a = 1, $b = 2;           bind several names at once
+    $|  $x += 1;                  sugar for $x = $x + 1
+    $|  $x .= rev;                sugar for $x = $x.rev; any dot tail works
     $|  { stmt; stmt; expr }      block: new scope, value is last expression
     $|  { stmt; $x = v }          the block's environment, an `env` value
     $|  f($a, $b = 1) = expr;     parameters with defaults

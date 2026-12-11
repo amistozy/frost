@@ -922,6 +922,43 @@ test "augmented assignment is sugar, not mutation" {
 }
 
 ///|
+test "a dot binding rebinds a name" {
+  assert_eq(run("$xs = [1]; $xs .= push(2); $xs"), "=> [1, 2]")
+  assert_eq(run("$xs = [1, 2, 3]; $xs .= rev; $xs"), "=> [3, 2, 1]")
+  // The tail is one dot form, and a chain continues from it.
+  assert_eq(run("$xs = [1, 2, 3]; $xs .= take(2).rev; $xs"), "=> [2, 1]")
+  // A trailing block becomes the last argument, as it does after a dot.
+  assert_eq(run("$xs = [1, 2]; $xs .= map { $x -> $x * 2 }; $xs"), "=> [2, 4]")
+  // A block tail runs in the receiver's scope and the env it builds is rebound.
+  assert_eq(
+    run("$e = { $x = 1 }; $e .= { $y = 2 }; [$e.$x, $e.$y]"),
+    "=> [1, 2]",
+  )
+  // A field tail reads one field.
+  assert_eq(run("$e = { $x = 1 }; $e .= $x; $e"), "=> 1")
+}
+
+///|
+test "a dot binding is sugar, not mutation" {
+  // The name is read before it is bound, so the block's `$x` is its own.
+  assert_eq(run("$x = 1; { $x .= str; $x }; $x"), "=> 1")
+  assert_eq(run("{ $x = 1; $x .= str; $x }"), "=> \"1\"")
+  // A list element may read a name the statement itself does not bind.
+  assert_eq(run("$b = 1; $a = 2, $b .= str; [$a, $b]"), "=> [2, \"1\"]")
+  // The receiver has to exist: the sugar reads it before it binds it.
+  assert_true(runtime_error_of("$x .= rev").contains("undefined name `$x`"))
+  // Two elements may not bind the same name, dotted or not.
+  assert_true(
+    syntax_error_of("$x = 0, $x .= rev").contains("duplicate binding"),
+  )
+  // Only a value name can be rebound, and `.=` needs a dot tail after it.
+  assert_true(syntax_error_of("1 .= rev").contains("takes a value name"))
+  assert_true(syntax_error_of("$e.$x .= rev").contains("takes a value name"))
+  assert_true(syntax_error_of("&f .= rev").contains("takes a value name"))
+  assert_true(syntax_error_of("$x .= 1").contains("expected a name after `.=`"))
+}
+
+///|
 test "a zero-parameter definition wraps its body" {
   // `f = expr` is `&f = { -> expr }`, so a lambda body comes back as a value:
   // `f` is the lambda, and `f(1)` drops the argument.
