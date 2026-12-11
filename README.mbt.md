@@ -376,13 +376,32 @@ $e = { $x = 1 };
 println($e.{ $x = 10; self.$x });                // 10: `self` is the scope
 ```
 
-`self = value` writes the subject, and the frame then takes the table the new
-subject brings, the way a dot would:
+`self = value` writes the subject: it opens a frame on the value the way a dot
+does. The value's table becomes the frame's bindings — an env's own names, the
+builtin table for anything else — and the names the frame had bound become its
+ambient, so they stay visible but no longer shadow the subject's. That is what
+makes `{ ...; self = $e; ... }` and `$e.{ ... }` one form, and it is how an env
+snapshot is restored:
 
 ```frost
+$value = 42;
+$saved = {};
+$value = 10;
+println($value);      // 10
+self = $saved;
+println($value);      // 42: the snapshot's name answers again
+println($saved.type); // env: the binding that holds it is still in reach
+```
+
+Any other value brings the builtin table, so a name the frame had bound for a
+builtin gives way too — one rule, no special case:
+
+```frost
+map($f) = "user";
+println(map { $x -> $x }); // user: a plain call reads the binding
 self = @{1, 2};
-println(self.length); // 2: the subject is a vector now
-println(self.rev);    // @{2, 1}: a dot on it reads the same vector
+println(self.length);      // 2: the subject is a vector now
+println(map { $x -> $x }); // @{1, 2}: the builtin came with the subject
 ```
 
 `value.{ ... }` is the block form of the same frame, so the body needs no name

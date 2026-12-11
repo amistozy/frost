@@ -1389,3 +1389,58 @@ test "a block that ends in a binding answers its subject" {
   // The tail-call path answers the same value.
   assert_eq(run("f($xs) = $xs.{[0] = 9}; f(@{1, 2})"), "=> @{9, 2}")
 }
+
+///|
+test "self = value opens the frame a dot would" {
+  // The two spellings run the same frame: `{ pre; $e.{ body } }` and
+  // `{ pre; self = $e; body }`.
+  assert_eq(
+    run("$e = { $x = 1 }; @{$e.{ $x = 2; $x }, { self = $e; $x = 2; $x }}"),
+    "=> @{2, 2}",
+  )
+  assert_eq(run("$a = 1; @{3.{ $a }, { self = 3; $a }}"), "=> @{1, 1}")
+  // A name bound before the switch belongs to the ambient: still read, but it no
+  // longer shadows the subject's names.
+  assert_eq(run("$e = { $x = 1 }; { $x = 2; self = $e; $x }"), "=> 1")
+  // The value brings the builtin table, so a binding of a builtin name gives way
+  // exactly as it would inside `value.{ ... }`.
+  assert_eq(run("map($f) = \"user\"; map { $x -> $x }"), "=> \"user\"")
+  assert_eq(
+    run("map($f) = \"user\"; self = @{1, 2}; map { $x -> $x }"),
+    "=> @{1, 2}",
+  )
+  assert_eq(run("$a = 1; self = 3; @{self, $a}"), "=> @{3, 1}")
+}
+
+///|
+test "binding an env to self restores the environment it recorded" {
+  // A snapshot is a block that ended in a binding, and binding it to `self` puts
+  // its names in front again.
+  assert_eq(
+    run("$value = 42; $s = {}; $value = 10; println($value); self = $s; $value"),
+    "10\n=> 42",
+  )
+  // What the frame had bound is one layer down, so the env can be restored again
+  // and a name it does not bring is untouched.
+  assert_eq(
+    run(
+      "$value = 42; $s = {}; $value = 10; self = $s; self = $s; @{$value, $s.type}",
+    ),
+    "=> @{42, \"env\"}",
+  )
+  assert_eq(
+    run("$xs = @{1}; $s = {}; $a = 3; self = $s; @{$a, $xs.type}"),
+    "=> @{3, \"vector\"}",
+  )
+  // A parameter is a name of the call's own frame, so a function can restore an
+  // env it was handed.
+  assert_eq(
+    run("restore($s) = { self = $s; self.$a }; $a = 1; $s = {}; restore($s)"),
+    "=> 1",
+  )
+  // A binding made after the restore shadows the env again.
+  assert_eq(
+    run("$value = 42; $s = {}; self = $s; $value = 10; $value"),
+    "=> 10",
+  )
+}

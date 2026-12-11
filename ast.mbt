@@ -103,8 +103,9 @@ priv enum Stmt {
 ///|
 /// One element of a binding statement. `$name = value` binds a value;
 /// `&name = reference` binds a function, which the bare name calls and `&name`
-/// reads. `self = value` binds no name: it switches the frame's subject, and
-/// takes the table the new subject brings with it. `f($a) = expr` is sugar for
+/// reads. `self = value` binds no name: it opens a frame on the value the way a dot
+/// does, so the value's table answers first and the names the frame had bound
+/// become its ambient. `f($a) = expr` is sugar for
 /// `&f = { $a -> expr }`, the augmented form `$name op= value` is sugar for
 /// `$name = $name op value`, and the dotted form `$name .= f` is sugar for
 /// `$name = $name.f`. A `BindMany` statement supplies a list of them, and every

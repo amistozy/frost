@@ -25,6 +25,13 @@
 /// rather than stacking two tables. Because the frame binds nothing of its own,
 /// a call name resolves without looking in `own`.
 ///
+/// `self = value` builds that same frame over the frame it is written in, which is
+/// what makes `{ ...; self = $e; ... }` and `$e.{ ... }` one form. The value's
+/// table becomes `bindings`, and the names the frame had bound move into its
+/// `ambient`, where they are still visible but no longer shadow the subject's:
+/// restoring an env this way reads through the env's own names while the binding
+/// that holds it, and the parameters of the call, stay in reach.
+///
 /// There are no binding cells: `bind` returns a new environment and leaves the
 /// old one intact, so a block threads an extended environment through its
 /// statements and leaving the block is returning to the previous value.

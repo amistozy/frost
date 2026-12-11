@@ -36,7 +36,7 @@ fn usage() -> String {
     $|  e.$x, e.f, e.f(args)      field read / call inside an env
     $|  e.{ stmt; expr }          run a block in an env
     $|  v.{ stmt; expr }          run a block with self = v
-    $|  self, self = v            the subject a dot set: read it, or set it
+    $|  self, self = v            the subject: read it, or open a frame on v
     $|  if (cond) a else b        conditional expression
     $|  @{1, 2, 3}                immutable vector
     $|  $xs.[0]                   sugar for $xs.get(0)

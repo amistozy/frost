@@ -142,9 +142,9 @@ fn bind_binding(
 
 ///|
 /// Bind one statement's value: a name into the frame's own table, or the subject,
-/// which `self = value` writes and which brings the table the new subject has. A
-/// function name must hold a function. A binding does not label the value it
-/// holds: a name belongs to a builtin, not to a reference.
+/// which `self = value` writes by opening a frame on the value the way a dot does —
+/// see `with_env`. A function name must hold a function. A binding does not label
+/// the value it holds: a name belongs to a builtin, not to a reference.
 fn bind_name(
   interp : Interpreter,
   env : Env,
@@ -152,7 +152,9 @@ fn bind_name(
   value : Value,
 ) -> Env raise FrostError {
   if binding.name == "self" {
-    return set_subject(interp, env, value)
+    // The value's table becomes the frame's, and the names the frame had bound
+    // become its ambient: still visible, but under the subject's names.
+    return with_env(interp, env, value)
   }
   if !binding.name.has_prefix("&") {
     return env.bind(binding.name, value)
@@ -856,7 +858,9 @@ fn block_returns_env(statements : Array[CoreStmt]) -> Bool {
 /// ordinary value, its own table for an env — its `subject` is the receiver, its
 /// `own` is empty, and the `ambient` of the code that wrote the dot is carried
 /// over untouched. A method call builds the same frame, so `receiver.name` and
-/// `receiver.{ name }` resolve the name the same way. Only a callee that can look
+/// `receiver.{ name }` resolve the name the same way. `self = value` builds the
+/// same frame over the frame it is written in, which is what makes
+/// `{ ...; self = $e; ... }` and `$e.{ ... }` one form. Only a callee that can look
 /// at the frame gets one: `eval_call` skips it for a pure builtin.
 fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
   {
@@ -864,20 +868,6 @@ fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
     bindings: subject_environment(interp, receiver),
     ambient: env.bound_table(),
     subject: receiver,
-  }
-}
-
-///|
-/// Bind the subject: what `self = value` does. The frame keeps the names it bound
-/// and the ambient it was opened over, and takes the table the new subject brings
-/// — an env's own names, the builtins for any other value — so a read after the
-/// binding resolves the way a dot on that value would.
-fn set_subject(interp : Interpreter, env : Env, subject : Value) -> Env {
-  {
-    own: env.own,
-    bindings: subject_environment(interp, subject),
-    ambient: env.ambient,
-    subject,
   }
 }
 
