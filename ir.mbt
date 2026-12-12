@@ -7,13 +7,14 @@ priv struct CoreNode {
 
 ///|
 /// The core IR: the syntax tree with every call spelling already merged into
-/// `CCall`, and the dot's two other spellings kept apart. The parser keeps the
-/// surface forms (see `ast.mbt`) because a definition has to tell `f $ x` and
-/// `x.f(a)` apart from `f(a)`; by the time code reaches this tree those
-/// decisions are made, and the evaluator only has to know one kind of call.
-/// `CWith` runs a body in a frame on its receiver; `CField` reads one name out
-/// of an env, which is the only value that has names to read; `CSelfRef` reads
-/// the frame's subject, which is not a name at all.
+/// `CCall`, and every dot spelling into `CWith`.
+///
+/// `CCall` names its callee and nothing else: a call written after a dot runs in
+/// the frame the dot opened, so the frame, not the node, carries the receiver.
+/// `CWith` runs a body in a frame on its receiver; the values it wrote beside the
+/// dot were evaluated in the frame the dot is written in, before the frame was
+/// built, and travel in its array, which the body reads through `CPrepared`.
+/// `CSelfRef` reads the frame's subject, which is not a name at all.
 priv enum CoreExpr {
   CNilLit
   CBoolLit(Bool)
@@ -28,15 +29,15 @@ priv enum CoreExpr {
   CSelfRef
   /// The index of the entry whose value is being read.
   CIndexRef
-  /// The place at the end of the path a binding writes, read while its value is
-  /// evaluated. The path itself travels in the binding.
-  CPathRef
+  /// One value the enclosing `CWith` wrote beside its dot and evaluated in the
+  /// caller before opening the frame: a dot argument, an index, or a value a
+  /// write under the dot carries. The index is the position in that array.
+  CPrepared(Int32)
   CVectorLit(Array[CoreNode])
   CMapLit(Array[(CoreNode, CoreNode)])
   CFnLit(Array[CoreParam], CoreNode)
-  CCall(Callee, Array[Arg[CoreNode]])
-  CField(CoreNode, String, Position)
-  CWith(CoreNode, CoreNode)
+  CCall(String, Array[Arg[CoreNode]])
+  CWith(CoreNode, Array[CoreNode], CoreNode)
   CIf(CoreNode, CoreNode, CoreNode?)
   CBlock(Array[CoreStmt])
   CUnary(UnOp, CoreNode)
@@ -53,16 +54,6 @@ priv enum CoreExpr {
 priv enum CorePiece {
   CText(String)
   CHole(CoreNode)
-}
-
-///|
-/// How a call finds its callee: a name read where the call is written, or a
-/// method name read in the frame the receiver opens, with the receiver node that
-/// frame is built on. A method name carries its own position, so a missing name
-/// points at the name instead of at the receiver.
-priv enum Callee {
-  CalleeName(String)
-  CalleeMethod(String, Position, CoreNode)
 }
 
 ///|
@@ -90,18 +81,4 @@ priv enum CoreBinding {
   CBSelf(CoreNode)
   /// One index entry: `[i] = value`, which is `self = set(i, value)` applied now.
   CBIndex(CoreNode, CoreNode)
-  /// One path write: the base — a value name, `self`, or a leading `[i]` — the
-  /// steps under it, and the value written at the end of the path.
-  CBPath(CoreNode, Array[CorePathStep], CoreNode)
-}
-
-///|
-/// One step of a core path write: a field name, or one index expression. The
-/// index is evaluated once, while the value is read, and the write reuses it.
-priv enum CorePathStep {
-  CPathField(String, Position)
-  CPathIndex(CoreNode)
-  /// One element of the subject, read and written through the names `get` and
-  /// `set` the way a bare `[i]` is.
-  CPathSubject(CoreNode)
 }

@@ -495,7 +495,7 @@ test "a dot makes the receiver the subject" {
     run("pick($a, $b) = @{self, $a, $b}; \"s\".pick(1, 2)"),
     "=> @{s, 1, 2}",
   )
-  assert_true(runtime_error_of("1.nope").contains("undefined method `&nope`"))
+  assert_true(runtime_error_of("1.nope").contains("undefined name `&nope`"))
   // A plain call inherits the caller's subject, and `self = value` sets it, so a
   // method body can call a method without repeating the dot.
   assert_eq(run("self = @{1, 2}; map { $x -> $x * 3 }"), "=> @{3, 6}")
@@ -623,9 +623,9 @@ test "an error quotes the source line and points at the column" {
     #|  2 | nope + 1
     #|    | ^
   assert_eq(rendered_error("$x = 1;\nnope + 1"), variable)
-  // A method call points at the method name, not at the receiver.
+  // A dot call points at the name it reads, not at the receiver.
   let missing_method =
-    #|runtime error: line 1: undefined method `&nope`
+    #|runtime error: line 1: undefined name `&nope`
     #|  1 | $x = 1; $x.nope
     #|    |            ^
   assert_eq(rendered_error("$x = 1; $x.nope"), missing_method)
@@ -690,15 +690,12 @@ test "an env reads its own names before the caller's" {
   assert_eq(run("$x = 1; $e = { $x = 2; m($v) = $v }; $e.m($x)"), "=> 1")
   // A parameter that gets no argument is `nil`, which shadows the env's field.
   assert_eq(run("$e = { $x = 1; m($x) = $x }; $e.m"), "=> nil")
-  // A name captured in the env wins over a later caller binding, and a read
-  // hands back the snapshot and nothing else.
+  // A name the env captured wins over a later caller binding.
   assert_eq(run("$x = 1; $e = {}; $x = 2; $e.$x"), "=> 1")
+  // A name the env does not bring is read beside the frame, the way a block's
+  // ambient is, so a plain read falls back to the caller as well.
   assert_eq(run("$e = {}; $later = 3; $e.{ $later }"), "=> 3")
-  assert_true(
-    runtime_error_of("$e = {}; $later = 3; $e.$later").contains(
-      "env has no `$later`",
-    ),
-  )
+  assert_eq(run("$e = {}; $later = 3; $e.$later"), "=> 3")
   // The dot block keeps the caller's whole environment, so nesting still finds a
   // name that only the outermost frame had.
   assert_eq(
@@ -709,7 +706,7 @@ test "an env reads its own names before the caller's" {
   // site's: `$q` was that call's local.
   assert_true(
     runtime_error_of("$e = {}; make = { $q = 5; $e.{} }; $e2 = make; $e2.$q").contains(
-      "env has no `$q`",
+      "undefined name `$q`",
     ),
   )
   // A method body keeps the env's names across an ordinary call.
@@ -719,7 +716,9 @@ test "an env reads its own names before the caller's" {
     "=> 3",
   )
   assert_true(
-    runtime_error_of("$e = { $x = 1 }; $e.$nope").contains("env has no `$nope`"),
+    runtime_error_of("$e = { $x = 1 }; $e.$nope").contains(
+      "undefined name `$nope`",
+    ),
   )
   // A bare name after a dot is still a zero-argument call.
   assert_eq(run("@{1, 2, 3}.rev"), "=> @{3, 2, 1}")
@@ -782,7 +781,7 @@ test "a dot reads a builtin method before a binding" {
   assert_eq(run("abs = \"hello\"; abs(-3)"), "=> hello")
   assert_eq(run("$length = 5; $length"), "=> 5")
   assert_eq(run("add($b) = self + $b; 1.add(2)"), "=> 3")
-  assert_true(runtime_error_of("1.nope").contains("undefined method `&nope`"))
+  assert_true(runtime_error_of("1.nope").contains("undefined name `&nope`"))
   // An env receiver answers from its own names, and a plain call inside its
   // block still reaches them.
   assert_eq(run("$e = { $length = 5 }; $e.$length"), "=> 5")
@@ -809,7 +808,7 @@ test "a dot block on a value has it as its subject" {
   assert_eq(run("@{1, 2}.{[0] = 9}"), "=> @{9, 2}")
   // The empty block builds an empty scope, so a name it never had says so.
   assert_eq(run("@{1, 2}.{}"), "=> <env>")
-  assert_true(runtime_error_of("@{1, 2}.{}.$x").contains("env has no `$x`"))
+  assert_true(runtime_error_of("@{1, 2}.{}.$x").contains("undefined name `$x`"))
   assert_eq(run("$x = 1; $x = 2; 2.{ $x }"), "=> 2")
   // The block form goes through the same tail-call path as any other tail
   // construct.
@@ -1030,11 +1029,11 @@ test "a field read is one of an env's names" {
   assert_eq(run("$x = 1; $e = {}; $e.$x"), "=> 1")
   // Neither has it.
   assert_true(
-    runtime_error_of("$e = {}; $e.$nope").contains("env has no `$nope`"),
+    runtime_error_of("$e = {}; $e.$nope").contains("undefined name `$nope`"),
   )
-  // Only an env is a table of names, so only an env answers a field read; on any
-  // other value the block form is how the subject is reached.
-  assert_true(runtime_error_of("42.$x").contains("only an env has fields"))
+  // Any value heads a frame, so a read on a number is legal and finds the name
+  // nowhere: `42` brings the builtins and no table of its own.
+  assert_true(runtime_error_of("42.$x").contains("undefined name `$x`"))
   assert_eq(run("42.{ self }"), "=> 42")
 }
 
@@ -1125,9 +1124,9 @@ test "a tab in the source line is copied into the caret line" {
 }
 
 ///|
-test "an env receiver reports the method it lacks" {
+test "an env receiver reports the name it lacks" {
   assert_true(
-    runtime_error_of("$e = {}; $e.nope(1)").contains("undefined method `&nope`"),
+    runtime_error_of("$e = {}; $e.nope(1)").contains("undefined name `&nope`"),
   )
   // A value receiver falls back to the call site, so the same name is found.
   assert_eq(run("$e = {}; &nope = { -> 7 }; $e.nope"), "=> 7")
@@ -1139,12 +1138,17 @@ test "a binding list can hold a function name" {
 }
 
 ///|
-test "a trailing block attaches to a call, not to a value" {
+test "a trailing block attaches to a call, not to a name read" {
   // A bare identifier is a call, so `f { ... }` appends the block to it.
   assert_eq(run("&f = { &g -> g(1) }; f { 20 }"), "=> 20")
-  // A field access takes one too: `receiver.&f { ... }` calls the field.
-  assert_eq(run("$e = { apply(&g) = g(1) }; $e.&apply { 20 }"), "=> 20")
-  // A reference is not a call, so it cannot head one.
+  // A dot call takes one too: the block is the last value the form evaluates.
+  assert_eq(run("$e = { apply(&g) = g(1) }; $e.apply { 20 }"), "=> 20")
+  // A name read is not a call, so it cannot head one.
+  assert_true(
+    syntax_error_of("$e = { apply(&g) = g(1) }; $e.&apply { 20 }").contains(
+      "expected `;` between statements",
+    ),
+  )
   assert_true(
     syntax_error_of("$f = { -> 1 }; $f { 2 }").contains(
       "expected `;` between statements",
@@ -1483,15 +1487,14 @@ test "a path writes a field under a value" {
   // are not bases.
   assert_true(syntax_error_of("f = 1; &f.$x = 1").contains("a definition is"))
   assert_true(syntax_error_of("f(1).$x = 1").contains("a definition is"))
-  // A field step needs an env, and a step the sugar reads has to be there.
+  // A write under a dot builds the environment the block answers whatever the
+  // receiver is, and a level the sugar reads has to be there.
+  assert_eq(run("$e = 1; $e.$x = 2; $e.$x"), "=> 2")
   assert_true(
-    runtime_error_of("$e = 1; $e.$x = 2").contains("only an env has fields"),
+    runtime_error_of("$e = {}; $e.$a.$b = 1").contains("undefined name `$a`"),
   )
   assert_true(
-    runtime_error_of("$e = {}; $e.$a.$b = 1").contains("env has no `$a`"),
-  )
-  assert_true(
-    runtime_error_of("$e = {}; $e.$x += 1").contains("env has no `$x`"),
+    runtime_error_of("$e = {}; $e.$x += 1").contains("undefined name `$x`"),
   )
   assert_true(runtime_error_of("$e.$x = 1").contains("undefined name `$e`"))
 }
@@ -1605,7 +1608,7 @@ test "a path under self writes the subject" {
   assert_eq(run("$e = {}; $e.$x = 1, $e.$y = 2; $e.$y"), "=> 2")
   assert_true(
     runtime_error_of("$e = {}; $e.$x = 1, $e.$y = 2; $e.$x").contains(
-      "env has no `$x`",
+      "undefined name `$x`",
     ),
   )
 }
@@ -1642,5 +1645,71 @@ test "an env describes itself with its own str" {
   // `error` writes the env the same way.
   assert_true(
     runtime_error_of("$e = { str = \"boom\" }; error($e)").contains("boom"),
+  )
+}
+
+///|
+/// Evaluate `source` and answer the message of the error it raises, or an empty
+/// text when it succeeds. The caller reads what the program printed from the
+/// interpreter it passed in, which is what makes a write's evaluation order
+/// observable.
+fn raised_message(interpreter : @frost.Interpreter, source : String) -> String {
+  ignore(interpreter.eval(source) catch { error => return error.message() })
+  ""
+}
+
+///|
+test "a dot form evaluates its receiver, then its values, then its block" {
+  // The receiver, then the arguments the form wrote, then the body, in the order
+  // the source writes them.
+  assert_eq(
+    run("note($w) = { println($w); $w }; note(\"recv\").{ note(\"body\") }"),
+    "recv\nbody\n=> body",
+  )
+  assert_eq(
+    run(
+      "note($w) = { println($w); $w }; pick($a) = $a; note(\"recv\").pick(note(\"arg\"))",
+    ),
+    "recv\narg\n=> arg",
+  )
+  // A chain is one form per dot, so the values and the calls interleave.
+  assert_eq(
+    run(
+      "a($v) = { println(\"a\"); $v }; b($v) = { println(\"b\"); $v }; $e = { m($x) = { println(\"m\"); $e } }; $e.m(a(1)).m(b(2))",
+    ),
+    "a\nm\nb\nm\n=> <env>",
+  )
+}
+
+///|
+test "a dot frame reads the caller's names after the receiver's" {
+  // An ordinary value brings the builtins, so a name it does not have comes from
+  // beside the frame, the caller included.
+  assert_eq(run("$x = 1; 42.$x"), "=> 1")
+  assert_eq(run("$x = 1; @{}.$x"), "=> 1")
+  assert_eq(run("$e = {}; $later = 3; $e.$later"), "=> 3")
+}
+
+///|
+test "a write under a dot evaluates its values before the levels it reads" {
+  let interpreter = @frost.Interpreter::new()
+  let message = raised_message(
+    interpreter, "note($w) = { println($w); $w }; $e = {}; $e.$missing.[note(\"index\")] = note(\"value\")",
+  )
+  assert_eq(interpreter.take_output(), "index\nvalue\n")
+  assert_true(message.contains("undefined name `$missing`"))
+}
+
+///|
+test "a dot tail evaluates its values beside the statement" {
+  // `$e.$x .= concat($y)` evaluates `$y` in the statement frame, not in the block
+  // the tail runs in, so the caller's `$y` answers.
+  assert_eq(
+    run("$y = 10; $e = { $x = @{}, $y = 2 }; $e.$x .= concat(@{$y}); $e.$x"),
+    "=> @{10}",
+  )
+  assert_eq(
+    run("$e = { $x = @{1} }; $e.$x .= concat(@{2}); $e.$x"),
+    "=> @{1, 2}",
   )
 }

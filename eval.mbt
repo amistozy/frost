@@ -25,11 +25,12 @@ pub struct Interpreter {
   /// and the `set` that follows; `IndexRef` reads it. A value is saved and restored
   /// around that read, so a nested entry cannot disturb it.
   priv mut index_ref : Value?
-  /// The place at the end of the path a binding writes. `$e.$x op= v` reads it
-  /// through `PathRef`, so the sugar forms see exactly what the path holds; a place
-  /// is saved and restored around that read, so a path written inside another one's
-  /// value cannot disturb it.
-  priv mut path_ref : PathTarget?
+  /// The values the dot form being evaluated wrote beside its receiver: installed
+  /// before its block runs and restored after, so a dot inside that block cannot
+  /// disturb the values the form is still reading. An empty array installs
+  /// nothing, which is what lets a block that wrote no value of its own — the
+  /// inner levels of a path write — read the array the form around it installed.
+  priv mut prepared : Array[Value]
   /// How many env renderings are open. An env's `&str` is Frost code, so a
   /// `&str` that renders the env it belongs to would call itself forever; this
   /// counter bounds the nesting.
@@ -45,7 +46,7 @@ pub fn Interpreter::new() -> Interpreter {
     output: StringBuilder(),
     call: CallRecord::new(),
     index_ref: None,
-    path_ref: None,
+    prepared: [],
     render_depth: 0,
   }
 }
@@ -281,33 +282,6 @@ pub fn Interpreter::eval(
 priv enum PreparedBinding {
   PValue(Value)
   PIndex(Value, Value)
-  PPath(PreparedPath)
-}
-
-///|
-/// What one path write read before its value was evaluated: the base and the
-/// levels above the last step, the index of each index step, and the value the
-/// statement writes. Every level is read once and every index evaluated once, so
-/// the write rebuilds the path without reading a name again.
-priv struct PreparedPath {
-  /// The base and every level above the last step: `levels[0]` is the base,
-  /// `levels[k]` the value after `k` steps, so `levels[n - 1]` is the parent of
-  /// the step the value goes into.
-  levels : Array[Value]
-  /// The index of each index step, in the order the steps were written.
-  indices : Array[Value]
-  /// The value the statement wrote, which goes at the end of the path.
-  value : Value
-}
-
-///|
-/// The place at the end of a path, kept while its value is evaluated so the sugar
-/// forms can read it through `PathRef`: the parent value and the last step, whose
-/// index was already evaluated. A plain `=` never reads it, which is what lets
-/// `$e.$x = v` write a field the env did not have.
-priv enum PathTarget {
-  TargetField(Value, String, Position)
-  TargetIndex(Value, Value, Position)
 }
 
 ///|
@@ -368,65 +342,6 @@ fn eval_binding(
       interp.index_ref = saved
       PIndex(index_value, element)
     }
-    CBPath(base, steps, value) => {
-      // Every level is read once, left to right, and so is every index, so the write
-      // that follows reuses them instead of evaluating anything twice. The last step
-      // is read only when a sugar form asks for it through `PathRef`, so a plain `=`
-      // may write a field the env did not have.
-      let levels : Array[Value] = [eval_core(interp, env, base)]
-      let indices : Array[Value] = []
-      let last = steps.length() - 1
-      for index, step in steps {
-        match step {
-          CPathField(name, pos) =>
-            if index < last {
-              levels.push(field_of(levels[index], name, pos))
-            }
-          CPathIndex(index_node) => {
-            let index_value = eval_core(interp, env, index_node)
-            indices.push(index_value)
-            if index < last {
-              levels.push(
-                get_element(
-                  interp,
-                  env,
-                  levels[index],
-                  index_value,
-                  index_node.pos,
-                ),
-              )
-            }
-          }
-          CPathSubject(index_node) => {
-            // A leading `[i]` reads the subject through `get`, the way a bare
-            // `[i]` does; the steps above it are dot forms and go through it.
-            let index_value = eval_core(interp, env, index_node)
-            indices.push(index_value)
-            if index < last {
-              levels.push(get_entry(interp, env, index_value, index_node.pos))
-            }
-          }
-        }
-      }
-      // The place the sugar forms read: the last step, whose index the loop above
-      // already evaluated. Restoring the previous place keeps a path written inside
-      // another one's value from disturbing it.
-      let target = match steps[last] {
-        CPathField(name, pos) => TargetField(levels[last], name, pos)
-        CPathIndex(index_node) =>
-          TargetIndex(
-            levels[last],
-            indices[indices.length() - 1],
-            index_node.pos,
-          )
-        CPathSubject(_) => abort("a path ends at a dot step, not at `[i]`")
-      }
-      let saved = interp.path_ref
-      interp.path_ref = Some(target)
-      let written = eval_core(interp, env, value)
-      interp.path_ref = saved
-      PPath({ levels, indices, value: written, })
-    }
   }
 }
 
@@ -447,8 +362,6 @@ fn apply_binding(
       with_env(interp, env, value)
     (CBIndex(index_node, _), PIndex(index, value)) =>
       apply_index(interp, env, index, value, index_node.pos)
-    (CBPath(base, steps, value_node), PPath(prepared)) =>
-      apply_path(interp, env, base, steps, value_node, prepared)
     _ => abort("a binding's prepared value does not match its element")
   }
 }
@@ -492,27 +405,6 @@ fn apply_index(
 }
 
 ///|
-/// Read one element of the subject the way a bare `[i]` does: `get(i)`, a name
-/// read in `env` whose receiver is the frame's subject. A path that starts with a
-/// bare index reads its first level through it.
-fn get_entry(
-  interp : Interpreter,
-  env : Env,
-  index : Value,
-  pos : Position,
-) -> Value raise FrostError {
-  let get = value_of(env, "&get", pos)
-  let record = interp.call
-  record.env = env
-  record.receiver = None
-  record.callee = get
-  record.arguments = [index]
-  record.names = None
-  record.position = pos
-  apply(interp)
-}
-
-///|
 /// Write one element of the subject the way an index entry does: `set(i, value)`,
 /// a name read in `env` and called on `receiver`, the value it writes. The call
 /// answers a new collection, which the caller binds.
@@ -533,167 +425,6 @@ fn set_entry(
   record.names = None
   record.position = pos
   apply(interp)
-}
-
-///|
-/// Call one name on a value the way a dot call does: the name is read in the frame
-/// the receiver opens — the receiver's own table first, then beside the frame — and
-/// a callee that can look at that frame gets it, while a pure builtin runs in
-/// `env`. A path reads and writes its levels through it, so `$e.[0]` and
-/// `$e.[0] = v` answer the env's own `get` and `set` the way `$e.get(0)` does.
-fn call_method_value(
-  interp : Interpreter,
-  env : Env,
-  receiver : Value,
-  name : String,
-  arguments : Array[Value],
-  pos : Position,
-) -> Value raise FrostError {
-  guard lookup_method(interp, env, receiver, name) is Some(callee) else {
-    raise eval_error(pos, "undefined method `\{name}`")
-  }
-  let call_env = if callee is VRef(Builtin(_, Pure, _)) {
-    env
-  } else {
-    with_env(interp, env, receiver)
-  }
-  let record = interp.call
-  record.env = call_env
-  record.receiver = Some(receiver)
-  record.callee = callee
-  record.arguments = arguments
-  record.names = None
-  record.position = pos
-  apply(interp)
-}
-
-///|
-/// Read one place in a collection: `receiver.get(index)`, the call the bracket
-/// sugar stands for. A path reads its levels through it, so an env can answer the
-/// read itself and a missing index is whatever the collection's `get` says.
-fn get_element(
-  interp : Interpreter,
-  env : Env,
-  receiver : Value,
-  index : Value,
-  pos : Position,
-) -> Value raise FrostError {
-  call_method_value(interp, env, receiver, "&get", [index], pos)
-}
-
-///|
-/// Write one place in a collection: `receiver.set(index, value)`. Collections are
-/// immutable, so the call answers a new one and the caller binds it.
-fn set_element(
-  interp : Interpreter,
-  env : Env,
-  receiver : Value,
-  index : Value,
-  value : Value,
-  pos : Position,
-) -> Value raise FrostError {
-  call_method_value(interp, env, receiver, "&set", [index, value], pos)
-}
-
-///|
-/// One field of an env: a read binds nothing and looks nowhere else, so it hands
-/// back one of the names the env recorded.
-fn field_of(
-  value : Value,
-  name : String,
-  pos : Position,
-) -> Value raise FrostError {
-  guard value is VEnv(table) else {
-    raise eval_error(pos, "`\{name}` is a field, and only an env has fields")
-  }
-  if table.get(name) is Some(field) {
-    field
-  } else {
-    raise eval_error(pos, "env has no `\{name}`")
-  }
-}
-
-///|
-/// The env `value` with `name` bound to `new_value`, as a new value: a write
-/// copies the table it touches and leaves the old env alone. A function field
-/// keeps holding a function, the rule `&f = ...` enforces for a name, and a value
-/// that is not one is reported where it was written.
-fn field_update(
-  value : Value,
-  name : String,
-  new_value : Value,
-  name_pos : Position,
-  value_pos : Position,
-) -> Value raise FrostError {
-  guard value is VEnv(table) else {
-    raise eval_error(
-      name_pos,
-      "`\{name}` is a field, and only an env has fields",
-    )
-  }
-  if name.has_prefix("&") && !(new_value is VRef(_)) {
-    raise eval_error(
-      value_pos,
-      "`\{name}` needs a function, got \{new_value.type_name()}",
-    )
-  }
-  Value::env(table.insert(name, new_value))
-}
-
-///|
-/// Apply one path write: rebuild the path inside out from the value, then rebind
-/// the base. Every level was read while the value was evaluated, so nothing here
-/// reads a name again and an index step stores through the index it already
-/// evaluated. A field becomes a new env and a vector or map index the new
-/// collection `set` returns, so a path write is a new value bound to the base, not
-/// a cell that changed; the base is a value name or `self`, the two things a
-/// statement can rebind.
-fn apply_path(
-  interp : Interpreter,
-  env : Env,
-  base : CoreNode,
-  steps : Array[CorePathStep],
-  value_node : CoreNode,
-  prepared : PreparedPath,
-) -> Env raise FrostError {
-  let mut current = prepared.value
-  let mut step_index = steps.length()
-  let mut index_index = prepared.indices.length()
-  while step_index > 0 {
-    step_index -= 1
-    let parent = prepared.levels[step_index]
-    current = match steps[step_index] {
-      CPathField(name, pos) =>
-        field_update(parent, name, current, pos, value_node.pos)
-      CPathIndex(index_node) => {
-        index_index -= 1
-        set_element(
-          interp,
-          env,
-          parent,
-          prepared.indices[index_index],
-          current,
-          index_node.pos,
-        )
-      }
-      CPathSubject(index_node) => {
-        index_index -= 1
-        set_entry(
-          interp,
-          env,
-          parent,
-          prepared.indices[index_index],
-          current,
-          index_node.pos,
-        )
-      }
-    }
-  }
-  match base.core {
-    CVarRef(name) => env.bind(name, current)
-    CSelfRef => with_env(interp, env, current)
-    _ => abort("a path write starts at a value name or `self`")
-  }
 }
 
 ///|
@@ -726,7 +457,19 @@ fn run_statements(
 ///|
 /// Read a name, or report the position of the expression that needed it.
 fn value_of(env : Env, name : String, pos : Position) -> Value raise FrostError {
-  guard env.lookup(name) is Some(value) else {
+  name_or_error(env.lookup(name), name, pos)
+}
+
+///|
+/// The answer to a lookup already made: the value when there is one, and the
+/// `undefined name` message when there is not — the one copy of it that both a
+/// frame and the dot fast paths report.
+fn name_or_error(
+  found : Value?,
+  name : String,
+  pos : Position,
+) -> Value raise FrostError {
+  guard found is Some(value) else {
     raise eval_error(pos, "undefined name `\{name}`")
   }
   value
@@ -763,7 +506,7 @@ fn eval_core(
     CVarRef(name) => value_of(env, name, node.pos)
     CSelfRef => env.subject_value()
     CIndexRef => index_ref_of(interp)
-    CPathRef => path_read(interp, env)
+    CPrepared(index) => prepared_value(interp, index)
     CVectorLit(items) => {
       let values : Array[Value] = Array(capacity=items.length())
       for item in items {
@@ -784,16 +527,12 @@ fn eval_core(
       Value::map(@sorted_map.from_iter(pairs.iter()))
     }
     CFnLit(params, body) => Value::function_value(Closure(params, body))
-    CCall(callee, argument_nodes) => {
-      eval_call(interp, env, callee, argument_nodes, node.pos)
+    CCall(name, argument_nodes) => {
+      eval_call(interp, env, name, argument_nodes, node.pos)
       apply(interp)
     }
-    CField(receiver_node, name, name_pos) =>
-      field_of(eval_core(interp, env, receiver_node), name, name_pos)
-    CWith(receiver_node, body) => {
-      let receiver = eval_core(interp, env, receiver_node)
-      eval_core(interp, with_env(interp, env, receiver), body)
-    }
+    CWith(receiver_node, value_nodes, body) =>
+      eval_with(interp, env, receiver_node, value_nodes, body)
     CIf(condition, then_branch, else_branch) =>
       if eval_operand(interp, env, condition).is_truthy() {
         eval_core(interp, env, then_branch)
@@ -865,6 +604,7 @@ fn eval_operand(
     CNumberLit(value) => value
     CVarRef(name) => value_of(env, name, node.pos)
     CSelfRef => env.subject_value()
+    CPrepared(index) => prepared_value(interp, index)
     _ => eval_core(interp, env, node)
   }
 }
@@ -908,57 +648,23 @@ fn eval_arguments(
 /// A name is read at the call site before its arguments, so `f(g())` reports a
 /// missing `f` without running `g`.
 ///
-/// A dot call reads its receiver before the arguments it wrote — the receiver is
-/// the callee's node, so `x.f(a)` reports a missing receiver before a missing
-/// method — and evaluates those arguments in the caller's environment, so
-/// `e.m(x)` passes the caller's `x` and never one of the env's names. The
-/// receiver is not an argument: it goes into the record's `receiver` half.
-///
-/// The callee of a dot call is read in the frame the receiver opens, which is the
-/// frame the block form would build. That frame binds nothing of its own, so the
-/// name is read from the subject's table and then from beside the frame — the
-/// same answer without building it. Only a callee that can look at the frame
-/// needs one: a builtin that calls back into Frost, or a closure. A pure builtin
-/// reads its receiver and arguments alone, so it runs in the caller's frame.
+/// A call that a dot wrote runs in the frame the dot opened, so its callee is read
+/// there and its receiver is not a field of the node at all: the frame's subject
+/// is the receiver, and a builtin that reads it falls back to `subject_value`.
 fn eval_call(
   interp : Interpreter,
   env : Env,
-  callee : Callee,
+  name : String,
   argument_nodes : Array[Arg[CoreNode]],
   position : Position,
 ) -> Unit raise FrostError {
-  match callee {
-    CalleeName(name) => {
-      let value = value_of(env, name, position)
-      eval_arguments(interp, env, argument_nodes)
-      let record = interp.call
-      record.env = env
-      record.receiver = None
-      record.callee = value
-      record.position = position
-    }
-    CalleeMethod(name, name_pos, receiver_node) => {
-      let receiver_value = eval_core(interp, env, receiver_node)
-      guard lookup_method(interp, env, receiver_value, name)
-        is Some(callee_value) else {
-        raise eval_error(name_pos, "undefined method `\{name}`")
-      }
-      // A pure builtin cannot tell whether a frame was opened, so it runs in
-      // the caller's; anything else may read `self` or the caller's names and
-      // gets the frame the dot builds.
-      let call_env = if callee_value is VRef(Builtin(_, Pure, _)) {
-        env
-      } else {
-        with_env(interp, env, receiver_value)
-      }
-      eval_arguments(interp, env, argument_nodes)
-      let record = interp.call
-      record.env = call_env
-      record.receiver = Some(receiver_value)
-      record.callee = callee_value
-      record.position = position
-    }
-  }
+  let value = value_of(env, name, position)
+  eval_arguments(interp, env, argument_nodes)
+  let record = interp.call
+  record.env = env
+  record.receiver = None
+  record.callee = value
+  record.position = position
 }
 
 ///|
@@ -977,8 +683,8 @@ fn eval_core_tail(
   node : CoreNode,
 ) -> Value? raise FrostError {
   match node.core {
-    CCall(callee, argument_nodes) => {
-      eval_call(interp, env, callee, argument_nodes, node.pos)
+    CCall(name, argument_nodes) => {
+      eval_call(interp, env, name, argument_nodes, node.pos)
       None
     }
     CIf(condition, then_branch, else_branch) =>
@@ -1005,10 +711,8 @@ fn eval_core_tail(
         eval_core_tail(interp, env, right_node)
       }
     }
-    CWith(receiver_node, body) => {
-      let receiver = eval_core(interp, env, receiver_node)
-      eval_core_tail(interp, with_env(interp, env, receiver), body)
-    }
+    CWith(receiver_node, value_nodes, body) =>
+      eval_with_tail(interp, env, receiver_node, value_nodes, body)
     CVarRef(name) => Some(value_of(env, name, node.pos))
     CSelfRef => Some(env.subject_value())
     CBlock(statements) => eval_core_tail_block(interp, env, statements)
@@ -1398,11 +1102,10 @@ fn block_value_kind(statements : Array[CoreStmt]) -> BlockValue {
 /// `bindings` are the receiver's own environment — the builtin table for an
 /// ordinary value, its own table for an env — its `subject` is the receiver, its
 /// `own` is empty, and the `ambient` of the code that wrote the dot is carried
-/// over untouched. A method call builds the same frame, so `receiver.name` and
-/// `receiver.{ name }` resolve the name the same way. `self = value` builds the
-/// same frame over the frame it is written in, which is what makes
-/// `{ ...; self = $e; ... }` and `$e.{ ... }` one form. Only a callee that can look
-/// at the frame gets one: `eval_call` skips it for a pure builtin.
+/// over untouched. `self = value` builds the same frame over the frame it is
+/// written in, which is what makes `{ ...; self = $e; ... }` and `$e.{ ... }` one
+/// form. A dot whose body is one name read, or one call of a pure builtin, does
+/// not build one at all; see `dot_name` and `dot_call`.
 fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
   {
     own: @sorted_map.SortedMap::empty(),
@@ -1413,11 +1116,11 @@ fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
 }
 
 ///|
-/// The function a dot call names: the subject's own table first, then the names
-/// beside the frame the dot would open. A dot frame binds nothing of its own, so
-/// this is what looking the name up in that frame answers — without building the
-/// frame.
-fn lookup_method(
+/// The value a dot body reads, resolved without opening the frame the dot would
+/// build: the subject's own table first, then the names beside it. A dot frame
+/// binds nothing of its own, so this is exactly what looking the name up in that
+/// frame answers — which is what the fast paths need and all they need.
+fn lookup_in_frame(
   interp : Interpreter,
   env : Env,
   receiver : Value,
@@ -1445,13 +1148,11 @@ fn subject_environment(
 }
 
 ///|
-/// Whether one element writes the subject: `self = value`, an index entry, or a
-/// path that starts at `self`. A path under a value name binds a name instead, the
-/// way a `$name = value` element does.
+/// Whether one element writes the subject: `self = value` or an index entry. A
+/// name element binds a name instead, the way a `$name = value` does.
 fn binding_writes_subject(binding : CoreBinding) -> Bool {
   match binding {
     CBSelf(_) | CBIndex(_, _) => true
-    CBPath(base, _, _) => base.core is CSelfRef
     CBNamed(_, _) => false
   }
 }
@@ -1480,16 +1181,177 @@ fn index_ref_of(interp : Interpreter) -> Value {
 }
 
 ///|
-/// Read the place at the end of the path a binding is writing. The parser only
-/// writes `PathRef` inside such a value, so a read outside one is a bug here and
-/// not something a program can cause. A field is read straight out of its env; an
-/// index goes through `get` like a bracket does, in the frame the value is
-/// evaluated in.
-fn path_read(interp : Interpreter, env : Env) -> Value raise FrostError {
-  match interp.path_ref {
-    Some(TargetField(parent, name, pos)) => field_of(parent, name, pos)
-    Some(TargetIndex(parent, index, pos)) =>
-      get_element(interp, env, parent, index, pos)
-    None => abort("a path reference was read outside its binding")
+/// One value the enclosing dot form evaluated before it opened its frame. The
+/// parser only writes `Prepared` inside the block of the form that wrote it, so a
+/// read that finds nothing is a bug here and not something a program can cause.
+fn prepared_value(interp : Interpreter, index : Int32) -> Value {
+  if index >= 0 && index < interp.prepared.length() {
+    interp.prepared[index]
+  } else {
+    abort("a prepared value was read outside its form")
   }
+}
+
+///|
+/// Evaluate the values a dot form wrote beside its receiver, left to right, in the
+/// frame the form is written in. The array becomes the slot the block reads them
+/// from.
+fn eval_values(
+  interp : Interpreter,
+  env : Env,
+  nodes : Array[CoreNode],
+) -> Array[Value] raise FrostError {
+  if nodes.is_empty() {
+    return empty_arguments
+  }
+  let values : Array[Value] = Array(capacity=nodes.length())
+  for node in nodes {
+    values.push(eval_operand(interp, env, node))
+  }
+  values
+}
+
+///|
+/// Evaluate one dot form: the receiver and the values written beside it, in the
+/// frame the form is written in and in source order, then the block in the frame
+/// the receiver opens.
+fn eval_with(
+  interp : Interpreter,
+  env : Env,
+  receiver_node : CoreNode,
+  value_nodes : Array[CoreNode],
+  body : CoreNode,
+) -> Value raise FrostError {
+  let receiver = eval_core(interp, env, receiver_node)
+  let values = eval_values(interp, env, value_nodes)
+  if dot_name(interp, env, receiver, body) is Some(value) {
+    return value
+  }
+  if dot_call(interp, env, receiver, values, body) {
+    return apply(interp)
+  }
+  let frame = with_env(interp, env, receiver)
+  if values.is_empty() {
+    return eval_core(interp, frame, body)
+  }
+  let saved = interp.prepared
+  interp.prepared = values
+  errdefer {
+    interp.prepared = saved
+  }
+  let result = eval_core(interp, frame, body)
+  interp.prepared = saved
+  result
+}
+
+///|
+/// The same form in tail position: the body's own tail call becomes the call the
+/// trampoline performs, and the values the form installed are restored either way.
+fn eval_with_tail(
+  interp : Interpreter,
+  env : Env,
+  receiver_node : CoreNode,
+  value_nodes : Array[CoreNode],
+  body : CoreNode,
+) -> Value? raise FrostError {
+  let receiver = eval_core(interp, env, receiver_node)
+  let values = eval_values(interp, env, value_nodes)
+  if dot_name(interp, env, receiver, body) is Some(value) {
+    return Some(value)
+  }
+  if dot_call(interp, env, receiver, values, body) {
+    return None
+  }
+  let frame = with_env(interp, env, receiver)
+  if values.is_empty() {
+    return eval_core_tail(interp, frame, body)
+  }
+  let saved = interp.prepared
+  interp.prepared = values
+  errdefer {
+    interp.prepared = saved
+  }
+  let result = eval_core_tail(interp, frame, body)
+  interp.prepared = saved
+  result
+}
+
+///|
+/// The fast path of a dot whose block is one name read: the name resolves in the
+/// frame the dot would open, and a frame that binds nothing of its own adds
+/// nothing to that lookup, so it is answered without building one.
+fn dot_name(
+  interp : Interpreter,
+  env : Env,
+  receiver : Value,
+  body : CoreNode,
+) -> Value? raise FrostError {
+  guard body.core is CVarRef(name) else { return None }
+  let found = lookup_in_frame(interp, env, receiver, name)
+  Some(name_or_error(found, name, body.pos))
+}
+
+///|
+/// Whether every argument is the form's value at its own position, in order: the
+/// array the form evaluated already is the argument list, so nothing is copied.
+fn prepared_in_order(arguments : Array[Arg[CoreNode]], count : Int32) -> Bool {
+  if count != arguments.length() {
+    return false
+  }
+  for index, argument in arguments {
+    match argument.value.core {
+      CPrepared(at) => if at != index { return false }
+      _ => return false
+    }
+  }
+  true
+}
+
+///|
+/// The fast path of a dot form: when its block is one call of a name, and that
+/// name answers a builtin that reads only its receiver and its arguments
+/// (`Pure`), the frame the dot would open cannot be observed. The call then runs
+/// in the caller's frame with the receiver the dot wrote, and takes the values the
+/// form already evaluated as its arguments. Fills the call record and answers
+/// `true` when it applies.
+fn dot_call(
+  interp : Interpreter,
+  env : Env,
+  receiver : Value,
+  values : Array[Value],
+  body : CoreNode,
+) -> Bool {
+  guard body.core is CCall(name, arguments) else { return false }
+  guard lookup_in_frame(interp, env, receiver, name) is Some(callee) else {
+    return false
+  }
+  guard callee is VRef(Builtin(_, Pure, _)) else { return false }
+  // A form that wrote no value of its own reads the array the form around it
+  // installed, so the fast path reads the same slot the block would.
+  let store = if values.is_empty() { interp.prepared } else { values }
+  let call_arguments : Array[Value] = if arguments.is_empty() {
+    empty_arguments
+  } else if prepared_in_order(arguments, store.length()) {
+    store
+  } else {
+    let collected : Array[Value] = Array(capacity=arguments.length())
+    for argument in arguments {
+      guard argument.value.core is CPrepared(index) else { return false }
+      guard index >= 0 && index < store.length() else { return false }
+      collected.push(store[index])
+    }
+    collected
+  }
+  let record = interp.call
+  record.env = env
+  record.receiver = Some(receiver)
+  record.callee = callee
+  record.arguments = call_arguments
+  if arguments.any(argument => argument.name is Some(_)) {
+    record.names = Some(arguments.map(argument => argument.name))
+  } else {
+    record.names = None
+  }
+  record.position = body.pos
+  true
 }

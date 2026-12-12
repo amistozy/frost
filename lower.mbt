@@ -1,11 +1,11 @@
 ///|
 /// Lowering from the syntax tree to the core IR.
 ///
-/// The trees differ in one place only: a call. `f(a)`, `f $ x`, `x.f(a)` and
-/// `[i]` are four `Expr` variants because a definition has to tell them apart
-/// from `f(a) = expr`, and because the four spell their arguments differently.
-/// They all mean "call this value with these arguments", so each becomes one
-/// `CCall`. Every other node lowers one to one.
+/// The trees differ in one place only: a call. `f(a)`, `f $ x` and `x.f(a)` are
+/// three `Expr` spellings because the parser has to tell a definition from a
+/// call and place the receiver, and because they spell their arguments
+/// differently. They all mean "call this value with these arguments", so each
+/// becomes one `CCall`. Every other node lowers one to one.
 fn lower_program(statements : Array[Stmt]) -> Array[CoreStmt] {
   statements.map(lower_stmt)
 }
@@ -28,19 +28,6 @@ fn lower_binding(binding : Binding) -> CoreBinding {
     BindName(name, value) => CBNamed(name, lower_node(value))
     BindSelf(value) => CBSelf(lower_node(value))
     BindIndex(index, value) => CBIndex(lower_node(index), lower_node(value))
-    BindPath(base, steps, value) =>
-      CBPath(lower_node(base), steps.map(lower_step), lower_node(value))
-  }
-}
-
-///|
-/// One step of a path binding: a field name stays a name, and an index is lowered
-/// like any other expression.
-fn lower_step(step : PathStep) -> CorePathStep {
-  match step {
-    PathField(name, pos) => CPathField(name, pos)
-    PathIndex(index) => CPathIndex(lower_node(index))
-    PathSubject(index) => CPathSubject(lower_node(index))
   }
 }
 
@@ -60,9 +47,7 @@ fn lower_expr(expr : Expr) -> CoreExpr {
     VarRef(name) => CVarRef(name)
     SelfRef => CSelfRef
     IndexRef => CIndexRef
-    PathRef => CPathRef
-    Index(index) =>
-      CCall(CalleeName("&get"), [{ name: None, value: lower_node(index), }])
+    Index(index) => CCall("&get", [{ name: None, value: lower_node(index), }])
     VectorLit(items) => CVectorLit(items.map(lower_node))
     MapLit(entries) =>
       CMapLit(
@@ -72,15 +57,10 @@ fn lower_expr(expr : Expr) -> CoreExpr {
         }),
       )
     FnLit(params, body) => CFnLit(lower_params(params), lower_node(body))
-    Call(name, arguments) => CCall(CalleeName(name), lower_arguments(arguments))
-    MethodCall(receiver, name, name_pos, arguments) =>
-      CCall(
-        CalleeMethod(name, name_pos, lower_node(receiver)),
-        lower_arguments(arguments),
-      )
-    FieldAccess(receiver, name, name_pos) =>
-      CField(lower_node(receiver), name, name_pos)
-    With(receiver, body) => CWith(lower_node(receiver), lower_node(body))
+    Call(name, arguments) => CCall(name, lower_arguments(arguments))
+    With(receiver, values, body) =>
+      CWith(lower_node(receiver), values.map(lower_node), lower_node(body))
+    Prepared(index) => CPrepared(index)
     If(condition, then_branch, else_branch) =>
       CIf(
         lower_node(condition),

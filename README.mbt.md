@@ -19,11 +19,12 @@ Four choices shape the language:
 - **Dynamic scoping.** A function stores no definition environment: calling one
   extends the **caller's** frame with the parameters, so a free name resolves
   where it is written.
-- **A dot call or a dot block is a frame on its receiver.** `x.f(a)` and
-  `x.{ ... }` run against `x`: the frame brings `x`'s own environment, makes `x`
-  its **subject** — the value `self` reads — and reads anything else from the code
-  that wrote the dot. `x.$field` is the one dot form that builds no frame — it
-  reads one of an env's names, and only an env has names to read.
+- **Every dot spelling is one form: a frame on its receiver.** `x.f(a)`,
+  `x.$field`, `x.[i]` and `x.{ ... }` all run against `x`: the frame brings `x`'s
+  own environment, makes `x` its **subject** — the value `self` reads — and reads
+  anything else from the code that wrote the dot. The receiver and the values the
+  dot wrote are evaluated in the frame the dot is written in, in source order,
+  before the block runs.
 
 ## Contents
 
@@ -213,9 +214,10 @@ println($count); // 30
 `self`, or a path like `$e.$x`: a call result has nowhere to go.
 
 A binding can also apply a dot form: `$x .= rev` is `$x = $x.rev`. The tail
-after `.=` is exactly what a dot takes — a method call, a field read or a
-block — so `$xs .= take(2).rev` chains the same way and `$e .= { $y = 2 }`
-extends an env.
+after `.=` is exactly what a dot takes — a dot call, a name read or a block — so
+`$xs .= take(2).rev` chains the same way and `$e .= { $y = 2 }` extends an env.
+The tail's own values are evaluated beside the statement, in the frame that wrote
+it, before the block reads the level they are applied to.
 
 ```frost
 $xs = @{1, 2, 3};
@@ -228,19 +230,21 @@ $e .= { $y = 2 };
 println(@{$e.$x, $e.$y}); // @{1, 2}
 ```
 
-A path writes inside a value: a base — a value name, `self`, or a leading `[i]`
+A path write reaches inside a value: a base — a value name, `self`, or a leading `[i]`
 for one element of the subject — then any number of fields and indexes, then
 `=`, `op=` or `.=`. A leading `[i]` keeps the meaning it has on its own: the same
 `get(i)`, and its store goes through the same `set` an `[i] = v` entry calls, so
-`[i].$x = v` starts the way `[i]` reads. The path is read once while the value is
-evaluated, the value goes at the end of it, and the base is rebound to the result:
-a field makes a new env and an index the collection `set` returns, so nothing is
-mutated and a value another name holds stays as it was. The sugar forms see what
-the path holds, so `+=` needs the place to exist; a plain `=` may add a field an
-env did not have. Every element reads its path in the frame the statement started
-in, like every other value, so two path writes to one base in one list both start
-from the value it had and the later one replaces what the first produced:
-`$p.$a = 1, $p.$b = 2` leaves only `$b`. Two statements compose.
+`[i].$x = v` starts the way `[i]` reads. A write under a dot is a block that
+writes the name in the frame the base opens, and the base is rebound to what that
+block answers: a field makes a new env and an index the collection `set` returns,
+so nothing is mutated and a value another name holds stays as it was. Every value
+the statement writes — the index of each step, then the value — is evaluated in
+the frame the statement started in, in source order, before any level is read, so
+`$e.$missing.[f()] = g()` runs `f` and `g` before it reports the missing name.
+The sugar forms read the level inside the block, so `+=` needs the place to exist
+while a plain `=` may add a field an env did not have. Two path writes to one base
+in one list both start from the value it had, so the later one replaces what the
+first produced: `$p.$a = 1, $p.$b = 2` leaves only `$b`. Two statements compose.
 
 ```frost
 $p = { $x = 1, $xs = @{1, 2} };
@@ -368,22 +372,24 @@ A call's callee is always a name:
 | `f($x, $y = 2)` | call `&f` with a positional and a named argument |
 | `f $ x` | apply `&f` to the rest of the expression |
 | `$xs.f($x)` | call `&f` in a frame on `$xs` |
+| `$xs.f` | the same call with no arguments |
 | `$xs.{ ... }` | run a block in a frame on `$xs` |
-| `$e.$field` | read one of an env's names |
+| `$e.$x`, `$e.&f` | read a name in the frame on `$e` |
+| `$xs.[i]` | read one element: `get(i)` in that frame |
 
 A name is the only thing that can be called: `(expr)(1)`, `f(1)(2)` and
 `&f(1)` are syntax errors, so a computed function has to be given a name first
 (`&h = ...; h`).
 
-The dot is the only way to hand a value to a builtin or a method. Its two frame
-forms — `x.f(a)` and `x.{ ... }` — are one thing: **a frame on the receiver.**
-`bindings` holds the environment the receiver brings — the builtin table for an
-ordinary value, its own table for an env — `self` is the receiver, and `ambient`
-holds what the code that wrote the dot has bound. A value therefore brings
-`length`, `map`, `println` and `type` with it: an ordinary binding of one of
-those names cannot take it away from a value, while a name no builtin claims is
-read from the code that wrote the dot. The receiver is **not** an argument.
-Calls chain left to right, so `@{1, 2}.concat(@{3}).rev` reverses `@{1, 2, 3}`.
+The dot is the only way to hand a value to a builtin or a method, and every dot
+spelling is **a frame on the receiver**: `bindings` holds the environment the
+receiver brings — the builtin table for an ordinary value, its own table for an
+env — `self` is the receiver, and `ambient` holds what the code that wrote the
+dot has bound. A value therefore brings `length`, `map`, `println` and `type`
+with it: an ordinary binding of one of those names cannot take it away from a
+value, while a name no builtin claims is read from the code that wrote the dot.
+The receiver is **not** an argument. Calls chain left to right, so
+`@{1, 2}.concat(@{3}).rev` reverses `@{1, 2, 3}`.
 
 ```frost
 println $ @{1, 2, 3}.map { $x -> $x * 2 }; // @{2, 4, 6}
@@ -400,6 +406,20 @@ println($length);                      // 0
 map($f) = "user";
 println $ @{1, 2}.map { $x -> $x * 2 };  // @{2, 4}: the builtin wins the dot
 println(map { $x -> $x });              // user: a plain call reads the binding
+```
+
+The receiver and the arguments a call wrote are evaluated in the frame that wrote
+the dot, receiver first and in source order, and only then does the body run — so
+`x.f(y)` reads `x`, then `y`, then looks `&f` up in the frame. A name a dot reads
+is looked up in that frame too: the receiver's own names first, then the names
+beside it, the caller's included. `$e` therefore need not be an env, and `$x`
+need not be a field of anything:
+
+```frost
+$later = 3;
+$e = {};
+println($e.$later);  // 3: the frame reads the caller's name
+println($e.{ $later }); // 3: the same frame, the same name
 ```
 
 `self` is a keyword, not a name: no binding, parameter or argument can shadow it,
@@ -471,7 +491,7 @@ println($e.{ $y = 2 }.$y);                     // 2: an env keeps its names
 
 A definition with no parameters is a body that reads `self` where it is called,
 so it needs no receiver of its own: the same two lines work as a block and as a
-method, because a method call builds the same frame.
+method, because a dot call builds the same frame.
 
 ```frost
 add($x, $y) = $x + $y;
@@ -692,10 +712,11 @@ println(@{moved.$x, moved.$y}); // @{11, 22}
   the caller's `$x` and never one of the env's fields.
 - An env is a snapshot of the names it had when the block ran: those win over
   later caller bindings.
-- A field is written the way it is read: `$e.$x = 2` is
-  `$e = set_field($e, $x, 2)`. The env is copied, so the old one is untouched and
-  a name that shares it keeps its own value; `$e.&f = ref` writes a function
-  field, which has to hold a function.
+- A field is written the way it is read: `$e.$x = 2` is `$e = $e.{ $x = 2 }`, a
+  block that binds the name in the frame the receiver opens and answers the env
+  it built. The env is copied, so the old one is untouched and a name that shares
+  it keeps its own value; `$e.&f = ref` writes a function field, which has to
+  hold a function.
 - An env can describe itself: bind `str` and `println($e)`, `str`, an
   interpolation hole and a collection entry write the env with it, calling the
   field with the env as `self`. Without one the env is `<env>`, and a `str` that
@@ -709,24 +730,23 @@ println($named);    // (1, 2)
 println(@{$named}); // @{(1, 2)}
 ```
 
-**A field read is not a frame.** `$e.$x` hands back one of the env's own names
-and looks no further; a frame form — `$e.{ $x }` or a method call — reads the
-caller's names after the env's. That is the difference between the next two
-lines:
+**A name read is a frame.** `$e.$x` and `$e.{ $x }` are one form, so both read
+the env's own names and then the names beside the frame:
 
 ```frost
 $e = {};
 $later = 3;
 println($e.{ $later }); // 3: the block's frame reads the caller's name
-$e.$later               // runtime error: env has no `$later`
+println($e.$later);     // 3: the same frame, the same fallback
 ```
 
 `self` is not one of the names an env records: a block binds its own names and
 nothing else. What `self` reads is the frame — on an env subject, the environment
 it has built, so `$e.{ self }` has `e`'s names and a block that binds `$y` first
-reads it back as `self.$y`. On any other subject it is the value. And only an env
-has fields: a field read on any other value reports that, and `42.{ self }` is how
-a value reaches its subject.
+reads it back as `self.$y`. On any other subject it is the value. Any value heads
+a frame, so a read on anything but an env simply has no names of its own:
+`42.$x` reports `undefined name`, and `42.{ self }` is how a value reaches its
+subject.
 
 Because a block that ends in a name binding is the environment it built, a dot
 block on an env derives one:
@@ -815,8 +835,8 @@ twice.
 
 A syntax or runtime error carries a `Position` — a line and a column. The
 position points at the token that names the failure: the undefined name, the
-operator whose operands do not fit, the missing method. The CLI prints the
-message, the source line and a caret under that column to standard error, and
+operator whose operands do not fit, the name a dot could not read. The CLI prints
+the message, the source line and a caret under that column to standard error, and
 exits with status 1:
 
 ```text
@@ -828,8 +848,8 @@ frost: syntax error: line 1, column 6: expected an expression, found `;`
     |      ^
 ```
 
-A binary operator error points at the operator, and a missing method points at
-the method name rather than at the receiver. Tabs before the caret are copied
+A binary operator error points at the operator, and a name a dot reads points at
+that name rather than at the receiver. Tabs before the caret are copied
 into the caret line, so the two lines advance alike in a terminal.
 
 `FrostError` has three variants: `SyntaxError(Position, String)`,
@@ -944,39 +964,43 @@ IR, and walks the IR.
 
 `parse_program` builds the syntax tree. It keeps `f($x)`, `f $ $x`, `$xs.map($x)`,
 `$xs.map`, `$xs.$x`, `$xs.{ ... }` and `[i]` apart, because it has to tell a call
-from `f($x) = expr` before it knows whether it is reading a definition, and an
-index entry `[i] = value` from one, and a left-hand side that is a base followed
-by dot forms is a path write, which it has to tell from a definition too.
-`lower_program` turns that tree into the core
-IR, where the call spellings are one `CCall` whose callee is either a value to
-apply or a method name together with the receiver it runs on. `[i]` lowers to
-`get(i)`, and a binding keeps its four targets apart — `CBNamed`, `CBSelf`,
-`CBIndex` and `CBPath` — because an index entry is applied when its turn comes, while every
-value was read with all the others; a path write reads its levels and its
-indexes once, while the value is evaluated, and `PathRef` hands the sugar forms
-the place the path ends at. `CWith` runs a body in the frame a receiver
-opens, `CField` reads one of an env's names and `CSelfRef` the frame's subject;
-the evaluator builds the frame in the first case, answers out of the env in the
-second and out of the frame in the third. `Interpreter` then evaluates the IR.
+from `f($x) = expr` before it knows whether it is reading a definition, an index
+entry `[i] = value` from one, and a left-hand side that is a base followed by dot
+forms — a write, which it has to tell from a definition too. Every dot spelling
+becomes one `With`: the receiver, the values the form wrote, and the block to run
+in the frame the receiver opens, and a value read back inside that block is a
+`Prepared` index into the array the form evaluated. The written values stay in
+the frame the dot is written in, which is what makes `$e.$x = v` a write and
+`$e.$x += v` a read of what the env holds.
+
+`lower_program` turns that tree into the core IR, where every call spelling is
+one `CCall` that names its callee, `[i]` lowers to `get(i)`, and a binding keeps
+its three targets apart — `CBNamed`, `CBSelf` and `CBIndex` — because an index
+entry is applied when its turn comes, while every value was read with all the
+others. `CWith` runs a body in the frame a receiver opens, `CPrepared` reads one
+of the values it evaluated and `CSelfRef` the frame's subject. `Interpreter`
+then evaluates the IR.
 
 Merging the call forms once, at lowering time, keeps the evaluator's call path
 single: an expression has one call case, and the tail-call trampoline only ever
 applies a value to already-evaluated arguments, so it does not care how the call
-was written.
+was written. A dot whose block is one call of a builtin that reads only its
+receiver and its arguments skips the frame, the way a method call used to;
+everything else opens one.
 
 ### Files
 
 | File | Purpose |
 | --- | --- |
 | `token.mbt` | Lexer: tokens, positions, string escapes, comments. |
-| `ast.mbt` | Syntax tree: the call spellings, bindings, path writes, the subject, indexes, field access and dot blocks. |
+| `ast.mbt` | Syntax tree: the call spellings, bindings, the subject, indexes, and one `With` for every dot spelling. |
 | `parser.mbt` | Recursive-descent parser for the precedence ladder above. |
 | `lower.mbt` | Lowers the syntax tree to the core IR: every call becomes one `CCall`. |
-| `ir.mbt` | Core IR: one call node for every spelling, plus `CField`, `CWith`, `CSelfRef` and `CPathRef`. |
+| `ir.mbt` | Core IR: one call node for every spelling, plus `CWith`, `CPrepared`, `CSelfRef` and `CIndexRef`. |
 | `position.mbt` | Where a diagnostic points: line and column. |
 | `value.mbt` | Runtime values, display for every kind, the map-key conversion, structural equality, `Show`/`Eq` impls. |
 | `env.mbt` | Immutable environment: the frame's own names, the subject's table, the ambient, and the subject itself. |
-| `eval.mbt` | Evaluator for the core IR, function application, operators, path writes, the trampoline. |
+| `eval.mbt` | Evaluator for the core IR, function application, operators, dot frames, the trampoline. |
 | `builtins.mbt` | Builtin functions and the environment they are installed in. |
 | `error.mbt` | `FrostError`, messages and source snippets. |
 | `cmd/main/main.mbt` | CLI: script, `-e`, standard input and REPL modes. |
@@ -1031,12 +1055,12 @@ and errors.
   bind writes only the frame's own table, which holds one to three names — that is
   why a call inserts its parameters without touching the forty-two the program
   starts with.
-- A path write reads its levels once while the statement evaluates its value,
-  rebuilds the path from that value inwards, and rebinds the base: a field is an
-  inserted table and an index the collection `set` returns, so nothing is
-  mutated. The place at the end of the path travels in an interpreter slot the
-  way an index entry's index does, which is what lets `$e.$x += v` read the field
-  the statement is about to write.
+- A dot form evaluates its receiver and the values it wrote into one array, then
+  keeps that array in an interpreter slot while its block runs; `Prepared` reads
+  index into it. A block that wrote nothing of its own leaves the slot alone, so
+  the nested blocks of a path write read the array the statement's form
+  installed. The slot is saved and restored around the block, so a dot inside a
+  block cannot disturb the form that is still reading its values.
 - A call's frame is the caller's frame with the parameters bound into its own
   table; only a default expression needs a frame of its own, because it runs in
   the frame built so far. A frame hands its own names to the frames opened
@@ -1044,9 +1068,9 @@ and errors.
   merges them over the subject's table to make the env it returns. Both merges
   are a handful of insertions, and neither happens on a call.
 - A call hands `apply` six things — the environment the callee runs in, the
-  receiver a dot supplied, the callee, the argument values, the names the call
-  wrote when there are any, and the position — through one record the
-  interpreter owns and rewrites, not through a tuple or an enum payload. That
+  receiver a dot's fast path supplied, the callee, the argument values, the
+  names the call wrote when there are any, and the position — through one record
+  the interpreter owns and rewrites, not through a tuple or an enum payload. That
   record is what keeps a tail call allocation-free: a loop that runs a million
   iterations rewrites the same six words. Sent through a fresh object instead,
   those six values cost 31 ns a step, and the six call benchmarks are 8–19%
@@ -1098,8 +1122,8 @@ moon run cmd/golden
 `pkg.generated.mbti`, so a public API change shows up as a diff.
 
 `bench.mbt` holds seven hot-path benchmarks — the call chain, the higher-order
-builtins, zero- and one-argument method calls, a dot call on a function, a field
-read and printing — which `moon bench` runs but the test suite does not.
+builtins, zero- and one-argument dot calls, a dot call on a function, a name read
+and printing — which `moon bench` runs but the test suite does not.
 
 `moon run cmd/golden` replays `golden/cli.jsonl`, a compact battery of CLI-level
 cases: every line is one program with the output (or the error) it must produce,

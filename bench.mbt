@@ -45,8 +45,7 @@ test "method calls on a function" (b : @bench.T) {
 }
 
 ///|
-/// A field read takes one name from a receiver that is an env: it opens no frame
-/// and never falls back to the caller.
+/// A name read on a receiver that is an env: one form, one frame.
 test "field reads" (b : @bench.T) {
   let interpreter = Interpreter::new()
   let source =

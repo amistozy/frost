@@ -113,8 +113,8 @@ $point = {
 moved = $point.shifted(10, 20);
 println(@{moved.$x, moved.$y});
 
-// A path writes inside a value: `$e.$x = v` rebuilds the env and rebinds `$e`,
-// so the value another name holds stays as it was.
+// A write under a dot is a block: `$e.$x = v` is `$e = $e.{ $x = v }`, so the
+// env another name holds stays as it was.
 $point.$x += 10;
 $point.describe = "a shifted point";
 println(@{$point.$x, $point.describe});

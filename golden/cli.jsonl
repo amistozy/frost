@@ -31,7 +31,7 @@
 {"src":"$e = { $x = 1; m = $x }; $e.m","out":"1\n"}
 {"src":"$e = { $x = 1; $y = 2 }; $e2 = $e.{ $x = 10 }; @{$e2.$x, $e2.$y}","out":"@{10, 2}\n"}
 {"src":"$e = {}; $later = 3; $e.{ $later }","out":"3\n"}
-{"src":"$e = {}; $later = 3; $e.$later","err":"env has no `$later`"}
+{"src":"$e = {}; $later = 3; $e.$later","out":"3\n"}
 {"src":"1 / 0","err":"division by zero"}
 {"src":"nope + 1","err":"undefined name `&nope`"}
 {"src":"f()","err":"`()` is not allowed"}
@@ -103,8 +103,9 @@
 {"src":"$e = { $x = 1 }; $e.{ self.$x = 2 }.$x","out":"2\n"}
 {"src":"$xs = @{1, 2}; $xs.[{ println(\"i\"); 0 }] += 1; $xs","out":"i\n@{2, 2}\n"}
 {"src":"$e = {}; $e.&f = 1","err":"needs a function"}
-{"src":"$e = 1; $e.$x = 2","err":"only an env has fields"}
-{"src":"$e = {}; $e.$x += 1","err":"env has no `$x`"}
+{"src":"$e = 1; $e.$x = 2","out":""}
+{"src":"42.$x","err":"undefined name `$x`"}
+{"src":"$e = {}; $e.$x += 1","err":"undefined name `$x`"}
 {"src":"$e = {}; $e.&f += 1","err":"cannot combine a function field"}
 {"src":"$e = {}; $e.f(1) += 1","err":"cannot write a definition"}
 {"src":"@{@{1, 2}, @{3}}.{[0].[1] += 10}","out":"@{@{1, 12}, @{3}}\n"}

@@ -32,9 +32,9 @@ fn usage() -> String {
     $|  { -> body }               lambda with no parameters
     $|  { $x, $y -> body }        lambda with parameters
     $|  f(args) {..} {..}         trailing blocks become lambdas
-    $|  value.f, value.f(args)    method call: f runs with self = value
-    $|  e.$x, e.f, e.f(args)      field read / call inside an env
-    $|  e.{ stmt; expr }          run a block in an env
+    $|  value.f, value.f(args)    dot call: f runs in the frame on value
+    $|  e.$x, e.f(..), e.{ .. }   one form: a frame on the receiver, e or any value
+    $|  v.[i]                     read one element of v: get(i) in that frame
     $|  v.{ stmt; expr }          run a block with self = v
     $|  self, self = v            the subject: read it, or open a frame on v
     $|  if (cond) a else b        conditional expression
@@ -57,8 +57,9 @@ fn usage() -> String {
     $|zero-argument call is written without parentheses. Functions are
     $|dynamically scoped, so free names resolve in the caller's environment,
     $|except that a dot reaches a builtin before any binding of that name. There
-    $|is no assignment and no mutable variable: a path such as `$e.$x = v` rebuilds
-    $|the env and binds it to `$e`. Bindings use `$x = value;`, or
+    $|is no assignment and no mutable variable: `$e.$x = v` is
+    $|`$e = $e.{ $x = v }`, a block that writes the name in the frame the
+    $|receiver opens and answers the env it built. Bindings use `$x = value;`, or
     $|`$a = 1, $b = 2;` to bind several names at once; a block introduces a local
     $|scope, and a block that ends in a name binding is that scope as an `env`
     $|value: `e.$x` reads from it, `e.f(args)` calls in it, and `e.{ ... }` runs a
