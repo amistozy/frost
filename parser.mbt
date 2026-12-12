@@ -1358,7 +1358,6 @@ fn Parser::parse_labelled(self : Parser) -> Node raise FrostError {
   let start = self.expect_token(Question, "`?`")
   self.expect(LBrace, "`{` after `?`")
   let pieces : Array[StrPiece] = [StrText("{")]
-  let mut first = true
   while !self.check(RBrace) {
     if self.check(Eof) {
       raise self.incomplete("unclosed labelled list; expected `}`")
@@ -1367,8 +1366,11 @@ fn Parser::parse_labelled(self : Parser) -> Node raise FrostError {
     let expression = self.parse_expression()
     let closing = self.tokens[self.pos - 1]
     let label = label_text(self.src, opening.start, closing.end)
-    let text = if first { "\{label} = " } else { ", \{label} = " }
-    first = false
+    let text = if pieces.length() == 1 {
+      "\{label} = "
+    } else {
+      ", \{label} = "
+    }
     pieces.push(StrText(text))
     pieces.push(StrHole(expression))
     if self.check(Comma) {

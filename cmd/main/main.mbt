@@ -104,12 +104,10 @@ async fn read_stdin() -> String {
 async fn read_line(prompt : String) -> String? {
   @stdio.stdout.write(@utf8.encode(prompt))
   let bytes = @stdio.stdin.read_until(@utf8.encode("\n"))
-  if bytes is Some(data) {
+  bytes.map(data => {
     let text = @utf8.decode_lossy(data)
-    Some(text.strip_suffix("\r").map(line => line.to_owned()).unwrap_or(text))
-  } else {
-    None
-  }
+    text.strip_suffix("\r").map(line => line.to_owned()).unwrap_or(text)
+  })
 }
 
 ///|

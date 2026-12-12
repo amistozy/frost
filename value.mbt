@@ -107,7 +107,7 @@ fn Value::env(value : @sorted_map.SortedMap[String, Value]) -> Value {
 /// produce. Reading a name that holds one yields the function itself, so it can
 /// be passed, returned and stored; calling it is the job of a call, which only a
 /// name spelling can make.
-fn Value::function_value(value : FuncKind) -> Value {
+fn Value::function(value : FuncKind) -> Value {
   VRef(value)
 }
 
@@ -204,10 +204,10 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
 ///|
 /// The string a map stores for `value`: its display form, which is also what
 /// the environment gives a name. A key of another type is therefore rendered
-/// the way `str` renders it, so `1` and `"1"` name the same entry and `m[true]`
-/// is `m["true"]`; a collection used as a key is its text form, so two values
-/// that print alike share an entry. An env has no text form at all, so it is not
-/// a key: `None` asks the caller to report that.
+/// the way `str` renders it, so `1` and `"1"` name the same entry, `$m.[true]`
+/// is `$m.["true"]`, and a collection used as a key is its text form, so two
+/// values that print alike share an entry. An env has no text form at all, so it
+/// is not a key: `None` asks the caller to report that.
 fn map_key(value : Value) -> String? {
   match value {
     VEnv(_) => None
@@ -230,8 +230,8 @@ fn map_key_of(value : Value, pos : Position) -> String raise FrostError {
 ///|
 /// Structural equality: numbers and strings by value, vectors and maps by
 /// contents. A function and an env are not data, so neither is ever equal to
-/// anything — not even to itself, which is why `[f] == [f]` and `[e] == [e]`
-/// are both false. `==` on two values runs this implementation.
+/// anything — not even to itself, which is why `@{&f} == @{&f}` and
+/// `@{$e} == @{$e}` are both false. `==` on two values runs this implementation.
 pub impl Eq for Value with fn equal(self, other) {
   match (self, other) {
     (VNil, VNil) => true

@@ -5,12 +5,16 @@
 /// Columns count the same units the lexer advances by, so a position can be
 /// turned into a caret under the line it names. A tab in that line is copied
 /// into the caret line, which keeps the caret aligned in a terminal.
-pub struct Position {
-  priv line : Int32
-  priv column : Int32
+///
+/// The type is declared without `pub`, the way the standard library declares its
+/// containers: another package sees the name and the methods, not the fields.
+struct Position {
+  line : Int32
+  column : Int32
 }
 
 ///|
+/// A position at `line` and `column`, both counted from 1.
 pub fn Position::new(line : Int32, column : Int32) -> Position {
   { line, column, }
 }

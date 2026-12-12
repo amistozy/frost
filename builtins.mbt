@@ -102,7 +102,7 @@ fn builtin_environment() -> @sorted_map.SortedMap[String, Value] {
     .concat(plain_builtins().iter())
     .map(entry => {
       let (name, shape, body) = entry
-      ("&" + name, Value::function_value(Builtin(name, shape, body)))
+      ("&" + name, Value::function(Builtin(name, shape, body)))
     }),
   )
 }

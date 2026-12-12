@@ -2,42 +2,43 @@
 /// A Frost interpreter with its own global environment. Reusing one interpreter
 /// across `eval` calls is what makes the REPL stateful; `new` installs the
 /// builtins and starts from the environment they define.
-pub struct Interpreter {
+struct Interpreter {
   /// The environment the program runs in: the builtins as its table, the builtins
   /// as its subject, and every top-level binding made since. A program is a dot
   /// block on the builtins that never ends, so its frame grows and its value is
   /// never taken.
-  priv mut global : Env
+  mut global : Env
   /// The builtins and nothing else, in the table the program's frame starts
   /// from. A dot on a value searches it before any scope, which is what keeps a
   /// binding from taking over `length`, `map` or `println` for a value; a subject
   /// that is not an env brings it back as its table.
-  priv initial : @sorted_map.SortedMap[String, Value]
+  initial : @sorted_map.SortedMap[String, Value]
   /// The text `print` and `println` produced since the last `take_output`, in
   /// the interpreter rather than on the process's standard output so that
   /// evaluation stays deterministic and the CLI can order it around prompts.
-  priv output : StringBuilder
+  output : StringBuilder
   /// The call a `CCall` hands to `apply`: one record per interpreter, rewritten
   /// by every call instead of allocated per call — see `CallRecord`.
-  priv call : CallRecord
+  call : CallRecord
   /// The index of the entry whose value is being read. `[i] op= v` reads the
   /// element through it, so the index expression is evaluated once for the read
   /// and the `set` that follows; `IndexRef` reads it. A value is saved and restored
   /// around that read, so a nested entry cannot disturb it.
-  priv mut index_ref : Value?
+  mut index_ref : Value?
   /// The values the dot form being evaluated wrote beside its receiver: installed
   /// before its block runs and restored after, so a dot inside that block cannot
   /// disturb the values the form is still reading. An empty array installs
   /// nothing, which is what lets a block that wrote no value of its own — the
   /// inner levels of a path write — read the array the form around it installed.
-  priv mut prepared : Array[Value]
+  mut prepared : Array[Value]
   /// How many env renderings are open. An env's `&str` is Frost code, so a
   /// `&str` that renders the env it belongs to would call itself forever; this
   /// counter bounds the nesting.
-  priv mut render_depth : Int32
+  mut render_depth : Int32
 }
 
 ///|
+/// An interpreter with the builtins installed and an empty global frame.
 pub fn Interpreter::new() -> Interpreter {
   let initial = builtin_environment()
   {
@@ -120,15 +121,9 @@ let max_render_depth : Int32 = 64
 /// which renders it in the first place. A frame built on the builtins carries
 /// that one in its table, so taking it would call itself.
 fn custom_str(table : @sorted_map.SortedMap[String, Value]) -> Value? {
-  if table.get("&str") is Some(function) {
-    if function is VRef(Builtin("str", _, _)) {
-      None
-    } else {
-      Some(function)
-    }
-  } else {
-    None
-  }
+  table
+  .get("&str")
+  .filter(function => !(function is VRef(Builtin("str", _, _))))
 }
 
 ///|
@@ -180,11 +175,10 @@ fn Interpreter::write_text(
           )
         }
         self.render_depth += 1
-        errdefer {
+        defer {
           self.render_depth -= 1
         }
         let text = self.call_env_str(caller, value, function, pos)
-        self.render_depth -= 1
         match text {
           VString(text) => builder.write_string(text)
           _ =>
@@ -526,7 +520,7 @@ fn eval_core(
       }
       Value::map(@sorted_map.from_iter(pairs.iter()))
     }
-    CFnLit(params, body) => Value::function_value(Closure(params, body))
+    CFnLit(params, body) => Value::function(Closure(params, body))
     CCall(name, argument_nodes) => {
       eval_call(interp, env, name, argument_nodes, node.pos)
       apply(interp)
@@ -732,26 +726,19 @@ fn eval_core_tail_block(
   for index, statement in statements {
     let last = index == statements.length() - 1
     match statement {
-      CBind(binding) => {
-        current = bind_binding(interp, current, binding)
-        if last {
-          // A block that ends in a binding answers its subject or its
-          // environment, never the value of an expression.
-          return Some(block_value(current, statements, Value::nil()))
-        }
-      }
-      CBindMany(bindings) => {
-        current = bind_all(interp, current, bindings)
-        if last {
-          return Some(block_value(current, statements, Value::nil()))
-        }
-      }
+      CBind(binding) => current = bind_binding(interp, current, binding)
+      CBindMany(bindings) => current = bind_all(interp, current, bindings)
       CEval(node) =>
         if last {
           return eval_core_tail(interp, current, node)
         } else {
           ignore(eval_core(interp, current, node))
         }
+    }
+    if last {
+      // A block that ends in a binding answers its subject or its environment,
+      // never the value of an expression.
+      return Some(block_value(current, statements, Value::nil()))
     }
   }
   Some(block_value(current, statements, Value::nil()))
@@ -1236,12 +1223,10 @@ fn eval_with(
   }
   let saved = interp.prepared
   interp.prepared = values
-  errdefer {
+  defer {
     interp.prepared = saved
   }
-  let result = eval_core(interp, frame, body)
-  interp.prepared = saved
-  result
+  eval_core(interp, frame, body)
 }
 
 ///|
@@ -1268,12 +1253,10 @@ fn eval_with_tail(
   }
   let saved = interp.prepared
   interp.prepared = values
-  errdefer {
+  defer {
     interp.prepared = saved
   }
-  let result = eval_core_tail(interp, frame, body)
-  interp.prepared = saved
-  result
+  eval_core_tail(interp, frame, body)
 }
 
 ///|
@@ -1299,9 +1282,8 @@ fn prepared_in_order(arguments : Array[Arg[CoreNode]], count : Int32) -> Bool {
     return false
   }
   for index, argument in arguments {
-    match argument.value.core {
-      CPrepared(at) => if at != index { return false }
-      _ => return false
+    guard argument.value.core is CPrepared(at) && at == index else {
+      return false
     }
   }
   true

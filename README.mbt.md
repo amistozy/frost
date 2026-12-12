@@ -883,7 +883,8 @@ equal, so Frost's `==` answers `false` for them as well. `Show` renders them as
 around one, and the type is declared the way the standard library declares its
 containers: another package sees the type name and its methods, not the
 constructors. Building a value therefore costs one allocation, and reading one
-costs no indirection.
+costs no indirection. `Interpreter` and `Position` are declared the same way: a
+host sees the type name and its methods, not the fields or the constructors.
 
 `FrostError` implements `Show` with `message`; a host that holds the source calls
 `render(source)` for the line and caret, and reads `Position::line` and

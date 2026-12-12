@@ -91,9 +91,7 @@ fn snippet(source : String, position : Position) -> String? {
   let line = line.strip_suffix("\r").unwrap_or(line)
   let digits = position.line.to_string().length()
   let caret = StringBuilder()
-  caret.write_string("  ")
-  caret.write_string(" ".repeat(digits))
-  caret.write_string(" | ")
+  caret.write_string("  \{" ".repeat(digits)} | ")
   let prefix_length = if position.column > 1 { position.column - 1 } else { 0 }
   for character in line[:prefix_length] {
     if character == '\t' {
