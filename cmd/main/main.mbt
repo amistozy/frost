@@ -24,6 +24,7 @@ fn usage() -> String {
     $|  $a = 1, $b = 2;           bind several names at once
     $|  $x += 1;                  sugar for $x = $x + 1
     $|  $x .= rev;                sugar for $x = $x.rev; any dot tail works
+    $|  > expr;                   print it: println $ expr, the whole expression
     $|  { stmt; stmt; expr }      block: new scope, value is last expression
     $|  { stmt; $x = v }          the block's environment, an `env` value
     $|  f($a, $b = 1) = expr;     parameters with defaults

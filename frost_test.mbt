@@ -1727,3 +1727,25 @@ test "a dot tail evaluates its values beside the statement" {
     "=> @{1, 2, 9}",
   )
 }
+
+///|
+test "a `>` statement prints the expression after it" {
+  // `> expr` is `println $ expr`, so everything after the `>` is one expression,
+  // and the statement answers what `println` answers.
+  assert_eq(run("> 1 + 2"), "3\n=> nil")
+  assert_eq(run("$xs = @{1, 2}; > $xs"), "@{1, 2}\n=> nil")
+  assert_eq(run("> { println(\"inner\"); 7 }"), "inner\n7\n=> nil")
+  assert_eq(run("> 1; > 2"), "1\n2\n=> nil")
+  // The rest of the expression, `$` included, is the argument.
+  assert_eq(run("f($x) = $x * 2; > f $ 3"), "6\n=> nil")
+  // It is a statement, so it runs wherever a statement does — a dot block too.
+  assert_eq(run("1.{ > self + 1 }"), "2\n=> nil")
+  // It is a call of `&println` and nothing else, so a binding of that name wins.
+  assert_eq(run("&println = { $x -> nil }; > 1"), "=> nil")
+  // Outside a statement the token is still the comparison, and it cannot head an
+  // argument.
+  assert_eq(run("1 > 2"), "=> false")
+  assert_true(
+    syntax_error_of("f(> 1)").contains("expected an expression, found `>`"),
+  )
+}

@@ -1734,3 +1734,32 @@ test "a dot tail and a leading element lower to forms too" {
   assert_true(arguments[0].value.core is CIndexRef)
   assert_eq(values.length(), 1)
 }
+
+///|
+test "a `>` statement is a call of println" {
+  let program = parse_program("> 1 + 2") catch {
+    error => fail(error.message())
+  }
+  match program[0] {
+    Eval(node) => {
+      assert_eq(node.pos.column(), 1)
+      guard node.expr is Call(name, arguments) else { fail("expected a call") }
+      assert_eq(name, "&println")
+      assert_eq(arguments.length(), 1)
+      assert_true(arguments[0].name is None)
+      assert_true(arguments[0].value.expr is Binary(BinOp::Add, _, _))
+    }
+    _ => fail("expected an expression statement")
+  }
+  // The same token stays the comparison inside an expression.
+  let comparison = parse_program("1 > 2") catch {
+    error => fail(error.message())
+  }
+  match comparison[0] {
+    Eval(node) => assert_true(node.expr is Binary(BinOp::Gt, _, _))
+    _ => fail("expected an expression statement")
+  }
+  // It heads a statement only: not an argument, not a binding list.
+  assert_true(syntax_message("f(> 1)").contains("expected an expression"))
+  assert_true(syntax_message("$a = 1, > 2").contains("expected an expression"))
+}

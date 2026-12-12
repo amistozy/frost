@@ -101,7 +101,8 @@ priv enum StrPiece {
 /// At the top level, `Bind` extends the interpreter's global environment for
 /// later items and later `eval` calls. Inside a block, `Bind` extends the
 /// block's local environment for the rest of that block. `BindMany` is the
-/// `$a = 1, $b = 2;` form of the same statement.
+/// `$a = 1, $b = 2;` form of the same statement. `> expr` is an `Eval` of
+/// `println $ expr`, so it needs no node of its own.
 priv enum Stmt {
   Bind(Binding)
   BindMany(Array[Binding])

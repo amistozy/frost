@@ -115,8 +115,10 @@ fn parse_program(source : String) -> Array[Stmt] raise FrostError {
 }
 
 ///|
-/// A statement is a binding, a definition, an expression, or a binding list such
-/// as `$a = 1, &f = ref, g($x) = $x`. A name says what it binds: `$a` holds a
+/// A statement is a binding, a definition, an expression, a binding list such as
+/// `$a = 1, &f = ref, g($x) = $x`, or `> expr`, which prints the expression the
+/// way `println $ expr` does and answers what `println` answers. A name says what
+/// it binds: `$a` holds a
 /// value, `&f` holds a function, and the bare `g($x) = $x` form is sugar for
 /// `&g = { $x -> $x }`. `self = value` binds no name and switches the subject,
 /// and `[i] = value` is that same statement with `set(i, value)` as its value.
@@ -128,6 +130,17 @@ fn parse_program(source : String) -> Array[Stmt] raise FrostError {
 /// goes into the global environment or a block-local environment.
 fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   let token = self.current()
+  // `> expr` prints: it is `println $ expr`, so everything after the `>` is one
+  // expression and the statement answers what `println` answers. It heads a
+  // statement only, which is the one place a `>` cannot be a comparison.
+  if token.kind is Gt {
+    self.advance()
+    let argument : Arg[Node] = { name: None, value: self.parse_expression(), }
+    return Stmt::Eval({
+      expr: Call("&println", [argument]),
+      pos: token.position(),
+    })
+  }
   if token.kind is DollarName(name) {
     if binding_operator(self.next_kind()) is Some(op) {
       self.advance()

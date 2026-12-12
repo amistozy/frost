@@ -106,6 +106,8 @@
 {"src":"$e = 1; $e.$x = 2","out":""}
 {"src":"42.$x","err":"undefined name `$x`"}
 {"src":"$e = {}; $e.$x += 1","err":"undefined name `$x`"}
+{"src":"> 1 + 1","out":"2\n"}
+{"src":"$xs = @{1, 2}; > $xs.length","out":"2\n"}
 {"src":"$e = {}; $e.&f += 1","err":"cannot combine a function field"}
 {"src":"$e = {}; $e.f(1) += 1","err":"cannot write a definition"}
 {"src":"@{@{1, 2}, @{3}}.{[0].[1] += 10}","out":"@{@{1, 12}, @{3}}\n"}

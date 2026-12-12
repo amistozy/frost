@@ -178,6 +178,16 @@ println({ f($n) = $n * 2, $n = 3; f($n) }); // 6: a definition can join the list
 - At the top level a binding extends the program's frame for later statements
   and later REPL inputs. Inside a block it is local to that block.
 - Expression statements sequence effects: `println("step"); result`.
+- `> expr` prints: it is `println $ expr`, so everything after the `>` is one
+  expression and the statement answers what `println` answers. It heads a
+  statement only — inside an expression the same `>` is the comparison — so
+  `> 1 + 2` prints `3` and `1 > 2` is `false`.
+
+```frost
+> 1 + 1;                 // 2
+$xs = @{1, 2};
+> $xs;                   // @{1, 2}
+```
 - A block that ends in a name binding is the environment it built; a block that
   ends in a subject write — `self =`, `[i] =` or a path under `self` — answers
   that subject. See [Envs](#envs).
