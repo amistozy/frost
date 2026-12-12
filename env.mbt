@@ -112,9 +112,9 @@ fn Env::lookup(self : Env, name : String) -> Value? {
 }
 
 ///|
-/// The frame's own names over its subject's table: what a block that ends in a
-/// binding hands over as an env value, when its subject is an env. The ambient is
-/// not part of it, because those are the caller's names and not this subject's.
+/// The frame's own names over its subject's table: the environment a block hands
+/// over as a value when its last statement binds a name. The ambient is not part of
+/// it, because those are the caller's names and not this subject's.
 ///
 /// A key both sides hold resolves to the frame's own, the way `SortedMap::merge`
 /// resolves a key two maps hold to the right operand.
@@ -127,9 +127,9 @@ fn Env::snapshot(self : Env) -> @sorted_map.SortedMap[String, Value] {
 /// an env — the environment the frame has now, its own names over the subject's
 /// table. An env subject is a scope rather than a piece of data, so reading it
 /// answers the names in scope; every other subject is a value, and reading it
-/// answers that value. The value of a block that ends in a binding is this, which
-/// is why such a block on a value answers the value and one on an env answers the
-/// environment it built.
+/// answers that value. A block whose last statement writes the subject answers this
+/// too, which is why such a block on an env answers the same environment the block
+/// would have built.
 fn Env::subject_value(self : Env) -> Value {
   if self.subject is VEnv(_) {
     Value::env(self.snapshot())

@@ -150,10 +150,10 @@ println $ #{"10": 1, "2": 2}.keys;
 
 Frost has immutable bindings, not mutable variables. A block is an expression:
 it runs its statements in a new scope and evaluates to its last expression. A
-block that ends in a binding — the empty block included — evaluates to its
-**subject**: the environment it built when that subject is an env, and the subject
-itself otherwise. At the top level, and in a dot block on an env, that is an `env`
-value.
+block that ends in a name binding — the empty block included — evaluates to the
+**environment** it built, so a block is how a scope is written down. The one
+exception is a last statement that writes the subject, `self = value` or
+`[i] = value`: those answer the subject they produced.
 
 ```frost
 $x = 1;
@@ -177,8 +177,8 @@ println({ f($n) = $n * 2, $n = 3; f($n) }); // 6: a definition can join the list
 - At the top level a binding extends the program's frame for later statements
   and later REPL inputs. Inside a block it is local to that block.
 - Expression statements sequence effects: `println("step"); result`.
-- A block that ends in a binding evaluates to its subject, so it is an `env`
-  value only when that subject is one; see [Envs](#envs).
+- A block that ends in a name binding is the environment it built; a block that
+  ends in a subject write answers that subject. See [Envs](#envs).
 
 A binding can also be written in augmented form: `$x += 1` is `$x = $x + 1`, so
 it reads the name and rebinds it. `self` is a binding target too, and so is an
@@ -193,7 +193,7 @@ println($xs.{[0] = 9});              // @{9, 2}: one index entry
 println($xs.{[0] = 9, [1] = 8});     // @{9, 8}: the entries compose
 println($xs.{[0] = [1], [1] = [0]}); // @{2, 1}: values read the old subject
 println($xs.{[0] = 9, $a = 1; $a});  // 1: a name beside an entry
-println($xs.{$y = 1});               // @{1, 2}: a value stays the value
+println($xs.{$y = 1}.$y);            // 1: a block of names is a scope
 ```
 
 ```frost
@@ -409,13 +409,16 @@ println(map { $x -> $x }); // @{1, 2}: the builtin came with the subject
 ```
 
 `value.{ ... }` is the block form of the same frame, so the body needs no name
-for its receiver and may hold several statements. A block that ends in a binding
-answers its subject: the environment it built when that subject is an env, and
-the value itself otherwise.
+for its receiver and may hold several statements. A block is a scope: one that
+ends in a name binding evaluates to the environment it built, and one that ends in
+a subject write evaluates to that subject. Because the subject can always be read
+back with `self`, while an environment can only be built by a block, the
+environment is the default.
 
 ```frost
-println(1.{ $y = 5 });                         // 1: a value stays the value
-println(@{1, 2}.{[0] = 9});                    // @{9, 2}: an index entry
+println(1.{ $y = 5 }.$y);                     // 5: the block built a scope on 1
+println(1.{ $y = 5; self });                   // 1: `self` is still the value
+println(@{1, 2}.{[0] = 9});                    // @{9, 2}: an entry answers the vector
 $e = { $x = 1 };
 println($e.{ $y = 2 }.$y);                     // 2: an env keeps its names
 ```
@@ -585,7 +588,7 @@ println(sum_to(10)); // 55
 
 ### Envs
 
-A block that ends in a binding is the environment it built: an `env` value. An
+A block that ends in a name binding is the environment it built: an `env` value. An
 env is a scope, not a collection — it carries names to look up, not entries to
 read.
 
@@ -658,8 +661,8 @@ reads it back as `self.$y`. On any other subject it is the value. And only an en
 has fields: a field read on any other value reports that, and `42.{ self }` is how
 a value reaches its subject.
 
-Because a block that ends in a binding answers its subject, a dot block on an env
-derives one:
+Because a block that ends in a name binding is the environment it built, a dot
+block on an env derives one:
 
 ```frost
 $e = { $x = 1; $y = 2 };
@@ -669,9 +672,10 @@ println($e.{}.type);       // env: the env's own names
 ```
 
 `$e.{}` carries `e`'s names, like every dot block on an env: a value keeps the
-names of the scope it came from, and the caller's names are not part of it. On a
-value that is not an env there is no table to derive, so the block answers the
-value: `1.{}` is `1`, and `1.{ $y = 5 }` is `1` as well.
+names of the scope it came from, and the caller's names are not part of it. The
+empty block is a scope too, so on a value `1.{}` is an environment as well — one
+holding the builtins, with `self` still reading `1`; to answer the value itself a
+block ends in an expression or a subject write (`1.{ self }`, `@{1}.{[0] = 9}`).
 
 ### Strings, vectors and maps
 

@@ -353,16 +353,11 @@ fn eval_core(
     CBlock(statements) => {
       // A block introduces a scope by threading an extended environment
       // through its statements. Bindings are visible to later statements in
-      // the block only; the outer environment is never mutated. A block that
-      // ends in a binding — and the empty block — answers its subject when that
-      // subject is an env, which is how an env value is written, and the
-      // subject itself otherwise.
+      // the block only; the outer environment is never mutated. What the block
+      // answers is `block_value`: the environment it built, or the subject its
+      // last statement wrote.
       let (block_env, value) = run_statements(interp, env, statements)
-      if block_returns_env(statements) {
-        block_env.subject_value()
-      } else {
-        value
-      }
+      block_value(block_env, statements, value)
     }
     CUnary(Neg, operand) => {
       let value = eval_operand(interp, env, operand)
@@ -584,13 +579,15 @@ fn eval_core_tail_block(
       CBind(binding) => {
         current = bind_binding(interp, current, binding)
         if last {
-          return Some(current.subject_value())
+          // A block that ends in a binding answers its subject or its
+          // environment, never the value of an expression.
+          return Some(block_value(current, statements, Value::nil()))
         }
       }
       CBindMany(bindings) => {
         current = bind_all(interp, current, bindings)
         if last {
-          return Some(current.subject_value())
+          return Some(block_value(current, statements, Value::nil()))
         }
       }
       CEval(node) =>
@@ -601,7 +598,7 @@ fn eval_core_tail_block(
         }
     }
   }
-  Some(Value::env(current.snapshot()))
+  Some(block_value(current, statements, Value::nil()))
 }
 
 ///|
@@ -906,16 +903,37 @@ fn compare_operands(
 }
 
 ///|
-/// Whether a block's value is its subject rather than its last expression. A block
-/// that ends in a binding, and the empty block, answers its subject; every other
-/// block is its last expression.
-fn block_returns_env(statements : Array[CoreStmt]) -> Bool {
+/// What a block answers: the value of its last expression, the subject its last
+/// statement wrote, or the environment it built.
+priv enum BlockValue {
+  BlockExpression
+  BlockSubject
+  BlockEnvironment
+}
+
+///|
+/// What a block answers, read from its last statement.
+///
+/// A block is a scope, so a block that ends in a name binding — the empty block
+/// included — answers the environment it built. The subject can always be read back
+/// with `self`, while an environment can only be built by a block, which is why the
+/// environment is the default. The one exception is a last statement that writes the
+/// subject: `[i] = value` and `self = value` answer that subject, because that is
+/// what they produced. Every other block is its last expression.
+fn block_value_kind(statements : Array[CoreStmt]) -> BlockValue {
   if statements.is_empty() {
-    return true
+    return BlockEnvironment
   }
   match statements[statements.length() - 1] {
-    CBind(_) | CBindMany(_) => true
-    CEval(_) => false
+    CEval(_) => BlockExpression
+    CBind(CBSelf(_)) | CBind(CBIndex(_, _)) => BlockSubject
+    CBind(CBNamed(_, _)) => BlockEnvironment
+    CBindMany(bindings) =>
+      if writes_subject(bindings) {
+        BlockSubject
+      } else {
+        BlockEnvironment
+      }
   }
 }
 
@@ -967,5 +985,27 @@ fn subject_environment(
   match receiver {
     VEnv(table) => table
     _ => interp.initial
+  }
+}
+
+///|
+/// Whether one of a statement's elements writes the subject.
+fn writes_subject(bindings : Array[CoreBinding]) -> Bool {
+  for binding in bindings {
+    if binding is CBSelf(_) || binding is CBIndex(_, _) {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// The value a block answers once its statements have run. `value` is what its last
+/// expression produced, and only a block that ends in one answers it.
+fn block_value(env : Env, statements : Array[CoreStmt], value : Value) -> Value {
+  match block_value_kind(statements) {
+    BlockExpression => value
+    BlockSubject => env.subject_value()
+    BlockEnvironment => Value::env(env.snapshot())
   }
 }

@@ -809,20 +809,15 @@ test "a dot block on a value has it as its subject" {
   // The body keeps the caller's names, so a method body and its dot block see
   // the same environment.
   assert_eq(run("$n = 3; $n.{ self + $n }"), "=> 6")
-  // A block that ends in a binding answers its subject, so on a value it is the
-  // value itself: the names the block bound go with the frame.
-  assert_eq(run("$e = 1.{ $y = 5 }; $e"), "=> 1")
-  assert_true(
-    runtime_error_of("$e = 1.{ $y = 5 }; $e.$y").contains(
-      "only an env has fields",
-    ),
-  )
-  // A value keeps what its block ran with: a read of a name it never had says
-  // so, and the block form is where the caller's name comes in.
-  assert_eq(run("@{1, 2}.{}"), "=> @{1, 2}")
-  assert_true(
-    runtime_error_of("@{1, 2}.{}.$x").contains("only an env has fields"),
-  )
+  // A block that ends in a name binding is the environment it built, so a dot
+  // block on a value can build a scope; `self` still reads the value.
+  assert_eq(run("$e = 1.{ $y = 5 }; @{$e.$y, $e.type}"), "=> @{5, \"env\"}")
+  assert_eq(run("1.{ $y = 5; self }"), "=> 1")
+  // A block that ends in a subject write answers that subject instead.
+  assert_eq(run("@{1, 2}.{[0] = 9}"), "=> @{9, 2}")
+  // The empty block builds an empty scope, so a name it never had says so.
+  assert_eq(run("@{1, 2}.{}"), "=> <env>")
+  assert_true(runtime_error_of("@{1, 2}.{}.$x").contains("env has no `$x`"))
   assert_eq(run("$x = 1; $x = 2; 2.{ $x }"), "=> 2")
   // The block form goes through the same tail-call path as any other tail
   // construct.
@@ -1342,8 +1337,10 @@ test "an index entry updates the subject" {
   assert_eq(run("@{1, 2}.{[0] = [1], [1] = [0]}"), "=> @{2, 1}")
   // The last entry for a key wins, the way `set` does.
   assert_eq(run("@{1, 2}.{[0] = 9, [0] = 8}"), "=> @{8, 2}")
-  // A block that only binds keeps the subject, so a value stays the value.
-  assert_eq(run("@{1, 2}.{$y = 1}"), "=> @{1, 2}")
+  // A block that binds only names is the environment it built, even on a value;
+  // one that ends in an entry answers the vector it built.
+  assert_eq(run("@{1, 2}.{$y = 1}.$y"), "=> 1")
+  assert_eq(run("@{1, 2}.{[0] = 9}.length"), "=> 2")
   // Names and entries share one list and are applied in the order they were
   // written.
   assert_eq(run("@{1, 2}.{[0] = 9, $a = 1; $a}"), "=> 1")
@@ -1368,23 +1365,23 @@ test "an index entry updates the subject" {
 }
 
 ///|
-test "a block that ends in a binding answers its subject" {
+test "a block answers the environment it built" {
   // On an env: the environment the block built, so its names come along.
   assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2 }.$y"), "=> 2")
   assert_eq(run("$e = { $x = 1 }; $e.{}.$x"), "=> 1")
   assert_eq(run("$e = { $x = 1 }; $e.{}.type"), "=> \"env\"")
-  // On a value: the value itself, so a name the block bound goes with the frame.
-  assert_eq(run("1.{ $y = 5 }"), "=> 1")
-  assert_true(
-    runtime_error_of("$e = 1.{ $y = 5 }; $e.$y").contains(
-      "only an env has fields",
-    ),
-  )
-  // The empty block is its subject as well.
-  assert_eq(run("@{}.{}"), "=> @{}")
-  assert_eq(run("1.{}"), "=> 1")
+  // On a value too: a block is a scope, and `self` still reads the value.
+  assert_eq(run("1.{ $y = 5 }.type"), "=> \"env\"")
+  assert_eq(run("1.{ $y = 5 }.$y"), "=> 5")
+  assert_eq(run("1.{ $y = 5; self }"), "=> 1")
+  // The empty block builds an empty scope.
+  assert_eq(run("1.{}.type"), "=> \"env\"")
+  // A last statement that writes the subject answers the subject instead.
+  assert_eq(run("@{1}.{[0] = 9}"), "=> @{9}")
+  assert_eq(run("1.{ self = @{1} }"), "=> @{1}")
   // The tail-call path answers the same value.
   assert_eq(run("f($xs) = $xs.{[0] = 9}; f(@{1, 2})"), "=> @{9, 2}")
+  assert_eq(run("g($xs) = $xs.{$y = 1}; g(@{1, 2}).$y"), "=> 1")
 }
 
 ///|

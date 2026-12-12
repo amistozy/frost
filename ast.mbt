@@ -13,12 +13,13 @@ priv struct Node {
 /// Notes on the shape:
 ///
 /// * `Block` is an expression that evaluates a sequence of statements and
-///   returns the value of its last expression, or the environment it built when
-///   that last statement is a binding. `$name = value;` extends the environment
-///   for the rest of the block, and `$a = 1, $b = 2;` binds several names in one
-///   statement. There is no assignment node because variables are immutable:
-///   `$name op= value` is sugar for `$name = $name op value`, and the parser
-///   rewrites it away.
+///   returns the value of its last expression, or — when its last statement binds —
+///   the environment it built, unless that statement writes the subject (`self =`
+///   or `[i] =`), which the block answers instead. `$name = value;` extends the
+///   environment for the rest of the block, and `$a = 1, $b = 2;` binds several
+///   names in one statement. There is no assignment node because variables are
+///   immutable: `$name op= value` is sugar for `$name = $name op value`, and the
+///   parser rewrites it away.
 /// * `FnLit` is the internal representation of a reference: a lambda, and the
 ///   right-hand side of the sugar `f(a) = ...`. The literal is anonymous: a
 ///   `&name` binding labels the slot it is stored in, not the function, so two
