@@ -45,9 +45,9 @@ stands in for it.
 | `frost` | the interactive REPL |
 | `frost --help`, `frost --version` | the usage text or the version |
 
-A script prints only what it writes with `print` and `println`; `-e` also shows
-the value of its last expression. The REPL evaluates an input as soon as it is
-complete, so a definition or a block may span several lines, and top-level
+A script prints only what it writes with `print`, `println` or `>`; `-e` also
+shows the value of its last expression. The REPL evaluates an input as soon as
+it is complete, so a definition or a block may span several lines, and top-level
 bindings persist between inputs. `:help` lists the commands, `:clear` (or
 `:cls`) clears the screen, and `:quit` (or `:q`) leaves.
 
@@ -64,12 +64,12 @@ frost> { $count = 1; $step = 2 }
 ```frost
 // Vectors and maps are immutable; builtins return new values.
 $numbers = @{1, 2, 3, 4, 5};
-println $ $numbers.map { $x -> $x * 2 };          // @{2, 4, 6, 8, 10}
-println $ $numbers.filter { $x -> $x % 2 == 1 };  // @{1, 3, 5}
+> $numbers.map { $x -> $x * 2 };          // @{2, 4, 6, 8, 10}
+> $numbers.filter { $x -> $x % 2 == 1 };  // @{1, 3, 5}
 
 $counts = #{"one": 1, "two": 2};
 $with_three = $counts.set("three", 3);
-println $ @{$counts.["three"], $with_three.["three"]}; // @{nil, 3}
+> @{$counts.["three"], $with_three.["three"]}; // @{nil, 3}
 
 fact($n) = if ($n <= 1) 1 else $n * fact($n - 1);
 println(fact(6)); // 720
@@ -127,11 +127,11 @@ order the environment gives names, and not the dictionary order `<` uses on
 strings:
 
 ```frost
-println $ #{"b": 2, "a": 1, 1: "one", true: "yes"};
+> #{"b": 2, "a": 1, 1: "one", true: "yes"};
 // #{1: one, a: 1, b: 2, true: yes}
-println $ #{"a": 1, "1": "text", 1: "one"};
+> #{"a": 1, "1": "text", 1: "one"};
 // #{1: one, a: 1}: the later key overwrites the earlier one
-println $ #{"10": 1, "2": 2}.keys;
+> #{"10": 1, "2": 2}.keys;
 // @{2, 10}, while "10" < "2" is true
 ```
 
@@ -306,7 +306,7 @@ checks that the value is a function:
 
 ```frost
 double($x) = $x * 2;
-println $ @{1, 2, 3}.map(&double); // @{2, 4, 6}
+> @{1, 2, 3}.map(&double); // @{2, 4, 6}
 
 twice(&thunk) = thunk + thunk;
 t = 21;
@@ -348,7 +348,7 @@ pair(&f, &g) = @{f, g};
 println(pair { 1 } { 2 }); // @{1, 2}
 
 both(&f, &g) = @{f(1), g(2)};
-println $ both { $x -> $x + 1 } { $y -> $y * 10 }; // @{2, 20}
+> both { $x -> $x + 1 } { $y -> $y * 10 }; // @{2, 20}
 ```
 
 Only a trailing block becomes a lambda; a block anywhere else is an ordinary
@@ -428,7 +428,7 @@ while a name no builtin claims is read from the code that wrote the dot. The
 receiver is **not** an argument, and calls chain left to right.
 
 ```frost
-println $ @{1, 2, 3}.map { $x -> $x * 2 }; // @{2, 4, 6}
+> @{1, 2, 3}.map { $x -> $x * 2 }; // @{2, 4, 6}
 println("abc".upper);                     // ABC
 println(@{1, 2}.length);                  // 2
 add($b) = self + $b;
@@ -533,7 +533,7 @@ println(@{1, 2}.[0]);  // 1
 
 ```frost
 classify($n) = if ($n < 0) "negative" else if ($n == 0) "zero" else "positive";
-println $ @{classify(-1), classify(0), classify(1)};
+> @{classify(-1), classify(0), classify(1)};
 // @{negative, zero, positive}
 println(if (false) "yes"); // nil
 ```
@@ -644,8 +644,8 @@ $e1.{ $e2.{ $a } }                   // runtime error: undefined name `$a`
 ```frost
 println("你好".length);                  // 2: code points
 println("你好世界".substring(1, 3));     // 好世
-println $"a,b,c".split(",").join("-");   // a-b-c
-println $ @{"aBc".upper, "  hi  ".trim};  // @{ABC, hi}
+> "a,b,c".split(",").join("-");   // a-b-c
+> @{"aBc".upper, "  hi  ".trim};  // @{ABC, hi}
 
 xs = @{1, 2, 3};
 println(xs.[1]);             // 2: sugar for xs.get(1)
@@ -655,8 +655,8 @@ println(xs.contains(2));     // true
 
 m = #{"a": 1};
 n = m.set("b", 2);
-println $ @{m.["b"], n.["b"]};        // @{nil, 2}
-println $ @{n.keys, n.values};       // @{@{a, b}, @{1, 2}}
+> @{m.["b"], n.["b"]};        // @{nil, 2}
+> @{n.keys, n.values};       // @{@{a, b}, @{1, 2}}
 ```
 
 `get` is forgiving — a missing index or key is `nil` — while `slice`, a vector
