@@ -139,11 +139,11 @@ the same as `<` on strings, which is dictionary order:
 
 ```frost
 println $ #{"b": 2, "a": 1, 1: "one", true: "yes"};
-// #{"1": "one", "a": 1, "b": 2, "true": "yes"}
+// #{1: one, a: 1, b: 2, true: yes}
 println $ #{"a": 1, "1": "text", 1: "one"};
-// #{"1": "one", "a": 1}: the later key overwrites the earlier one
+// #{1: one, a: 1}: the later key overwrites the earlier one
 println $ #{"10": 1, "2": 2}.keys;
-// @{"2", "10"}, while "10" < "2" is true
+// @{2, 10}, while "10" < "2" is true
 ```
 
 ### Bindings and blocks
@@ -247,7 +247,7 @@ $p = { $x = 1, $xs = @{1, 2} };
 $p.$x = 2;                  // write a field
 $p.$y = "new";              // add one
 $p.$xs.[0] += 10;           // reach through a field into a vector
-println(@{$p.$x, $p.$xs.[0], $p.$y}); // @{2, 11, "new"}
+println(@{$p.$x, $p.$xs.[0], $p.$y}); // @{2, 11, new}
 
 $q = @{1, 2};
 $q.[0] = 9;
@@ -287,7 +287,7 @@ so `f` is a call and `&f` is the function:
 ```frost
 double($x) = $x * 2;
 greet = "hi";
-println(@{double(21), greet}); // @{42, "hi"}
+println(@{double(21), greet}); // @{42, hi}
 ```
 
 `f($x) = expr` is sugar: it binds a lambda under `&f`, with one parameter per
@@ -624,7 +624,7 @@ println(@{1, 2}.[0]);   // 1
 ```frost
 classify($n) = if ($n < 0) "negative" else if ($n == 0) "zero" else "positive";
 println $ @{classify(-1), classify(0), classify(1)};
-// @{"negative", "zero", "positive"}
+// @{negative, zero, positive}
 println(if (false) "yes"); // nil
 ```
 
@@ -653,10 +653,10 @@ println(counter);        // <env>, here and inside a collection
 println(counter.$count); // 0
 ```
 
-An env is deliberately opaque: it prints as `<env>`, `==` on one answers
-`false` — even against itself — and it cannot be a map key. There is no `keys`,
-`values`, `length` or indexing — to read a name, write it. Like every value
-other than `false` and `nil`, an env is truthy, the empty one included.
+An env is opaque unless it says otherwise: it prints as `<env>`, `==` on one
+answers `false` — even against itself — and it cannot be a map key. There is no
+`keys`, `values`, `length` or indexing — to read a name, write it. Like every
+value other than `false` and `nil`, an env is truthy, the empty one included.
 
 `$e.m(args)` calls a name inside the env's scope, `$e.{ ... }` runs a block
 there, and `$e.$x` reads one of the env's names:
@@ -696,6 +696,18 @@ println(@{moved.$x, moved.$y}); // @{11, 22}
   `$e = set_field($e, $x, 2)`. The env is copied, so the old one is untouched and
   a name that shares it keeps its own value; `$e.&f = ref` writes a function
   field, which has to hold a function.
+- An env can describe itself: bind `str` and `println($e)`, `str`, an
+  interpolation hole and a collection entry write the env with it, calling the
+  field with the env as `self`. Without one the env is `<env>`, and a `str` that
+  writes the env it belongs to stops at a depth limit. See
+  [Output, types and errors](#output-types-and-errors).
+
+```frost
+$point = { $x = 1, $y = 2 };
+$named = $point.{ str = "("($x)", "($y)")" };
+println($named);    // (1, 2)
+println(@{$named}); // @{(1, 2)}
+```
 
 **A field read is not a frame.** `$e.$x` hands back one of the env's own names
 and looks no further; a frame form — `$e.{ $x }` or a method call — reads the
@@ -738,7 +750,7 @@ block ends in an expression or a subject write (`1.{ self }`, `@{1}.{[0] = 9}`).
 println("你好".length);                  // 2: code points
 println("你好世界".substring(1, 3));     // 好世
 println $"a,b,c".split(",").join("-");   // a-b-c
-println $ @{"aBc".upper, "  hi  ".trim};  // @{"ABC", "hi"}
+println $ @{"aBc".upper, "  hi  ".trim};  // @{ABC, hi}
 
 xs = @{1, 2, 3};
 println(xs.[1]);             // 2: sugar for xs.get(1)
@@ -749,7 +761,7 @@ println(xs.contains(2));    // true
 m = #{"a": 1};
 n = m.set("b", 2);
 println $ @{m.get("b"), n.get("b")}; // @{nil, 2}
-println $ @{n.keys, n.values};       // @{@{"a", "b"}, @{1, 2}}
+println $ @{n.keys, n.values};       // @{@{a, b}, @{1, 2}}
 ```
 
 `get` is forgiving — a missing index or key is `nil` — while `slice`, a vector
@@ -771,9 +783,9 @@ println("total: "({ $n = 3; $n * 2 })); // total: 6
 
 The hole is an expression like any other — it can call, index, bind inside a
 block, or hold another literal — and its value is written the way `str` writes
-it: a string loses its quotes, everything else is what `repr` shows. That is
-the text `println` writes, so interpolation and `+ str` agree. The literal is
-one primary, so `"a"(1).length` is the length of `"a1"`.
+it: a string is its own text, a collection its notation, and an env what its
+`&str` answers. That is the text `println` writes, so interpolation and `str`
+agree. The literal is one primary, so `"a"(1).length` is the length of `"a1"`.
 
 Because a hole sits outside the quotes, an editor grammar needs no rule for it:
 the text is a string and the hole is code, exactly as at the top level. An
@@ -826,7 +838,7 @@ input has no line to point at yet, so it renders as the message alone.
 
 ## Builtins
 
-Thirty-two builtins work on a subject: they read it as `self`, so they are
+Thirty-one builtins work on a subject: they read it as `self`, so they are
 called with a dot — `$xs.push($x)`, `$m.set("k", 1)`, `"a".upper`. The arity
 counts only the arguments you write. A builtin called plainly takes the subject
 of the frame that wrote the call, so inside a method body `map { ... }` works on
@@ -852,13 +864,23 @@ own table, so `$e.length($xs)` reads the env's own `length` first — see
 
 | Call | Arguments | Description |
 | --- | --- | --- |
-| `print($v)` | 1 | Write the display form of `$v` (strings unquoted), without a newline. |
+| `print($v)` | 1 | Write the text of `$v`, without a newline. |
 | `println($v?)` | 0–1 | Like `print`, then a newline. |
-| `$v.str` | 0 | Display form as a string. |
-| `$v.repr` | 0 | Unambiguous form as a string (strings quoted). |
+| `$v.str` | 0 | The text of `$v` as a string. |
 | `$v.type` | 0 | Type name. |
 | `assert($cond, $message)` | 2 | Raise a runtime error when `$cond` is falsy. |
-| `error($message)` | 1 | Raise a runtime error with the display form of `$message`. |
+| `error($message)` | 1 | Raise a runtime error with the text of `$message`. |
+
+There is one text for a value: a string is its own text, a collection is its
+notation with the entries written the same way, and an env or a function is its
+opaque form. Nothing is quoted, so a value is written for a reader rather than
+for reading back: `@{1, "2"}` and `@{1, 2}` both print `@{1, 2}`, and a map key
+is written as it is. An env can answer with its own text: when it binds a `&str`
+of its own — not the builtin that every frame carries — `println`, `str`, an
+interpolation hole and a collection entry all call it with the env as `self`, and
+a `&str` that writes the env it belongs to stops at a depth limit with a runtime
+error instead of recursing. The host method `Value::display` cannot run Frost
+code, so it writes `<env>`; an env's text is the interpreter's.
 
 ### Vectors
 
@@ -950,7 +972,7 @@ was written.
 | `lower.mbt` | Lowers the syntax tree to the core IR: every call becomes one `CCall`. |
 | `ir.mbt` | Core IR: one call node for every spelling, plus `CField`, `CWith`, `CSelfRef` and `CPathRef`. |
 | `position.mbt` | Where a diagnostic points: line and column. |
-| `value.mbt` | Runtime values, display/repr for every kind, the map-key conversion, structural equality, `Show`/`Eq` impls. |
+| `value.mbt` | Runtime values, display for every kind, the map-key conversion, structural equality, `Show`/`Eq` impls. |
 | `env.mbt` | Immutable environment: the frame's own names, the subject's table, the ambient, and the subject itself. |
 | `eval.mbt` | Evaluator for the core IR, function application, operators, path writes, the trampoline. |
 | `builtins.mbt` | Builtin functions and the environment they are installed in. |
@@ -968,19 +990,20 @@ The library exposes `Interpreter`, `Value`, `Position` and `FrostError`.
 fn run() -> Unit raise FrostError {
   let interpreter = @frost.Interpreter::new()
   // 2
-  println(interpreter.eval("$x = 1; $x + 1").repr())
+  println(interpreter.display(interpreter.eval("$x = 1; $x + 1")))
   // whatever the program printed
   println(interpreter.take_output())
 }
 ```
 
-`Value` implements the standard `Show` and `Eq` traits: interpolating a value
-renders it the way `str` does, and `==` is Frost's structural equality. An `env`
-and a `function` are opaque to `==`: `Eq` never finds two of them equal, so
-Frost's `==` answers `false` for them as well. `Show` renders them as `<env>`,
-`<function>` and `<builtin map>`. A value is one enum rather than a struct
-around one, and the type is declared the way the standard library declares its
-containers: another package sees the type name and its methods, not the
+`Value` implements the standard `Show` and `Eq` traits: `Show` renders a value
+the way the host's `display` does — the same text as `str`, except that an env is
+`<env>` because `Show` cannot run Frost code — and `==` is Frost's structural
+equality. An `env` and a `function` are opaque to `==`: `Eq` never finds two of
+them equal, so Frost's `==` answers `false` for them as well. `Show` renders them
+as `<env>`, `<function>` and `<builtin map>`. A value is one enum rather than a
+struct around one, and the type is declared the way the standard library declares
+its containers: another package sees the type name and its methods, not the
 constructors. Building a value therefore costs one allocation, and reading one
 costs no indirection.
 
@@ -992,7 +1015,7 @@ costs no indirection.
 builtins, frozen) and an output buffer. Top-level bindings replace the global
 environment with an extended immutable map; they never mutate an existing
 environment. `print` and `println` write the value straight into that buffer —
-a string as it is, anything else as its `repr` — instead of building a string
+a string as it is, anything else as its text — instead of building a string
 and copying it in; keeping output in the interpreter also keeps evaluation
 deterministic for tests and lets the CLI order program output around prompts
 and errors.

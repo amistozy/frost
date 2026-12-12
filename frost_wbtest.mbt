@@ -385,13 +385,13 @@ test "persistent vector operations" {
     Value::number(3.0),
   ])
   assert_eq(items.length(), 3)
-  assert_eq(Value::vector(items).repr(), "@{1, 2, 3}")
-  assert_true(items.get(1) is Some(value) && value.repr() == "2")
+  assert_eq(Value::vector(items).display(), "@{1, 2, 3}")
+  assert_true(items.get(1) is Some(value) && value.display() == "2")
   assert_true(items.get(3) is None)
   let appended = items.concat(@vector.from_array([Value::number(4.0)]))
-  assert_eq(Value::vector(appended).repr(), "@{1, 2, 3, 4}")
-  assert_eq(Value::vector(items.rev()).repr(), "@{3, 2, 1}")
-  assert_eq(Value::vector(empty).repr(), "@{}")
+  assert_eq(Value::vector(appended).display(), "@{1, 2, 3, 4}")
+  assert_eq(Value::vector(items.rev()).display(), "@{3, 2, 1}")
+  assert_eq(Value::vector(empty).display(), "@{}")
   // Persistence: extending a vector leaves the receiver alone.
   let pushed = items.push(Value::number(4.0))
   assert_eq(items.length(), 3)
@@ -422,7 +422,7 @@ test "persistent map stress" {
   while index < 1000 {
     if map.get(map_key(Value::number(index.to_double())).unwrap())
       is Some(value) {
-      assert_eq(value.repr(), index.to_string())
+      assert_eq(value.display(), index.to_string())
     } else {
       fail("missing key \{index}")
     }
@@ -459,7 +459,7 @@ test "map keys are strings" {
   map = map.insert(map_key(Value::nil()).unwrap(), Value::string("nothing"))
   assert_eq(map.length(), 3)
   if map.get("1") is Some(value) {
-    assert_eq(value.repr(), "\"text\"")
+    assert_eq(value.display(), "text")
   } else {
     fail("1 and \"1\" must name the same entry")
   }
@@ -470,11 +470,11 @@ test "map keys are strings" {
   ordered = ordered.insert("10", Value::number(10.0))
   ordered = ordered.insert("1", Value::number(1.0))
   assert_eq(ordered.keys().collect(), ["1", "2", "10"])
-  // The representation quotes keys the way it quotes string values.
+  // A key is written as it is, so a key with a space keeps it.
   let spaced : @sorted_map.SortedMap[String, Value] = @sorted_map.SortedMap::empty()
   assert_eq(
-    Value::map(spaced.insert("a b", Value::number(1.0))).repr(),
-    "#{\"a b\": 1}",
+    Value::map(spaced.insert("a b", Value::number(1.0))).display(),
+    "#{a b: 1}",
   )
 }
 
@@ -486,29 +486,29 @@ test "environment is an immutable persistent map" {
     fail("binding into a new environment must not change the old one")
   }
   if one.lookup("x") is Some(value) {
-    assert_eq(value.repr(), "1")
+    assert_eq(value.display(), "1")
   } else {
     fail("expected x in the extended environment")
   }
   let two = one.bind("x", Value::number(2.0))
   if one.lookup("x") is Some(value) {
-    assert_eq(value.repr(), "1")
+    assert_eq(value.display(), "1")
   } else {
     fail("shadowing must leave the previous environment intact")
   }
   if two.lookup("x") is Some(value) {
-    assert_eq(value.repr(), "2")
+    assert_eq(value.display(), "2")
   } else {
     fail("expected the shadowing binding")
   }
   let both = two.bind("y", Value::number(3.0))
   if both.lookup("x") is Some(value) {
-    assert_eq(value.repr(), "2")
+    assert_eq(value.display(), "2")
   } else {
     fail("expected x to remain")
   }
   if both.lookup("y") is Some(value) {
-    assert_eq(value.repr(), "3")
+    assert_eq(value.display(), "3")
   } else {
     fail("expected y")
   }
@@ -523,12 +523,12 @@ test "environment is an immutable persistent map" {
     Value::nil(),
   )
   if built.lookup("a") is Some(value) {
-    assert_eq(value.repr(), "1")
+    assert_eq(value.display(), "1")
   } else {
     fail("expected a")
   }
   if built.lookup("b") is Some(value) {
-    assert_eq(value.repr(), "2")
+    assert_eq(value.display(), "2")
   } else {
     fail("expected b")
   }
@@ -614,7 +614,9 @@ test "vector iteration yields elements in order" {
     Value::number(3.0),
   ])
   assert_eq(items.iter().count(), 3)
-  assert_eq(items.iter().collect().map(value => value.repr()), ["1", "2", "3"])
+  assert_eq(items.iter().collect().map(value => value.display()), [
+    "1", "2", "3",
+  ])
   assert_true(items.contains(Value::number(2.0)))
   assert_false(items.contains(Value::number(4.0)))
   let empty : @vector.Vector[Value] = @vector.empty()
@@ -802,22 +804,22 @@ test "a dot block switches the subject" {
     subject: inner.subject,
   }
   // The subject wins, the ambient fills in what it does not bring.
-  assert_eq(frame.lookup("x").unwrap().repr(), "1")
-  assert_eq(frame.lookup("y").unwrap().repr(), "3")
+  assert_eq(frame.lookup("x").unwrap().display(), "1")
+  assert_eq(frame.lookup("y").unwrap().display(), "3")
   // Binding goes into both tables, so the name survives the next subject.
   let extended = frame.bind("z", Value::number(4.0))
-  assert_eq(extended.lookup("y").unwrap().repr(), "3")
-  assert_eq(extended.lookup("z").unwrap().repr(), "4")
-  assert_eq(extended.own.get("z").unwrap().repr(), "4")
+  assert_eq(extended.lookup("y").unwrap().display(), "3")
+  assert_eq(extended.lookup("z").unwrap().display(), "4")
+  assert_eq(extended.own.get("z").unwrap().display(), "4")
   // The value form keeps the contents out of sight.
   let value = Value::env(frame.bindings)
-  assert_eq(value.repr(), "<env>")
+  assert_eq(value.display(), "<env>")
   assert_eq(value.type_name(), "env")
   assert_true(map_key(value) is None)
   // Reading the subject answers a frame's own environment when the subject is an
   // env, and the value itself otherwise.
   match frame.bind("z", Value::number(4.0)).subject_value() {
-    VEnv(table) => assert_eq(table.get("z").unwrap().repr(), "4")
+    VEnv(table) => assert_eq(table.get("z").unwrap().display(), "4")
     _ => fail("an env subject should read the frame's environment")
   }
   let value_subject = Env::new(

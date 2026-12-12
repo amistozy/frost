@@ -31,7 +31,6 @@ fn method_builtins() -> Array[
 ] {
   [
     ("str", Pure, builtin_str),
-    ("repr", Pure, builtin_repr),
     ("type", Pure, builtin_type),
     ("length", Pure, builtin_length),
     ("is_empty", Pure, builtin_is_empty),
@@ -276,19 +275,19 @@ fn try_parse_number(text : String) -> Double? {
 
 ///|
 fn builtin_print(call : BuiltinCall) -> Value raise FrostError {
-  let { interp, .. } = call
+  let { interp, caller, pos, .. } = call
   let arguments = expect_arguments(call, "print", 1)
-  interp.write_value(arguments[0])
+  interp.print_value(caller, arguments[0], pos)
   Value::nil()
 }
 
 ///|
 fn builtin_println(call : BuiltinCall) -> Value raise FrostError {
-  let { interp, arguments, pos, .. } = call
+  let { interp, caller, arguments, pos, .. } = call
   match arguments {
     [] => interp.write("\n")
     [value] => {
-      interp.write_value(value)
+      interp.print_value(caller, value, pos)
       interp.write("\n")
     }
     _ =>
@@ -304,14 +303,7 @@ fn builtin_println(call : BuiltinCall) -> Value raise FrostError {
 fn builtin_str(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   expect_no_arguments(call, "str")
-  Value::string(receiver.display())
-}
-
-///|
-fn builtin_repr(call : BuiltinCall) -> Value raise FrostError {
-  let receiver = receiver_of(call)
-  expect_no_arguments(call, "repr")
-  Value::string(receiver.repr())
+  Value::string(call.interp.display_in(call.caller, receiver, call.pos))
 }
 
 ///|
@@ -841,18 +833,20 @@ fn builtin_max(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 fn builtin_assert(call : BuiltinCall) -> Value raise FrostError {
-  let { pos, .. } = call
+  let { interp, caller, pos, .. } = call
   let arguments = expect_arguments(call, "assert", 2)
   if arguments[0].is_truthy() {
     Value::nil()
   } else {
-    raise eval_error(pos, "assertion failed: \{arguments[1].display()}")
+    let text = interp.display_in(caller, arguments[1], pos)
+    raise eval_error(pos, "assertion failed: \{text}")
   }
 }
 
 ///|
 fn builtin_error(call : BuiltinCall) -> Value raise FrostError {
-  let { pos, .. } = call
+  let { interp, caller, pos, .. } = call
   let arguments = expect_arguments(call, "error", 1)
-  raise eval_error(pos, arguments[0].display())
+  let text = interp.display_in(caller, arguments[0], pos)
+  raise eval_error(pos, text)
 }

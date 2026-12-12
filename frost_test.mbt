@@ -7,7 +7,7 @@ fn run(source : String) -> String raise @frost.FrostError {
   let interpreter = @frost.Interpreter::new()
   let value = interpreter.eval(source)
   let output = interpreter.take_output()
-  "\{output}=> \{value.repr()}"
+  "\{output}=> \{interpreter.display(value)}"
 }
 
 ///|
@@ -22,15 +22,16 @@ test "arithmetic and precedence" {
 
 ///|
 test "strings and output" {
-  assert_eq(run("\"Hello, \" + \"Frost\""), "=> \"Hello, Frost\"")
+  assert_eq(run("\"Hello, \" + \"Frost\""), "=> Hello, Frost")
   assert_eq(run("println(\"hi\"); 40 + 2"), "hi\n=> 42")
   assert_eq(run("print(\"a\"); print(\"b\"); nil"), "ab=> nil")
-  assert_eq(run("12.str"), "=> \"12\"")
-  assert_eq(run("\"hi\".repr"), "=> \"\\\"hi\\\"\"")
+  assert_eq(run("12.str"), "=> 12")
+  assert_eq(run("\"hi\""), "=> hi")
+  assert_eq(run("\"hi\".str"), "=> hi")
   assert_eq(run("println; 1"), "\n=> 1")
   assert_eq(
     run("@{nil.type, 1.type, \"\".type, @{}.type, #{}.type, { -> 1 }.type}"),
-    "=> @{\"nil\", \"number\", \"string\", \"vector\", \"map\", \"function\"}",
+    "=> @{nil, number, string, vector, map, function}",
   )
 }
 
@@ -55,9 +56,9 @@ test "maps are persistent and ordered" {
   )
   assert_eq(
     run("#{\"b\": 2, \"a\": 1, 1: \"one\", true: \"yes\"}"),
-    "=> #{\"1\": \"one\", \"a\": 1, \"b\": 2, \"true\": \"yes\"}",
+    "=> #{1: one, a: 1, b: 2, true: yes}",
   )
-  assert_eq(run("#{ \"b\": 2, \"a\": 1 }.keys"), "=> @{\"a\", \"b\"}")
+  assert_eq(run("#{ \"b\": 2, \"a\": 1 }.keys"), "=> @{a, b}")
 }
 
 ///|
@@ -109,7 +110,7 @@ test "block arguments and trailing lambdas" {
     ),
   )
   assert_eq(run("id($x) = $x; id({ 41 + 1 })"), "=> 42")
-  assert_eq(run("id($x) = $x; id(@{{ 1 }}).type"), "=> \"vector\"")
+  assert_eq(run("id($x) = $x; id(@{{ 1 }}).type"), "=> vector")
   assert_eq(run("$x = { 41 + 1 }; $x"), "=> 42")
   assert_eq(run("if (true) { 41 + 1 } else 0"), "=> 42")
 }
@@ -170,7 +171,7 @@ fn runtime_error_of(source : String) -> String raise {
     @frost.IncompleteInput(message) =>
       fail("expected a runtime error, got incomplete: \{message}")
   }
-  fail("expected a runtime error, got \{value.repr()}")
+  fail("expected a runtime error, got \{value.display()}")
 }
 
 ///|
@@ -190,7 +191,7 @@ fn syntax_error_of(source : String) -> String raise {
     @frost.IncompleteInput(message) =>
       fail("expected a syntax error, got incomplete: \{message}")
   }
-  fail("expected a syntax error, got \{value.repr()}")
+  fail("expected a syntax error, got \{value.display()}")
 }
 
 ///|
@@ -203,7 +204,7 @@ fn incomplete_of(source : String) -> String raise {
     @frost.RuntimeError(_, message) =>
       fail("expected incomplete input, got runtime: \{message}")
   }
-  fail("expected incomplete input, got \{value.repr()}")
+  fail("expected incomplete input, got \{value.display()}")
 }
 
 ///|
@@ -225,15 +226,15 @@ test "lexical details" {
   assert_eq(run("// a comment\n1 + 1"), "=> 2")
   assert_eq(run("1e3 + 2"), "=> 1002")
   assert_eq(run("@{1, 2, 3,}"), "=> @{1, 2, 3}")
-  assert_eq(run("#{ \"a\": 1, }"), "=> #{\"a\": 1}")
-  assert_eq(run("\"line\\nbreak\""), "=> \"line\\nbreak\"")
-  assert_eq(run("\"tab\\there\""), "=> \"tab\\there\"")
+  assert_eq(run("#{ \"a\": 1, }"), "=> #{a: 1}")
+  assert_eq(run("\"line\\nbreak\""), "=> line\nbreak")
+  assert_eq(run("\"tab\\there\""), "=> tab\there")
 }
 
 ///|
 test "bindings and recursion" {
   assert_eq(run("{ $x = 1; $y = 2; $x + $y }"), "=> 3")
-  assert_eq(run("if (1 < 2) \"yes\" else \"no\""), "=> \"yes\"")
+  assert_eq(run("if (1 < 2) \"yes\" else \"no\""), "=> yes")
   assert_eq(run("if (1 > 2) \"yes\""), "=> nil")
   assert_eq(
     run("sum($n) = if ($n <= 0) 0 else $n + sum($n - 1); sum(10)"),
@@ -272,26 +273,20 @@ test "function values and rebinding" {
 test "dynamic scope follows the caller" {
   assert_eq(run("make = { $x = 1; { -> $x } }; &f = make; $x = 2; f"), "=> 2")
   assert_eq(run("f = $x; g = { $x = 42; f }; g"), "=> 42")
-  assert_eq(
-    run("$x = \"outer\"; f = $x; { $x = \"inner\"; f }"),
-    "=> \"inner\"",
-  )
+  assert_eq(run("$x = \"outer\"; f = $x; { $x = \"inner\"; f }"), "=> inner")
 }
 
 ///|
 test "string builtins" {
   assert_eq(run("\"你好\".length"), "=> 2")
-  assert_eq(run("\"你好世界\".substring(1, 3)"), "=> \"好世\"")
+  assert_eq(run("\"你好世界\".substring(1, 3)"), "=> 好世")
   // A surrogate pair is one code point, one character for `length`, and one
   // unit for `substring`, so the slice never splits it.
-  assert_eq(run("\"a🤣b\".substring(1, 2)"), "=> \"🤣\"")
-  assert_eq(
-    run("@{\"\".substring(0, 0), \"ab\".substring(1, 1)}"),
-    "=> @{\"\", \"\"}",
-  )
-  assert_eq(run("\"a,b,c\".split(\",\").join(\"-\")"), "=> \"a-b-c\"")
-  assert_eq(run("\"  hi  \".trim"), "=> \"hi\"")
-  assert_eq(run("@{\"aBc\".upper, \"aBc\".lower}"), "=> @{\"ABC\", \"abc\"}")
+  assert_eq(run("\"a🤣b\".substring(1, 2)"), "=> 🤣")
+  assert_eq(run("@{\"\".substring(0, 0), \"ab\".substring(1, 1)}"), "=> @{, }")
+  assert_eq(run("\"a,b,c\".split(\",\").join(\"-\")"), "=> a-b-c")
+  assert_eq(run("\"  hi  \".trim"), "=> hi")
+  assert_eq(run("@{\"aBc\".upper, \"aBc\".lower}"), "=> @{ABC, abc}")
   assert_eq(run("\"frost\".starts_with(\"fr\")"), "=> true")
   assert_eq(run("\"frost\".ends_with(\"st\")"), "=> true")
   assert_eq(
@@ -313,29 +308,29 @@ test "map operations" {
     run(
       "$m = #{\"a\": 1}; $n = $m.set(\"b\", 2).remove(\"a\"); @{$n.contains(\"a\"), $n.contains(\"b\"), $n.keys, $n.values}",
     ),
-    "=> @{false, true, @{\"b\"}, @{2}}",
+    "=> @{false, true, @{b}, @{2}}",
   )
-  assert_eq(run("#{ 1: \"one\" }.get(1.0)"), "=> \"one\"")
-  assert_eq(run("#{ 0: \"zero\" }.get(-0.0)"), "=> \"zero\"")
+  assert_eq(run("#{ 1: \"one\" }.get(1.0)"), "=> one")
+  assert_eq(run("#{ 0: \"zero\" }.get(-0.0)"), "=> zero")
   assert_eq(run("#{ \"a\": 1, \"b\": 2 }.remove(\"a\").length"), "=> 1")
   // A key of another type is its `str` form, so `1` and `"1"` are one entry
   // and a boolean key is the string `"true"`.
   assert_eq(
     run("#{\"a\": 1, \"1\": \"text\", 1: \"one\"}"),
-    "=> #{\"1\": \"one\", \"a\": 1}",
+    "=> #{1: one, a: 1}",
   )
   assert_eq(run("#{true: 1}.get(\"true\")"), "=> 1")
   // Keys order as strings: shorter first, then by code unit, so "2" comes
   // before "10" even though Frost's `<` on strings is dictionary order.
   assert_eq(
     run("#{1: \"one\", \"2\": \"two\", true: \"yes\"}.keys"),
-    "=> @{\"1\", \"2\", \"true\"}",
+    "=> @{1, 2, true}",
   )
   // `keys` and `fold` hand keys over as Frost strings.
-  assert_eq(run("#{1: \"one\"}.keys.get(0).type"), "=> \"string\"")
+  assert_eq(run("#{1: \"one\"}.keys.get(0).type"), "=> string")
   assert_eq(
     run("#{1: \"one\"}.fold(\"\", { $acc, $k, $v -> $acc + $k })"),
-    "=> \"1\"",
+    "=> 1",
   )
 }
 
@@ -357,7 +352,7 @@ test "immutable data structures" {
   )
   assert_eq(
     run("$m = #{\"a\": @{1}}; $n = $m.set(\"b\", @{2}); @{$m, $n}"),
-    "=> @{#{\"a\": @{1}}, #{\"a\": @{1}, \"b\": @{2}}}",
+    "=> @{#{a: @{1}}, #{a: @{1}, b: @{2}}}",
   )
   assert_eq(
     run("$xs = @{1}; $ys = @{0}.concat($xs); @{$xs.get(0), $ys.get(0)}"),
@@ -379,10 +374,7 @@ test "runtime failures" {
   // A key of another type is its `str` form, so neither a collection nor NaN
   // is an error: the lookup simply misses, and NaN becomes the key "NaN".
   assert_eq(run("#{}.get(@{1})"), "=> nil")
-  assert_eq(
-    run("$inf = 1e308 * 10; #{}.set($inf - $inf, 1)"),
-    "=> #{\"NaN\": 1}",
-  )
+  assert_eq(run("$inf = 1e308 * 10; #{}.set($inf - $inf, 1)"), "=> #{NaN: 1}")
   assert_true(runtime_error_of("-\"a\"").contains("`-` expects a number"))
 }
 
@@ -411,7 +403,7 @@ test "interpreter state persists across eval calls" {
   ignore(interpreter.eval("$x = 1"))
   ignore(interpreter.eval("println(\"first\")"))
   assert_eq(interpreter.take_output(), "first\n")
-  assert_eq(interpreter.eval("$x + 1").repr(), "2")
+  assert_eq(interpreter.eval("$x + 1").display(), "2")
 }
 
 ///|
@@ -484,14 +476,14 @@ test "values print and compare through the standard traits" {
   let other = interpreter.eval("@{1, @{2}, #{\"a\": 4}}")
   assert_true(nested == same)
   assert_true(nested != other)
-  assert_eq("\{nested}", "@{1, @{2}, #{\"a\": 3}}")
+  assert_eq("\{nested}", "@{1, @{2}, #{a: 3}}")
   assert_eq("\{interpreter.eval("\"text\"")}", "text")
 }
 
 ///|
 test "a dot makes the receiver the subject" {
   assert_eq(run("@{1, 2, 3}.map { $x -> $x * 2 }"), "=> @{2, 4, 6}")
-  assert_eq(run("\"abc\".upper"), "=> \"ABC\"")
+  assert_eq(run("\"abc\".upper"), "=> ABC")
   assert_eq(run("@{1, 2}.length"), "=> 2")
   assert_eq(run("#{\"a\": 1}.get(\"a\")"), "=> 1")
   assert_eq(run("@{1, 2}.concat(@{3}).rev"), "=> @{3, 2, 1}")
@@ -501,7 +493,7 @@ test "a dot makes the receiver the subject" {
   assert_eq(run("twice = self * 2; 1 + 2.twice"), "=> 5")
   assert_eq(
     run("pick($a, $b) = @{self, $a, $b}; \"s\".pick(1, 2)"),
-    "=> @{\"s\", 1, 2}",
+    "=> @{s, 1, 2}",
   )
   assert_true(runtime_error_of("1.nope").contains("undefined method `&nope`"))
   // A plain call inherits the caller's subject, and `self = value` sets it, so a
@@ -515,11 +507,11 @@ test "a dot makes the receiver the subject" {
     run("$r = { &map = { $f -> \"user\" }; @{1, 2}.map { $x -> $x * 2 } }; $r"),
     "=> @{2, 4}",
   )
-  assert_eq(run("$r = { &str = { -> \"user\" }; 1.str }; $r"), "=> \"1\"")
+  assert_eq(run("$r = { &str = { -> \"user\" }; 1.str }; $r"), "=> 1")
   // The program runs in a frame whose subject is the builtins, so `self` is the
   // environment in scope: a scope, which a builtin reached as a value takes as
   // its subject.
-  assert_eq(run("@{self.type, self.{ $x = 1 }.$x}"), "=> @{\"env\", 1}")
+  assert_eq(run("@{self.type, self.{ $x = 1 }.$x}"), "=> @{env, 1}")
   assert_true(
     runtime_error_of("&f = &map; f({ $x -> $x })").contains(
       "`map` expects a vector, got env",
@@ -621,7 +613,7 @@ fn rendered_error(source : String) -> String raise {
   let value = interpreter.eval(source) catch {
     error => return error.render(source)
   }
-  fail("expected an error, got \{value.repr()}")
+  fail("expected an error, got \{value.display()}")
 }
 
 ///|
@@ -669,13 +661,13 @@ test "indexing is sugar for get" {
 
 ///|
 test "an env is the environment a block built" {
-  assert_eq(run("{}.type"), "=> \"env\"")
+  assert_eq(run("{}.type"), "=> env")
   assert_eq(run("{}"), "=> <env>")
   assert_eq(run("{ $x = 1; $y = 2 }"), "=> <env>")
   assert_eq(run("{ println(\"a\"); $y = 1 }"), "a\n=> <env>")
   // It renders as one opaque value, nested collections included.
   assert_eq(run("@{{}, @{{}}}"), "=> @{<env>, @{<env>}}")
-  assert_eq(run("{}.repr"), "=> \"<env>\"")
+  assert_eq(run("{}.str"), "=> <env>")
   // An env is not data: two envs are never equal, and the comparison answers
   // `false` rather than refusing.
   assert_eq(run("$e = {}; @{$e == $e, $e != $e}"), "=> @{false, true}")
@@ -745,12 +737,12 @@ test "a dot block runs a body in an env" {
     run("$e = { $x = 1; $y = 2 }; $e2 = $e.{ $x = 10 }; @{$e2.$x, $e2.$y}"),
     "=> @{10, 2}",
   )
-  assert_eq(run("$e = { $x = 1 }; @{$e.{}.type, $e.{}.$x}"), "=> @{\"env\", 1}")
+  assert_eq(run("$e = { $x = 1 }; @{$e.{}.type, $e.{}.$x}"), "=> @{env, 1}")
   // Every dot block has a subject, an env included; the program is one on the
   // builtins, and that is where its own subject comes from.
   assert_eq(
     run("$e = { $x = 1 }; @{$e.{ self.$x }, $e.{ self }.type}"),
-    "=> @{1, \"env\"}",
+    "=> @{1, env}",
   )
   // A method on the env runs in the same frame, so its body reads `self` too.
   assert_eq(run("$e = { $x = 1; who = self.$x }; $e.who"), "=> 1")
@@ -785,9 +777,9 @@ test "a dot reads a builtin method before a binding" {
     run("map(&f) = \"mine\"; @{1, 2}.map { $x -> $x * 2 }"),
     "=> @{2, 4}",
   )
-  assert_eq(run("$type = 1; 42.type"), "=> \"number\"")
+  assert_eq(run("$type = 1; 42.type"), "=> number")
   // The two spellings stay apart: a plain call reads `&name` at the call site.
-  assert_eq(run("abs = \"hello\"; abs(-3)"), "=> \"hello\"")
+  assert_eq(run("abs = \"hello\"; abs(-3)"), "=> hello")
   assert_eq(run("$length = 5; $length"), "=> 5")
   assert_eq(run("add($b) = self + $b; 1.add(2)"), "=> 3")
   assert_true(runtime_error_of("1.nope").contains("undefined method `&nope`"))
@@ -805,13 +797,13 @@ test "a dot reads a builtin method before a binding" {
 test "a dot block on a value has it as its subject" {
   assert_eq(run("2.{ self * 10 + 1 }"), "=> 21")
   assert_eq(run("@{1, 2, 3}.{ map { $x -> $x * 2 } }"), "=> @{2, 4, 6}")
-  assert_eq(run("\"abc\".{ upper }"), "=> \"ABC\"")
+  assert_eq(run("\"abc\".{ upper }"), "=> ABC")
   // The body keeps the caller's names, so a method body and its dot block see
   // the same environment.
   assert_eq(run("$n = 3; $n.{ self + $n }"), "=> 6")
   // A block that ends in a name binding is the environment it built, so a dot
   // block on a value can build a scope; `self` still reads the value.
-  assert_eq(run("$e = 1.{ $y = 5 }; @{$e.$y, $e.type}"), "=> @{5, \"env\"}")
+  assert_eq(run("$e = 1.{ $y = 5 }; @{$e.$y, $e.type}"), "=> @{5, env}")
   assert_eq(run("1.{ $y = 5; self }"), "=> 1")
   // A block that ends in a subject write answers that subject instead.
   assert_eq(run("@{1, 2}.{[0] = 9}"), "=> @{9, 2}")
@@ -829,7 +821,7 @@ test "a dot block on a value has it as its subject" {
 ///|
 test "a function name holds the reference" {
   // `&f = reference` binds a function: `f` calls it and `&f` is the function.
-  // A reference has no name: `&f` reads the function, and `repr` says only
+  // A reference has no name: `&f` reads the function, and its text says only
   // that it is one. A builtin is the exception, and prints its own name.
   assert_eq(run("&g = { $x -> $x }; @{&g, g(1)}"), "=> @{<function>, 1}")
   assert_eq(run("f($x) = $x; @{&f, f(1)}"), "=> @{<function>, 1}")
@@ -892,7 +884,7 @@ test "augmented assignment rebinds a name" {
   assert_eq(run("$x = 12; $x /= 4; $x"), "=> 3")
   assert_eq(run("$x = 13; $x %= 5; $x"), "=> 3")
   // `+` is also the string and vector operator, so the sugar follows it.
-  assert_eq(run("$s = \"a\"; $s += \"b\"; $s"), "=> \"ab\"")
+  assert_eq(run("$s = \"a\"; $s += \"b\"; $s"), "=> ab")
   assert_eq(run("$xs = @{1}; $xs += @{2}; $xs"), "=> @{1, 2}")
 }
 
@@ -941,9 +933,9 @@ test "a dot binding rebinds a name" {
 test "a dot binding is sugar, not mutation" {
   // The name is read before it is bound, so the block's `$x` is its own.
   assert_eq(run("$x = 1; { $x .= str; $x }; $x"), "=> 1")
-  assert_eq(run("{ $x = 1; $x .= str; $x }"), "=> \"1\"")
+  assert_eq(run("{ $x = 1; $x .= str; $x }"), "=> 1")
   // A list element may read a name the statement itself does not bind.
-  assert_eq(run("$b = 1; $a = 2, $b .= str; @{$a, $b}"), "=> @{2, \"1\"}")
+  assert_eq(run("$b = 1; $a = 2, $b .= str; @{$a, $b}"), "=> @{2, 1}")
   // The receiver has to exist: the sugar reads it before it binds it.
   assert_true(runtime_error_of("$x .= rev").contains("undefined name `$x`"))
   // A later element wins when the same name is bound twice, dotted or not.
@@ -959,8 +951,8 @@ test "a dot binding is sugar, not mutation" {
 test "a zero-parameter definition wraps its body" {
   // `f = expr` is `&f = { -> expr }`, so a lambda body comes back as a value:
   // `f` is the lambda, and `f(1)` drops the argument.
-  assert_eq(run("f = { $x -> $x }; f(1).type"), "=> \"function\"")
-  assert_eq(run("f = { -> 2 }; f.type"), "=> \"function\"")
+  assert_eq(run("f = { $x -> $x }; f(1).type"), "=> function")
+  assert_eq(run("f = { -> 2 }; f.type"), "=> function")
   // Binding the lambda itself names it, and the name calls it.
   assert_eq(run("&f = { $x -> $x }; f(1)"), "=> 1")
   assert_eq(run("f($x) = $x; f(1)"), "=> 1")
@@ -993,7 +985,7 @@ test "equality covers every pair of data values" {
 test "type names every value the language has" {
   assert_eq(
     run("@{true.type, nil.type, { -> 1 }.type, {}.type, 1.type}"),
-    "=> @{\"bool\", \"nil\", \"function\", \"env\", \"number\"}",
+    "=> @{bool, nil, function, env, number}",
   )
 }
 
@@ -1162,42 +1154,43 @@ test "a trailing block attaches to a call, not to a value" {
 
 ///|
 test "a string interpolates the expressions written after it" {
-  assert_eq(run("\"n = \"(1 + 1)"), "=> \"n = 2\"")
-  assert_eq(run("\"n = \"(1 + 1)\"!\""), "=> \"n = 2!\"")
-  assert_eq(run("\"a\"(1)\"b\"(2)\"c\""), "=> \"a1b2c\"")
+  assert_eq(run("\"n = \"(1 + 1)"), "=> n = 2")
+  assert_eq(run("\"n = \"(1 + 1)\"!\""), "=> n = 2!")
+  assert_eq(run("\"a\"(1)\"b\"(2)\"c\""), "=> a1b2c")
   // An empty first or last piece of text is allowed, and a literal may end
   // with a hole.
-  assert_eq(run("\"\"(1)"), "=> \"1\"")
-  assert_eq(run("\"x\"(1)"), "=> \"x1\"")
+  assert_eq(run("\"\"(1)"), "=> 1")
+  assert_eq(run("\"x\"(1)"), "=> x1")
 }
 
 ///|
 test "an interpolation writes a value the way str does" {
-  // A string loses its quotes, everything else is its repr, as `println` does.
-  assert_eq(run("\"say \"(\"hi\")"), "=> \"say hi\"")
-  assert_eq(run("\"x = \"(@{1, 2})"), "=> \"x = @{1, 2}\"")
-  assert_eq(run("\"[\"(nil)\",\"(true)\"]\""), "=> \"[nil,true]\"")
-  assert_eq(run("\"e = \"({})"), "=> \"e = <env>\"")
-  assert_eq(run("\"f = \"({ -> 1 })"), "=> \"f = <function>\"")
+  // A string is its own text and a collection its notation, as `println`
+  // writes them.
+  assert_eq(run("\"say \"(\"hi\")"), "=> say hi")
+  assert_eq(run("\"x = \"(@{1, 2})"), "=> x = @{1, 2}")
+  assert_eq(run("\"[\"(nil)\",\"(true)\"]\""), "=> [nil,true]")
+  assert_eq(run("\"e = \"({})"), "=> e = <env>")
+  assert_eq(run("\"f = \"({ -> 1 })"), "=> f = <function>")
   // Which is the same text `str` gives for the same value.
-  assert_eq(run("m($x) = \"<\"($x)\">\"; m(1)"), "=> \"<1>\"")
+  assert_eq(run("m($x) = \"<\"($x)\">\"; m(1)"), "=> <1>")
 }
 
 ///|
 test "a hole is an expression with the call site in scope" {
   // A block can bind names for the hole.
-  assert_eq(run("\"total: \"({ $n = 3; $n * 2 })"), "=> \"total: 6\"")
+  assert_eq(run("\"total: \"({ $n = 3; $n * 2 })"), "=> total: 6")
   // Dynamic scope: the hole sees the caller's names.
-  assert_eq(run("f($x) = \"x = \"($x); f(2)"), "=> \"x = 2\"")
+  assert_eq(run("f($x) = \"x = \"($x); f(2)"), "=> x = 2")
   // Holes evaluate left to right, once each.
   assert_eq(
     run("tick = { println(\"tick\"); 1 }; \"a\"(tick)\"b\"(tick)"),
-    "tick\ntick\n=> \"a1b1\"",
+    "tick\ntick\n=> a1b1",
   )
   // The literal is one primary, so a method call applies to all of it.
   assert_eq(run("\"a\"(1).length"), "=> 2")
   // Escapes still belong to the text, not to the hole.
-  assert_eq(run("\"a\\n\"(1)"), "=> \"a\\n1\"")
+  assert_eq(run("\"a\\n\"(1)"), "=> a\n1")
 }
 
 ///|
@@ -1240,7 +1233,7 @@ test "a bracket reads the subject" {
   // The bracket is a get call, so a method of the receiver answers it, and a
   // dot call chains from it.
   assert_eq(run("$e = { &get = { $i -> 42 } }; $e.[0]"), "=> 42")
-  assert_eq(run("@{1, 2, 3}.[1].str"), "=> \"2\"")
+  assert_eq(run("@{1, 2, 3}.[1].str"), "=> 2")
 }
 
 ///|
@@ -1266,7 +1259,7 @@ test "self is the subject a dot set" {
   // A dot hands the receiver to the body as `self`, and the body reads it
   // wherever a value belongs.
   assert_eq(run("2.{ self }"), "=> 2")
-  assert_eq(run("@{\"a\"}.{ self }"), "=> @{\"a\"}")
+  assert_eq(run("@{\"a\"}.{ self }"), "=> @{a}")
   assert_eq(run("add($b) = self + $b; 1.add(2)"), "=> 3")
   // `self` is a keyword: no name, parameter or argument can take it.
   assert_true(
@@ -1300,7 +1293,7 @@ test "self writes the subject and the table it brings" {
   // the names it can see are readable through `self` — the top level's own
   // bindings included.
   assert_eq(run("$a = 1; $b = 2; @{self.$a, self.$b}"), "=> @{1, 2}")
-  assert_eq(run("self.type"), "=> \"env\"")
+  assert_eq(run("self.type"), "=> env")
   assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2; self.$y }"), "=> 2")
   // Every value in a list is evaluated before the subject changes, so a name
   // beside `self` still reads the old subject.
@@ -1317,7 +1310,7 @@ test "self writes the subject and the table it brings" {
   // rest of the program's frame does.
   let interpreter = @frost.Interpreter::new()
   ignore(interpreter.eval("self = @{1, 2}"))
-  assert_eq(interpreter.eval("self.length").repr(), "2")
+  assert_eq(interpreter.eval("self.length").display(), "2")
 }
 
 ///|
@@ -1325,7 +1318,7 @@ test "an index entry updates the subject" {
   // `[i] = value` is `self = set(i, value)`, applied when it is reached, so a
   // block on a vector answers the vector it built.
   assert_eq(run("@{1, 2, 3}.{[0] = 9}"), "=> @{9, 2, 3}")
-  assert_eq(run("#{\"a\": 1}.{[\"a\"] = 2}"), "=> #{\"a\": 2}")
+  assert_eq(run("#{\"a\": 1}.{[\"a\"] = 2}"), "=> #{a: 2}")
   // The entries of one statement compose, because each one sets the subject the
   // entry before it produced; their values were all read from the old subject, so
   // two of them swap.
@@ -1357,7 +1350,7 @@ test "an index entry updates the subject" {
   // `[i] .= f` is `[i] = [i].f`, with the read taken from the old subject.
   assert_eq(run("@{1, 2}.{[0] += 10}"), "=> @{11, 2}")
   assert_eq(run("@{1, 2}.{[0] -= 1, [1] *= 3}"), "=> @{0, 6}")
-  assert_eq(run("$m = #{\"a\": 1}; $m.{[\"a\"] += 1}"), "=> #{\"a\": 2}")
+  assert_eq(run("$m = #{\"a\": 1}; $m.{[\"a\"] += 1}"), "=> #{a: 2}")
   assert_eq(run("@{@{1}, @{2}}.{[0] .= push(9)}"), "=> @{@{1, 9}, @{2}}")
   // Every entry reads the old subject, so two `+=` on one key both start from the
   // element the statement began with and the last one wins.
@@ -1378,13 +1371,13 @@ test "a block answers the environment it built" {
   // On an env: the environment the block built, so its names come along.
   assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2 }.$y"), "=> 2")
   assert_eq(run("$e = { $x = 1 }; $e.{}.$x"), "=> 1")
-  assert_eq(run("$e = { $x = 1 }; $e.{}.type"), "=> \"env\"")
+  assert_eq(run("$e = { $x = 1 }; $e.{}.type"), "=> env")
   // On a value too: a block is a scope, and `self` still reads the value.
-  assert_eq(run("1.{ $y = 5 }.type"), "=> \"env\"")
+  assert_eq(run("1.{ $y = 5 }.type"), "=> env")
   assert_eq(run("1.{ $y = 5 }.$y"), "=> 5")
   assert_eq(run("1.{ $y = 5; self }"), "=> 1")
   // The empty block builds an empty scope.
-  assert_eq(run("1.{}.type"), "=> \"env\"")
+  assert_eq(run("1.{}.type"), "=> env")
   // A last statement that writes the subject answers the subject instead.
   assert_eq(run("@{1}.{[0] = 9}"), "=> @{9}")
   assert_eq(run("1.{ self = @{1} }"), "=> @{1}")
@@ -1407,7 +1400,7 @@ test "self = value opens the frame a dot would" {
   assert_eq(run("$e = { $x = 1 }; { $x = 2; self = $e; $x }"), "=> 1")
   // The value brings the builtin table, so a binding of a builtin name gives way
   // exactly as it would inside `value.{ ... }`.
-  assert_eq(run("map($f) = \"user\"; map { $x -> $x }"), "=> \"user\"")
+  assert_eq(run("map($f) = \"user\"; map { $x -> $x }"), "=> user")
   assert_eq(
     run("map($f) = \"user\"; self = @{1, 2}; map { $x -> $x }"),
     "=> @{1, 2}",
@@ -1429,11 +1422,11 @@ test "binding an env to self restores the environment it recorded" {
     run(
       "$value = 42; $s = {}; $value = 10; self = $s; self = $s; @{$value, $s.type}",
     ),
-    "=> @{42, \"env\"}",
+    "=> @{42, env}",
   )
   assert_eq(
     run("$xs = @{1}; $s = {}; $a = 3; self = $s; @{$a, $xs.type}"),
-    "=> @{3, \"vector\"}",
+    "=> @{3, vector}",
   )
   // A parameter is a name of the call's own frame, so a function can restore an
   // env it was handed.
@@ -1450,21 +1443,21 @@ test "binding an env to self restores the environment it recorded" {
 
 ///|
 test "a labelled list writes the text and the value" {
-  assert_eq(run("?{1 + 1}"), "=> \"1 + 1 = 2\"")
-  assert_eq(run("$x = 1; $y = \"hi\"; ?{$x, $y}"), "=> \"$x = 1, $y = hi\"")
+  assert_eq(run("?{1 + 1}"), "=> 1 + 1 = 2")
+  assert_eq(run("$x = 1; $y = \"hi\"; ?{$x, $y}"), "=> $x = 1, $y = hi")
   // The label is the source text, so a call keeps its arguments and a block keeps
   // its statements.
-  assert_eq(run("f($x, $y) = $x + $y; ?{f(1, 2)}"), "=> \"f(1, 2) = 3\"")
-  assert_eq(run("?{{ $a = 1; $a }}"), "=> \"{ $a = 1; $a } = 1\"")
+  assert_eq(run("f($x, $y) = $x + $y; ?{f(1, 2)}"), "=> f(1, 2) = 3")
+  assert_eq(run("?{{ $a = 1; $a }}"), "=> { $a = 1; $a } = 1")
   // A run of whitespace, a newline included, reads as one space.
-  assert_eq(run("$x = 1; ?{\n  $x + 1\n}"), "=> \"$x + 1 = 2\"")
+  assert_eq(run("$x = 1; ?{\n  $x + 1\n}"), "=> $x + 1 = 2")
   // It is an ordinary string, so it composes, and the empty list is `""`.
   assert_eq(run("println(?{2 * 3})"), "2 * 3 = 6\n=> nil")
-  assert_eq(run("?{1} + \"!\""), "=> \"1 = 1!\"")
-  assert_eq(run("?{}"), "=> \"\"")
+  assert_eq(run("?{1} + \"!\""), "=> 1 = 1!")
+  assert_eq(run("?{}"), "=> ")
   // The brackets take a comma-separated list, so a trailing comma is allowed and
   // two expressions need one.
-  assert_eq(run("?{1,}"), "=> \"1 = 1\"")
+  assert_eq(run("?{1,}"), "=> 1 = 1")
   assert_true(
     syntax_error_of("?{1 2}").contains("expected `,` or `}` in a labelled list"),
   )
@@ -1543,16 +1536,16 @@ test "a path takes the sugar forms" {
 test "a path writes vectors, maps and function fields" {
   assert_eq(run("$xs = @{1, 2}; $xs.[0] = 9; $xs"), "=> @{9, 2}")
   assert_eq(run("$xs = @{@{1}}; $xs.[0].[0] = 5; $xs"), "=> @{@{5}}")
-  assert_eq(run("$m = #{\"a\": 1}; $m.[\"a\"] = 2; $m"), "=> #{\"a\": 2}")
+  assert_eq(run("$m = #{\"a\": 1}; $m.[\"a\"] = 2; $m"), "=> #{a: 2}")
   // A new key is an insert, the way `set` works on a map.
-  assert_eq(run("$m = #{}; $m.[\"a\"] = 1; $m"), "=> #{\"a\": 1}")
+  assert_eq(run("$m = #{}; $m.[\"a\"] = 1; $m"), "=> #{a: 1}")
   assert_eq(run("$xs = @{1}; $xs.[0] = @{2}; $xs"), "=> @{@{2}}")
   // A function field holds a function, the rule a `&f` name follows, and the
   // dot form of a definition writes one.
   assert_eq(run("$e = {}; $e.f = 1; $e.f"), "=> 1")
   assert_eq(run("$e = {}; $e.f($x) = $x * 2; $e.f(3)"), "=> 6")
   assert_eq(run("$e = {}; $e.f = 42; $e.f"), "=> 42")
-  assert_eq(run("$e = {}; $e.$f = { -> 2 }; $e.$f.type"), "=> \"function\"")
+  assert_eq(run("$e = {}; $e.$f = { -> 2 }; $e.$f.type"), "=> function")
   assert_true(
     runtime_error_of("$e = {}; $e.&f = 1").contains("needs a function"),
   )
@@ -1588,7 +1581,7 @@ test "a path under self writes the subject" {
   // `[i]` and `[i] = v` are, so it is not a `self.` receiver.
   assert_eq(run("@{@{1, 2}, @{3}}.{[0].[1] += 10}"), "=> @{@{1, 12}, @{3}}")
   assert_eq(run("@{@{@{1}}}.{[0].[0].[0] = 7}"), "=> @{@{@{7}}}")
-  assert_eq(run("@{@{1, 2}}.{[0].[0] .= str}"), "=> @{@{\"1\", 2}}")
+  assert_eq(run("@{@{1, 2}}.{[0].[0] .= str}"), "=> @{@{1, 2}}")
   assert_eq(run("$rows = @{{ $x = 1 }}; $rows.{[0].$x = 2}.[0].$x"), "=> 2")
   // The element comes from the name `get`, and the store goes through the name
   // `set`, exactly as a bare `[i]` and an `[i] = v` entry do.
@@ -1614,5 +1607,40 @@ test "a path under self writes the subject" {
     runtime_error_of("$e = {}; $e.$x = 1, $e.$y = 2; $e.$x").contains(
       "env has no `$x`",
     ),
+  )
+}
+
+///|
+test "an env describes itself with its own str" {
+  // A `str` field is called when the env is written: interpolation, `println`
+  // and a collection entry all use it, with the env as `self` and its names in
+  // scope, the way `$e.str` calls it.
+  assert_eq(run("$e = { str = \"custom\" }; \"x = \"($e)"), "=> x = custom")
+  assert_eq(run("$e = { str = \"custom\" }; println($e)"), "custom\n=> nil")
+  assert_eq(run("$e = { str = \"custom\" }; @{$e}"), "=> @{custom}")
+  assert_eq(run("$e = { str = \"custom\" }; ?{$e}"), "=> $e = custom")
+  assert_eq(
+    run("$e = { $x = 1; str = \"x = \"($x) }; \"y = \"($e)"),
+    "=> y = x = 1",
+  )
+  // Without a `str` of its own an env is opaque, and the builtin every frame
+  // carries is not mistaken for one.
+  assert_eq(run("$e = { $x = 1 }; \"y = \"($e)"), "=> y = <env>")
+  assert_eq(run("{}"), "=> <env>")
+  // The answer has to be a string, and a `str` that renders the env it belongs
+  // to stops at the depth limit instead of recursing forever.
+  assert_true(
+    runtime_error_of("$e = { str = 42 }; \"y = \"($e)").contains(
+      "`&str` must answer a string",
+    ),
+  )
+  assert_true(
+    runtime_error_of("$e = { str = \"x = \"(self) }; \"y = \"($e)").contains(
+      "renders too deeply",
+    ),
+  )
+  // `error` writes the env the same way.
+  assert_true(
+    runtime_error_of("$e = { str = \"boom\" }; error($e)").contains("boom"),
   )
 }

@@ -33,8 +33,8 @@ test "set patches one place and leaves the receiver" {
     run("$xs = @{1, 2}; $ys = $xs.set(0, 9); @{$xs, $ys}"),
     "=> @{@{1, 2}, @{9, 2}}",
   )
-  assert_eq(run("#{\"a\": 1}.set(\"b\", 2)"), "=> #{\"a\": 1, \"b\": 2}")
-  assert_eq(run("#{\"a\": 1}.set(\"a\", 2)"), "=> #{\"a\": 2}")
+  assert_eq(run("#{\"a\": 1}.set(\"b\", 2)"), "=> #{a: 1, b: 2}")
+  assert_eq(run("#{\"a\": 1}.set(\"a\", 2)"), "=> #{a: 2}")
 }
 
 ///|
@@ -62,11 +62,11 @@ test "is_empty and length ask every sized value" {
 
 ///|
 test "a map hands out its keys and values" {
-  assert_eq(run("#{\"a\": 1, \"b\": 2}.keys"), "=> @{\"a\", \"b\"}")
+  assert_eq(run("#{\"a\": 1, \"b\": 2}.keys"), "=> @{a, b}")
   assert_eq(run("#{\"a\": 1, \"b\": 2}.values"), "=> @{1, 2}")
   assert_eq(run("#{}.keys"), "=> @{}")
-  assert_eq(run("#{\"a\": 1, \"b\": 2}.remove(\"a\")"), "=> #{\"b\": 2}")
-  assert_eq(run("#{\"a\": 1}.remove(\"z\")"), "=> #{\"a\": 1}")
+  assert_eq(run("#{\"a\": 1, \"b\": 2}.remove(\"a\")"), "=> #{b: 2}")
+  assert_eq(run("#{\"a\": 1}.remove(\"z\")"), "=> #{a: 1}")
   // Folding a map visits three arguments: the accumulator, the key, the value.
   assert_eq(
     run(
@@ -76,28 +76,28 @@ test "a map hands out its keys and values" {
   )
   assert_eq(
     run("#{\"a\": 1}.fold(\"\", { $text, $key, $_ -> $text + $key })"),
-    "=> \"a\"",
+    "=> a",
   )
 }
 
 ///|
 test "strings split, join, trim and change case" {
-  assert_eq(run("\"a,b\".split(\",\")"), "=> @{\"a\", \"b\"}")
-  assert_eq(run("\"abc\".split(\"b\")"), "=> @{\"a\", \"c\"}")
-  assert_eq(run("\"abc\".split(\"z\")"), "=> @{\"abc\"}")
-  assert_eq(run("@{\"a\", \"b\"}.join(\"-\")"), "=> \"a-b\"")
-  assert_eq(run("@{}.join(\"-\")"), "=> \"\"")
-  assert_eq(run("\"  x  \".trim"), "=> \"x\"")
-  assert_eq(run("\"aB\".upper"), "=> \"AB\"")
-  assert_eq(run("\"Ab\".lower"), "=> \"ab\"")
+  assert_eq(run("\"a,b\".split(\",\")"), "=> @{a, b}")
+  assert_eq(run("\"abc\".split(\"b\")"), "=> @{a, c}")
+  assert_eq(run("\"abc\".split(\"z\")"), "=> @{abc}")
+  assert_eq(run("@{\"a\", \"b\"}.join(\"-\")"), "=> a-b")
+  assert_eq(run("@{}.join(\"-\")"), "=> ")
+  assert_eq(run("\"  x  \".trim"), "=> x")
+  assert_eq(run("\"aB\".upper"), "=> AB")
+  assert_eq(run("\"Ab\".lower"), "=> ab")
 }
 
 ///|
 test "substring counts characters, not code units" {
-  assert_eq(run("\"abcdef\".substring(1, 4)"), "=> \"bcd\"")
-  assert_eq(run("\"abc\".substring(0, 0)"), "=> \"\"")
-  assert_eq(run("\"abc\".substring(3, 3)"), "=> \"\"")
-  assert_eq(run("\"héllo\".substring(1, 2)"), "=> \"é\"")
+  assert_eq(run("\"abcdef\".substring(1, 4)"), "=> bcd")
+  assert_eq(run("\"abc\".substring(0, 0)"), "=> ")
+  assert_eq(run("\"abc\".substring(3, 3)"), "=> ")
+  assert_eq(run("\"héllo\".substring(1, 2)"), "=> é")
 }
 
 ///|

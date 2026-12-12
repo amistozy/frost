@@ -18,6 +18,7 @@ pub impl Show for FrostError
 pub struct Interpreter {
   // private fields
 }
+pub fn Interpreter::display(Self, Value) -> String raise FrostError
 pub fn Interpreter::eval(Self, String) -> Value raise FrostError
 pub fn Interpreter::new() -> Self
 pub fn Interpreter::take_output(Self) -> String
@@ -33,7 +34,6 @@ type Value
 pub fn Value::display(Self) -> String
 pub fn Value::is_nil(Self) -> Bool
 pub fn Value::is_truthy(Self) -> Bool
-pub fn Value::repr(Self) -> String
 pub fn Value::type_name(Self) -> String
 pub impl Eq for Value
 pub impl Show for Value

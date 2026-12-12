@@ -128,6 +128,29 @@ fn eval_capture(
 }
 
 ///|
+/// The text a result prints as, or `None` when writing the value raised: an
+/// env's `&str` is Frost code and may. The message goes to standard error, and
+/// the caller decides whether to stop.
+async fn display_result(
+  interpreter : @frost.Interpreter,
+  value : @frost.Value,
+) -> String? {
+  let text = interpreter.display(value) catch {
+    @frost.RuntimeError(_, _) as error => {
+      write_stderr("frost: \{error.message()}\n")
+      return None
+    }
+    // Rendering only runs Frost code, whose errors are runtime ones; report any
+    // other kind the same way rather than losing it.
+    error => {
+      write_stderr("frost: \{error.message()}\n")
+      return None
+    }
+  }
+  Some(text)
+}
+
+///|
 async fn run_source(source : String, show_result : Bool) -> Unit {
   let interpreter = @frost.Interpreter::new()
   let (value, error_message, _) = eval_capture(interpreter, source)
@@ -140,7 +163,12 @@ async fn run_source(source : String, show_result : Bool) -> Unit {
     @env.exit(1)
   }
   if show_result && value is Some(result) && !result.is_nil() {
-    write_stdout("\{result.repr()}\n")
+    let text = display_result(interpreter, result)
+    if text is Some(text) {
+      write_stdout("\{text}\n")
+    } else {
+      @env.exit(1)
+    }
   }
 }
 
@@ -199,7 +227,10 @@ async fn run_repl() -> Unit {
       if !error_message.is_empty() {
         write_stderr("frost: \{error_message}\n")
       } else if value is Some(result) && !result.is_nil() {
-        write_stdout("\{result.repr()}\n")
+        let text = display_result(interpreter, result)
+        if text is Some(text) {
+          write_stdout("\{text}\n")
+        }
       }
     } else {
       write_stdout("\n")

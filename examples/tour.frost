@@ -94,6 +94,10 @@ println(counter);
 // `$e.{ ... }` runs a body with the env's names in front of the caller's.
 println(counter.{ $count + $step });
 
+// An env can describe itself: a `str` field is called when it is written.
+named = { $name = "Frost"; str = "the " + $name + " language" };
+println(named);
+
 // On any other value a dot block reads the value as `self`.
 seven = 7;
 println(seven.{ self * 6 });

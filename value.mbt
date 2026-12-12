@@ -3,7 +3,7 @@
 ///
 /// The representation is deliberately hidden: user programs can only build
 /// values through the language, and library users inspect results through
-/// `display`, `repr` and `type_name`. The variants live in the interpreter so
+/// `display` and `type_name`. The variants live in the interpreter so
 /// future additions do not break the public API. A value is one enum rather
 /// than a struct around one — one tagged word instead of two — so building a
 /// value costs one allocation and reading it costs no indirection.
@@ -138,24 +138,66 @@ pub fn Value::is_truthy(self : Value) -> Bool {
 }
 
 ///|
-/// Rendering used by `println` and `str`: strings appear without quotes,
-/// collections render their elements with `repr`. This is the named form of
-/// `Show`, which holds the implementation.
+/// The text a value shows: a string is its own text, a collection its notation
+/// with the entries written the same way, and an env or a function its opaque
+/// form. Because a string keeps no quotes anywhere, the text is for a reader
+/// rather than for reading back as source: `@{1, "2"}` and `@{1, 2}` both print
+/// `@{1, 2}`, and a map key is written as it is.
 pub fn Value::display(self : Value) -> String {
   let builder = StringBuilder()
-  self.write_display(builder)
+  self.write_text(builder)
   builder.to_string()
 }
 
 ///|
-/// The same text `display` returns, written into a builder. A string is copied
-/// without quotes and every other value writes its `repr` form, so a host that
+/// The same text `display` returns, written into a builder, so a host that
 /// already has a buffer — `print`, `println` — writes the value into it instead
-/// of building a string that is copied in afterwards.
-fn Value::write_display(self : Value, builder : StringBuilder) -> Unit {
+/// of building a string that is copied in afterwards. A collection hands the
+/// builder to its entries instead of asking each of them for a string, so
+/// rendering a nested value costs one buffer rather than one string per node.
+///
+/// This rendering cannot run Frost code, so an env is `<env>`; the interpreter's
+/// rendering asks the env's own `&str` first.
+fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
   match self {
+    VNil => builder.write_string("nil")
+    VBool(value) =>
+      if value {
+        builder.write_string("true")
+      } else {
+        builder.write_string("false")
+      }
+    VNumber(value) => builder.write_string(value.to_string())
     VString(text) => builder.write_string(text)
-    _ => self.write_repr(builder)
+    VVector(items) => {
+      builder.write_string("@{")
+      let mut first = true
+      for item in items {
+        if !first {
+          builder.write_string(", ")
+        }
+        first = false
+        item.write_text(builder)
+      }
+      builder.write_char('}')
+    }
+    VMap(entries) => {
+      builder.write_string("#{")
+      let mut first = true
+      for (key, value) in entries {
+        if !first {
+          builder.write_string(", ")
+        }
+        first = false
+        builder.write_string(key)
+        builder.write_string(": ")
+        value.write_text(builder)
+      }
+      builder.write_char('}')
+    }
+    VEnv(_) => builder.write_string("<env>")
+    VRef(Closure(_)) => builder.write_string("<function>")
+    VRef(Builtin(name, _, _)) => builder.write_string("<builtin \{name}>")
   }
 }
 
@@ -186,64 +228,6 @@ fn map_key_of(value : Value, pos : Position) -> String raise FrostError {
 }
 
 ///|
-/// Unambiguous rendering used inside collections, by `repr`, and by the REPL.
-pub fn Value::repr(self : Value) -> String {
-  let builder = StringBuilder()
-  self.write_repr(builder)
-  builder.to_string()
-}
-
-///|
-/// The same rendering, written into a builder. A collection hands the builder
-/// to its elements instead of asking each of them for a string and copying it,
-/// so rendering a nested value costs one buffer rather than one string per
-/// node. A vector renders as `@{1, 2}` and a map as `#{"a": 1}`, entries in key
-/// order straight from the map's iterator; a string element is quoted, so it
-/// stays distinct from the text it holds.
-fn Value::write_repr(self : Value, builder : StringBuilder) -> Unit {
-  match self {
-    VNil => builder.write_string("nil")
-    VBool(value) =>
-      if value {
-        builder.write_string("true")
-      } else {
-        builder.write_string("false")
-      }
-    VNumber(value) => builder.write_string(value.to_string())
-    VString(text) => builder.write_string(text.escape(quote=true))
-    VVector(items) => {
-      builder.write_string("@{")
-      let mut first = true
-      for item in items {
-        if !first {
-          builder.write_string(", ")
-        }
-        first = false
-        item.write_repr(builder)
-      }
-      builder.write_char('}')
-    }
-    VMap(entries) => {
-      builder.write_string("#{")
-      let mut first = true
-      for (key, value) in entries {
-        if !first {
-          builder.write_string(", ")
-        }
-        first = false
-        builder.write_string(key.escape(quote=true))
-        builder.write_string(": ")
-        value.write_repr(builder)
-      }
-      builder.write_char('}')
-    }
-    VEnv(_) => builder.write_string("<env>")
-    VRef(Closure(_)) => builder.write_string("<function>")
-    VRef(Builtin(name, _, _)) => builder.write_string("<builtin \{name}>")
-  }
-}
-
-///|
 /// Structural equality: numbers and strings by value, vectors and maps by
 /// contents. A function and an env are not data, so neither is ever equal to
 /// anything — not even to itself, which is why `[f] == [f]` and `[e] == [e]`
@@ -268,10 +252,9 @@ pub fn Value::is_nil(self : Value) -> Bool {
 }
 
 ///|
-/// Frost's `str` rendering: a string appears without quotes and everything
-/// else uses `repr`. Hosts get the same text from `Show` (interpolation) as
-/// from `display`. `Debug` is deliberately absent: `repr` returns Frost syntax,
-/// not a `@debug.Repr` tree.
+/// Frost's text: `Show` returns the same text as `display`, so a host that
+/// interpolates a value gets what `println` writes. `Debug` is deliberately
+/// absent: the text is meant for a reader, not a `@debug.Repr` tree.
 pub impl Show for Value with fn to_string(self) {
   self.display()
 }

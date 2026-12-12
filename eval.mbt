@@ -30,6 +30,10 @@ pub struct Interpreter {
   /// is saved and restored around that read, so a path written inside another one's
   /// value cannot disturb it.
   priv mut path_ref : PathTarget?
+  /// How many env renderings are open. An env's `&str` is Frost code, so a
+  /// `&str` that renders the env it belongs to would call itself forever; this
+  /// counter bounds the nesting.
+  priv mut render_depth : Int32
 }
 
 ///|
@@ -42,6 +46,7 @@ pub fn Interpreter::new() -> Interpreter {
     call: CallRecord::new(),
     index_ref: None,
     path_ref: None,
+    render_depth: 0,
   }
 }
 
@@ -92,10 +97,158 @@ fn Interpreter::write(self : Interpreter, text : String) -> Unit {
 }
 
 ///|
-/// Append a value the way `print` and `println` do: its display text, written
-/// into the output buffer instead of into a string that is copied in.
-fn Interpreter::write_value(self : Interpreter, value : Value) -> Unit {
-  value.write_display(self.output)
+/// Append a value the way `print` and `println` do: the text the interpreter
+/// shows for it, written into the output buffer instead of into a copy.
+fn Interpreter::print_value(
+  self : Interpreter,
+  caller : Env,
+  value : Value,
+  pos : Position,
+) -> Unit raise FrostError {
+  self.write_text(caller, value, self.output, pos)
+}
+
+///|
+/// How many env renderings may nest. An env's `&str` is ordinary Frost code, so
+/// a `&str` that renders the env it belongs to would call itself forever; the
+/// limit turns that into a runtime error instead of a stack overflow.
+let max_render_depth : Int32 = 64
+
+///|
+/// The `&str` an env answers rendering with: its own, unless that is the builtin
+/// which renders it in the first place. A frame built on the builtins carries
+/// that one in its table, so taking it would call itself.
+fn custom_str(table : @sorted_map.SortedMap[String, Value]) -> Value? {
+  if table.get("&str") is Some(function) {
+    if function is VRef(Builtin("str", _, _)) {
+      None
+    } else {
+      Some(function)
+    }
+  } else {
+    None
+  }
+}
+
+///|
+/// Write a value the way Frost shows it: a string is its text, a collection its
+/// notation with the entries written the same way, and an env the text a `&str`
+/// of its own answers — not the builtin that every frame carries. Rendering is
+/// therefore ordinary Frost code: it can raise, and an env that renders itself
+/// stops at `max_render_depth`.
+fn Interpreter::write_text(
+  self : Interpreter,
+  caller : Env,
+  value : Value,
+  builder : StringBuilder,
+  pos : Position,
+) -> Unit raise FrostError {
+  match value {
+    VString(text) => builder.write_string(text)
+    VVector(items) => {
+      builder.write_string("@{")
+      let mut first = true
+      for item in items {
+        if !first {
+          builder.write_string(", ")
+        }
+        first = false
+        self.write_text(caller, item, builder, pos)
+      }
+      builder.write_char('}')
+    }
+    VMap(entries) => {
+      builder.write_string("#{")
+      let mut first = true
+      for (key, item) in entries {
+        if !first {
+          builder.write_string(", ")
+        }
+        first = false
+        builder.write_string(key)
+        builder.write_string(": ")
+        self.write_text(caller, item, builder, pos)
+      }
+      builder.write_char('}')
+    }
+    VEnv(table) =>
+      if custom_str(table) is Some(function) {
+        if self.render_depth >= max_render_depth {
+          raise eval_error(
+            pos, "`&str` renders too deeply; does it render `self`?",
+          )
+        }
+        self.render_depth += 1
+        errdefer {
+          self.render_depth -= 1
+        }
+        let text = self.call_env_str(caller, value, function, pos)
+        self.render_depth -= 1
+        match text {
+          VString(text) => builder.write_string(text)
+          _ =>
+            raise eval_error(
+              pos,
+              "`&str` must answer a string, got \{text.type_name()}",
+            )
+        }
+      } else {
+        builder.write_string("<env>")
+      }
+    _ => value.write_text(builder)
+  }
+}
+
+///|
+/// Call an env's own `&str` while rendering it: no arguments, the env as the
+/// receiver, and the env's names in the frame, the way `$e.str` calls it.
+fn Interpreter::call_env_str(
+  self : Interpreter,
+  caller : Env,
+  env_value : Value,
+  function : Value,
+  pos : Position,
+) -> Value raise FrostError {
+  let call_env = if function is VRef(Builtin(_, Pure, _)) {
+    caller
+  } else {
+    with_env(self, caller, env_value)
+  }
+  let record = self.call
+  record.env = call_env
+  record.receiver = Some(env_value)
+  record.callee = function
+  record.arguments = empty_arguments
+  record.names = None
+  record.position = pos
+  apply(self)
+}
+
+///|
+/// The text this interpreter shows for a value in `caller`'s frame: what `str`
+/// and `println` write, and what a collection element is written as. Unlike
+/// `Value::display`, an env can answer with its own `&str`, which is Frost code
+/// and may raise.
+fn Interpreter::display_in(
+  self : Interpreter,
+  caller : Env,
+  value : Value,
+  pos : Position,
+) -> String raise FrostError {
+  let builder = StringBuilder()
+  self.write_text(caller, value, builder, pos)
+  builder.to_string()
+}
+
+///|
+/// The text the CLI shows for a result: `display_in` in the program's frame,
+/// with the errors of a host-side rendering pointing at the program's first
+/// line.
+pub fn Interpreter::display(
+  self : Interpreter,
+  value : Value,
+) -> String raise FrostError {
+  self.display_in(self.global, value, Position::new(1, 1))
 }
 
 ///|
@@ -599,7 +752,10 @@ fn eval_core(
       for piece in pieces {
         match piece {
           CText(text) => builder.write_string(text)
-          CHole(node) => eval_core(interp, env, node).write_display(builder)
+          CHole(node) => {
+            let value = eval_core(interp, env, node)
+            interp.write_text(env, value, builder, node.pos)
+          }
         }
       }
       Value::string(builder.to_string())
