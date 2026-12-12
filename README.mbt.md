@@ -86,9 +86,13 @@ with the vector as its subject, and the trailing block is the lambda it takes.
 ### Source
 
 `//` starts a comment that runs to the end of the line. Statements are separated
-by `;`; the semicolon may be omitted before a closing `}` and after a statement
-that ends in a braced block. Whitespace and newlines are otherwise not
-significant, so a program can be written on one line or many.
+by `;`. The semicolon may be omitted before the closing `}` of a block or the
+end of the program, and after a statement that ends at `}` — a block, an `if`
+or a definition ending in one, a literal such as `@{}`, `#{}` or `?{}`, or a
+call with a trailing block. A newline is not a separator: when the next token
+can continue the expression, it does, so the `;` is still needed before a line
+that starts with an operator. `$xs = @{1, 2}` followed by `> $xs` is the binding
+`$xs = @{1, 2} > $xs`.
 
 - Identifiers are ASCII letters, digits and `_`, starting with a letter or `_`.
   A name carries one of two sigils: `$x` holds a value and `&f` holds a function.
