@@ -20,6 +20,11 @@ pub struct Interpreter {
   /// The call a `CCall` hands to `apply`: one record per interpreter, rewritten
   /// by every call instead of allocated per call — see `CallRecord`.
   priv call : CallRecord
+  /// The index of the entry whose value is being read. `[i] op= v` reads the
+  /// element through it, so the index expression is evaluated once for the read
+  /// and the `set` that follows; `IndexRef` reads it. A value is saved and restored
+  /// around that read, so a nested entry cannot disturb it.
+  priv mut index_ref : Value?
 }
 
 ///|
@@ -30,6 +35,7 @@ pub fn Interpreter::new() -> Interpreter {
     initial,
     output: StringBuilder(),
     call: CallRecord::new(),
+    index_ref: None,
   }
 }
 
@@ -163,8 +169,19 @@ fn eval_binding(
 ) -> PreparedBinding raise FrostError {
   match binding {
     CBNamed(_, value) | CBSelf(value) => PValue(eval_core(interp, env, value))
-    CBIndex(index, value) =>
-      PIndex(eval_core(interp, env, index), eval_core(interp, env, value))
+    CBIndex(index, value) => {
+      // The sugar forms read the element through this index, so it is evaluated
+      // once and handed to the value expression as `IndexRef`. Restoring the
+      // previous value keeps a nested entry from changing what an outer one reads;
+      // a value evaluation that raises leaves it set, which is harmless because
+      // nothing reads it without setting it first.
+      let index_value = eval_core(interp, env, index)
+      let saved = interp.index_ref
+      interp.index_ref = Some(index_value)
+      let element = eval_core(interp, env, value)
+      interp.index_ref = saved
+      PIndex(index_value, element)
+    }
   }
 }
 
@@ -298,6 +315,7 @@ fn eval_core(
     }
     CVarRef(name) => value_of(env, name, node.pos)
     CSelfRef => env.subject_value()
+    CIndexRef => index_ref_of(interp)
     CVectorLit(items) => {
       let values : Array[Value] = Array(capacity=items.length())
       for item in items {
@@ -1007,5 +1025,17 @@ fn block_value(env : Env, statements : Array[CoreStmt], value : Value) -> Value 
     BlockExpression => value
     BlockSubject => env.subject_value()
     BlockEnvironment => Value::env(env.snapshot())
+  }
+}
+
+///|
+/// The index of the entry whose value is being read. The parser only writes
+/// `IndexRef` inside such a value, so a read outside one is a bug here and not
+/// something a program can cause.
+fn index_ref_of(interp : Interpreter) -> Value {
+  if interp.index_ref is Some(index) {
+    index
+  } else {
+    abort("an index reference was read outside its entry")
   }
 }

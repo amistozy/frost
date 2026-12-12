@@ -1366,8 +1366,13 @@ test "an index entry updates the subject" {
   // Every entry reads the old subject, so two `+=` on one key both start from the
   // element the statement began with and the last one wins.
   assert_eq(run("$xs = @{1, 2}; $xs.{[0] += 1, [0] += 1}"), "=> @{2, 2}")
-  // The sugar writes the index twice, so the expression is evaluated twice.
-  assert_eq(run("@{1, 2}.{[{ println(\"i\"); 0 }] += 1}"), "i\ni\n=> @{2, 2}")
+  // The sugar writes the index once, so the expression is evaluated once.
+  assert_eq(run("@{1, 2}.{[{ println(\"i\"); 0 }] += 1}"), "i\n=> @{2, 2}")
+  // An entry inside the value of another one does not disturb the outer read.
+  assert_eq(
+    run("@{1, 2}.{[0] += { @{3}.{[0] += 1, [0] += 1}; 1 }}"),
+    "=> @{2, 2}",
+  )
   assert_true(runtime_error_of("@{1}.{[0] += \"x\"}").contains("`+` expects"))
   assert_true(runtime_error_of("@{1}.{[0] /= 0}").contains("division by zero"))
 }

@@ -186,7 +186,8 @@ index: `self = value` opens a frame on the value, and `[i] = value` is
 `self = set(i, value)` applied where it is written. One list may mix all three,
 and several index entries compose because each one sets the subject the entry
 before it produced. Both sugar forms reach an index too: `[i] += v` updates the
-element with `+`, and `[i] .= f` applies a dot tail to it.
+element with `+` and `[i] .= f` applies a dot tail to it, reading the element
+from the index the entry evaluated once.
 
 ```frost
 $xs = @{1, 2};
@@ -559,7 +560,9 @@ $    ||    &&    == !=    < <= > >=    + -    * / %    ! - (unary)    call, inde
   same spelling writes the subject: `self += 1` is `self = self + 1`. The dot
   form `$x .= ...` is the same idea with a dot tail, and `self .= rev` works too.
   An index takes both: `[i] += v` is `[i] = [i] + v` and `[i] .= f` is
-  `[i] = [i].f`. See [Bindings and blocks](#bindings-and-blocks).
+  `[i] = [i].f`, with the index on the right reusing the value the entry already
+  evaluated — so `i` is written once and evaluated once. See
+  [Bindings and blocks](#bindings-and-blocks).
 
 ```frost
 f($x) = $x;

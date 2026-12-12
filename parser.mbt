@@ -315,15 +315,28 @@ fn Parser::parse_list_element(
 }
 
 ///|
+/// The element an index entry's sugar reads: `get` of the entry's own index. The
+/// index itself is written once — `IndexRef` supplies the value the entry already
+/// evaluated — so `[i] += v` evaluates `i` once for both the read and the `set`.
+fn index_element(index : Node) -> Node {
+  {
+    expr: Call("&get", [
+      { name: None, value: { expr: IndexRef, pos: index.pos, }, },
+    ]),
+    pos: index.pos,
+  }
+}
+
+///|
 /// Parse the value of an index entry whose `[i]` the caller has already parsed,
 /// starting at its `=`, `op=` or `.=`.
 ///
 /// The entry is `self = set(i, value)`, applied when its turn comes rather than
 /// while the values are read, which is what lets the entries of one statement
 /// compose. The sugar forms rewrite the value: `[i] += v` is `[i] = [i] + v` and
-/// `[i] .= f` is `[i] = [i].f`, where the `[i]` on the right reads the element with
-/// `get`. That read is part of the value, so it sees the subject the statement
-/// started with, and the index expression — written twice — is evaluated twice.
+/// `[i] .= f` is `[i] = [i].f`, where the `[i]` on the right is `get` of the entry's
+/// own index — so the read is part of the value, sees the subject the statement
+/// started with, and costs no second evaluation of the index.
 fn Parser::parse_index_binding(
   self : Parser,
   index : Node,
@@ -334,19 +347,11 @@ fn Parser::parse_index_binding(
   let value = match op {
     Assign => self.parse_expression()
     Augmented(operator) => {
-      let element : Node = {
-        expr: Call("&get", [{ name: None, value: index, }]),
-        pos: index.pos,
-      }
       let operand = self.parse_expression()
-      { expr: Binary(operator, element, operand), pos: op_pos, }
+      { expr: Binary(operator, index_element(index), operand), pos: op_pos, }
     }
     Dotted => {
-      let element : Node = {
-        expr: Call("&get", [{ name: None, value: index, }]),
-        pos: index.pos,
-      }
-      let tail = self.parse_dot_tail(element, "`.=`")
+      let tail = self.parse_dot_tail(index_element(index), "`.=`")
       self.parse_postfix(tail)
     }
   }

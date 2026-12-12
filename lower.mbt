@@ -46,6 +46,7 @@ fn lower_expr(expr : Expr) -> CoreExpr {
     Interpolated(pieces) => CInterpolated(pieces.map(lower_piece))
     VarRef(name) => CVarRef(name)
     SelfRef => CSelfRef
+    IndexRef => CIndexRef
     Index(index) =>
       CCall(CalleeName("&get"), [{ name: None, value: lower_node(index), }])
     VectorLit(items) => CVectorLit(items.map(lower_node))

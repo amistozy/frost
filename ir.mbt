@@ -26,6 +26,8 @@ priv enum CoreExpr {
   CVarRef(String)
   /// The subject of the frame the code runs in.
   CSelfRef
+  /// The index of the entry whose value is being read.
+  CIndexRef
   CVectorLit(Array[CoreNode])
   CMapLit(Array[(CoreNode, CoreNode)])
   CFnLit(Array[CoreParam], CoreNode)

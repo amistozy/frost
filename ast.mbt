@@ -63,6 +63,9 @@ priv enum Expr {
   VarRef(String)
   SelfRef
   Index(Node)
+  /// The index of the entry whose value is being read: the sugar `[i] += v` reads
+  /// the element through it, so `i` is written once and evaluated once.
+  IndexRef
   VectorLit(Array[Node])
   MapLit(Array[(Node, Node)])
   FnLit(Array[Param], Node)
@@ -115,8 +118,9 @@ priv enum Stmt {
 /// The sugar forms all belong to a name: `f($a) = expr` is `&f = { $a -> expr }`,
 /// the augmented `$name op= value` is `$name = $name op value`, and the dotted
 /// `$name .= f` is `$name = $name.f`. Both reach an index entry as well: `[i] op= v`
-/// is `[i] = [i] op v` and `[i] .= f` is `[i] = [i].f`, with the `[i]` on the right a
-/// `get` written into the value — so the index expression is written twice.
+/// is `[i] = [i] op v` and `[i] .= f` is `[i] = [i].f`, where the `[i]` on the right
+/// reads the element from the entry's own index — `IndexRef` — so the index is
+/// written once and evaluated once.
 ///
 /// Every value — the index and the value of an entry included — is evaluated in the
 /// frame the statement started in, and the elements are then applied in the order
