@@ -28,6 +28,19 @@ fn lower_binding(binding : Binding) -> CoreBinding {
     BindName(name, value) => CBNamed(name, lower_node(value))
     BindSelf(value) => CBSelf(lower_node(value))
     BindIndex(index, value) => CBIndex(lower_node(index), lower_node(value))
+    BindPath(base, steps, value) =>
+      CBPath(lower_node(base), steps.map(lower_step), lower_node(value))
+  }
+}
+
+///|
+/// One step of a path binding: a field name stays a name, and an index is lowered
+/// like any other expression.
+fn lower_step(step : PathStep) -> CorePathStep {
+  match step {
+    PathField(name, pos) => CPathField(name, pos)
+    PathIndex(index) => CPathIndex(lower_node(index))
+    PathSubject(index) => CPathSubject(lower_node(index))
   }
 }
 
@@ -47,6 +60,7 @@ fn lower_expr(expr : Expr) -> CoreExpr {
     VarRef(name) => CVarRef(name)
     SelfRef => CSelfRef
     IndexRef => CIndexRef
+    PathRef => CPathRef
     Index(index) =>
       CCall(CalleeName("&get"), [{ name: None, value: lower_node(index), }])
     VectorLit(items) => CVectorLit(items.map(lower_node))

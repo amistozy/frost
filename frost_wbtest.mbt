@@ -6,6 +6,11 @@
 fn bound_name(binding : Binding) -> String {
   match binding {
     BindName(name, _) => name
+    BindPath(base, _, _) =>
+      match base.expr {
+        VarRef(name) => name
+        _ => ""
+      }
     BindSelf(_) | BindIndex(_, _) => ""
   }
 }
@@ -15,7 +20,7 @@ fn bound_name(binding : Binding) -> String {
 /// entry writes an index and a value, which only its own test reads.
 fn bound_value(binding : Binding) -> Node raise {
   match binding {
-    BindName(_, value) | BindSelf(value) => value
+    BindName(_, value) | BindSelf(value) | BindPath(_, _, value) => value
     BindIndex(_, _) => fail("an index entry writes an index and a value")
   }
 }
@@ -24,7 +29,7 @@ fn bound_value(binding : Binding) -> Node raise {
 /// The value node of a core element that writes one.
 fn core_bound_value(binding : CoreBinding) -> CoreNode raise {
   match binding {
-    CBNamed(_, value) | CBSelf(value) => value
+    CBNamed(_, value) | CBSelf(value) | CBPath(_, _, value) => value
     CBIndex(_, _) => fail("an index entry writes an index and a value")
   }
 }
@@ -34,6 +39,11 @@ fn core_bound_value(binding : CoreBinding) -> CoreNode raise {
 fn core_bound_name(binding : CoreBinding) -> String {
   match binding {
     CBNamed(name, _) => name
+    CBPath(base, _, _) =>
+      match base.core {
+        CVarRef(name) => name
+        _ => ""
+      }
     CBSelf(_) | CBIndex(_, _) => ""
   }
 }
@@ -989,7 +999,7 @@ test "an augmented binding desugars to `$x = $x op value`" {
     }
     BindMany(_) | Eval(_) => fail("expected a binding")
   }
-  assert_true(syntax_message("$point.$x += 1").contains("takes a value name"))
+  assert_true(syntax_message("1.$x += 1").contains("takes a value name"))
   assert_true(syntax_message("1 += 2").contains("takes a value name"))
   assert_true(
     syntax_message("f($a) = $a; f(1) += 1").contains("takes a value name"),
@@ -1300,7 +1310,8 @@ test "an index entry parses as a binding of its own" {
             assert_true(index.expr is NumberLit(_))
             assert_true(value.expr is NumberLit(_))
           }
-          BindName(_, _) | BindSelf(_) => fail("expected an index entry")
+          BindName(_, _) | BindSelf(_) | BindPath(_, _, _) =>
+            fail("expected an index entry")
         }
       }
     }
@@ -1374,5 +1385,162 @@ test "a labelled list parses into an interpolated literal" {
   match empty[0] {
     Eval(node) => assert_true(node.expr is Interpolated([]))
     Bind(_) | BindMany(_) => fail("expected an expression statement")
+  }
+}
+
+///|
+test "a path write parses into a base, its steps and a value" {
+  let program = parse_program("$e.$x = 1") catch {
+    error => fail(error.message())
+  }
+  match program[0] {
+    Bind(binding) =>
+      match binding {
+        BindPath(base, steps, value) => {
+          assert_eq(bound_name(binding), "$e")
+          assert_true(base.expr is VarRef("$e"))
+          assert_eq(steps.length(), 1)
+          match steps[0] {
+            PathField(name, _) => assert_eq(name, "$x")
+            _ => fail("expected one field step")
+          }
+          assert_true(value.expr is NumberLit(_))
+        }
+        _ => fail("expected a path write")
+      }
+    BindMany(_) | Eval(_) => fail("expected a binding")
+  }
+  // A field, an index and a field again, in the order they are written.
+  let nested = parse_program("$e.$a.[0].$b = 1") catch {
+    error => fail(error.message())
+  }
+  match nested[0] {
+    Bind(BindPath(_, steps, _)) => {
+      assert_eq(steps.length(), 3)
+      match steps[0] {
+        PathField(name, _) => assert_eq(name, "$a")
+        _ => fail("expected a field step first")
+      }
+      match steps[1] {
+        PathIndex(index) => assert_true(index.expr is NumberLit(_))
+        _ => fail("expected an index step")
+      }
+      match steps[2] {
+        PathField(name, _) => assert_eq(name, "$b")
+        _ => fail("expected a field step last")
+      }
+    }
+    _ => fail("expected a path write")
+  }
+  // `self` is a base too, and a path element joins a binding list.
+  let list = parse_program("$e.$x = 1, self.[0] = 2") catch {
+    error => fail(error.message())
+  }
+  match list[0] {
+    BindMany(bindings) => {
+      assert_eq(bindings.length(), 2)
+      assert_eq(bound_name(bindings[0]), "$e")
+      assert_eq(bound_name(bindings[1]), "")
+      assert_true(bindings[1] is BindPath(_, _, _))
+    }
+    _ => fail("expected a binding list")
+  }
+}
+
+///|
+test "a path write takes the sugar forms and the definition sugar" {
+  let sugar = parse_program("$e.$x += 1") catch {
+    error => fail(error.message())
+  }
+  match sugar[0] {
+    Bind(BindPath(_, _, value)) =>
+      match value.expr {
+        Binary(BinOp::Add, target, _) => assert_true(target.expr is PathRef)
+        _ => fail("expected the sugar to become an addition")
+      }
+    _ => fail("expected a path write")
+  }
+  let dotted = parse_program("$e.$x .= rev") catch {
+    error => fail(error.message())
+  }
+  match dotted[0] {
+    Bind(BindPath(_, _, value)) =>
+      match value.expr {
+        MethodCall(receiver, name, _, _) => {
+          assert_true(receiver.expr is PathRef)
+          assert_eq(name, "&rev")
+        }
+        _ => fail("expected a dot call")
+      }
+    _ => fail("expected a path write")
+  }
+  // The definition form names the function field and builds the lambda.
+  let defined = parse_program("$e.f($x) = $x") catch {
+    error => fail(error.message())
+  }
+  match defined[0] {
+    Bind(BindPath(base, steps, value)) => {
+      assert_true(base.expr is VarRef("$e"))
+      assert_eq(steps.length(), 1)
+      match steps[0] {
+        PathField(name, _) => assert_eq(name, "&f")
+        _ => fail("expected one function field")
+      }
+      match value.expr {
+        FnLit(params, _) => assert_eq(params.length(), 1)
+        _ => fail("expected a lambda")
+      }
+    }
+    _ => fail("expected a path write")
+  }
+  // `op=` has no function to combine, and a call in the middle of a path is not
+  // a path at all.
+  assert_true(
+    syntax_message("$e.&f += 1").contains("cannot combine a function field"),
+  )
+  assert_true(
+    syntax_message("$e.f($x) .= rev").contains("cannot write a definition"),
+  )
+  assert_true(syntax_message("$e.f(1).$x = 1").contains("a definition is"))
+}
+
+///|
+test "a leading index starts a path at the subject" {
+  let program = parse_program("[0].$x = 1") catch {
+    error => fail(error.message())
+  }
+  match program[0] {
+    Bind(BindPath(base, steps, _)) => {
+      assert_true(base.expr is SelfRef)
+      assert_eq(steps.length(), 2)
+      match steps[0] {
+        PathSubject(index) => assert_true(index.expr is NumberLit(_))
+        _ => fail("expected the element first")
+      }
+      match steps[1] {
+        PathField(name, _) => assert_eq(name, "$x")
+        _ => fail("expected the field last")
+      }
+    }
+    _ => fail("expected a path write")
+  }
+  // A bare index with no step under it is still an index entry.
+  let entry = parse_program("[0] = 1") catch { error => fail(error.message()) }
+  match entry[0] {
+    Bind(BindIndex(_, _)) => ()
+    _ => fail("expected an index entry")
+  }
+  // The steps above it are dot forms, so the index of a `.[i]` stays a method
+  // step, not an element of the subject.
+  let dotted = parse_program("[0].[1] = 2") catch {
+    error => fail(error.message())
+  }
+  match dotted[0] {
+    Bind(BindPath(_, steps, _)) => {
+      assert_eq(steps.length(), 2)
+      assert_true(steps[0] is PathSubject(_))
+      assert_true(steps[1] is PathIndex(_))
+    }
+    _ => fail("expected a path write")
   }
 }

@@ -25,6 +25,11 @@ pub struct Interpreter {
   /// and the `set` that follows; `IndexRef` reads it. A value is saved and restored
   /// around that read, so a nested entry cannot disturb it.
   priv mut index_ref : Value?
+  /// The place at the end of the path a binding writes. `$e.$x op= v` reads it
+  /// through `PathRef`, so the sugar forms see exactly what the path holds; a place
+  /// is saved and restored around that read, so a path written inside another one's
+  /// value cannot disturb it.
+  priv mut path_ref : PathTarget?
 }
 
 ///|
@@ -36,6 +41,7 @@ pub fn Interpreter::new() -> Interpreter {
     output: StringBuilder(),
     call: CallRecord::new(),
     index_ref: None,
+    path_ref: None,
   }
 }
 
@@ -122,6 +128,33 @@ pub fn Interpreter::eval(
 priv enum PreparedBinding {
   PValue(Value)
   PIndex(Value, Value)
+  PPath(PreparedPath)
+}
+
+///|
+/// What one path write read before its value was evaluated: the base and the
+/// levels above the last step, the index of each index step, and the value the
+/// statement writes. Every level is read once and every index evaluated once, so
+/// the write rebuilds the path without reading a name again.
+priv struct PreparedPath {
+  /// The base and every level above the last step: `levels[0]` is the base,
+  /// `levels[k]` the value after `k` steps, so `levels[n - 1]` is the parent of
+  /// the step the value goes into.
+  levels : Array[Value]
+  /// The index of each index step, in the order the steps were written.
+  indices : Array[Value]
+  /// The value the statement wrote, which goes at the end of the path.
+  value : Value
+}
+
+///|
+/// The place at the end of a path, kept while its value is evaluated so the sugar
+/// forms can read it through `PathRef`: the parent value and the last step, whose
+/// index was already evaluated. A plain `=` never reads it, which is what lets
+/// `$e.$x = v` write a field the env did not have.
+priv enum PathTarget {
+  TargetField(Value, String, Position)
+  TargetIndex(Value, Value, Position)
 }
 
 ///|
@@ -182,6 +215,65 @@ fn eval_binding(
       interp.index_ref = saved
       PIndex(index_value, element)
     }
+    CBPath(base, steps, value) => {
+      // Every level is read once, left to right, and so is every index, so the write
+      // that follows reuses them instead of evaluating anything twice. The last step
+      // is read only when a sugar form asks for it through `PathRef`, so a plain `=`
+      // may write a field the env did not have.
+      let levels : Array[Value] = [eval_core(interp, env, base)]
+      let indices : Array[Value] = []
+      let last = steps.length() - 1
+      for index, step in steps {
+        match step {
+          CPathField(name, pos) =>
+            if index < last {
+              levels.push(field_of(levels[index], name, pos))
+            }
+          CPathIndex(index_node) => {
+            let index_value = eval_core(interp, env, index_node)
+            indices.push(index_value)
+            if index < last {
+              levels.push(
+                get_element(
+                  interp,
+                  env,
+                  levels[index],
+                  index_value,
+                  index_node.pos,
+                ),
+              )
+            }
+          }
+          CPathSubject(index_node) => {
+            // A leading `[i]` reads the subject through `get`, the way a bare
+            // `[i]` does; the steps above it are dot forms and go through it.
+            let index_value = eval_core(interp, env, index_node)
+            indices.push(index_value)
+            if index < last {
+              levels.push(get_entry(interp, env, index_value, index_node.pos))
+            }
+          }
+        }
+      }
+      // The place the sugar forms read: the last step, whose index the loop above
+      // already evaluated. Restoring the previous place keeps a path written inside
+      // another one's value from disturbing it.
+      let target = match steps[last] {
+        CPathField(name, pos) => TargetField(levels[last], name, pos)
+        CPathIndex(index_node) =>
+          TargetIndex(
+            levels[last],
+            indices[indices.length() - 1],
+            index_node.pos,
+          )
+        CPathSubject(_) => abort("a path ends at a dot step, not at `[i]`")
+      }
+      let saved = interp.path_ref
+      interp.path_ref = Some(target)
+      let written = eval_core(interp, env, value)
+      interp.path_ref = saved
+      PPath({ levels, indices, value: written, })
+    }
   }
 }
 
@@ -202,6 +294,8 @@ fn apply_binding(
       with_env(interp, env, value)
     (CBIndex(index_node, _), PIndex(index, value)) =>
       apply_index(interp, env, index, value, index_node.pos)
+    (CBPath(base, steps, value_node), PPath(prepared)) =>
+      apply_path(interp, env, base, steps, value_node, prepared)
     _ => abort("a binding's prepared value does not match its element")
   }
 }
@@ -241,15 +335,212 @@ fn apply_index(
   value : Value,
   pos : Position,
 ) -> Env raise FrostError {
+  with_env(interp, env, set_entry(interp, env, env.subject, index, value, pos))
+}
+
+///|
+/// Read one element of the subject the way a bare `[i]` does: `get(i)`, a name
+/// read in `env` whose receiver is the frame's subject. A path that starts with a
+/// bare index reads its first level through it.
+fn get_entry(
+  interp : Interpreter,
+  env : Env,
+  index : Value,
+  pos : Position,
+) -> Value raise FrostError {
+  let get = value_of(env, "&get", pos)
+  let record = interp.call
+  record.env = env
+  record.receiver = None
+  record.callee = get
+  record.arguments = [index]
+  record.names = None
+  record.position = pos
+  apply(interp)
+}
+
+///|
+/// Write one element of the subject the way an index entry does: `set(i, value)`,
+/// a name read in `env` and called on `receiver`, the value it writes. The call
+/// answers a new collection, which the caller binds.
+fn set_entry(
+  interp : Interpreter,
+  env : Env,
+  receiver : Value,
+  index : Value,
+  value : Value,
+  pos : Position,
+) -> Value raise FrostError {
   let set = value_of(env, "&set", pos)
   let record = interp.call
   record.env = env
-  record.receiver = Some(env.subject)
+  record.receiver = Some(receiver)
   record.callee = set
   record.arguments = [index, value]
   record.names = None
   record.position = pos
-  with_env(interp, env, apply(interp))
+  apply(interp)
+}
+
+///|
+/// Call one name on a value the way a dot call does: the name is read in the frame
+/// the receiver opens — the receiver's own table first, then beside the frame — and
+/// a callee that can look at that frame gets it, while a pure builtin runs in
+/// `env`. A path reads and writes its levels through it, so `$e.[0]` and
+/// `$e.[0] = v` answer the env's own `get` and `set` the way `$e.get(0)` does.
+fn call_method_value(
+  interp : Interpreter,
+  env : Env,
+  receiver : Value,
+  name : String,
+  arguments : Array[Value],
+  pos : Position,
+) -> Value raise FrostError {
+  guard lookup_method(interp, env, receiver, name) is Some(callee) else {
+    raise eval_error(pos, "undefined method `\{name}`")
+  }
+  let call_env = if callee is VRef(Builtin(_, Pure, _)) {
+    env
+  } else {
+    with_env(interp, env, receiver)
+  }
+  let record = interp.call
+  record.env = call_env
+  record.receiver = Some(receiver)
+  record.callee = callee
+  record.arguments = arguments
+  record.names = None
+  record.position = pos
+  apply(interp)
+}
+
+///|
+/// Read one place in a collection: `receiver.get(index)`, the call the bracket
+/// sugar stands for. A path reads its levels through it, so an env can answer the
+/// read itself and a missing index is whatever the collection's `get` says.
+fn get_element(
+  interp : Interpreter,
+  env : Env,
+  receiver : Value,
+  index : Value,
+  pos : Position,
+) -> Value raise FrostError {
+  call_method_value(interp, env, receiver, "&get", [index], pos)
+}
+
+///|
+/// Write one place in a collection: `receiver.set(index, value)`. Collections are
+/// immutable, so the call answers a new one and the caller binds it.
+fn set_element(
+  interp : Interpreter,
+  env : Env,
+  receiver : Value,
+  index : Value,
+  value : Value,
+  pos : Position,
+) -> Value raise FrostError {
+  call_method_value(interp, env, receiver, "&set", [index, value], pos)
+}
+
+///|
+/// One field of an env: a read binds nothing and looks nowhere else, so it hands
+/// back one of the names the env recorded.
+fn field_of(
+  value : Value,
+  name : String,
+  pos : Position,
+) -> Value raise FrostError {
+  guard value is VEnv(table) else {
+    raise eval_error(pos, "`\{name}` is a field, and only an env has fields")
+  }
+  if table.get(name) is Some(field) {
+    field
+  } else {
+    raise eval_error(pos, "env has no `\{name}`")
+  }
+}
+
+///|
+/// The env `value` with `name` bound to `new_value`, as a new value: a write
+/// copies the table it touches and leaves the old env alone. A function field
+/// keeps holding a function, the rule `&f = ...` enforces for a name, and a value
+/// that is not one is reported where it was written.
+fn field_update(
+  value : Value,
+  name : String,
+  new_value : Value,
+  name_pos : Position,
+  value_pos : Position,
+) -> Value raise FrostError {
+  guard value is VEnv(table) else {
+    raise eval_error(
+      name_pos,
+      "`\{name}` is a field, and only an env has fields",
+    )
+  }
+  if name.has_prefix("&") && !(new_value is VRef(_)) {
+    raise eval_error(
+      value_pos,
+      "`\{name}` needs a function, got \{new_value.type_name()}",
+    )
+  }
+  Value::env(table.insert(name, new_value))
+}
+
+///|
+/// Apply one path write: rebuild the path inside out from the value, then rebind
+/// the base. Every level was read while the value was evaluated, so nothing here
+/// reads a name again and an index step stores through the index it already
+/// evaluated. A field becomes a new env and a vector or map index the new
+/// collection `set` returns, so a path write is a new value bound to the base, not
+/// a cell that changed; the base is a value name or `self`, the two things a
+/// statement can rebind.
+fn apply_path(
+  interp : Interpreter,
+  env : Env,
+  base : CoreNode,
+  steps : Array[CorePathStep],
+  value_node : CoreNode,
+  prepared : PreparedPath,
+) -> Env raise FrostError {
+  let mut current = prepared.value
+  let mut step_index = steps.length()
+  let mut index_index = prepared.indices.length()
+  while step_index > 0 {
+    step_index -= 1
+    let parent = prepared.levels[step_index]
+    current = match steps[step_index] {
+      CPathField(name, pos) =>
+        field_update(parent, name, current, pos, value_node.pos)
+      CPathIndex(index_node) => {
+        index_index -= 1
+        set_element(
+          interp,
+          env,
+          parent,
+          prepared.indices[index_index],
+          current,
+          index_node.pos,
+        )
+      }
+      CPathSubject(index_node) => {
+        index_index -= 1
+        set_entry(
+          interp,
+          env,
+          parent,
+          prepared.indices[index_index],
+          current,
+          index_node.pos,
+        )
+      }
+    }
+  }
+  match base.core {
+    CVarRef(name) => env.bind(name, current)
+    CSelfRef => with_env(interp, env, current)
+    _ => abort("a path write starts at a value name or `self`")
+  }
 }
 
 ///|
@@ -316,6 +607,7 @@ fn eval_core(
     CVarRef(name) => value_of(env, name, node.pos)
     CSelfRef => env.subject_value()
     CIndexRef => index_ref_of(interp)
+    CPathRef => path_read(interp, env)
     CVectorLit(items) => {
       let values : Array[Value] = Array(capacity=items.length())
       for item in items {
@@ -340,22 +632,8 @@ fn eval_core(
       eval_call(interp, env, callee, argument_nodes, node.pos)
       apply(interp)
     }
-    CField(receiver_node, name, name_pos) => {
-      let receiver = eval_core(interp, env, receiver_node)
-      guard receiver is VEnv(table) else {
-        raise eval_error(
-          name_pos,
-          "`\{name}` is a field, and only an env has fields",
-        )
-      }
-      // A read binds nothing and looks nowhere else: it hands back one of the
-      // names the env recorded, which is what makes it a field and not a frame.
-      if table.get(name) is Some(value) {
-        value
-      } else {
-        raise eval_error(name_pos, "env has no `\{name}`")
-      }
-    }
+    CField(receiver_node, name, name_pos) =>
+      field_of(eval_core(interp, env, receiver_node), name, name_pos)
     CWith(receiver_node, body) => {
       let receiver = eval_core(interp, env, receiver_node)
       eval_core(interp, with_env(interp, env, receiver), body)
@@ -944,10 +1222,14 @@ fn block_value_kind(statements : Array[CoreStmt]) -> BlockValue {
   }
   match statements[statements.length() - 1] {
     CEval(_) => BlockExpression
-    CBind(CBSelf(_)) | CBind(CBIndex(_, _)) => BlockSubject
-    CBind(CBNamed(_, _)) => BlockEnvironment
+    CBind(binding) =>
+      if binding_writes_subject(binding) {
+        BlockSubject
+      } else {
+        BlockEnvironment
+      }
     CBindMany(bindings) =>
-      if writes_subject(bindings) {
+      if bindings.any(binding => binding_writes_subject(binding)) {
         BlockSubject
       } else {
         BlockEnvironment
@@ -1007,14 +1289,15 @@ fn subject_environment(
 }
 
 ///|
-/// Whether one of a statement's elements writes the subject.
-fn writes_subject(bindings : Array[CoreBinding]) -> Bool {
-  for binding in bindings {
-    if binding is CBSelf(_) || binding is CBIndex(_, _) {
-      return true
-    }
+/// Whether one element writes the subject: `self = value`, an index entry, or a
+/// path that starts at `self`. A path under a value name binds a name instead, the
+/// way a `$name = value` element does.
+fn binding_writes_subject(binding : CoreBinding) -> Bool {
+  match binding {
+    CBSelf(_) | CBIndex(_, _) => true
+    CBPath(base, _, _) => base.core is CSelfRef
+    CBNamed(_, _) => false
   }
-  false
 }
 
 ///|
@@ -1037,5 +1320,20 @@ fn index_ref_of(interp : Interpreter) -> Value {
     index
   } else {
     abort("an index reference was read outside its entry")
+  }
+}
+
+///|
+/// Read the place at the end of the path a binding is writing. The parser only
+/// writes `PathRef` inside such a value, so a read outside one is a bug here and
+/// not something a program can cause. A field is read straight out of its env; an
+/// index goes through `get` like a bracket does, in the frame the value is
+/// evaluated in.
+fn path_read(interp : Interpreter, env : Env) -> Value raise FrostError {
+  match interp.path_ref {
+    Some(TargetField(parent, name, pos)) => field_of(parent, name, pos)
+    Some(TargetIndex(parent, index, pos)) =>
+      get_element(interp, env, parent, index, pos)
+    None => abort("a path reference was read outside its binding")
   }
 }

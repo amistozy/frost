@@ -43,6 +43,10 @@ fn usage() -> String {
     $|  [0]                       sugar for get(0): reads the current subject
     $|  [0] = v                   sugar for self = set(0, v)
     $|  [0] += v, [0] .= f        the binding sugar on one element
+    $|  $e.$x = v, $e.$x += v     write a field, rebinding $e
+    $|  $e.[0] = v, $e.[0] .= f   write one index under the path
+    $|  [0].$x = v, [0].[0] += v  write inside the subject's element
+    $|  $e.f($x) = body           define a function field; $e.f = body takes none
     $|  #{"a": 1}                 immutable map
     $|  "n = "(1 + 1)             string interpolation: "n = 2"
     $|  ?{expr, ...}                labelled: "expr = value, ...", text taken from source
@@ -53,7 +57,8 @@ fn usage() -> String {
     $|zero-argument call is written without parentheses. Functions are
     $|dynamically scoped, so free names resolve in the caller's environment,
     $|except that a dot reaches a builtin before any binding of that name. There
-    $|is no assignment and no mutable variable. Bindings use `$x = value;`, or
+    $|is no assignment and no mutable variable: a path such as `$e.$x = v` rebuilds
+    $|the env and binds it to `$e`. Bindings use `$x = value;`, or
     $|`$a = 1, $b = 2;` to bind several names at once; a block introduces a local
     $|scope, and a block that ends in a name binding is that scope as an `env`
     $|value: `e.$x` reads from it, `e.f(args)` calls in it, and `e.{ ... }` runs a

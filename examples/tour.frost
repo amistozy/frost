@@ -108,6 +108,12 @@ $point = {
 moved = $point.shifted(10, 20);
 println(@{moved.$x, moved.$y});
 
+// A path writes inside a value: `$e.$x = v` rebuilds the env and rebinds `$e`,
+// so the value another name holds stays as it was.
+$point.$x += 10;
+$point.describe = "a shifted point";
+println(@{$point.$x, $point.describe});
+
 // Recursion replaces loops.
 sum_to($n) = if ($n <= 0) 0 else $n + sum_to($n - 1);
 println(sum_to(10));

@@ -912,12 +912,8 @@ test "augmented assignment is sugar, not mutation" {
   // A later element wins when the same name is bound twice, augmented or not, and
   // the sugar still reads the name the statement started with.
   assert_eq(run("$x = 5; $x = 0, $x += 1; $x"), "=> 6")
-  // Only a value name can be rebound, and every value is immutable.
-  assert_true(
-    syntax_error_of("$point = { $x = 1 }; $point.$x += 1").contains(
-      "takes a value name",
-    ),
-  )
+  // A field is written as a path, and every value is immutable.
+  assert_eq(run("$point = { $x = 1 }; $point.$x += 1; $point.$x"), "=> 2")
   assert_true(syntax_error_of("1 += 2").contains("takes a value name"))
 }
 
@@ -952,9 +948,9 @@ test "a dot binding is sugar, not mutation" {
   assert_true(runtime_error_of("$x .= rev").contains("undefined name `$x`"))
   // A later element wins when the same name is bound twice, dotted or not.
   assert_eq(run("$x = @{1}; $x = 0, $x .= rev; $x"), "=> @{1}")
-  // Only a value name can be rebound, and `.=` needs a dot tail after it.
+  // A dot binding starts at a value name, `self` or a path, and `.=` needs a dot
+  // tail after it.
   assert_true(syntax_error_of("1 .= rev").contains("takes a value name"))
-  assert_true(syntax_error_of("$e.$x .= rev").contains("takes a value name"))
   assert_true(syntax_error_of("&f .= rev").contains("takes a value name"))
   assert_true(syntax_error_of("$x .= 1").contains("expected a name after `.=`"))
 }
@@ -1471,5 +1467,152 @@ test "a labelled list writes the text and the value" {
   assert_eq(run("?{1,}"), "=> \"1 = 1\"")
   assert_true(
     syntax_error_of("?{1 2}").contains("expected `,` or `}` in a labelled list"),
+  )
+}
+
+///|
+test "a path writes a field under a value" {
+  // `$e.$x = v` is `$e = set_field($e, $x, v)`: the env is copied, so nothing is
+  // mutated and the base is rebound.
+  assert_eq(run("$e = { $x = 1 }; $e.$x = 2; $e.$x"), "=> 2")
+  assert_eq(run("$e = {}; $e.$x = 1; $e.$x"), "=> 1")
+  assert_eq(
+    run("$e = { $x = 1 }; $f = $e; $e.$x = 2; @{$f.$x, $e.$x}"),
+    "=> @{1, 2}",
+  )
+  // Several steps reach through fields and indexes.
+  assert_eq(
+    run("$e = { $xs = @{1, 2} }; $e.$xs.[0] = 9; @{$e.$xs, $e.$xs.[1]}"),
+    "=> @{@{9, 2}, 2}",
+  )
+  assert_eq(run("$e = { $a = { $b = 1 } }; $e.$a.$b = 2; $e.$a.$b"), "=> 2")
+  // A path starts at a value name, `self` or a leading index; `&f` and a call
+  // are not bases.
+  assert_true(syntax_error_of("f = 1; &f.$x = 1").contains("a definition is"))
+  assert_true(syntax_error_of("f(1).$x = 1").contains("a definition is"))
+  // A field step needs an env, and a step the sugar reads has to be there.
+  assert_true(
+    runtime_error_of("$e = 1; $e.$x = 2").contains("only an env has fields"),
+  )
+  assert_true(
+    runtime_error_of("$e = {}; $e.$a.$b = 1").contains("env has no `$a`"),
+  )
+  assert_true(
+    runtime_error_of("$e = {}; $e.$x += 1").contains("env has no `$x`"),
+  )
+  assert_true(runtime_error_of("$e.$x = 1").contains("undefined name `$e`"))
+}
+
+///|
+test "a path takes the sugar forms" {
+  assert_eq(run("$e = { $x = 1 }; $e.$x += 10; $e.$x"), "=> 11")
+  assert_eq(
+    run("$e = { $xs = @{1, 2} }; $e.$xs.[1] *= 3; $e.$xs"),
+    "=> @{1, 6}",
+  )
+  assert_eq(run("$e = { $x = @{1} }; $e.$x .= push(2); $e.$x"), "=> @{1, 2}")
+  assert_eq(run("$e = { $x = 1 }; $e.$x .= { $y = 2 }; $e.$x.$y"), "=> 2")
+  assert_eq(
+    run("$e = { $xs = @{@{1}, @{2}} }; $e.$xs.[0] .= push(9); $e.$xs"),
+    "=> @{@{1, 9}, @{2}}",
+  )
+  // The path is read once while the value is evaluated, so an index expression
+  // with a side effect runs once and answers both the read and the write.
+  assert_eq(
+    run("$xs = @{1, 2}; $xs.[{ println(\"i\"); 0 }] += 1; $xs"),
+    "i\n=> @{2, 2}",
+  )
+  assert_eq(
+    run("$xs = @{1, 2}; $xs.[{ println(\"i\"); 1 }] = 9; $xs"),
+    "i\n=> @{1, 9}",
+  )
+  // A path write inside the value of another one leaves the outer read alone.
+  assert_eq(
+    run("$p = @{1}; $q = @{10}; $p.[{ $q.[0] += 1; 0 }] += 2; @{$p, $q}"),
+    "=> @{@{3}, @{10}}",
+  )
+  // Two sugar writes to one place in one statement both read the value the
+  // statement started with, so the last one wins, the index-entry rule.
+  assert_eq(run("$e = { $x = 1 }; $e.$x += 1, $e.$x += 1; $e.$x"), "=> 2")
+  assert_true(
+    runtime_error_of("$e = { $x = 0 }; $e.$x /= 0").contains("division by zero"),
+  )
+}
+
+///|
+test "a path writes vectors, maps and function fields" {
+  assert_eq(run("$xs = @{1, 2}; $xs.[0] = 9; $xs"), "=> @{9, 2}")
+  assert_eq(run("$xs = @{@{1}}; $xs.[0].[0] = 5; $xs"), "=> @{@{5}}")
+  assert_eq(run("$m = #{\"a\": 1}; $m.[\"a\"] = 2; $m"), "=> #{\"a\": 2}")
+  // A new key is an insert, the way `set` works on a map.
+  assert_eq(run("$m = #{}; $m.[\"a\"] = 1; $m"), "=> #{\"a\": 1}")
+  assert_eq(run("$xs = @{1}; $xs.[0] = @{2}; $xs"), "=> @{@{2}}")
+  // A function field holds a function, the rule a `&f` name follows, and the
+  // dot form of a definition writes one.
+  assert_eq(run("$e = {}; $e.f = 1; $e.f"), "=> 1")
+  assert_eq(run("$e = {}; $e.f($x) = $x * 2; $e.f(3)"), "=> 6")
+  assert_eq(run("$e = {}; $e.f = 42; $e.f"), "=> 42")
+  assert_eq(run("$e = {}; $e.$f = { -> 2 }; $e.$f.type"), "=> \"function\"")
+  assert_true(
+    runtime_error_of("$e = {}; $e.&f = 1").contains("needs a function"),
+  )
+  // `op=` and `.=` have no function to combine.
+  assert_true(
+    syntax_error_of("$e = {}; $e.&f += 1").contains(
+      "cannot combine a function field",
+    ),
+  )
+  assert_true(
+    syntax_error_of("$e = {}; $e.f($x) += 1").contains(
+      "cannot write a definition",
+    ),
+  )
+  // An index under a path goes through the receiver's own `get` and `set`, the
+  // way `$e.get(i)` does.
+  assert_eq(
+    run("$e = { get($i) = 42, set($i, $v) = 7 }; $e.[0] += 1; $e"),
+    "=> 7",
+  )
+  assert_eq(run("$e = { get($i) = 42 }; $e.[0]"), "=> 42")
+}
+
+///|
+test "a path under self writes the subject" {
+  // `self.$x = v` is `self = set_field(self, $x, v)`, so the block answers the
+  // env it produced, the `self =` rule included.
+  assert_eq(run("$e = { $x = 1 }; $e.{ self.$x = 2 }.$x"), "=> 2")
+  assert_eq(run("$e = { $x = 1 }; $e.{ self.$x = 2; self.$x }"), "=> 2")
+  assert_eq(run("@{1, 2}.{ self.[0] = 9 }"), "=> @{9, 2}")
+  assert_eq(run("@{1, 2}.{ self.[0] += 10 }"), "=> @{11, 2}")
+  // A leading bare index is one element of the subject, read and written the way
+  // `[i]` and `[i] = v` are, so it is not a `self.` receiver.
+  assert_eq(run("@{@{1, 2}, @{3}}.{[0].[1] += 10}"), "=> @{@{1, 12}, @{3}}")
+  assert_eq(run("@{@{@{1}}}.{[0].[0].[0] = 7}"), "=> @{@{@{7}}}")
+  assert_eq(run("@{@{1, 2}}.{[0].[0] .= str}"), "=> @{@{\"1\", 2}}")
+  assert_eq(run("$rows = @{{ $x = 1 }}; $rows.{[0].$x = 2}.[0].$x"), "=> 2")
+  // The element comes from the name `get`, and the store goes through the name
+  // `set`, exactly as a bare `[i]` and an `[i] = v` entry do.
+  assert_eq(
+    run(
+      "$xs = @{@{1, 2}}; $xs.{ get($i) = @{7}, set($i, $v) = @{9}; [0].[0] += 1 }",
+    ),
+    "=> @{9}",
+  )
+  // A path under a value name binds that name, so the block answers its
+  // environment, the way a name binding does.
+  assert_eq(run("{ $e = {}; $e.$x = 1 }.$e.$x"), "=> 1")
+  // A path write and a name share one list and are applied in order.
+  assert_eq(
+    run("$e = { $x = 1 }; $e.$x = 2, $a = 3; @{$e.$x, $a}"),
+    "=> @{2, 3}",
+  )
+  // Every element reads its path in the frame the statement started in, so two
+  // path writes to one base both start from the value it had: the later one
+  // wins, the way two `$e = ...` elements would.
+  assert_eq(run("$e = {}; $e.$x = 1, $e.$y = 2; $e.$y"), "=> 2")
+  assert_true(
+    runtime_error_of("$e = {}; $e.$x = 1, $e.$y = 2; $e.$x").contains(
+      "env has no `$x`",
+    ),
   )
 }

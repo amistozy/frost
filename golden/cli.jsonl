@@ -92,3 +92,22 @@
 {"src":"println(?{2 * 3})","out":"2 * 3 = 6\n"}
 {"src":"?{}","out":"\"\"\n"}
 {"src":"?{1 2}","err":"expected `,` or `}` in a labelled list"}
+{"src":"$e = { $x = 1 }; $e.$x = 2; $e.$x","out":"2\n"}
+{"src":"$e = {}; $e.$x = 1; $e.$x","out":"1\n"}
+{"src":"$e = { $x = 1 }; $f = $e; $e.$x = 2; @{$f.$x, $e.$x}","out":"@{1, 2}\n"}
+{"src":"$e = { $xs = @{1, 2} }; $e.$xs.[0] += 10; $e.$xs","out":"@{11, 2}\n"}
+{"src":"$xs = @{1, 2}; $xs.[0] = 9; $xs","out":"@{9, 2}\n"}
+{"src":"$e = { $a = { $b = 1 } }; $e.$a.$b = 2; $e.$a.$b","out":"2\n"}
+{"src":"$e = {}; $e.f($x) = $x * 2; $e.f(3)","out":"6\n"}
+{"src":"$e = {}; $e.f = 42; $e.f","out":"42\n"}
+{"src":"$e = { $x = 1 }; $e.{ self.$x = 2 }.$x","out":"2\n"}
+{"src":"$xs = @{1, 2}; $xs.[{ println(\"i\"); 0 }] += 1; $xs","out":"i\n@{2, 2}\n"}
+{"src":"$e = {}; $e.&f = 1","err":"needs a function"}
+{"src":"$e = 1; $e.$x = 2","err":"only an env has fields"}
+{"src":"$e = {}; $e.$x += 1","err":"env has no `$x`"}
+{"src":"$e = {}; $e.&f += 1","err":"cannot combine a function field"}
+{"src":"$e = {}; $e.f(1) += 1","err":"cannot write a definition"}
+{"src":"@{@{1, 2}, @{3}}.{[0].[1] += 10}","out":"@{@{1, 12}, @{3}}\n"}
+{"src":"@{@{1}}.{[0].[0] = 5}","out":"@{@{5}}\n"}
+{"src":"$rows = @{{ $x = 1 }}; $rows.{[0].$x = 2}.[0].$x","out":"2\n"}
+{"src":"$xs = @{@{1, 2}}; $xs.{ get($i) = @{7}, set($i, $v) = @{9}; [0].[0] += 1 }","out":"@{9}\n"}

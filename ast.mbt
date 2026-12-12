@@ -44,6 +44,10 @@ priv struct Node {
 /// * `FieldAccess` is `receiver.$x` or `receiver.&f`: one name read out of an
 ///   env, the only value that has fields. A read binds nothing and looks nowhere
 ///   else, so it cannot be folded into `MethodCall`, which opens a frame first.
+/// * `PathRef` is the value a path binding writes, read back while the statement
+///   evaluates its value: `$e.$x op= v` and `$e.[i] op= v` read the field or the
+///   element through it. The path itself travels in the binding, so the node only
+///   marks where the read goes — the same idea as `IndexRef`, one level up.
 /// * `With` is `receiver.{ statements }`. A dot switches the subject: the block
 ///   runs in a frame over the receiver's own names, with the caller's names as
 ///   its ambient, so an env can hand its scope to a body without being a
@@ -66,6 +70,10 @@ priv enum Expr {
   /// The index of the entry whose value is being read: the sugar `[i] += v` reads
   /// the element through it, so `i` is written once and evaluated once.
   IndexRef
+  /// The value a path binding writes, read back while its value is evaluated:
+  /// `$e.$x op= v` and `$e.[i] op= v` read through it. The path itself travels in
+  /// the binding, so this node only says where the read is.
+  PathRef
   VectorLit(Array[Node])
   MapLit(Array[(Node, Node)])
   FnLit(Array[Param], Node)
@@ -126,10 +134,36 @@ priv enum Stmt {
 /// frame the statement started in, and the elements are then applied in the order
 /// they were written, so a later element sees the frame the earlier ones built and
 /// a name that appears twice is bound twice, the last one winning.
+///
+/// A path write goes deeper still: `$e.$x = v`, `$e.[i] = v` and their `op=` and
+/// `.=` forms name a base — a value name, `self`, or a leading `[i]` for one
+/// element of the subject — and any number of field and index steps under it.
+/// Each level is read once while the value is evaluated, so `PathRef` sees exactly
+/// what the path holds, and the write rebuilds the path inside out and rebinds
+/// the base: `$e.$x = v` is `$e = set_field($e, $x, v)`. A function field is
+/// written the same way, and the definition form `$e.f($x) = body` binds the
+/// lambda `{ $x -> body }` under `&f`.
 priv enum Binding {
   BindName(String, Node)
   BindSelf(Node)
   BindIndex(Node, Node)
+  /// One path write: a base — a value name, `self`, or a leading `[i]` — then the
+  /// fields and indexes written under it, and the value that goes at the end of
+  /// the path.
+  BindPath(Node, Array[PathStep], Node)
+}
+
+///|
+/// One step of a path a binding writes: a field of an env, or one index of a
+/// vector or map. A field carries the position of its name and an index the node
+/// that holds it, so a diagnostic points at the step that failed.
+priv enum PathStep {
+  PathField(String, Position)
+  PathIndex(Node)
+  /// The leading bare index: one element of the subject, read through the same
+  /// `get` a bare `[i]` calls and written through the same `set` an index entry
+  /// calls. The steps above it are dot forms, so those go through the receiver.
+  PathSubject(Node)
 }
 
 ///|

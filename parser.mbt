@@ -120,10 +120,12 @@ fn parse_program(source : String) -> Array[Stmt] raise FrostError {
 /// value, `&f` holds a function, and the bare `g($x) = $x` form is sugar for
 /// `&g = { $x -> $x }`. `self = value` binds no name and switches the subject,
 /// and `[i] = value` is that same statement with `set(i, value)` as its value.
-/// `$a += 1` is parsed as `$a = $a + 1`, and `$a .= rev` as `$a = $a.rev`. The
-/// same statement parser is used at the top level and inside blocks; evaluation
-/// decides whether a binding goes into the global environment or a block-local
-/// environment.
+/// `$a += 1` is parsed as `$a = $a + 1`, and `$a .= rev` as `$a = $a.rev`. A path
+/// under a value name, `self`, or a leading `[i]` takes the same forms —
+/// `$e.$x = v`, `$e.[i] += v`, `$e.$x .= f` — and the definition sugar too:
+/// `$e.f($x) = body` binds a lambda under `&f`. The same statement parser is
+/// used at the top level and inside blocks; evaluation decides whether a binding
+/// goes into the global environment or a block-local environment.
 fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   let token = self.current()
   if token.kind is DollarName(name) {
@@ -151,15 +153,22 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
       return self.parse_binding_tail(self.parse_index_binding(index, op))
     }
   }
+  if binding_operator(self.current().kind) is Some(op) {
+    if path_spine(expression) is Some(spine) {
+      return self.parse_binding_tail(self.parse_path_binding(spine, op))
+    }
+  }
   if self.current().kind is AugOp(op) {
-    // Only a value name, `self` or an index holds something to add to, and every
-    // value is immutable, so a call result has nowhere to go.
+    // Only a value name, `self`, an index or a path holds something to add to,
+    // and every value is immutable, so a call result has nowhere to go.
     raise self.error(
-      "`\{op.symbol()}=` takes a value name on the left, like `$x \{op.symbol()}= 1`",
+      "`\{op.symbol()}=` takes a value name, a field or an index on the left, like `$x \{op.symbol()}= 1`",
     )
   }
   if self.current().kind is DotEq {
-    raise self.error("`.=` takes a value name on the left, like `$x .= rev`")
+    raise self.error(
+      "`.=` takes a value name, a field or an index on the left, like `$x .= rev`",
+    )
   }
   if !self.check(Eq) {
     return Stmt::Eval(expression)
@@ -189,6 +198,16 @@ fn binding_operator(kind : TokenKind) -> BindingOperator? {
     Some(Dotted)
   } else {
     None
+  }
+}
+
+///|
+/// The operator as a program writes it, for a diagnostic.
+fn BindingOperator::spelling(self : BindingOperator) -> String {
+  match self {
+    Assign => "="
+    Augmented(operator) => operator.symbol() + "="
+    Dotted => ".="
   }
 }
 
@@ -262,7 +281,9 @@ fn Parser::parse_binding_tail(
 }
 
 ///|
-/// Parse one element of a binding list, after its `,` has been consumed.
+/// Parse one element of a binding list, after its `,` has been consumed. A `$name`
+/// or `self` followed by a dot is a path write, which starts like an expression,
+/// so it is handed to the expression form below.
 fn Parser::parse_binding_element(self : Parser) -> Binding raise FrostError {
   let token = self.current()
   match token.kind {
@@ -272,6 +293,8 @@ fn Parser::parse_binding_element(self : Parser) -> Binding raise FrostError {
         self.advance()
         let target = { expr: SelfRef, pos: token.position(), }
         BindSelf(self.parse_binding_value(target, op))
+      } else if self.next_kind().is_same(Dot) {
+        self.parse_list_element(token)
       } else {
         raise self.error("`self` is bound with `self = expr`")
       }
@@ -280,6 +303,8 @@ fn Parser::parse_binding_element(self : Parser) -> Binding raise FrostError {
         self.advance()
         let target = { expr: VarRef("$" + name), pos: token.position(), }
         BindName("$" + name, self.parse_binding_value(target, op))
+      } else if self.next_kind().is_same(Dot) {
+        self.parse_list_element(token)
       } else {
         raise self.error("a value name is bound with `$x = expr`")
       }
@@ -296,8 +321,9 @@ fn Parser::parse_binding_element(self : Parser) -> Binding raise FrostError {
 
 ///|
 /// Parse a binding-list element that starts with an expression: an index entry
-/// `[i] = value`, or a definition that shares its statement with other bindings,
-/// such as the `f($x) = $x` in `f($x) = $x, $a = 1`.
+/// `[i] = value`, a path write such as `$e.$x = v`, or a definition that shares
+/// its statement with other bindings, such as the `f($x) = $x` in
+/// `f($x) = $x, $a = 1`.
 fn Parser::parse_list_element(
   self : Parser,
   start : Token,
@@ -308,13 +334,155 @@ fn Parser::parse_list_element(
       return self.parse_index_binding(index, op)
     }
   }
+  if binding_operator(self.current().kind) is Some(op) {
+    if path_spine(expression) is Some(spine) {
+      return self.parse_path_binding(spine, op)
+    }
+  }
   if self.check(Eq) {
     return self.parse_function_binding(expression)
   }
   if self.check(DotEq) {
-    raise self.error("`.=` takes a value name on the left, like `$x .= rev`")
+    raise self.error(
+      "`.=` takes a value name, a field or an index on the left, like `$x .= rev`",
+    )
   }
   raise syntax_at(start.position(), "expected a binding after `,`")
+}
+
+///|
+/// The arguments of a dot call that is the bracket sugar `receiver.[i]`, when it
+/// wrote exactly one positional argument. `receiver.[i]` parses as
+/// `receiver.get(i)`, so the two spellings are one node and both make an index
+/// step of a path.
+fn sole_index_argument(arguments : Array[Arg[Node]]) -> Node? {
+  if arguments.length() != 1 {
+    return None
+  }
+  match arguments[0] {
+    { name: None, value, } => Some(value)
+    _ => None
+  }
+}
+
+///|
+/// The base and the steps of a path a statement writes, when the parsed left-hand
+/// side has that shape: a value name, `self` or a leading `[i]`, then any number of
+/// field reads and index reads, in the order they are written. The outermost link
+/// may instead be a function field written in call form — `$e.f` or `$e.f($x)` —
+/// which is how a definition names its parameters; `definition` carries the
+/// arguments it wrote.
+priv struct PathSpine {
+  base : Node
+  steps : Array[PathStep]
+  definition : Array[Arg[Node]]?
+}
+
+///|
+/// Read the path a left-hand side writes, outside in. A step is a field
+/// (`$e.$x`, `$e.&f`) or an index (`$e.[i]`, which parses as `$e.get(i)`); a call
+/// can only be the outermost step, where it spells a definition. The base is a
+/// value name or `self`, or a leading bare `[i]`, which is one element of the
+/// subject read through `get` and written through `set` the way `[i]` itself is.
+/// Anything else — a call in the middle of a path, a base that is none of those —
+/// is not a path, and the caller reports it the way it reported it before.
+fn path_spine(expression : Node) -> PathSpine? {
+  let steps : Array[PathStep] = []
+  let mut definition : Array[Arg[Node]]? = None
+  let mut node = expression
+  let mut outermost = true
+  while true {
+    match node.expr {
+      FieldAccess(receiver, name, name_pos) => {
+        steps.push(PathField(name, name_pos))
+        node = receiver
+      }
+      MethodCall(receiver, name, name_pos, arguments) => {
+        let index = if name == "&get" {
+          sole_index_argument(arguments)
+        } else {
+          None
+        }
+        if index is Some(index) {
+          steps.push(PathIndex(index))
+          node = receiver
+        } else if outermost && name.has_prefix("&") {
+          steps.push(PathField(name, name_pos))
+          definition = Some(arguments)
+          node = receiver
+        } else {
+          return None
+        }
+      }
+      _ => break
+    }
+    outermost = false
+  }
+  if steps.is_empty() {
+    return None
+  }
+  let base : Node? = match node.expr {
+    VarRef(name) => if name.has_prefix("$") { Some(node) } else { None }
+    SelfRef => Some(node)
+    Index(index) => {
+      // A leading bare index is one element of the subject, read and written the
+      // way `[i]` is; every step above it is a dot form. The path starts at `self`
+      // because writing it rebinds the subject.
+      steps.push(PathSubject(index))
+      Some({ expr: SelfRef, pos: node.pos, })
+    }
+    _ => None
+  }
+  if base is Some(base) {
+    Some({ base, steps: steps.rev(), definition, })
+  } else {
+    None
+  }
+}
+
+///|
+/// Parse a path write whose left-hand side the caller has already matched: the
+/// base and the steps, then `= value`, `op= value` or `.= tail`.
+///
+/// The path is read once while the value is evaluated, and `PathRef` supplies the
+/// value at its end, so the sugar forms are the ones a name takes: `$e.$x op= v`
+/// is `$e.$x = $e.$x op v` and `$e.$x .= f` is `$e.$x = $e.$x.f`. A function field
+/// is written with `=` only, because there is no function to combine: the
+/// definition form `$e.f($x) = body` binds the lambda under `&f`.
+fn Parser::parse_path_binding(
+  self : Parser,
+  spine : PathSpine,
+  op : BindingOperator,
+) -> Binding raise FrostError {
+  let op_pos = self.current().position()
+  if spine.definition is Some(arguments) {
+    if !(op is Assign) {
+      raise syntax_at(
+        op_pos,
+        "`\{op.spelling()}` cannot write a definition; a function field is defined with `=`",
+      )
+    }
+    let name_pos = match spine.steps[spine.steps.length() - 1] {
+      PathField(_, name_pos) => name_pos
+      PathIndex(_) | PathSubject(_) => op_pos
+    }
+    let value = self.parse_definition_value(arguments, name_pos)
+    BindPath(spine.base, spine.steps, value)
+  } else {
+    match spine.steps[spine.steps.length() - 1] {
+      PathField(name, name_pos) =>
+        if name.has_prefix("&") && !(op is Assign) {
+          raise syntax_at(
+            name_pos,
+            "`\{op.spelling()}` cannot combine a function field; `\{name}` is defined with `=`",
+          )
+        }
+      PathIndex(_) | PathSubject(_) => ()
+    }
+    let path = { expr: PathRef, pos: spine.base.pos, }
+    let value = self.parse_binding_value(path, op)
+    BindPath(spine.base, spine.steps, value)
+  }
 }
 
 ///|

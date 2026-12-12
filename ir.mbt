@@ -28,6 +28,9 @@ priv enum CoreExpr {
   CSelfRef
   /// The index of the entry whose value is being read.
   CIndexRef
+  /// The place at the end of the path a binding writes, read while its value is
+  /// evaluated. The path itself travels in the binding.
+  CPathRef
   CVectorLit(Array[CoreNode])
   CMapLit(Array[(CoreNode, CoreNode)])
   CFnLit(Array[CoreParam], CoreNode)
@@ -87,4 +90,18 @@ priv enum CoreBinding {
   CBSelf(CoreNode)
   /// One index entry: `[i] = value`, which is `self = set(i, value)` applied now.
   CBIndex(CoreNode, CoreNode)
+  /// One path write: the base — a value name, `self`, or a leading `[i]` — the
+  /// steps under it, and the value written at the end of the path.
+  CBPath(CoreNode, Array[CorePathStep], CoreNode)
+}
+
+///|
+/// One step of a core path write: a field name, or one index expression. The
+/// index is evaluated once, while the value is read, and the write reuses it.
+priv enum CorePathStep {
+  CPathField(String, Position)
+  CPathIndex(CoreNode)
+  /// One element of the subject, read and written through the names `get` and
+  /// `set` the way a bare `[i]` is.
+  CPathSubject(CoreNode)
 }
