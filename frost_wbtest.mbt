@@ -2,20 +2,29 @@
 
 ///|
 /// The name an element writes, empty for the subject and index forms: the parser
-/// tests read it back to say what a statement bound.
+/// tests read it back to say what a statement bound. A write under a dot names its
+/// base, the way a name binding does.
 fn bound_name(binding : Binding) -> String {
   match binding {
     BindName(name, _) => name
+    BindPath(base, _, _) =>
+      match base.expr {
+        VarRef(name) => name
+        _ => ""
+      }
     BindSelf(_) | BindIndex(_, _) => ""
   }
 }
 
 ///|
 /// The value node of an element that writes one, a name or the subject. An index
-/// entry writes an index and a value, which only its own test reads.
+/// entry writes an index and a value, and a write under a dot writes what the path
+/// ends at, which its own tests read.
 fn bound_value(binding : Binding) -> Node raise {
   match binding {
     BindName(_, value) | BindSelf(value) => value
+    BindPath(_, _, PathWrite(value)) => value
+    BindPath(_, _, _) => fail("this write under a dot writes more than a value")
     BindIndex(_, _) => fail("an index entry writes an index and a value")
   }
 }
@@ -39,22 +48,13 @@ fn core_bound_name(binding : CoreBinding) -> String {
 }
 
 ///|
-/// The three parts of a dot form, which is what every dot spelling parses to.
+/// The three parts of a dot form, which is what every dot spelling that reads or
+/// calls parses to.
 fn form_parts(node : Node) -> (Node, Array[Node], Node) raise {
   guard node.expr is With(receiver, values, body) else {
     fail("expected a dot form")
   }
   (receiver, values, body)
-}
-
-///|
-/// The one binding a form's block writes: what a write under a dot builds at each
-/// level.
-fn form_binding(body : Node) -> Binding raise {
-  match body.expr {
-    Block([Bind(binding)]) => binding
-    _ => fail("expected the form to write one binding")
-  }
 }
 
 ///|
@@ -1354,7 +1354,8 @@ test "an index entry parses as a binding of its own" {
             assert_true(index.expr is NumberLit(_))
             assert_true(value.expr is NumberLit(_))
           }
-          BindName(_, _) | BindSelf(_) => fail("expected an index entry")
+          BindName(_, _) | BindSelf(_) | BindPath(_, _, _) =>
+            fail("expected an index entry")
         }
       }
     }
@@ -1458,60 +1459,45 @@ test "a labelled list parses into an interpolated literal" {
 }
 
 ///|
-test "a write under a dot parses as the base rebound by a form" {
+test "a write under a dot parses as a base, its steps and what it writes" {
   let program = parse_program("$e.$x = 1") catch {
     error => fail(error.message())
   }
   match program[0] {
-    Bind(binding) => {
-      assert_eq(bound_name(binding), "$e")
-      let (receiver, values, body) = form_parts(bound_value(binding))
-      assert_true(receiver.expr is VarRef("$e"))
-      assert_eq(values.length(), 1)
-      assert_true(values[0].expr is NumberLit(_))
-      guard form_binding(body) is BindName(name, value) else {
-        fail("expected the field to be written")
+    Bind(BindPath(base, steps, value)) => {
+      assert_true(base.expr is VarRef("$e"))
+      assert_eq(steps.length(), 1)
+      guard steps[0] is PathField(name, _) else {
+        fail("expected one field step")
       }
       assert_eq(name, "$x")
-      assert_true(value.expr is Prepared(0))
+      guard value is PathWrite(written) else { fail("expected a plain write") }
+      assert_true(written.expr is NumberLit(_))
     }
-    BindMany(_) | Eval(_) => fail("expected a binding")
+    _ => fail("expected a write under a dot")
   }
-  // The values are the index and then the value, and every level below the first
-  // reads the one above it inside its own block.
+  // A field, an index and a field again, in the order they are written.
   let nested = parse_program("$e.$a.[0].$b = 1") catch {
     error => fail(error.message())
   }
   match nested[0] {
-    Bind(binding) => {
-      let (receiver, values, body) = form_parts(bound_value(binding))
-      assert_true(receiver.expr is VarRef("$e"))
-      assert_eq(values.length(), 2)
-      assert_true(values[0].expr is NumberLit(0.0))
-      assert_true(values[1].expr is NumberLit(1.0))
-      guard form_binding(body) is BindName(name, first) else {
-        fail("expected the first field to be written")
+    Bind(BindPath(base, steps, _)) => {
+      assert_true(base.expr is VarRef("$e"))
+      assert_eq(steps.length(), 3)
+      guard steps[0] is PathField(name, _) else {
+        fail("expected a field step first")
       }
       assert_eq(name, "$a")
-      let (receiver, values, body) = form_parts(first)
-      assert_eq(values.length(), 0)
-      assert_true(receiver.expr is VarRef("$a"))
-      guard form_binding(body) is BindIndex(index, second) else {
-        fail("expected the element to be written")
-      }
-      assert_true(index.expr is Prepared(0))
-      let (receiver, values, body) = form_parts(second)
-      assert_eq(values.length(), 0)
-      assert_true(receiver.expr is Index(_))
-      guard form_binding(body) is BindName(name, value) else {
-        fail("expected the last field to be written")
+      guard steps[1] is PathIndex(index) else { fail("expected an index step") }
+      assert_true(index.expr is NumberLit(0.0))
+      guard steps[2] is PathField(name, _) else {
+        fail("expected a field step last")
       }
       assert_eq(name, "$b")
-      assert_true(value.expr is Prepared(1))
     }
-    _ => fail("expected a binding")
+    _ => fail("expected a write under a dot")
   }
-  // `self` is a base too, and another kind of element joins the same list.
+  // `self` is a base too, and a write under a dot joins a binding list.
   let list = parse_program("$e.$x = 1, self.[0] = 2") catch {
     error => fail(error.message())
   }
@@ -1520,7 +1506,7 @@ test "a write under a dot parses as the base rebound by a form" {
       assert_eq(bindings.length(), 2)
       assert_eq(bound_name(bindings[0]), "$e")
       assert_eq(bound_name(bindings[1]), "")
-      assert_true(bindings[1] is BindSelf(_))
+      assert_true(bindings[1] is BindPath(_, _, _))
     }
     _ => fail("expected a binding list")
   }
@@ -1528,100 +1514,69 @@ test "a write under a dot parses as the base rebound by a form" {
 
 ///|
 test "a write under a dot takes the sugar forms and the definition sugar" {
-  // `op=` reads the old value inside the block the dot opens.
+  // `op=` records the operator and the operand; the read of the level belongs to
+  // the write, so it is not written twice.
   let sugar = parse_program("$e.$x += 1") catch {
     error => fail(error.message())
   }
   match sugar[0] {
-    Bind(binding) => {
-      let (_, values, body) = form_parts(bound_value(binding))
-      assert_eq(values.length(), 1)
-      guard form_binding(body) is BindName(name, value) else {
-        fail("expected the field to be written")
-      }
-      assert_eq(name, "$x")
-      match value.expr {
-        Binary(BinOp::Add, target, _) =>
-          assert_true(target.expr is VarRef("$x"))
-        _ => fail("expected the sugar to become an addition")
-      }
+    Bind(BindPath(_, steps, PathUpdate(op, _, operand))) => {
+      assert_true(op is BinOp::Add)
+      assert_eq(steps.length(), 1)
+      assert_true(operand.expr is NumberLit(_))
     }
-    _ => fail("expected a write under a dot")
+    _ => fail("expected an `op=` write")
   }
-  // `.=` applies the tail to the level, inside the block.
+  // `.=` keeps the tail as written, starting at the place the write targets.
   let dotted = parse_program("$e.$x .= rev") catch {
     error => fail(error.message())
   }
   match dotted[0] {
-    Bind(binding) => {
-      let (_, _, body) = form_parts(bound_value(binding))
-      guard form_binding(body) is BindName(name, value) else {
-        fail("expected the field to be written")
-      }
-      assert_eq(name, "$x")
-      let (receiver, values, body) = form_parts(value)
+    Bind(BindPath(_, _, PathDotted(tail))) => {
+      let (receiver, values, body) = form_parts(tail)
+      assert_true(receiver.expr is PathRef)
       assert_eq(values.length(), 0)
-      assert_true(receiver.expr is VarRef("$x"))
       match body.expr {
         Call(name, _) => assert_eq(name, "&rev")
         _ => fail("expected the tail call")
       }
     }
-    _ => fail("expected a write under a dot")
+    _ => fail("expected a `.=` write")
   }
-  // The tail's values belong to the statement: they are evaluated before the
-  // block reads the level they are applied to.
+  // A tail argument is a value of the tail form here; lowering is what moves it
+  // beside the statement.
   let with_argument = parse_program("$e.$x .= take(f)") catch {
     error => fail(error.message())
   }
   match with_argument[0] {
-    Bind(binding) => {
-      let (_, values, body) = form_parts(bound_value(binding))
+    Bind(BindPath(_, _, PathDotted(tail))) => {
+      let (_, values, body) = form_parts(tail)
       assert_eq(values.length(), 1)
-      guard form_binding(body) is BindName(_, tail) else {
-        fail("expected the field to be written")
-      }
-      let (receiver, values, body) = form_parts(tail)
-      assert_eq(values.length(), 0)
-      assert_true(receiver.expr is VarRef("$x"))
       guard body.expr is Call(name, arguments) else {
         fail("expected the tail call")
       }
       assert_eq(name, "&take")
       assert_true(arguments[0].value.expr is Prepared(0))
     }
-    _ => fail("expected a write under a dot")
+    _ => fail("expected a `.=` write")
   }
-  // The definition form names the function field and builds the lambda.
+  // The definition form names the function field and its parameters, and the body
+  // is the lambda the definition built.
   let defined = parse_program("$e.f($x) = $x") catch {
     error => fail(error.message())
   }
   match defined[0] {
-    Bind(binding) => {
-      let (receiver, values, body) = form_parts(bound_value(binding))
-      assert_true(receiver.expr is VarRef("$e"))
-      assert_eq(values.length(), 0)
-      guard form_binding(body) is BindName(name, value) else {
-        fail("expected the function field to be written")
+    Bind(BindPath(_, steps, PathDefine(function))) => {
+      guard steps[0] is PathCall(name, _) else {
+        fail("expected one function field")
       }
       assert_eq(name, "&f")
-      match value.expr {
+      match function.expr {
         FnLit(params, _) => assert_eq(params.length(), 1)
         _ => fail("expected a lambda")
       }
     }
-    _ => fail("expected a write under a dot")
-  }
-  // A default is part of the lambda, not a value the statement evaluates.
-  let defaulted = parse_program("$e.f($x = 1) = $x") catch {
-    error => fail(error.message())
-  }
-  match defaulted[0] {
-    Bind(binding) => {
-      let (_, values, _) = form_parts(bound_value(binding))
-      assert_eq(values.length(), 0)
-    }
-    _ => fail("expected a write under a dot")
+    _ => fail("expected a definition")
   }
   // `op=` has no function to combine, and a call in the middle of a path is not
   // a path at all.
@@ -1635,24 +1590,20 @@ test "a write under a dot takes the sugar forms and the definition sugar" {
 }
 
 ///|
-test "a leading index starts a write at the subject" {
+test "a leading index is the base of a write, not a step of it" {
   let program = parse_program("[0].$x = 1") catch {
     error => fail(error.message())
   }
   match program[0] {
-    Bind(BindIndex(index, form)) => {
-      assert_true(index.expr is NumberLit(0.0))
-      let (receiver, values, body) = form_parts(form)
-      assert_eq(values.length(), 2)
-      assert_true(values[0].expr is IndexRef)
-      assert_true(receiver.expr is Index(_))
-      guard form_binding(body) is BindName(name, value) else {
+    Bind(BindPath(base, steps, _)) => {
+      assert_true(base.expr is Index(_))
+      assert_eq(steps.length(), 1)
+      guard steps[0] is PathField(name, _) else {
         fail("expected the field to be written")
       }
       assert_eq(name, "$x")
-      assert_true(value.expr is Prepared(1))
     }
-    _ => fail("expected a write at the subject")
+    _ => fail("expected a write at an element")
   }
   // A bare index with no step under it is still an index entry.
   let entry = parse_program("[0] = 1") catch { error => fail(error.message()) }
@@ -1660,24 +1611,126 @@ test "a leading index starts a write at the subject" {
     Bind(BindIndex(_, _)) => ()
     _ => fail("expected an index entry")
   }
-  // The steps above it are dot forms, so the index of a `.[i]` stays a step of the
-  // path, not an element of the subject.
+  // `.[i]` above it is a step of the path, not the base.
   let dotted = parse_program("[0].[1] = 2") catch {
     error => fail(error.message())
   }
   match dotted[0] {
-    Bind(BindIndex(index, form)) => {
-      assert_true(index.expr is NumberLit(0.0))
-      let (receiver, values, body) = form_parts(form)
-      assert_eq(values.length(), 3)
-      assert_true(values[0].expr is IndexRef)
-      assert_true(receiver.expr is Index(_))
-      guard form_binding(body) is BindIndex(write_index, value) else {
-        fail("expected the second element to be written")
-      }
-      assert_true(write_index.expr is Prepared(1))
-      assert_true(value.expr is Prepared(2))
+    Bind(BindPath(base, steps, _)) => {
+      assert_true(base.expr is Index(_))
+      assert_eq(steps.length(), 1)
+      assert_true(steps[0] is PathIndex(_))
     }
-    _ => fail("expected a write at the subject")
+    _ => fail("expected a write at an element")
   }
+}
+
+///|
+test "a write under a dot lowers to one form per level" {
+  // The outermost form carries the values the statement writes; its block writes
+  // the field with the value it read.
+  let core = core_statement("$e.$x = 1")
+  guard core is CBind(CBNamed(base, form)) else {
+    fail("expected the base to be rebound")
+  }
+  assert_eq(base, "$e")
+  guard form.core is CWith(receiver, values, body) else {
+    fail("expected the outermost form")
+  }
+  assert_true(receiver.core is CVarRef("$e"))
+  assert_eq(values.length(), 1)
+  match values[0].core {
+    CNumberLit(number) => assert_true(number == Value::number(1.0))
+    _ => fail("expected the written value")
+  }
+  guard body.core is CBlock([CBind(CBNamed(field, read))]) else {
+    fail("expected the field to be written")
+  }
+  assert_eq(field, "$x")
+  assert_true(read.core is CPrepared(0))
+  // The index is a value of the statement too, and every level below the first
+  // reads the one above it inside its own block.
+  let nested = core_statement("$e.$a.[0].$b = 1")
+  guard nested is CBind(CBNamed(_, form)) else {
+    fail("expected the base to be rebound")
+  }
+  guard form.core is CWith(_, values, body) else {
+    fail("expected the outermost form")
+  }
+  assert_eq(values.length(), 2)
+  guard body.core is CBlock([CBind(CBNamed(field, inner))]) else {
+    fail("expected the first field to be written")
+  }
+  assert_eq(field, "$a")
+  guard inner.core is CWith(_, values, body) else {
+    fail("expected the level of `$a`")
+  }
+  assert_eq(values.length(), 0)
+  guard body.core is CBlock([CBind(CBIndex(index, inner))]) else {
+    fail("expected the element to be written")
+  }
+  assert_true(index.core is CPrepared(0))
+  guard inner.core is CWith(receiver, _, body) else {
+    fail("expected the level of the element")
+  }
+  guard receiver.core is CCall(name, arguments) else {
+    fail("expected the element to be read")
+  }
+  assert_eq(name, "&get")
+  assert_true(arguments[0].value.core is CPrepared(0))
+  guard body.core is CBlock([CBind(CBNamed(field, read))]) else {
+    fail("expected the last field to be written")
+  }
+  assert_eq(field, "$b")
+  assert_true(read.core is CPrepared(1))
+}
+
+///|
+test "a dot tail and a leading element lower to forms too" {
+  // The tail's own value moves beside the statement, and the tail's form reads it
+  // from the array that form installed.
+  let core = core_statement("$e.$x .= take(f)")
+  guard core is CBind(CBNamed(_, form)) else {
+    fail("expected the base to be rebound")
+  }
+  guard form.core is CWith(_, values, body) else {
+    fail("expected the outermost form")
+  }
+  assert_eq(values.length(), 1)
+  guard body.core is CBlock([CBind(CBNamed(field, tail))]) else {
+    fail("expected the field to be written")
+  }
+  assert_eq(field, "$x")
+  guard tail.core is CWith(receiver, tail_values, body) else {
+    fail("expected the tail form")
+  }
+  assert_eq(tail_values.length(), 0)
+  assert_true(receiver.core is CVarRef("$x"))
+  guard body.core is CBlock([CEval(call)]) else {
+    fail("expected the tail call")
+  }
+  guard call.core is CCall(name, arguments) else {
+    fail("expected the tail call")
+  }
+  assert_eq(name, "&take")
+  assert_true(arguments[0].value.core is CPrepared(0))
+  // A leading `[i]` is written the way an index entry is: the statement evaluates
+  // the index, and the form below reads the element through it.
+  let entry = core_statement("[0].$x = 1")
+  guard entry is CBind(CBIndex(index, form)) else {
+    fail("expected an index entry")
+  }
+  match index.core {
+    CNumberLit(number) => assert_true(number == Value::number(0.0))
+    _ => fail("expected the index")
+  }
+  guard form.core is CWith(receiver, values, _) else {
+    fail("expected the element's form")
+  }
+  guard receiver.core is CCall(name, arguments) else {
+    fail("expected the element to be read")
+  }
+  assert_eq(name, "&get")
+  assert_true(arguments[0].value.core is CIndexRef)
+  assert_eq(values.length(), 1)
 }

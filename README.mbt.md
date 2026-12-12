@@ -962,24 +962,26 @@ code, so it writes `<env>`; an env's text is the interpreter's.
 Frost parses a program into a syntax tree, lowers that tree into a small core
 IR, and walks the IR.
 
-`parse_program` builds the syntax tree. It keeps `f($x)`, `f $ $x`, `$xs.map($x)`,
-`$xs.map`, `$xs.$x`, `$xs.{ ... }` and `[i]` apart, because it has to tell a call
-from `f($x) = expr` before it knows whether it is reading a definition, an index
-entry `[i] = value` from one, and a left-hand side that is a base followed by dot
-forms — a write, which it has to tell from a definition too. Every dot spelling
-becomes one `With`: the receiver, the values the form wrote, and the block to run
-in the frame the receiver opens, and a value read back inside that block is a
-`Prepared` index into the array the form evaluated. The written values stay in
-the frame the dot is written in, which is what makes `$e.$x = v` a write and
-`$e.$x += v` a read of what the env holds.
+`parse_program` builds the syntax tree, and keeps the source's shape: `f($x)`,
+`f $ $x`, `$xs.map($x)`, `$xs.map`, `$xs.$x`, `$xs.{ ... }` and `[i]` stay
+separate nodes, because it has to tell a call from `f($x) = expr` before it knows
+whether it is reading a definition, an index entry `[i] = value` from one, and a
+write under a dot — a base, the steps written under it and what goes at the end of
+the path — from a definition too. A dot that reads or calls is a `With`: the
+receiver, the values the form wrote, and the block to run in the frame the
+receiver opens.
 
-`lower_program` turns that tree into the core IR, where every call spelling is
-one `CCall` that names its callee, `[i]` lowers to `get(i)`, and a binding keeps
-its three targets apart — `CBNamed`, `CBSelf` and `CBIndex` — because an index
-entry is applied when its turn comes, while every value was read with all the
-others. `CWith` runs a body in the frame a receiver opens, `CPrepared` reads one
-of the values it evaluated and `CSelfRef` the frame's subject. `Interpreter`
-then evaluates the IR.
+`lower_program` is where the spellings become semantics. Every call becomes one
+`CCall` that names its callee; `[i]` becomes `get(i)`; a write under a dot becomes
+the forms the language gives it, so `$e.$x = v` is `$e = $e.{ $x = v }`, `$e.$x +=
+v` reads `$x` inside that block, and `$e.$x .= f` applies `f` to it. The values the
+statement writes are evaluated in the frame the dot is written in, in source
+order, before any level is read, and travel in one array the outermost form
+carries, which the block reads through `CPrepared`. A binding keeps its three
+other targets apart — `CBNamed`, `CBSelf` and `CBIndex` — because an index entry
+is applied when its turn comes, while every value was read with all the others.
+`CWith` runs a body in the frame a receiver opens, `CSelfRef` reads the frame's
+subject, and `Interpreter` then evaluates the IR.
 
 Merging the call forms once, at lowering time, keeps the evaluator's call path
 single: an expression has one call case, and the tail-call trampoline only ever
@@ -993,9 +995,9 @@ everything else opens one.
 | File | Purpose |
 | --- | --- |
 | `token.mbt` | Lexer: tokens, positions, string escapes, comments. |
-| `ast.mbt` | Syntax tree: the call spellings, bindings, the subject, indexes, and one `With` for every dot spelling. |
+| `ast.mbt` | Syntax tree: the call spellings, bindings, the subject, indexes, dot forms, and a write under a dot as written. |
 | `parser.mbt` | Recursive-descent parser for the precedence ladder above. |
-| `lower.mbt` | Lowers the syntax tree to the core IR: every call becomes one `CCall`. |
+| `lower.mbt` | Lowers the syntax tree to the core IR: every call becomes one `CCall`, and every write under a dot becomes its forms. |
 | `ir.mbt` | Core IR: one call node for every spelling, plus `CWith`, `CPrepared`, `CSelfRef` and `CIndexRef`. |
 | `position.mbt` | Where a diagnostic points: line and column. |
 | `value.mbt` | Runtime values, display for every kind, the map-key conversion, structural equality, `Show`/`Eq` impls. |
@@ -1139,12 +1141,12 @@ layout:
   type or helper is documented when its name does not say enough.
 - `guard … else` for the early exit when the rest is the success path, rather
   than a `match` whose only other arm raises: `value_of`, `map_key_of`, the
-  `expect_*` family and the field case in `eval_core` all read that way.
+  `expect_*` family and the negation case in `eval_core` all read that way.
 - a message written in one place. `arity_error` holds the only copy of "expects
   N argument(s), got M", `map_key_of` the only copy of the env-as-key error, and
-  `value_of` the only copy of "undefined name". Every builtin reads its
-  arguments through `expect_arguments`, which is also where the number of them
-  is checked.
+  `name_or_error` the only copy of "undefined name" — the frame and the dot fast
+  paths both report it through it. Every builtin reads its arguments through
+  `expect_arguments`, which is also where the number of them is checked.
 - a named constant for a number a program can ask for: `MAX_ITEMS` is the one
   limit `make`, `makei` and `range` report.
 - `if value is Some(x)` over `match` for a single `Option` check — `moongrep

@@ -11,11 +11,6 @@ priv struct Parser {
   /// expression it holds.
   src : String
   mut pos : Int32
-  /// Where the values written beside a dot go while a `.=` tail is parsed: the
-  /// statement's own form evaluates them, because the tail runs in the block the
-  /// statement opens and must not read its level before the values are ready.
-  /// `None` outside such a tail, where each dot form owns its values.
-  mut hoist : Array[Node]?
 }
 
 ///|
@@ -106,7 +101,7 @@ fn Parser::expect(
 /// items and later `eval` calls.
 fn parse_program(source : String) -> Array[Stmt] raise FrostError {
   let tokens = tokenize(source)
-  let parser = { tokens, src: source, pos: 0, hoist: None, }
+  let parser = { tokens, src: source, pos: 0, }
   let statements = []
   while !parser.check(Eof) {
     statements.push(parser.parse_statement())
@@ -362,28 +357,17 @@ fn Parser::parse_list_element(
 }
 
 ///|
-/// One step of a left-hand side that writes under a dot: a name of the frame the
-/// step reads, or one index of a vector or map. A call is the definition form and
-/// is only ever the last step, where it names the function field.
-priv enum WriteStep {
-  WriteField(String, Position)
-  WriteIndex(Node)
-  WriteCall(String, Array[Arg[Node]], Position)
-}
-
-///|
 /// A left-hand side that writes under a dot, read before its operator: the base
-/// the statement rebinds — a value name or the subject — and the steps written
-/// under it. `values` holds what those steps carry, the index of each index step,
-/// in source order, which is the order the statement evaluates them in. `leading`
-/// says the first step came from a bare `[i]`, which is one element of the subject
-/// rather than a dot on it.
+/// the statement rebinds — a value name, the subject, or one element of the subject
+/// — and the steps written under it, in the order they are written. The base is the
+/// node as written, so `$e.$x` has base `$e` and one step, and `[0].$x` has base
+/// `[0]`; lowering reads that as one element of the subject.
 priv struct PathLhs {
-  name : String?
-  base_pos : Position
-  leading : Bool
-  steps : Array[WriteStep]
-  values : Array[Node]
+  base : Node
+  steps : Array[PathStep]
+  /// The arguments the call step wrote, when the last step is one: they become the
+  /// definition's parameters, which only the `=` after it can confirm.
+  arguments : Array[Arg[Node]]?
 }
 
 ///|
@@ -393,88 +377,23 @@ fn prepared_node(index : Int32, pos : Position) -> Node {
 }
 
 ///|
-/// Append one value the statement writes and answer the read of it.
-fn PathLhs::prepare(self : PathLhs, node : Node) -> Node {
-  self.values.push(node)
-  prepared_node(self.values.length() - 1, node.pos)
-}
-
-///|
-/// Place one value a dot form writes beside its receiver. Outside a `.=` tail the
-/// form being built owns it; inside one, the statement's form owns it, because the
-/// tail runs in the block the statement opens.
-fn Parser::take_value(self : Parser, values : Array[Node], node : Node) -> Node {
-  let owner = if self.hoist is Some(shared) { shared } else { values }
-  owner.push(node)
-  prepared_node(owner.length() - 1, node.pos)
-}
-
-///|
-/// What a write under a dot rebinds: the block that writes the innermost step,
-/// then one block per step above it, each reading the level it writes in the frame
-/// the one below it opened. Only the outermost block carries the values the
-/// statement evaluated; the ones below it wrote none and read that array.
-fn path_value(
-  base : Node,
-  values : Array[Node],
-  steps : ArrayView[WriteStep],
-  leaf : Binding,
-) -> Node {
-  let mut binding = leaf
-  let mut index = steps.length() - 1
-  while index >= 0 {
-    let receiver = if index == 0 { base } else { read_step(steps[index - 1]) }
-    let step_values = if index == 0 { values } else { [] }
-    let block = { expr: Block([Bind(binding)]), pos: receiver.pos, }
-    let form = { expr: With(receiver, step_values, block), pos: receiver.pos, }
-    if index == 0 {
-      return form
-    }
-    binding = write_binding(steps[index - 1], form)
-    index -= 1
-  }
-  // A definition whose only step is the call still needs its block.
-  let block = { expr: Block([Bind(binding)]), pos: base.pos, }
-  { expr: With(base, values, block), pos: base.pos, }
-}
-
-///|
-/// The value a step reads in the frame below it: a name for a field, and `[i]`,
-/// the plain `get` of the frame's subject, for an index.
-fn read_step(step : WriteStep) -> Node {
-  match step {
-    WriteField(name, pos) => { expr: VarRef(name), pos, }
-    WriteIndex(index) => { expr: Index(index), pos: index.pos, }
-    WriteCall(_, _, _) => abort("a definition step has no value to read")
-  }
-}
-
-///|
-/// The element that writes one step with the value built for it.
-fn write_binding(step : WriteStep, value : Node) -> Binding {
-  match step {
-    WriteField(name, _) => BindName(name, value)
-    WriteIndex(index) => BindIndex(index, value)
-    WriteCall(_, _, _) => abort("a definition step is a binding of its own")
-  }
+/// Append one value to the form being built and answer the read of it, so the
+/// block reads what the form evaluated beside the receiver.
+fn take_value(values : Array[Node], node : Node) -> Node {
+  values.push(node)
+  prepared_node(values.length() - 1, node.pos)
 }
 
 ///|
 /// Parse a write under a dot whose left-hand side the caller has already matched:
 /// the steps, then `= value`, `op= value` or `.= tail`.
 ///
-/// Every value the statement writes is evaluated in the frame the statement
-/// started in, in source order: the index of each step first, then the value or
-/// the values of the `.=` tail. They travel in the statement's own array, which
-/// the block reads through `Prepared`, and the block reads the levels of the path
-/// inside itself, so `$e.$missing.[f()] = g()` runs `f` and `g` before it fails.
-///
-/// The statement is `base = base.{ ... }`: a block that writes the outermost step
-/// in the frame the base opens, and one nested block per step below it. So
-/// `$e.$x = v` is `$e = $e.{ $x = v }`, and `$e.$x += v` reads `$x` inside that
-/// block. A call step is the definition form: `$e.f($x) = body` is
-/// `$e = $e.{ &f = { $x -> body } }`, and the body is a lambda, never a value the
-/// statement evaluates.
+/// The shape stays as it is written — the base, the steps, and what goes at the
+/// end of the path — because that is what the statement says. Lowering is where
+/// the values move beside the statement and the levels are read inside the blocks
+/// the receiver opens. A call step is the definition form: `$e.f($x) = body` names
+/// a function field and its parameters, and its body is a lambda, never a value
+/// the statement evaluates.
 fn Parser::parse_path_binding(
   self : Parser,
   lhs : PathLhs,
@@ -482,94 +401,55 @@ fn Parser::parse_path_binding(
 ) -> Binding raise FrostError {
   let op_pos = self.current().position()
   let steps = lhs.steps
-  let last = steps[steps.length() - 1]
-  let leaf = match last {
-    WriteCall(name, arguments, name_pos) => {
+  let value = match steps[steps.length() - 1] {
+    PathCall(_, name_pos) => {
       if !(op is Assign) {
         raise syntax_at(
           op_pos,
           "`\{op.spelling()}` cannot write a definition; a function field is defined with `=`",
         )
       }
-      let params = self.parse_parameters(arguments)
-      self.advance()
-      let body = self.parse_expression()
-      BindName(name, { expr: FnLit(params, body), pos: name_pos, })
+      guard lhs.arguments is Some(arguments) else {
+        abort("a call step carries the arguments it wrote")
+      }
+      PathDefine(self.parse_definition_value(arguments, name_pos))
     }
-    WriteField(name, name_pos) => {
+    PathField(name, name_pos) => {
       if name.has_prefix("&") && !(op is Assign) {
         raise syntax_at(
           name_pos,
           "`\{op.spelling()}` cannot combine a function field; `\{name}` is defined with `=`",
         )
       }
-      write_binding(last, self.parse_dot_write_value(lhs, op, last))
+      self.parse_path_value(op)
     }
-    WriteIndex(_) =>
-      write_binding(last, self.parse_dot_write_value(lhs, op, last))
+    PathIndex(_) => self.parse_path_value(op)
   }
-  let body_steps : ArrayView[WriteStep] = match last {
-    WriteCall(_, _, _) => steps[:steps.length() - 1]
-    _ => steps[:]
-  }
-  if lhs.leading {
-    // A bare `[i]` is one element of the subject, not a dot on it: writing it is
-    // the index entry `[i] = ...`, applied in the frame the statement started in,
-    // so the frame's own `get` and `set` answer — exactly as they do for `[i]`
-    // alone. The level below it reuses the index the entry already evaluated.
-    let index = lhs.values[0]
-    let entry = { expr: IndexRef, pos: index.pos, }
-    let values : Array[Node] = [entry]
-    for position in 1..<lhs.values.length() {
-      values.push(lhs.values[position])
-    }
-    let receiver = { expr: Index(entry), pos: index.pos, }
-    let form = path_value(receiver, values, body_steps[1:], leaf)
-    return BindIndex(index, form)
-  }
-  let base = if lhs.name is Some(name) {
-    { expr: VarRef(name), pos: lhs.base_pos, }
-  } else {
-    { expr: SelfRef, pos: lhs.base_pos, }
-  }
-  let form = path_value(base, lhs.values, body_steps, leaf)
-  if lhs.name is Some(name) {
-    BindName(name, form)
-  } else {
-    BindSelf(form)
-  }
+  BindPath(lhs.base, steps, value)
 }
 
 ///|
-/// Parse what a path write that is not a definition writes after its operator:
-/// the value, the operand of `op=`, or the `.=` tail applied to the level it
-/// writes.
-fn Parser::parse_dot_write_value(
+/// What a write whose last step is a name or an index writes after its operator:
+/// the value, the operand of `op=`, or the `.=` tail, which starts at the place
+/// the write targets.
+fn Parser::parse_path_value(
   self : Parser,
-  lhs : PathLhs,
   op : BindingOperator,
-  last : WriteStep,
-) -> Node raise FrostError {
+) -> PathValue raise FrostError {
   let op_pos = self.current().position()
   match op {
     Assign => {
       self.advance()
-      let written = self.parse_expression()
-      lhs.prepare(written)
+      PathWrite(self.parse_expression())
     }
     Augmented(operator) => {
       self.advance()
-      let written = self.parse_expression()
-      let value = lhs.prepare(written)
-      { expr: Binary(operator, read_step(last), value), pos: op_pos, }
+      PathUpdate(operator, op_pos, self.parse_expression())
     }
     Dotted => {
       self.advance()
-      let saved = self.hoist
-      self.hoist = Some(lhs.values)
-      let tail = self.parse_dot_tail(read_step(last), "`.=`")
-      self.hoist = saved
-      self.parse_postfix(tail)
+      let target = { expr: PathRef, pos: op_pos, }
+      PathDotted(self.parse_postfix(self.parse_dot_tail(target, "`.=`")))
     }
   }
 }
@@ -604,36 +484,22 @@ fn Parser::parse_path_element(self : Parser) -> Binding? raise FrostError {
 
 ///|
 /// Read the left-hand side of a write under a dot: the base, then the steps after
-/// it. A leading `[i]` is one element of the subject, so it becomes the first step
-/// and the base is `self`; the base of every other path is the value name itself.
-/// A shape that is not a path, a block after the dot or a call with steps above
-/// it, answers `None` and leaves the caller to read an expression.
+/// it. A leading `[i]` is one element of the subject, so it is the base itself; the
+/// base of every other path is a value name or `self`. A shape that is not a path —
+/// a block after the dot, a call with steps above it, a base that is none of those
+/// — answers `None` and leaves the caller to read an expression.
 fn Parser::parse_path_lhs(self : Parser) -> PathLhs? raise FrostError {
-  let base_pos = self.current().position()
   let base = match self.current().kind {
     DollarName(_) | Self | LBracket | LParen => self.parse_primary()
     _ => return None
   }
-  let mut name : String? = None
-  let mut leading = false
-  let steps : Array[WriteStep] = []
-  let values : Array[Node] = []
   match base.expr {
-    VarRef(found) =>
-      if found.has_prefix("$") {
-        name = Some(found)
-      } else {
-        return None
-      }
-    SelfRef => ()
-    Index(index) => {
-      values.push(index)
-      steps.push(WriteIndex(prepared_node(0, index.pos)))
-      leading = true
-    }
+    VarRef(found) => if !found.has_prefix("$") { return None }
+    SelfRef | Index(_) => ()
     _ => return None
   }
-  let mut saw_dot = false
+  let steps : Array[PathStep] = []
+  let mut arguments : Array[Arg[Node]]? = None
   let mut done = false
   while !done && self.check(Dot) {
     match self.tokens[self.pos + 1].kind {
@@ -641,39 +507,35 @@ fn Parser::parse_path_lhs(self : Parser) -> PathLhs? raise FrostError {
       _ => return None
     }
     self.advance()
-    saw_dot = true
     let step = self.current()
     match step.kind {
       DollarName(found) => {
         self.advance()
-        steps.push(WriteField("$" + found, step.position()))
+        steps.push(PathField("$" + found, step.position()))
       }
       AmpName(found) => {
         self.advance()
-        steps.push(WriteField("&" + found, step.position()))
+        steps.push(PathField("&" + found, step.position()))
       }
-      LBracket => {
-        let index = self.parse_bracket_index()
-        values.push(index)
-        steps.push(WriteIndex(prepared_node(values.length() - 1, index.pos)))
-      }
+      LBracket => steps.push(PathIndex(self.parse_bracket_index()))
       Ident(found) => {
         self.advance()
-        let arguments = if self.check(LParen) {
+        let written = if self.check(LParen) {
           self.parse_arguments()
         } else {
           []
         }
-        steps.push(WriteCall("&" + found, arguments, step.position()))
+        arguments = Some(written)
+        steps.push(PathCall("&" + found, step.position()))
         done = true
       }
       _ => return None
     }
   }
-  if !saw_dot {
+  if steps.is_empty() {
     return None
   }
-  Some({ name, base_pos, leading, steps, values, })
+  Some({ base, steps, arguments, })
 }
 
 ///|
@@ -899,7 +761,7 @@ fn Parser::parse_dollar(self : Parser) -> Node raise FrostError {
       With(receiver, values, body) =>
         match body.expr {
           Call(name, arguments) => {
-            let value = self.take_value(values, argument.value)
+            let value = take_value(values, argument.value)
             arguments.push({ name: argument.name, value, })
             return {
               expr: With(receiver, values, {
@@ -1089,7 +951,7 @@ fn Parser::parse_trailing_lambda(
       match body.expr {
         Call(name, arguments) => {
           let block = self.parse_trailing_block()
-          let value = self.take_value(values, block)
+          let value = take_value(values, block)
           arguments.push({ name: None, value, })
           Some({
             expr: With(receiver, values, {
@@ -1142,7 +1004,7 @@ fn Parser::parse_dot_tail(
       let bracket = self.expect_token(LBracket, "`[`")
       let index = self.parse_expression()
       self.expect(RBracket, "`]` after an index")
-      let value = self.take_value(values, index)
+      let value = take_value(values, index)
       { expr: Index(value), pos: bracket.position(), }
     }
     LBrace => {
@@ -1171,7 +1033,7 @@ fn Parser::parse_dot_tail(
         []
       }
       let prepared = arguments.map(argument => {
-        let value = self.take_value(values, argument.value)
+        let value = take_value(values, argument.value)
         { name: argument.name, value, }
       })
       { expr: Call("&" + name, prepared), pos: token.position(), }

@@ -1712,4 +1712,18 @@ test "a dot tail evaluates its values beside the statement" {
     run("$e = { $x = @{1} }; $e.$x .= concat(@{2}); $e.$x"),
     "=> @{1, 2}",
   )
+  // Every value a chained tail writes is evaluated there too, in source order and
+  // before the chain runs: a chain is one statement, not one frame per dot.
+  assert_eq(
+    run(
+      "a($v) = { println(\"a\"); $v }; b($v) = { println(\"b\"); $v }; $e = { $x = { m($y) = { println(\"m\"); self } } }; $e.$x .= m(a(1)).m(b(2)); $e.$x.type",
+    ),
+    "a\nb\nm\nm\n=> env",
+  )
+  // A dot form written inside one of those values brings its own, so it neither
+  // reads the statement's array nor is read by it.
+  assert_eq(
+    run("$e = { $x = @{1, 2} }; $e.$x .= concat(@{9}.take(1)); $e.$x"),
+    "=> @{1, 2, 9}",
+  )
 }

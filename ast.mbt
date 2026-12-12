@@ -29,14 +29,15 @@ priv struct Node {
 ///   evaluator never has to ask what a callee expression evaluated to.
 /// * `With` is one dot form: a receiver, the values the form wrote beside it,
 ///   and the block to run in the frame the receiver opens. Every dot spelling
-///   is this node: `receiver.name(arguments)` is `receiver.{ name(values) }`,
-///   `receiver.$x` is `receiver.{ $x }`, `receiver.[i]` is `receiver.{ [i] }`,
-///   and `receiver.{ body }` is itself, so a name read, a call and a block are
-///   one form and differ only in the block they run. The receiver and the
-///   written values are evaluated in the frame the dot is written in, in
-///   source order, before the block runs; the block reads the i-th one with
-///   `Prepared(i)`, which is how a receiver, a dot call and the statement it
-///   belongs to keep one evaluation order.
+///   that reads or calls is this node: `receiver.name(arguments)` is
+///   `receiver.{ name(values) }`, `receiver.$x` is `receiver.{ $x }`,
+///   `receiver.[i]` is `receiver.{ [i] }`, and `receiver.{ body }` is itself, so a
+///   name read, a call and a block are one form and differ only in the block they
+///   run. The receiver and the written values are evaluated in the frame the dot
+///   is written in, in source order, before the block runs; the block reads the
+///   i-th one with `Prepared(i)`. A write under a dot is a `Binding` instead — the
+///   base, the steps and the value, as written — and lowering turns it into these
+///   forms; see `BindPath`.
 /// * `VarRef` is a name read: `$x` for a value and `&f` for the function itself,
 ///   which is how `$g = &f` stores a function instead of calling it.
 /// * `SelfRef` is the subject: `self` reads the value the frame's dot set. It is
@@ -71,6 +72,11 @@ priv enum Expr {
   /// The i-th value the enclosing form wrote beside its dot: evaluated in the
   /// frame the dot is written in, read inside the block the dot opens.
   Prepared(Int32)
+  /// The place a write under a dot targets, read back inside the value of `.=`:
+  /// `$e.$x .= f` applies `f` to what `$x` holds. The path itself travels in the
+  /// binding, so this node only says where the read goes; lowering replaces it
+  /// with the read of the last step.
+  PathRef
   If(Node, Node, Node?)
   Block(Array[Stmt])
   Unary(UnOp, Node)
@@ -125,14 +131,44 @@ priv enum Stmt {
 /// they were written, so a later element sees the frame the earlier ones built and
 /// a name that appears twice is bound twice, the last one winning.
 ///
-/// A write under a dot is no element of its own: `$e.$x = v` is rebuilt by the
-/// parser as `$e = $e.{ $x = v }`, a block that writes the name in the frame the
-/// dot opens and answers the environment it built, so a field write is a dot
-/// block like every other dot spelling and needs no node here.
+/// A write under a dot is an element of its own, kept as it is written: `$e.$x = v`
+/// names the base `$e`, the step `$x` and the value `v`, and lowering turns it into
+/// `$e = $e.{ $x = v }` — a block that writes the name in the frame the dot opens
+/// and answers the environment it built. `$e.$x += v`, `$e.$x .= f` and the
+/// definition form `$e.f($x) = body` are the same element with another value.
 priv enum Binding {
   BindName(String, Node)
   BindSelf(Node)
   BindIndex(Node, Node)
+  /// One write under a dot: the base — a value name, `self`, or one element of the
+  /// subject — the steps written under it, and what goes at the end of the path.
+  BindPath(Node, Array[PathStep], PathValue)
+}
+
+///|
+/// One step of a path a binding writes: a name read in the frame the step reaches,
+/// one index of a vector or map, or a function field written in call form, which is
+/// how a definition names its parameters and is only ever the last step. Its
+/// parameters and its body travel in the value, as the lambda the definition built.
+priv enum PathStep {
+  PathField(String, Position)
+  PathIndex(Node)
+  PathCall(String, Position)
+}
+
+///|
+/// What a path write writes at the end of the path.
+priv enum PathValue {
+  /// `= value`: the value goes at the end of the path.
+  PathWrite(Node)
+  /// `op= value`: the level is read where the path ends and combined with the
+  /// value, the way `$name op= v` reads the name. The position is the operator's.
+  PathUpdate(BinOp, Position, Node)
+  /// `.= tail`: the dot tail is applied to the level where the path ends.
+  PathDotted(Node)
+  /// `f(params) = body`: the body is a lambda, never a value the statement
+  /// evaluates.
+  PathDefine(Node)
 }
 
 ///|
