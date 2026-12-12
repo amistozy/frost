@@ -18,6 +18,9 @@
       "include": "#vector"
     },
     {
+      "include": "#labelled"
+    },
+    {
       "include": "#numbers"
     },
     {
@@ -69,6 +72,10 @@
     "vector": {
       "name": "punctuation.section.vector.begin.frost",
       "match": "@\\{"
+    },
+    "labelled": {
+      "name": "punctuation.section.labelled.begin.frost",
+      "match": "\\?\\("
     },
     "numbers": {
       "name": "constant.numeric.frost",
@@ -128,7 +135,7 @@
     },
     "illegal": {
       "name": "invalid.illegal.frost",
-      "match": "[#|\\\\@`]"
+      "match": "[#|\\\\@`?]"
     }
   }
 }
