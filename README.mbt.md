@@ -954,6 +954,11 @@ errors.
   workload — two binds and three lookups in a four-entry table — it measured twice
   as slow, because hashing a short name costs more than the two or three
   comparisons a four-entry tree needs.
+- A value's text is written straight into the builder, and a string is its own
+  text: `Value::display` hands the string back rather than copying it, and
+  `map_key_of` takes a string key as it is. A map read by a string key therefore
+  builds neither a second string nor a builder, which the map-read benchmark keeps
+  in view.
 
 ## Development
 
@@ -972,9 +977,10 @@ moonx moonbit-community/moongrep -- lint
 `--release` runs the same tests with optimisations on. `moon info` updates
 `pkg.generated.mbti`, so a public API change shows up as a diff.
 
-`bench.mbt` holds seven hot-path benchmarks — the call chain, the higher-order
-builtins, zero- and one-argument dot calls, a dot call on a function, a name read
-and printing — which `moon bench` runs but the test suite does not.
+`bench.mbt` holds eight hot-path benchmarks — the call chain, the higher-order
+builtins, zero- and one-argument dot calls, a dot call on a function, a name read,
+a map read by a string key and printing — which `moon bench` runs but the test
+suite does not.
 
 `moon run cmd/golden` replays `golden/cli.jsonl`, a compact battery of CLI-level
 cases: every line is one program with the output (or the error) it must produce,

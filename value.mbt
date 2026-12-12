@@ -144,9 +144,22 @@ pub fn Value::is_truthy(self : Value) -> Bool {
 /// rather than for reading back as source: `@{1, "2"}` and `@{1, 2}` both print
 /// `@{1, 2}`, and a map key is written as it is.
 pub fn Value::display(self : Value) -> String {
-  let builder = StringBuilder()
-  self.write_text(builder)
-  builder.to_string()
+  match self {
+    // The scalar cases are the same text `write_text` writes; they are answered
+    // here without a builder, so a map key or a host display does not allocate
+    // one for them.
+    VNil => "nil"
+    VBool(true) => "true"
+    VBool(false) => "false"
+    VNumber(value) => value.to_string()
+    // A string is its own text: hand it over instead of copying it.
+    VString(text) => text
+    _ => {
+      let builder = StringBuilder()
+      self.write_text(builder)
+      builder.to_string()
+    }
+  }
 }
 
 ///|
@@ -211,6 +224,9 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
 fn map_key(value : Value) -> String? {
   match value {
     VEnv(_) => None
+    // A string is its own key: hand it over instead of asking `display` for a
+    // copy of the same text.
+    VString(text) => Some(text)
     _ => Some(value.display())
   }
 }
@@ -221,6 +237,11 @@ fn map_key(value : Value) -> String? {
 /// same way: `#{$e: 1}`, `$m.get($e)`, `$m.contains($e)`, `$m.set($e, 1)` and
 /// `$m.remove($e)` say one thing.
 fn map_key_of(value : Value, pos : Position) -> String raise FrostError {
+  // A string key is its own text, the common case for a map: no `Option`, no
+  // second copy of the key.
+  if value is VString(text) {
+    return text
+  }
   guard map_key(value) is Some(key) else {
     raise eval_error(pos, "env cannot be used as a map key")
   }

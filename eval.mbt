@@ -230,9 +230,16 @@ fn Interpreter::display_in(
   value : Value,
   pos : Position,
 ) -> String raise FrostError {
-  let builder = StringBuilder()
-  self.write_text(caller, value, builder, pos)
-  builder.to_string()
+  match value {
+    // A collection or an env may contain an env whose `&str` is Frost code, so
+    // only those need the interpreter to render them.
+    VVector(_) | VMap(_) | VEnv(_) => {
+      let builder = StringBuilder()
+      self.write_text(caller, value, builder, pos)
+      builder.to_string()
+    }
+    _ => value.display()
+  }
 }
 
 ///|
@@ -870,6 +877,11 @@ fn bind_positional_arguments(
     caller.with_subject(value)
   } else {
     caller
+  }
+  if params.is_empty() {
+    // No parameter table to build: a zero-argument call runs in the frame it
+    // was written in, with the subject a dot supplied.
+    return frame
   }
   let mut own = frame.own
   let count = values.length()

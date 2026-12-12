@@ -56,6 +56,18 @@ test "field reads" (b : @bench.T) {
 }
 
 ///|
+/// A map read by a string key: the key is the string itself, so a read should
+/// not build a second copy of it just to look the entry up.
+test "map reads" (b : @bench.T) {
+  let interpreter = Interpreter::new()
+  let source =
+    #|$m = #{"a": 1, "b": 2};
+    #|loop($n, $acc) = if ($n == 0) $acc else loop($n - 1, $acc + $m.get("a"));
+    #|loop(2000, 0)
+  b.bench(fn() { ignore(interpreter.eval(source) catch { _ => Value::nil() }) })
+}
+
+///|
 /// Printing is a program's other hot path: `println` turns the value into text
 /// and copies it into the interpreter's buffer.
 test "printing" (b : @bench.T) {
