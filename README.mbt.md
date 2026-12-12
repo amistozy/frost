@@ -72,7 +72,7 @@ $with_three = $counts.set("three", 3);
 > @{$counts.["three"], $with_three.["three"]}; // @{nil, 3}
 
 fact($n) = if ($n <= 1) 1 else $n * fact($n - 1);
-println(fact(6)); // 720
+> fact(6); // 720
 ```
 
 `$numbers = ...` is a statement that extends the environment, and
@@ -144,9 +144,9 @@ rest of the block and evaluates to `nil`. `$x = value` binds a value and
 ```frost
 $count = 1;
 $count = $count + 1;
-println($count); // 2
+> $count; // 2
 &double = { $x -> $x * 2 };
-println(double(21)); // 42
+> double(21); // 42
 ```
 
 Several names may be bound in one statement, and a definition may join the list.
@@ -157,8 +157,8 @@ one wins.
 
 ```frost
 $a = 1, $b = 2;
-println($a + $b); // 3
-println({ f($n) = $n * 2, $n = 3; f($n) }); // 6
+> $a + $b;                           // 3
+> { f($n) = $n * 2, $n = 3; f($n) }; // 6
 ```
 
 `self = value` binds no name: it opens a frame on the value the way a dot does
@@ -168,12 +168,12 @@ are read — which is what lets the entries of one statement compose:
 
 ```frost
 $xs = @{1, 2};
-println($xs.{[0] = 9});              // @{9, 2}: one index entry
-println($xs.{[0] += 10});            // @{11, 2}: the sugar on one element
-println($xs.{[0] = 9, [1] = 8});     // @{9, 8}: the entries compose
-println($xs.{[0] = [1], [1] = [0]}); // @{2, 1}: values read the old subject
-println($xs.{[0] = 9, $a = 1; $a});  // 1: a name beside an entry
-println($xs.{$y = 1}.$y);            // 1: a block of names is a scope
+> $xs.{[0] = 9};              // @{9, 2}: one index entry
+> $xs.{[0] += 10};            // @{11, 2}: the sugar on one element
+> $xs.{[0] = 9, [1] = 8};     // @{9, 8}: the entries compose
+> $xs.{[0] = [1], [1] = [0]}; // @{2, 1}: values read the old subject
+> $xs.{[0] = 9, $a = 1; $a};  // 1: a name beside an entry
+> $xs.{$y = 1}.$y;            // 1: a block of names is a scope
 ```
 
 The sugar forms belong to a name: `$x op= v` is `$x = $x op v`, with `op` one of
@@ -186,12 +186,12 @@ $count = 0;
 $count += 1;
 $count += 2 * 3;
 $count *= 2;
-println($count); // 14
+> $count; // 14
 
 $xs = @{1, 2, 3};
 $xs .= take(2);
 $xs .= rev;
-println($xs); // @{2, 1}
+> $xs; // @{2, 1}
 ```
 
 A write can reach inside a value. The base is a value name, `self`, or a leading
@@ -211,14 +211,14 @@ $p = { $x = 1, $xs = @{1, 2} };
 $p.$x = 2;                  // write a field
 $p.$y = "new";              // add one
 $p.$xs.[0] += 10;           // reach through a field into a vector
-println(@{$p.$x, $p.$xs.[0], $p.$y}); // @{2, 11, new}
+> @{$p.$x, $p.$xs.[0], $p.$y}; // @{2, 11, new}
 
 $q = @{1, 2};
 $q.[0] = 9;
-println($q); // @{9, 2}: a new vector, the old one untouched
+> $q; // @{9, 2}: a new vector, the old one untouched
 
 $rows = @{@{1, 2}, @{3}};
-println($rows.{[0].[1] += 10}); // @{@{1, 12}, @{3}}: a path from an element
+> $rows.{[0].[1] += 10}; // @{@{1, 12}, @{3}}: a path from an element
 ```
 
 A leading `[i]` keeps the meaning it has on its own: the same `get(i)`, and its
@@ -229,10 +229,10 @@ definition sugar works under a dot the way it works on a name:
 ```frost
 $p = {};
 $p.f = 42;              // the zero-parameter definition: &f = { -> 42 }
-println($p.f);          // 42
+> $p.f; // 42
 $p.double($x) = $x * 2;
-println($p.double(21)); // 42
-println($p.&double);    // <function>
+> $p.double(21); // 42
+> $p.&double;    // <function>
 ```
 
 `> expr` is a statement that prints: it is `println $ expr`, so everything after
@@ -257,9 +257,9 @@ one exception is a last statement that writes the subject, `self = value` or
 $x = 1;
 {
   $x = 2;
-  println($x) // 2
+  > $x // 2
 };
-println($x); // 1: the block had its own $x
+> $x; // 1: the block had its own $x
 ```
 
 ### Functions
@@ -269,8 +269,8 @@ the bare name; `&f` is the function itself:
 
 ```frost
 double($x) = $x * 2;
-println(double(21)); // 42: the bare name calls it
-println(&double);    // <function>: reading it gives the function
+> double(21); // 42: the bare name calls it
+> &double;    // <function>: reading it gives the function
 ```
 
 A definition with no parameters drops the parentheses: `f = expr` binds a
@@ -286,7 +286,7 @@ the same letters:
 ```frost
 $x = 42;
 x = 7;
-println(@{x, $x}); // @{7, 42}: the call and the value do not interfere
+> @{x, $x}; // @{7, 42}: the call and the value do not interfere
 ```
 
 Binding a function does not label it: `&double` and an alias of it both print
@@ -297,7 +297,7 @@ false for any two of them, even two references to the same function:
 ```frost
 double($x) = $x * 2;
 &d2 = &double;
-println(@{&d2, &d2 == &double, &map}); // @{<function>, false, <builtin map>}
+> @{&d2, &d2 == &double, &map}; // @{<function>, false, <builtin map>}
 ```
 
 A function handed to another function is a value: `&f` reads it, while `f` is
@@ -310,7 +310,7 @@ double($x) = $x * 2;
 
 twice(&thunk) = thunk + thunk;
 t = 21;
-println(twice(&t)); // 42
+> twice(&t); // 42
 ```
 
 ```frost
@@ -323,9 +323,9 @@ a default may read an earlier parameter.
 
 ```frost
 greet($name, $greeting = "Hello") = $greeting + ", " + $name;
-println(greet("Frost"));                     // Hello, Frost
-println(greet("Frost", "Hi"));               // Hi, Frost
-println(greet($greeting = "Hi", $name = "F")); // Hi, F
+> greet("Frost");                       // Hello, Frost
+> greet("Frost", "Hi");                 // Hi, Frost
+> greet($greeting = "Hi", $name = "F"); // Hi, F
 ```
 
 `f $ x` applies a name call to everything on its right, which saves parentheses
@@ -333,7 +333,7 @@ when a call is the last thing in a statement:
 
 ```frost
 f($x) = $x;
-println(f $ 1 + 2);   // 3: f(3)
+> f $ 1 + 2; // 3: f(3)
 ```
 
 `{ $x, $y -> body }` is a lambda value wherever it appears. A **trailing** block
@@ -342,10 +342,10 @@ follow in order:
 
 ```frost
 apply0(&thunk) = thunk;
-println(apply0 { 41 + 1 }); // 42: the trailing block is a lambda
+> apply0 { 41 + 1 }; // 42: the trailing block is a lambda
 
 pair(&f, &g) = @{f, g};
-println(pair { 1 } { 2 }); // @{1, 2}
+> pair { 1 } { 2 }; // @{1, 2}
 
 both(&f, &g) = @{f(1), g(2)};
 > both { $x -> $x + 1 } { $y -> $y * 10 }; // @{2, 20}
@@ -366,8 +366,8 @@ with_local = {
   $x = "local";
   who
 };
-println(who);        // global
-println(with_local); // local
+> who;        // global
+> with_local; // local
 ```
 
 The flip side is that a function returned from a call cannot see the caller's
@@ -384,7 +384,7 @@ the outer call's frame, which still binds `$x`:
 
 ```frost
 add($x) = { inner($y) = $x + $y; inner(3) };
-println(add(2)); // 5
+> add(2); // 5
 ```
 
 A call in **tail position** does not grow the host stack: the last expression of a
@@ -394,7 +394,7 @@ usual recursive loop run in constant space:
 
 ```frost
 sum($n, $acc = 0) = if ($n == 0) $acc else sum($n - 1, $acc + $n);
-println(sum(100000)); // 5000050000
+> sum(100000); // 5000050000
 ```
 
 Non-tail recursion, such as `fib($n) = fib($n - 1) + fib($n - 2)`, still uses host
@@ -429,13 +429,13 @@ receiver is **not** an argument, and calls chain left to right.
 
 ```frost
 > @{1, 2, 3}.map { $x -> $x * 2 }; // @{2, 4, 6}
-println("abc".upper);                     // ABC
-println(@{1, 2}.length);                  // 2
+> "abc".upper;    // ABC
+> @{1, 2}.length; // 2
 add($b) = self + $b;
-println(1.add(2));                        // 3
+> 1.add(2); // 3
 length($xs) = 99;
-println(@{1, 2}.length);                  // 2: the frame brings the builtin
-println(length(@{1, 2}));                 // 99: a plain call reads the binding
+> @{1, 2}.length;  // 2: the frame brings the builtin
+> length(@{1, 2}); // 99: a plain call reads the binding
 ```
 
 The receiver and the arguments a call wrote are evaluated in the frame that wrote
@@ -448,8 +448,8 @@ field of anything:
 ```frost
 $later = 3;
 $e = {};
-println($e.$later);     // 3: the frame reads the caller's name
-println($e.{ $later }); // 3: the same frame, the same name
+> $e.$later;     // 3: the frame reads the caller's name
+> $e.{ $later }; // 3: the same frame, the same name
 ```
 
 `self` is a keyword, not a name: no binding, parameter or argument can shadow it,
@@ -465,12 +465,12 @@ block on an env can reach the names it bound through `self`; on any other value
 `self` is the value itself:
 
 ```frost
-println(2.{ self * 10 + 1 });                 // 21
-println(@{1, 2, 3}.{ map { $x -> $x * 2 } }); // @{2, 4, 6}
+> 2.{ self * 10 + 1 };                 // 21
+> @{1, 2, 3}.{ map { $x -> $x * 2 } }; // @{2, 4, 6}
 $n = 3;
-println($n.{ self + $n });                    // 6: the caller's $n is still here
+> $n.{ self + $n }; // 6: the caller's $n is still here
 $e = { $x = 1 };
-println($e.{ $x = 10; self.$x });             // 10: `self` is the scope
+> $e.{ $x = 10; self.$x }; // 10: `self` is the scope
 ```
 
 `self = value` writes the subject: it opens a frame on the value the way a dot
@@ -482,10 +482,10 @@ makes `{ ...; self = $e; ... }` and `$e.{ ... }` one form:
 $value = 42;
 $saved = {};
 $value = 10;
-println($value);      // 10
+> $value; // 10
 self = $saved;
-println($value);      // 42: the snapshot's name answers again
-println($saved.type); // env: the binding that holds it is still in reach
+> $value;      // 42: the snapshot's name answers again
+> $saved.type; // env: the binding that holds it is still in reach
 ```
 
 Any other value brings the builtin table, so a binding that shadowed a builtin
@@ -493,10 +493,10 @@ gives way too:
 
 ```frost
 map($f) = "user";
-println(map { $x -> $x }); // user: a plain call reads the binding
+> map { $x -> $x }; // user: a plain call reads the binding
 self = @{1, 2};
-println(self.length);      // 2: the subject is a vector now
-println(map { $x -> $x }); // @{1, 2}: the builtin came with the subject
+> self.length;      // 2: the subject is a vector now
+> map { $x -> $x }; // @{1, 2}: the builtin came with the subject
 ```
 
 ### Operators
@@ -521,10 +521,10 @@ forms, indexes and primaries. `$` binds loosest of all and is right associative.
 
 ```frost
 f($x) = $x;
-println(f $ 1 + 2);    // 3
-println(nil || 5);     // 5
-println(0 && 5);       // 5: 0 is truthy
-println(@{1, 2}.[0]);  // 1
+> f $ 1 + 2;   // 3
+> nil || 5;    // 5
+> 0 && 5;      // 5: 0 is truthy
+> @{1, 2}.[0]; // 1
 ```
 
 ### Control flow
@@ -535,7 +535,7 @@ println(@{1, 2}.[0]);  // 1
 classify($n) = if ($n < 0) "negative" else if ($n == 0) "zero" else "positive";
 > @{classify(-1), classify(0), classify(1)};
 // @{negative, zero, positive}
-println(if (false) "yes"); // nil
+> if (false) "yes"; // nil
 ```
 
 Loops are written as recursive functions, with the loop's call in tail position.
@@ -544,7 +544,7 @@ The accumulator form runs in constant stack space; the non-tail
 
 ```frost
 sum_to($n, $acc = 0) = if ($n == 0) $acc else sum_to($n - 1, $acc + $n);
-println(sum_to(10)); // 55
+> sum_to(10); // 55
 ```
 
 ### Envs
@@ -560,10 +560,10 @@ $point = {
   $y = 2;
   shifted($dx, $dy) = { $x = $x + $dx; $y = $y + $dy }
 };
-println($point.$x);            // 1
-println($point.{ $x + $y });   // 3
+> $point.$x;          // 1
+> $point.{ $x + $y }; // 3
 moved = $point.shifted(10, 20);
-println(@{moved.$x, moved.$y}); // @{11, 22}
+> @{moved.$x, moved.$y}; // @{11, 22}
 ```
 
 - A method is a function binding in the env, and the receiver is **not** passed as
@@ -590,8 +590,8 @@ println(@{moved.$x, moved.$y}); // @{11, 22}
 ```frost
 $point = { $x = 1, $y = 2 };
 $named = $point.{ str = "("($x)", "($y)")" };
-println($named);    // (1, 2)
-println(@{$named}); // @{(1, 2)}
+> $named;    // (1, 2)
+> @{$named}; // @{(1, 2)}
 ```
 
 `$e.$x` and `$e.{ $x }` are the same form, so both read the env's own names and
@@ -600,8 +600,8 @@ then the names beside the frame:
 ```frost
 $e = {};
 $later = 3;
-println($e.{ $later }); // 3: the block's frame reads the caller's name
-println($e.$later);     // 3: the same frame, the same fallback
+> $e.{ $later }; // 3: the block's frame reads the caller's name
+> $e.$later;     // 3: the same frame, the same fallback
 ```
 
 `self` is not one of the names an env records: a block binds its own names and
@@ -617,8 +617,8 @@ block on an env derives one:
 ```frost
 $e = { $x = 1; $y = 2 };
 $e2 = $e.{ $x = 10 };
-println(@{$e2.$x, $e2.$y}); // @{10, 2}
-println($e.{}.type);        // env: the env's own names
+> @{$e2.$x, $e2.$y}; // @{10, 2}
+> $e.{}.type;        // env: the env's own names
 ```
 
 `$e.{}` carries `e`'s names, like every dot block on an env: an env keeps the
@@ -635,23 +635,23 @@ because a binding goes into the ambient as well as the frame:
 ```frost
 $e1 = { $a = 1 };
 $e2 = {};
-println($e1.{ $y = 1; $e2.{ $y } }); // 1: $y was bound inside the outer block
+> $e1.{ $y = 1; $e2.{ $y } }; // 1: $y was bound inside the outer block
 $e1.{ $e2.{ $a } }                   // runtime error: undefined name `$a`
 ```
 
 ### Strings, vectors and maps
 
 ```frost
-println("你好".length);                  // 2: code points
-println("你好世界".substring(1, 3));     // 好世
+> "你好".length;            // 2: code points
+> "你好世界".substring(1, 3); // 好世
 > "a,b,c".split(",").join("-");   // a-b-c
 > @{"aBc".upper, "  hi  ".trim};  // @{ABC, hi}
 
 xs = @{1, 2, 3};
-println(xs.[1]);             // 2: sugar for xs.get(1)
-println(@{0}.concat(xs));    // @{0, 1, 2, 3}
-println(xs.rev);             // @{3, 2, 1}
-println(xs.contains(2));     // true
+> xs.[1];          // 2: sugar for xs.get(1)
+> @{0}.concat(xs); // @{0, 1, 2, 3}
+> xs.rev;          // @{3, 2, 1}
+> xs.contains(2);  // true
 
 m = #{"a": 1};
 n = m.set("b", 2);
@@ -672,10 +672,10 @@ after the hole continues the same literal:
 
 ```frost
 name = "Frost";
-println("hello "(name)"!");             // hello Frost!
-println("n = "(1 + 1));                 // n = 2
-println("a"(1)"b"(2));                  // a1b2
-println("total: "({ $n = 3; $n * 2 })); // total: 6
+> "hello "(name)"!";             // hello Frost!
+> "n = "(1 + 1);                 // n = 2
+> "a"(1)"b"(2);                  // a1b2
+> "total: "({ $n = 3; $n * 2 }); // total: 6
 ```
 
 A hole writes its value the way `str` does, so a collection is its notation; an
@@ -685,9 +685,9 @@ whose labels are the source text of the expressions it names:
 
 ```frost
 $x = 1;
-println(?{$x, $x + 1});      // {$x = 1, $x + 1 = 2}
-println(?{"a" + "b"});       // {"a" + "b" = ab}
-println(?{});                // {}
+> ?{$x, $x + 1}; // {$x = 1, $x + 1 = 2}
+> ?{"a" + "b"};  // {"a" + "b" = ab}
+> ?{};           // {}
 ```
 
 ### Errors
