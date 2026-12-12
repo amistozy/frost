@@ -42,6 +42,7 @@ fn usage() -> String {
     $|  $xs.[0]                   sugar for $xs.get(0)
     $|  [0]                       sugar for get(0): reads the current subject
     $|  [0] = v                   sugar for self = set(0, v)
+    $|  [0] += v, [0] .= f        the binding sugar on one element
     $|  #{"a": 1}                 immutable map
     $|
     $|Values are dynamically typed and immutable; a bare name is a call, `$x` is

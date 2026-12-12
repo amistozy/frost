@@ -1357,11 +1357,19 @@ test "an index entry updates the subject" {
   assert_eq(run("get($i) = 7; [0]"), "=> 7")
   assert_eq(run("@{1, 2}.{set($i, $v) = @{9}, [0] = 1}"), "=> @{9}")
   assert_eq(run("@{1, 2}.{[0] = 9, set($i, $v) = @{7}}"), "=> @{9, 2}")
-  assert_true(
-    syntax_error_of("@{1}.{[0] += 1}").contains(
-      "`+=` takes a value name on the left",
-    ),
-  )
+  // The sugar forms reach an element too: `[i] += v` is `[i] = [i] + v` and
+  // `[i] .= f` is `[i] = [i].f`, with the read taken from the old subject.
+  assert_eq(run("@{1, 2}.{[0] += 10}"), "=> @{11, 2}")
+  assert_eq(run("@{1, 2}.{[0] -= 1, [1] *= 3}"), "=> @{0, 6}")
+  assert_eq(run("$m = #{\"a\": 1}; $m.{[\"a\"] += 1}"), "=> #{\"a\": 2}")
+  assert_eq(run("@{@{1}, @{2}}.{[0] .= push(9)}"), "=> @{@{1, 9}, @{2}}")
+  // Every entry reads the old subject, so two `+=` on one key both start from the
+  // element the statement began with and the last one wins.
+  assert_eq(run("$xs = @{1, 2}; $xs.{[0] += 1, [0] += 1}"), "=> @{2, 2}")
+  // The sugar writes the index twice, so the expression is evaluated twice.
+  assert_eq(run("@{1, 2}.{[{ println(\"i\"); 0 }] += 1}"), "i\ni\n=> @{2, 2}")
+  assert_true(runtime_error_of("@{1}.{[0] += \"x\"}").contains("`+` expects"))
+  assert_true(runtime_error_of("@{1}.{[0] /= 0}").contains("division by zero"))
 }
 
 ///|

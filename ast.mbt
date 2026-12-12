@@ -114,8 +114,9 @@ priv enum Stmt {
 ///
 /// The sugar forms all belong to a name: `f($a) = expr` is `&f = { $a -> expr }`,
 /// the augmented `$name op= value` is `$name = $name op value`, and the dotted
-/// `$name .= f` is `$name = $name.f`. Index entries have their own `=` and no
-/// operator.
+/// `$name .= f` is `$name = $name.f`. Both reach an index entry as well: `[i] op= v`
+/// is `[i] = [i] op v` and `[i] .= f` is `[i] = [i].f`, with the `[i]` on the right a
+/// `get` written into the value — so the index expression is written twice.
 ///
 /// Every value — the index and the value of an entry included — is evaluated in the
 /// frame the statement started in, and the elements are then applied in the order

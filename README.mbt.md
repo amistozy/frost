@@ -185,11 +185,13 @@ it reads the name and rebinds it. `self` is a binding target too, and so is an
 index: `self = value` opens a frame on the value, and `[i] = value` is
 `self = set(i, value)` applied where it is written. One list may mix all three,
 and several index entries compose because each one sets the subject the entry
-before it produced.
+before it produced. Both sugar forms reach an index too: `[i] += v` updates the
+element with `+`, and `[i] .= f` applies a dot tail to it.
 
 ```frost
 $xs = @{1, 2};
 println($xs.{[0] = 9});              // @{9, 2}: one index entry
+println($xs.{[0] += 10});            // @{11, 2}: the sugar on one element
 println($xs.{[0] = 9, [1] = 8});     // @{9, 8}: the entries compose
 println($xs.{[0] = [1], [1] = [0]}); // @{2, 1}: values read the old subject
 println($xs.{[0] = 9, $a = 1; $a});  // 1: a name beside an entry
@@ -556,7 +558,8 @@ $    ||    &&    == !=    < <= > >=    + -    * / %    ! - (unary)    call, inde
   name as `$x = $x op value`, with `op` one of `+`, `-`, `*`, `/` and `%`. The
   same spelling writes the subject: `self += 1` is `self = self + 1`. The dot
   form `$x .= ...` is the same idea with a dot tail, and `self .= rev` works too.
-  See [Bindings and blocks](#bindings-and-blocks).
+  An index takes both: `[i] += v` is `[i] = [i] + v` and `[i] .= f` is
+  `[i] = [i].f`. See [Bindings and blocks](#bindings-and-blocks).
 
 ```frost
 f($x) = $x;

@@ -143,9 +143,14 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
     return self.parse_binding_tail(first)
   }
   let expression = self.parse_expression()
+  if expression.expr is Index(index) {
+    if binding_operator(self.current().kind) is Some(op) {
+      return self.parse_binding_tail(self.parse_index_binding(index, op))
+    }
+  }
   if self.current().kind is AugOp(op) {
-    // Only a value name or `self` holds something to add to, and every value is
-    // immutable, so a call result has nowhere to go.
+    // Only a value name, `self` or an index holds something to add to, and every
+    // value is immutable, so a call result has nowhere to go.
     raise self.error(
       "`\{op.symbol()}=` takes a value name on the left, like `$x \{op.symbol()}= 1`",
     )
@@ -155,9 +160,6 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   }
   if !self.check(Eq) {
     return Stmt::Eval(expression)
-  }
-  if expression.expr is Index(index) {
-    return self.parse_binding_tail(self.parse_index_binding(index))
   }
   let first = self.parse_function_binding(expression)
   self.parse_binding_tail(first)
@@ -298,10 +300,12 @@ fn Parser::parse_list_element(
   start : Token,
 ) -> Binding raise FrostError {
   let expression = self.parse_expression()
-  if self.check(Eq) {
-    if expression.expr is Index(index) {
-      return self.parse_index_binding(index)
+  if expression.expr is Index(index) {
+    if binding_operator(self.current().kind) is Some(op) {
+      return self.parse_index_binding(index, op)
     }
+  }
+  if self.check(Eq) {
     return self.parse_function_binding(expression)
   }
   if self.check(DotEq) {
@@ -311,16 +315,42 @@ fn Parser::parse_list_element(
 }
 
 ///|
-/// Parse the value of an index entry whose `[i]` the caller has already parsed:
-/// `= value`, starting at the `=`. The entry is `self = set(i, value)`, applied when
-/// its turn comes rather than while the values are read, which is what lets the
-/// entries of one statement compose.
+/// Parse the value of an index entry whose `[i]` the caller has already parsed,
+/// starting at its `=`, `op=` or `.=`.
+///
+/// The entry is `self = set(i, value)`, applied when its turn comes rather than
+/// while the values are read, which is what lets the entries of one statement
+/// compose. The sugar forms rewrite the value: `[i] += v` is `[i] = [i] + v` and
+/// `[i] .= f` is `[i] = [i].f`, where the `[i]` on the right reads the element with
+/// `get`. That read is part of the value, so it sees the subject the statement
+/// started with, and the index expression — written twice — is evaluated twice.
 fn Parser::parse_index_binding(
   self : Parser,
   index : Node,
+  op : BindingOperator,
 ) -> Binding raise FrostError {
+  let op_pos = self.current().position()
   self.advance()
-  BindIndex(index, self.parse_expression())
+  let value = match op {
+    Assign => self.parse_expression()
+    Augmented(operator) => {
+      let element : Node = {
+        expr: Call("&get", [{ name: None, value: index, }]),
+        pos: index.pos,
+      }
+      let operand = self.parse_expression()
+      { expr: Binary(operator, element, operand), pos: op_pos, }
+    }
+    Dotted => {
+      let element : Node = {
+        expr: Call("&get", [{ name: None, value: index, }]),
+        pos: index.pos,
+      }
+      let tail = self.parse_dot_tail(element, "`.=`")
+      self.parse_postfix(tail)
+    }
+  }
+  BindIndex(index, value)
 }
 
 ///|
