@@ -5,8 +5,7 @@ scoping and immutable data, implemented as a tree-walking interpreter in
 [MoonBit](https://www.moonbitlang.com/). A lexer and a recursive-descent parser
 build a syntax tree, lowering turns that tree into a small core IR, and an
 evaluator walks the IR with a tail-call trampoline. The runtime data comes from
-MoonBit's standard library — persistent vectors and sorted maps — and so does the
-shape of the code.
+MoonBit's standard library: persistent vectors and sorted maps.
 
 ## Contents
 
@@ -76,11 +75,11 @@ fact($n) = if ($n <= 1) 1 else $n * fact($n - 1);
 println(fact(6)); // 720
 ```
 
-Three things to notice. `$numbers = ...` is a statement that extends the
-environment, and `$counts.set(...)` produces a second map — the first one still
-lacks `"three"`. A dot is a frame: `$numbers.map { ... }` runs `&map` with the
-vector as its subject, and the trailing block is the lambda it takes. And
-`fact($n) = ...` is sugar for binding a function, which a bare `fact(...)` calls.
+`$numbers = ...` is a statement that extends the environment, and
+`$counts.set(...)` produces a second map: the first one still lacks `"three"`. A
+dot runs a call in a frame on its receiver, so `$numbers.map { ... }` runs `&map`
+with the vector as its subject, and the trailing block is the lambda it takes.
+`fact($n) = ...` binds a function, which a bare `fact(...)` calls.
 
 ## Language
 
@@ -111,15 +110,15 @@ significant, so a program can be written on one line or many.
 | `string` | `"hello"`, `"line\nbreak"` | Unicode text; `length` counts code points. |
 | `vector` | `@{1, 2, 3}` | Persistent indexed sequence; `push`, `concat` and `set` return new vectors and share structure. |
 | `map` | `#{"a": 1}` | Persistent sorted map; keys are strings, and a key of another type is converted to its text form. |
-| `env` | `{ $x = 1 }`, `{}` | The environment a block built. A scope, not data: printed as `<env>`, never equal, never a map key. |
+| `env` | `{ $x = 1 }`, `{}` | The environment a block built: printed as `<env>`, never equal, never a map key. |
 | `function` | `{ $x -> $x + 1 }`, `&f` | An anonymous reference. Reading `&f` gives it; the bare `f` calls it. |
 
-A value has one text. A string is its own text, a collection is its notation with
-the entries written the same way, and nothing is ever quoted, so `@{1, "2"}` and
-`@{1, 2}` both print `@{1, 2}` — the two values are not equal, they share their
-text. Values are written for a reader, not for reading back, and there is no
-second, source-shaped form. That is why `?{ ... }` writes the source text of an
-expression as its label — the one place the text of a value would not do.
+A string prints as itself; a vector or a map prints as its notation with each
+entry written the same way; nothing is quoted. `@{1, "2"}` and `@{1, 2}`
+therefore both print `@{1, 2}`, although the two values are not equal. The text
+is written for a reader, not for reading back, and a value has no second,
+source-shaped form. The one place the source text itself is written out is
+`?{ ... }`, whose labels are the expressions as they were written.
 
 A map key is therefore its display form, so `1` and `"1"` name the same entry and
 a collection used as a key is its text form. Entries print in the standard
@@ -274,15 +273,15 @@ println(double(21)); // 42: the bare name calls it
 println(&double);    // <function>: reading it gives the function
 ```
 
-A definition with no parameters drops the parentheses entirely — `f = expr`, a
-zero-parameter function — so `f` is a call and `&f` is the function. That is the
-one place the forms differ, and it is worth knowing: `f = { $x -> $x }` binds a
-zero-parameter function whose *body* is that lambda, and `f(1)` drops the
-argument; a body you meant as a function has to name its parameters.
+A definition with no parameters drops the parentheses: `f = expr` binds a
+zero-parameter function, so `f` is a call and `&f` the function itself.
+`f = { $x -> $x }` therefore binds a zero-parameter function whose *body* is that
+lambda, and `f(1)` drops the argument; a body you meant as a function has to name
+its parameters.
 
-The rule is one line long: **a `$` name holds a value, an `&` name holds a
-function, and a bare name calls one.** The sigils live in separate slots, so a
-value and a function can carry the same letters:
+A `$` name holds a value, an `&` name holds a function, and a bare name calls the
+function. The sigils live in separate slots, so a value and a function can carry
+the same letters:
 
 ```frost
 $x = 42;
@@ -290,10 +289,10 @@ x = 7;
 println(@{x, $x}); // @{7, 42}: the call and the value do not interfere
 ```
 
-A reference has no name: binding one does not label the value, so `&double` and
-an alias of it both print `<function>`. Only a builtin carries a name, because
-its name is part of what it is. A function is not data either, so it has no
-equality — two of them are never equal, not even a value and itself:
+Binding a function does not label it: `&double` and an alias of it both print
+`<function>`. A builtin is the exception, because the builtin value stores its
+name: `&map` prints `<builtin map>`. Functions also have no equality — `==` is
+false for any two of them, even two references to the same function:
 
 ```frost
 double($x) = $x * 2;
@@ -456,8 +455,8 @@ println($e.{ $later }); // 3: the same frame, the same name
 `self` is a keyword, not a name: no binding, parameter or argument can shadow it,
 so a method body always reads its receiver. A plain call takes the subject of the
 frame that wrote it, so a function called from inside a method reads the same
-`self`. The program is the first such frame: it never ends, and its subject is the
-builtin environment, so at the top level `self` is the environment in scope —
+`self`. The program is the first such frame, and its subject is the builtin
+environment, so at the top level `self` is the environment in scope:
 `self.type` is `env`, `self.println(1)` works, and `self.{ ... }` runs a block
 there.
 
@@ -490,7 +489,7 @@ println($saved.type); // env: the binding that holds it is still in reach
 ```
 
 Any other value brings the builtin table, so a binding that shadowed a builtin
-gives way too — one rule, no special case:
+gives way too:
 
 ```frost
 map($f) = "user";
@@ -510,8 +509,8 @@ forms, indexes and primaries. `$` binds loosest of all and is right associative.
   `-`, `*`, `/` and `%` require numbers; division by zero is an error.
 - `==` and `!=` compare structurally: numbers and strings by value, vectors and
   maps by contents. Values of different types are not equal, and `==` is never an
-  error. A function and an env are not data, so neither is ever equal to anything
-  — `$e == $e` is `false`, and so is `&f == &f`.
+  error. A function and an env have no contents to compare, so `==` is false for
+  either: `$e == $e` is `false`, and so is `&f == &f`.
 - `<`, `<=`, `>`, `>=` compare two numbers or two strings; strings compare in
   dictionary order.
 - `&&` and `||` short-circuit and return one of their operands, not a coerced
@@ -551,9 +550,9 @@ println(sum_to(10)); // 55
 ### Envs
 
 A block that ends in a name binding is the environment it built, and an env is a
-first-class value: a scope you can pass around. It is not data — printed as
-`<env>`, never equal, never a map key — so the only things to do with one are
-read its names, call its functions and run blocks in it.
+first-class value: a scope you can pass around. It prints as `<env>`, is never
+equal to anything and can never be a map key; a program reads its names, calls
+its functions and runs blocks in it.
 
 ```frost
 $point = {
@@ -595,8 +594,8 @@ println($named);    // (1, 2)
 println(@{$named}); // @{(1, 2)}
 ```
 
-**A name read is a frame.** `$e.$x` and `$e.{ $x }` are one form, so both read the
-env's own names and then the names beside the frame:
+`$e.$x` and `$e.{ $x }` are the same form, so both read the env's own names and
+then the names beside the frame:
 
 ```frost
 $e = {};
@@ -622,8 +621,8 @@ println(@{$e2.$x, $e2.$y}); // @{10, 2}
 println($e.{}.type);        // env: the env's own names
 ```
 
-`$e.{}` carries `e`'s names, like every dot block on an env: a value keeps the
-names of the scope it came from, and the caller's names are not part of it. The
+`$e.{}` carries `e`'s names, like every dot block on an env: an env keeps the
+names of the block that built it, and the caller's names are not part of it. The
 empty block is a scope too, so on a value `1.{}` is an environment as well — one
 holding the builtins, with `self` still reading `1`; to answer the value itself a
 block ends in an expression or a subject write (`1.{ self }`, `@{1}.{[0] = 9}`).
@@ -680,8 +679,7 @@ println("total: "({ $n = 3; $n * 2 })); // total: 6
 A hole writes its value the way `str` does, so a collection is its notation; an
 env answers with its own `str` when it has one. `?{expr1, expr2}` is one
 interpolated literal in that shape — `"{expr1 = "(expr1)", expr2 = "(expr2)}"` —
-whose labels are the source text of the expressions it names, which is what an env
-cannot write for itself:
+whose labels are the source text of the expressions it names:
 
 ```frost
 $x = 1;
@@ -719,20 +717,20 @@ has no line to point at yet, so it renders as the message alone.
 
 ## Builtins
 
-Thirty-one builtins work on a subject: they read it as `self`, so they are called
-with a dot — `$xs.push($x)`, `$m.set("k", 1)`, `"a".upper`. The arity counts only
-the arguments you write. A builtin called plainly takes the subject of the frame
-that wrote the call, so inside a method body `map { ... }` works on that body's
-receiver; at the top level the subject is the environment in scope, so a builtin
-that wants a vector reports a type error rather than a missing subject. Ten more
-take no subject and are called plainly: `print`, `println`, `assert`, `error`,
-`min`, `max`, `range`, `make`, `makei` and `singleton`.
+Thirty-one builtins work on a subject: they read it as `self`, and the usual
+spelling is a dot — `$xs.push($x)`, `$m.set("k", 1)`, `"a".upper`. The arity
+counts only the arguments you write. A builtin called plainly takes the subject
+of the frame that wrote the call, so inside a method body `map { ... }` works on
+that body's receiver; at the top level the subject is the environment in scope,
+so a builtin that wants a vector reports a type error rather than a missing
+subject. Ten more take no subject and are called plainly: `print`, `println`,
+`assert`, `error`, `min`, `max`, `range`, `make`, `makei` and `singleton`.
 
-A builtin is a function under an `&` name, so `&map` is the builtin itself. A dot
-protects the `&` namespace: a frame it opens on a value brings the builtin table,
-so `length($xs) = 99` leaves `@{1, 2}.length` at `2` while a plain
-`length(@{1, 2})` reads the binding. An env receiver is the other way round — it
-brings its own table, so `$e.length($xs)` reads the env's `length` first.
+A builtin is a function under an `&` name, so `&map` is the builtin itself. A frame
+a dot opens on a value starts from the builtin table, so `length($xs) = 99` leaves
+`@{1, 2}.length` at `2` while a plain `length(@{1, 2})` reads the binding. An env
+receiver is the other way round — it brings its own table, so `$e.length($xs)`
+reads the env's `length` first.
 
 ### Output, types and errors
 
@@ -745,14 +743,13 @@ brings its own table, so `$e.length($xs)` reads the env's `length` first.
 | `assert($cond, $message)` | 2 | Raise a runtime error when `$cond` is falsy. |
 | `error($message)` | 1 | Raise a runtime error with the text of `$message`. |
 
-A value has [one text](#values), and `str` is how a program asks for it: a
-string is its own text, a collection its notation, and an env or a function its
-opaque form. An env can answer with a text of its own: when it binds a `&str` of
-its own — not the builtin every frame carries — `println`, `str`, an
-interpolation hole and a collection entry all call it with the env as `self`, and
-a `&str` that writes the env it belongs to stops at a depth limit with a runtime
-error instead of recursing. The host method `Value::display` cannot run Frost
-code, so it writes `<env>`; an env's text is the interpreter's.
+The text a value prints with is also what `str` answers ([Values](#values)). An
+env can answer differently: when it binds a `&str` of its own — not the builtin
+every frame carries — `println`, `str`, an interpolation hole and a collection
+entry all call it with the env as `self`, and a `&str` that writes the env it
+belongs to stops at a depth limit with a runtime error instead of recursing. The
+host method `Value::display` cannot run Frost code, so it writes `<env>`; an
+env's text is the interpreter's.
 
 ### Vectors
 
@@ -989,7 +986,7 @@ layout:
 - `guard … else` for the early exit when the rest is the success path, rather than
   a `match` whose only other arm raises: `value_of`, `map_key_of`, the `expect_*`
   family and the negation case in `eval_core` all read that way.
-- a message written in one place. `arity_error` holds the only copy of "expects N
+- one source for each message. `arity_error` holds the only copy of "expects N
   argument(s), got M", `map_key_of` the only copy of the env-as-key error, and
   `name_or_error` the only copy of "undefined name" — the frame and the dot fast
   paths both report it through it. Every builtin reads its arguments through
