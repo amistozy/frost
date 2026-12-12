@@ -8,23 +8,6 @@ evaluator walks the IR with a tail-call trampoline. The runtime data comes from
 MoonBit's standard library — persistent vectors and sorted maps — and so does the
 shape of the code.
 
-Five rules shape the language:
-
-- **A sigil says what a name holds.** `$x` names a value and `&f` names a
-  function; the two never share a slot, so a value and a function can carry the
-  same letters. A bare name is a call: `f` runs `&f`.
-- **Nothing is mutable.** A binding extends an environment and leaves the old one
-  untouched, so there are no cells and no assignment; `push`, `set` and `concat`
-  return new collections that share structure with the old ones.
-- **A function resolves names where it is called.** It stores no definition
-  environment, so a call extends the caller's frame with the parameters.
-- **Every dot is one form: a frame on its receiver.** `x.f(a)`, `x.$field`,
-  `x.[i]` and `x.{ ... }` differ only in what runs inside that frame, and the
-  values written beside the dot are evaluated where the dot is written.
-- **A value has one text.** A string is its own text, a collection is its
-  notation, and nothing is ever quoted — values are written for a reader, not for
-  reading back.
-
 ## Contents
 
 - [Quick start](#quick-start)
@@ -131,11 +114,18 @@ significant, so a program can be written on one line or many.
 | `env` | `{ $x = 1 }`, `{}` | The environment a block built. A scope, not data: printed as `<env>`, never equal, never a map key. |
 | `function` | `{ $x -> $x + 1 }`, `&f` | An anonymous reference. Reading `&f` gives it; the bare `f` calls it. |
 
-A map key is its display form, so `1` and `"1"` name the same entry, and a
-collection used as a key is its text form. Entries print in the standard
-library's string order — shorter strings first, then by code unit — which is also
-the order the environment gives names. That order is not the order `<` uses on
-strings, which is dictionary order:
+A value has one text. A string is its own text, a collection is its notation with
+the entries written the same way, and nothing is ever quoted, so `@{1, "2"}` and
+`@{1, 2}` both print `@{1, 2}` — the two values are not equal, they share their
+text. Values are written for a reader, not for reading back, and there is no
+second, source-shaped form. That is why `?{ ... }` writes the source text of an
+expression as its label — the one place the text of a value would not do.
+
+A map key is therefore its display form, so `1` and `"1"` name the same entry and
+a collection used as a key is its text form. Entries print in the standard
+library's string order — shorter strings first, then by code unit — which is the
+order the environment gives names, and not the dictionary order `<` uses on
+strings:
 
 ```frost
 println $ #{"b": 2, "a": 1, 1: "one", true: "yes"};
@@ -755,16 +745,14 @@ brings its own table, so `$e.length($xs)` reads the env's `length` first.
 | `assert($cond, $message)` | 2 | Raise a runtime error when `$cond` is falsy. |
 | `error($message)` | 1 | Raise a runtime error with the text of `$message`. |
 
-There is one text for a value: a string is its own text, a collection is its
-notation with the entries written the same way, and an env or a function is its
-opaque form. Nothing is quoted, so `@{1, "2"}` and `@{1, 2}` both print
-`@{1, 2}`, and a map key is written as it is. An env can answer with its own text:
-when it binds a `&str` of its own — not the builtin every frame carries —
-`println`, `str`, an interpolation hole and a collection entry all call it with the
-env as `self`, and a `&str` that writes the env it belongs to stops at a depth
-limit with a runtime error instead of recursing. The host method
-`Value::display` cannot run Frost code, so it writes `<env>`; an env's text is the
-interpreter's.
+A value has [one text](#values), and `str` is how a program asks for it: a
+string is its own text, a collection its notation, and an env or a function its
+opaque form. An env can answer with a text of its own: when it binds a `&str` of
+its own — not the builtin every frame carries — `println`, `str`, an
+interpolation hole and a collection entry all call it with the env as `self`, and
+a `&str` that writes the env it belongs to stops at a depth limit with a runtime
+error instead of recursing. The host method `Value::display` cannot run Frost
+code, so it writes `<env>`; an env's text is the interpreter's.
 
 ### Vectors
 
