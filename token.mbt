@@ -53,16 +53,23 @@ priv enum TokenKind {
   Bang
   Arrow
   Dollar
+  /// `?`: starts `?(expr, ...)`, the labelled interpolation.
+  Question
   Eof
 }
 
 ///|
-/// A token together with the position of its first character. Positions are
-/// one based and are used for both syntax and runtime diagnostics.
+/// A token together with where it starts and ends. Positions are one based and
+/// are used for both syntax and runtime diagnostics; the offsets are the source
+/// range the token covers, which is how `?(x + 1)` labels itself with the text of
+/// its expression.
 priv struct Token {
   kind : TokenKind
   line : Int32
   col : Int32
+  /// The offset of the token's first character, and of the one past its last.
+  start : Int32
+  end : Int32
 }
 
 ///|
@@ -117,6 +124,7 @@ fn TokenKind::describe(self : TokenKind) -> String {
     Bang => "`!`"
     Arrow => "`->`"
     Dollar => "`$`"
+    Question => "`?`"
     Eof => "end of input"
   }
 }
@@ -163,6 +171,7 @@ fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
     | (Bang, Bang)
     | (Arrow, Arrow)
     | (Dollar, Dollar)
+    | (Question, Question)
     | (Eof, Eof) => true
     _ => false
   }
@@ -557,6 +566,10 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
         )
       }
     }
+    '?' => {
+      self.advance()
+      Question
+    }
     _ => {
       let found : Char = c.to_char().unwrap_or('?')
       raise syntax_at(
@@ -576,9 +589,10 @@ fn tokenize(src : String) -> Array[Token] raise FrostError {
     lexer.skip_trivia()
     let line = lexer.line
     let col = lexer.col
+    let start = lexer.pos
     let c = lexer.peek()
     if c == 0 {
-      tokens.push({ kind: Eof, line, col, })
+      tokens.push({ kind: Eof, line, col, start, end: start, })
       break
     }
     let kind = if is_digit(c) {
@@ -588,7 +602,7 @@ fn tokenize(src : String) -> Array[Token] raise FrostError {
     } else {
       lexer.scan_punct()
     }
-    tokens.push({ kind, line, col, })
+    tokens.push({ kind, line, col, start, end: lexer.pos, })
   }
   tokens
 }

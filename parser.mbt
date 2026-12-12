@@ -7,6 +7,9 @@
 /// parser is used at the top level and inside blocks.
 priv struct Parser {
   tokens : Array[Token]
+  /// The source the tokens came from, so a label like `?(x + 1)` can quote the
+  /// expression it holds.
+  src : String
   mut pos : Int32
 }
 
@@ -98,7 +101,7 @@ fn Parser::expect(
 /// items and later `eval` calls.
 fn parse_program(source : String) -> Array[Stmt] raise FrostError {
   let tokens = tokenize(source)
-  let parser = { tokens, pos: 0, }
+  let parser = { tokens, src: source, pos: 0, }
   let statements = []
   while !parser.check(Eof) {
     statements.push(parser.parse_statement())
@@ -959,6 +962,7 @@ fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
       inner
     }
     LBracket => self.parse_index()
+    Question => self.parse_labelled()
     HashBrace => self.parse_map_literal()
     AtBrace => self.parse_vector_literal()
     LBrace => self.parse_block()
@@ -1096,4 +1100,67 @@ fn Parser::parse_identifier_call(
     []
   }
   { expr: Call(name, arguments), pos, }
+}
+
+///|
+/// `?(expr1, expr2, ...)` is one interpolated literal: `"expr1 = "(expr1)", expr2 =
+/// "(expr2)`. The label of a pair is the source text of the expression it names, so
+/// nothing is written twice, and the value is an ordinary string — print it, join
+/// it, or interpolate it again.
+fn Parser::parse_labelled(self : Parser) -> Node raise FrostError {
+  let start = self.expect_token(Question, "`?`")
+  self.expect(LParen, "`(` after `?`")
+  if self.check(RParen) {
+    raise self.error("`?()` has nothing to read: write `?(expr)`")
+  }
+  let pieces : Array[StrPiece] = []
+  let mut first = true
+  while true {
+    let opening = self.current()
+    let expression = self.parse_expression()
+    let closing = self.tokens[self.pos - 1]
+    let label = label_text(self.src, opening.start, closing.end)
+    let text = if first { "\{label} = " } else { ", \{label} = " }
+    first = false
+    pieces.push(StrText(text))
+    pieces.push(StrHole(expression))
+    if self.check(Comma) {
+      self.advance()
+      if self.check(RParen) {
+        raise self.error("expected an expression after `,`")
+      }
+    } else {
+      break
+    }
+  }
+  self.expect(RParen, "`)` after `?(`")
+  { expr: Interpolated(pieces), pos: start.position(), }
+}
+
+///|
+/// The text a source span holds, with its surrounding whitespace dropped and every
+/// run of whitespace inside it written as one space, so an expression spread over
+/// several lines still reads as one label.
+fn label_text(src : String, start : Int32, end : Int32) -> String {
+  let builder = StringBuilder()
+  let mut wrote = false
+  let mut pending = false
+  let mut index = start
+  while index < end {
+    let c = src[index]
+    if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
+      if wrote {
+        pending = true
+      }
+    } else {
+      if pending {
+        builder.write_char(' ')
+        pending = false
+      }
+      builder.write_char(c.to_char().unwrap_or('?'))
+      wrote = true
+    }
+    index += 1
+  }
+  builder.to_string()
 }

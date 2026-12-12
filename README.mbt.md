@@ -731,6 +731,22 @@ the text is a string and the hole is code, exactly as at the top level. An
 interpolated literal with no closing `)` is unfinished input, so the REPL keeps
 reading instead of reporting a syntax error.
 
+`?(expr1, expr2)` is that same literal with the labels filled in: each pair writes
+the expression's **source text**, ` = `, and its value, and the result is an
+ordinary string.
+
+```frost
+$x = 1;
+println(?($x, $x + 1)); // $x = 1, $x + 1 = 2
+println(?("a" + "b"));  // "a" + "b" = ab
+```
+
+The label is the text as it was written, with runs of whitespace — newlines
+included — written as one space, so an expression spread over several lines still
+reads as one pair. It is a value like any other string, so it can be printed,
+joined, or interpolated again; a label is only a label, so nothing is evaluated
+twice.
+
 ### Errors
 
 A syntax or runtime error carries a `Position` — a line and a column. The

@@ -44,6 +44,8 @@ fn usage() -> String {
     $|  [0] = v                   sugar for self = set(0, v)
     $|  [0] += v, [0] .= f        the binding sugar on one element
     $|  #{"a": 1}                 immutable map
+    $|  "n = "(1 + 1)             string interpolation: "n = 2"
+    $|  ?(expr, ...)               labelled: "expr = value, ...", text taken from source
     $|
     $|Values are dynamically typed and immutable; a bare name is a call, `$x` is
     $|a value and `&f` a function, and the two sigils never share a slot. A call
@@ -53,9 +55,9 @@ fn usage() -> String {
     $|except that a dot reaches a builtin before any binding of that name. There
     $|is no assignment and no mutable variable. Bindings use `$x = value;`, or
     $|`$a = 1, $b = 2;` to bind several names at once; a block introduces a local
-    $|scope, and a block that ends in a binding is that scope as an `env` value:
-    $|`e.$x` reads from it, `e.f(args)` calls in it, and `e.{ ... }` runs a block
-    $|there; on any other value `v.{ ... }` runs a block with `self = v`.
+    $|scope, and a block that ends in a name binding is that scope as an `env`
+    $|value: `e.$x` reads from it, `e.f(args)` calls in it, and `e.{ ... }` runs a
+    $|block there; on any other value `v.{ ... }` runs a block with `self = v`.
   text
 }
 

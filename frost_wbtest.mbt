@@ -1326,3 +1326,47 @@ test "an index entry parses as a binding of its own" {
     Bind(_) | Eval(_) => fail("expected a binding list")
   }
 }
+
+///|
+test "a labelled interpolation parses into an interpolated literal" {
+  let program = parse_program("?(1 + 1)") catch {
+    error => fail(error.message())
+  }
+  match program[0] {
+    Eval(node) =>
+      match node.expr {
+        Interpolated(pieces) => {
+          assert_eq(pieces.length(), 2)
+          match pieces[0] {
+            StrText(text) => assert_eq(text, "1 + 1 = ")
+            StrHole(_) => fail("expected the label text first")
+          }
+          assert_true(pieces[1] is StrHole(_))
+        }
+        _ => fail("expected an interpolated literal")
+      }
+    Bind(_) | BindMany(_) => fail("expected an expression statement")
+  }
+  // The label is the source text of the expression, whitespace collapsed.
+  let labelled = parse_program("?(\n  $x,\n  $y + 1\n)") catch {
+    error => fail(error.message())
+  }
+  match labelled[0] {
+    Eval(node) =>
+      match node.expr {
+        Interpolated(pieces) => {
+          assert_eq(pieces.length(), 4)
+          match pieces[0] {
+            StrText(text) => assert_eq(text, "$x = ")
+            StrHole(_) => fail("expected the first label")
+          }
+          match pieces[2] {
+            StrText(text) => assert_eq(text, ", $y + 1 = ")
+            StrHole(_) => fail("expected the second label")
+          }
+        }
+        _ => fail("expected an interpolated literal")
+      }
+    Bind(_) | BindMany(_) => fail("expected an expression statement")
+  }
+}
