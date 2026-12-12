@@ -1453,21 +1453,23 @@ test "binding an env to self restores the environment it recorded" {
 }
 
 ///|
-test "a labelled interpolation writes the text and the value" {
-  assert_eq(run("?(1 + 1)"), "=> \"1 + 1 = 2\"")
-  assert_eq(run("$x = 1; $y = \"hi\"; ?($x, $y)"), "=> \"$x = 1, $y = hi\"")
+test "a labelled list writes the text and the value" {
+  assert_eq(run("?{1 + 1}"), "=> \"1 + 1 = 2\"")
+  assert_eq(run("$x = 1; $y = \"hi\"; ?{$x, $y}"), "=> \"$x = 1, $y = hi\"")
   // The label is the source text, so a call keeps its arguments and a block keeps
   // its statements.
-  assert_eq(run("f($x, $y) = $x + $y; ?(f(1, 2))"), "=> \"f(1, 2) = 3\"")
-  assert_eq(run("?({ $a = 1; $a })"), "=> \"{ $a = 1; $a } = 1\"")
+  assert_eq(run("f($x, $y) = $x + $y; ?{f(1, 2)}"), "=> \"f(1, 2) = 3\"")
+  assert_eq(run("?{{ $a = 1; $a }}"), "=> \"{ $a = 1; $a } = 1\"")
   // A run of whitespace, a newline included, reads as one space.
-  assert_eq(run("$x = 1; ?(\n  $x + 1\n)"), "=> \"$x + 1 = 2\"")
-  // It is an ordinary string, so it composes.
-  assert_eq(run("println(?(2 * 3))"), "2 * 3 = 6\n=> nil")
-  assert_eq(run("?(1) + \"!\""), "=> \"1 = 1!\"")
-  // The brackets take at least one expression and no trailing comma.
-  assert_true(syntax_error_of("?()").contains("nothing to read"))
+  assert_eq(run("$x = 1; ?{\n  $x + 1\n}"), "=> \"$x + 1 = 2\"")
+  // It is an ordinary string, so it composes, and the empty list is `""`.
+  assert_eq(run("println(?{2 * 3})"), "2 * 3 = 6\n=> nil")
+  assert_eq(run("?{1} + \"!\""), "=> \"1 = 1!\"")
+  assert_eq(run("?{}"), "=> \"\"")
+  // The brackets take a comma-separated list, so a trailing comma is allowed and
+  // two expressions need one.
+  assert_eq(run("?{1,}"), "=> \"1 = 1\"")
   assert_true(
-    syntax_error_of("?(1,)").contains("expected an expression after `,`"),
+    syntax_error_of("?{1 2}").contains("expected `,` or `}` in a labelled list"),
   )
 }

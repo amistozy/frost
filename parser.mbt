@@ -1103,19 +1103,20 @@ fn Parser::parse_identifier_call(
 }
 
 ///|
-/// `?(expr1, expr2, ...)` is one interpolated literal: `"expr1 = "(expr1)", expr2 =
+/// `?{expr1, expr2}` is one interpolated literal: `"expr1 = "(expr1)", expr2 =
 /// "(expr2)`. The label of a pair is the source text of the expression it names, so
 /// nothing is written twice, and the value is an ordinary string — print it, join
-/// it, or interpolate it again.
+/// it, or interpolate it again. The brackets take a comma-separated list like the
+/// vector and map literals, the empty list included.
 fn Parser::parse_labelled(self : Parser) -> Node raise FrostError {
   let start = self.expect_token(Question, "`?`")
-  self.expect(LParen, "`(` after `?`")
-  if self.check(RParen) {
-    raise self.error("`?()` has nothing to read: write `?(expr)`")
-  }
+  self.expect(LBrace, "`{` after `?`")
   let pieces : Array[StrPiece] = []
   let mut first = true
-  while true {
+  while !self.check(RBrace) {
+    if self.check(Eof) {
+      raise self.incomplete("unclosed labelled list; expected `}`")
+    }
     let opening = self.current()
     let expression = self.parse_expression()
     let closing = self.tokens[self.pos - 1]
@@ -1126,14 +1127,12 @@ fn Parser::parse_labelled(self : Parser) -> Node raise FrostError {
     pieces.push(StrHole(expression))
     if self.check(Comma) {
       self.advance()
-      if self.check(RParen) {
-        raise self.error("expected an expression after `,`")
-      }
-    } else {
-      break
+    } else if !self.check(RBrace) && !self.check(Eof) {
+      // End of input is an unfinished literal, not a wrong one.
+      raise self.error("expected `,` or `}` in a labelled list")
     }
   }
-  self.expect(RParen, "`)` after `?(`")
+  self.expect(RBrace, "`}`")
   { expr: Interpolated(pieces), pos: start.position(), }
 }
 

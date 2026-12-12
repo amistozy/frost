@@ -75,7 +75,7 @@
     },
     "labelled": {
       "name": "punctuation.section.labelled.begin.frost",
-      "match": "\\?\\("
+      "match": "\\?\\{"
     },
     "numbers": {
       "name": "constant.numeric.frost",

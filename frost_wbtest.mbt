@@ -1328,8 +1328,8 @@ test "an index entry parses as a binding of its own" {
 }
 
 ///|
-test "a labelled interpolation parses into an interpolated literal" {
-  let program = parse_program("?(1 + 1)") catch {
+test "a labelled list parses into an interpolated literal" {
+  let program = parse_program("?{1 + 1}") catch {
     error => fail(error.message())
   }
   match program[0] {
@@ -1348,7 +1348,7 @@ test "a labelled interpolation parses into an interpolated literal" {
     Bind(_) | BindMany(_) => fail("expected an expression statement")
   }
   // The label is the source text of the expression, whitespace collapsed.
-  let labelled = parse_program("?(\n  $x,\n  $y + 1\n)") catch {
+  let labelled = parse_program("?{\n  $x,\n  $y + 1\n}") catch {
     error => fail(error.message())
   }
   match labelled[0] {
@@ -1367,6 +1367,12 @@ test "a labelled interpolation parses into an interpolated literal" {
         }
         _ => fail("expected an interpolated literal")
       }
+    Bind(_) | BindMany(_) => fail("expected an expression statement")
+  }
+  // The empty list is the empty literal.
+  let empty = parse_program("?{}") catch { error => fail(error.message()) }
+  match empty[0] {
+    Eval(node) => assert_true(node.expr is Interpolated([]))
     Bind(_) | BindMany(_) => fail("expected an expression statement")
   }
 }

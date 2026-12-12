@@ -731,14 +731,15 @@ the text is a string and the hole is code, exactly as at the top level. An
 interpolated literal with no closing `)` is unfinished input, so the REPL keeps
 reading instead of reporting a syntax error.
 
-`?(expr1, expr2)` is that same literal with the labels filled in: each pair writes
+`?{expr1, expr2}` is that same literal with the labels filled in: each pair writes
 the expression's **source text**, ` = `, and its value, and the result is an
-ordinary string.
+ordinary string. The brackets take a comma-separated list like `@{...}` and
+`#{...}`, so `?{}` is the empty string and a trailing comma is allowed.
 
 ```frost
 $x = 1;
-println(?($x, $x + 1)); // $x = 1, $x + 1 = 2
-println(?("a" + "b"));  // "a" + "b" = ab
+println(?{$x, $x + 1}); // $x = 1, $x + 1 = 2
+println(?{"a" + "b"});   // "a" + "b" = ab
 ```
 
 The label is the text as it was written, with runs of whitespace — newlines
