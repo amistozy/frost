@@ -49,7 +49,7 @@ fn usage() -> String {
     $|  $e.f($x) = body           define a function field; $e.f = body takes none
     $|  #{"a": 1}                 immutable map
     $|  "n = "(1 + 1)             string interpolation: "n = 2"
-    $|  ?{expr, ...}                labelled: "expr = value, ...", text taken from source
+    $|  ?{expr, ...}                labelled: "{expr = value, ...}", text taken from source
     $|
     $|Values are dynamically typed and immutable; a bare name is a call, `$x` is
     $|a value and `&f` a function, and the two sigils never share a slot. A call

@@ -1349,12 +1349,20 @@ test "a labelled list parses into an interpolated literal" {
     Eval(node) =>
       match node.expr {
         Interpolated(pieces) => {
-          assert_eq(pieces.length(), 2)
+          assert_eq(pieces.length(), 4)
           match pieces[0] {
-            StrText(text) => assert_eq(text, "1 + 1 = ")
-            StrHole(_) => fail("expected the label text first")
+            StrText(text) => assert_eq(text, "{")
+            StrHole(_) => fail("expected the opening brace")
           }
-          assert_true(pieces[1] is StrHole(_))
+          match pieces[1] {
+            StrText(text) => assert_eq(text, "1 + 1 = ")
+            StrHole(_) => fail("expected the label text")
+          }
+          assert_true(pieces[2] is StrHole(_))
+          match pieces[3] {
+            StrText(text) => assert_eq(text, "}")
+            StrHole(_) => fail("expected the closing brace")
+          }
         }
         _ => fail("expected an interpolated literal")
       }
@@ -1368,24 +1376,42 @@ test "a labelled list parses into an interpolated literal" {
     Eval(node) =>
       match node.expr {
         Interpolated(pieces) => {
-          assert_eq(pieces.length(), 4)
-          match pieces[0] {
+          assert_eq(pieces.length(), 6)
+          match pieces[1] {
             StrText(text) => assert_eq(text, "$x = ")
             StrHole(_) => fail("expected the first label")
           }
-          match pieces[2] {
+          match pieces[3] {
             StrText(text) => assert_eq(text, ", $y + 1 = ")
             StrHole(_) => fail("expected the second label")
+          }
+          match pieces[5] {
+            StrText(text) => assert_eq(text, "}")
+            StrHole(_) => fail("expected the closing brace")
           }
         }
         _ => fail("expected an interpolated literal")
       }
     Bind(_) | BindMany(_) => fail("expected an expression statement")
   }
-  // The empty list is the empty literal.
+  // The empty list is the empty record.
   let empty = parse_program("?{}") catch { error => fail(error.message()) }
   match empty[0] {
-    Eval(node) => assert_true(node.expr is Interpolated([]))
+    Eval(node) =>
+      match node.expr {
+        Interpolated(pieces) => {
+          assert_eq(pieces.length(), 2)
+          match pieces[0] {
+            StrText(text) => assert_eq(text, "{")
+            StrHole(_) => fail("expected the opening brace")
+          }
+          match pieces[1] {
+            StrText(text) => assert_eq(text, "}")
+            StrHole(_) => fail("expected the closing brace")
+          }
+        }
+        _ => fail("expected an interpolated literal")
+      }
     Bind(_) | BindMany(_) => fail("expected an expression statement")
   }
 }

@@ -1271,15 +1271,17 @@ fn Parser::parse_identifier_call(
 }
 
 ///|
-/// `?{expr1, expr2}` is one interpolated literal: `"expr1 = "(expr1)", expr2 =
-/// "(expr2)`. The label of a pair is the source text of the expression it names, so
-/// nothing is written twice, and the value is an ordinary string — print it, join
-/// it, or interpolate it again. The brackets take a comma-separated list like the
-/// vector and map literals, the empty list included.
+/// `?{expr1, expr2}` is one interpolated literal: `"{expr1 = "(expr1)", expr2 =
+/// "(expr2)}"`. The braces are part of the text, so it reads as a record of the
+/// names it listed, which is what an env cannot write for itself. The label of a
+/// pair is the source text of the expression it names, so nothing is written
+/// twice, and the value is an ordinary string — print it, join it, or
+/// interpolate it again. The brackets take a comma-separated list like the vector
+/// and map literals, so `?{}` is `{}` and a trailing comma is allowed.
 fn Parser::parse_labelled(self : Parser) -> Node raise FrostError {
   let start = self.expect_token(Question, "`?`")
   self.expect(LBrace, "`{` after `?`")
-  let pieces : Array[StrPiece] = []
+  let pieces : Array[StrPiece] = [StrText("{")]
   let mut first = true
   while !self.check(RBrace) {
     if self.check(Eof) {
@@ -1301,6 +1303,7 @@ fn Parser::parse_labelled(self : Parser) -> Node raise FrostError {
     }
   }
   self.expect(RBrace, "`}`")
+  pieces.push(StrText("}"))
   { expr: Interpolated(pieces), pos: start.position(), }
 }
 
