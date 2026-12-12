@@ -69,7 +69,7 @@ println $ $numbers.filter { $x -> $x % 2 == 1 };  // @{1, 3, 5}
 
 $counts = #{"one": 1, "two": 2};
 $with_three = $counts.set("three", 3);
-println $ @{$counts.get("three"), $with_three.get("three")}; // @{nil, 3}
+println $ @{$counts.["three"], $with_three.["three"]}; // @{nil, 3}
 
 fact($n) = if ($n <= 1) 1 else $n * fact($n - 1);
 println(fact(6)); // 720
@@ -655,13 +655,15 @@ println(xs.contains(2));     // true
 
 m = #{"a": 1};
 n = m.set("b", 2);
-println $ @{m.get("b"), n.get("b")}; // @{nil, 2}
+println $ @{m.["b"], n.["b"]};        // @{nil, 2}
 println $ @{n.keys, n.values};       // @{@{a, b}, @{1, 2}}
 ```
 
 `get` is forgiving — a missing index or key is `nil` — while `slice`, a vector
 `set` and `substring` check their bounds and report an error. `take` and `drop`
-clip to the length of the vector.
+clip to the length of the vector. `$xs.[$i]` and `$m.[$k]` are `get`;
+`$xs.{[0] = 9}` is `$xs.set(0, 9)` and answers the new vector, while
+`$xs.[0] = 9` is a binding that rebinds `$xs`.
 
 ### Interpolation
 
