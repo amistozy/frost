@@ -215,6 +215,17 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
 }
 
 ///|
+/// The text a map stores for a value that can be a key: a string is itself,
+/// and every other value writes as its display form. An env has no text form,
+/// so a caller that may hold one checks it before asking here.
+fn key_text(value : Value) -> String {
+  match value {
+    VString(text) => text
+    _ => value.display()
+  }
+}
+
+///|
 /// The string a map stores for `value`: its display form, which is also what
 /// the environment gives a name. A key of another type is therefore rendered
 /// the way `str` renders it, so `1` and `"1"` name the same entry, `$m.[true]`
@@ -224,10 +235,7 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
 fn map_key(value : Value) -> String? {
   match value {
     VEnv(_) => None
-    // A string is its own key: hand it over instead of asking `display` for a
-    // copy of the same text.
-    VString(text) => Some(text)
-    _ => Some(value.display())
+    _ => Some(key_text(value))
   }
 }
 
@@ -237,11 +245,6 @@ fn map_key(value : Value) -> String? {
 /// same way: `#{$e: 1}`, `$m.get($e)`, `$m.contains($e)`, `$m.set($e, 1)` and
 /// `$m.remove($e)` say one thing.
 fn map_key_of(value : Value, pos : Position) -> String raise FrostError {
-  // A string key is its own text, the common case for a map: no `Option`, no
-  // second copy of the key.
-  if value is VString(text) {
-    return text
-  }
   guard map_key(value) is Some(key) else {
     raise eval_error(pos, "env cannot be used as a map key")
   }

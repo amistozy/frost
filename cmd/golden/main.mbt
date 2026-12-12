@@ -25,11 +25,7 @@ fn main {
         continue
       }
     }
-    let source = match case {
-      { "src": String(source), .. } => source
-      _ => ""
-    }
-    if source.is_empty() {
+    guard case is { "src": String(source), .. } && !source.is_empty() else {
       failures += 1
       println("frost golden: no `src` in: \{line}")
       continue
