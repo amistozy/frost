@@ -32,16 +32,6 @@ fn Parser::check(self : Parser, expected : TokenKind) -> Bool {
 }
 
 ///|
-/// Whether the token just consumed was `}`. A statement that ends with a
-/// braced block may be followed directly by the next statement without a
-/// semicolon.
-fn Parser::ended_with_block(self : Parser) -> Bool {
-  // A statement consumes at least one token, so the token before the current
-  // one is always there.
-  self.tokens[self.pos - 1].kind.is_same(RBrace)
-}
-
-///|
 fn Parser::advance_token(self : Parser) -> Token {
   let token = self.current()
   if !token.kind.is_same(Eof) {
@@ -107,7 +97,7 @@ fn parse_program(source : String) -> Array[Stmt] raise FrostError {
     statements.push(parser.parse_statement())
     if parser.check(Semicolon) {
       parser.advance()
-    } else if !parser.check(Eof) && !parser.ended_with_block() {
+    } else if !parser.check(Eof) {
       raise parser.error("expected `;` between statements")
     }
   }
@@ -726,7 +716,7 @@ fn Parser::parse_block_body(
     statements.push(self.parse_statement())
     if self.check(Semicolon) {
       self.advance()
-    } else if !self.check(RBrace) && !self.ended_with_block() {
+    } else if !self.check(RBrace) {
       if self.check(Eof) {
         raise self.incomplete("unclosed block; expected `}`")
       }

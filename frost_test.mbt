@@ -214,6 +214,28 @@ test "top level statements are separated by semicolons" {
 }
 
 ///|
+test "a semicolon is needed between two statements" {
+  assert_true(
+    syntax_error_of("$xs = @{1, 2}\n$ys = 3").contains(
+      "expected `;` between statements",
+    ),
+  )
+  assert_true(
+    syntax_error_of("{ $x = 1 }\n$y = 2").contains(
+      "expected `;` between statements",
+    ),
+  )
+  assert_true(
+    syntax_error_of("{ $x = 1\n$y = 2 }").contains(
+      "expected `;` or `}` after statement",
+    ),
+  )
+  assert_eq(run("$xs = @{1, 2}; $ys = 3; $ys"), "=> 3")
+  // The last statement of a block or a program still needs none.
+  assert_eq(run("{ $x = 1; $x }"), "=> 1")
+}
+
+///|
 test "former keywords are ordinary identifiers" {
   assert_eq(
     run("let = 1; fn = 2; in = 3; while = 4; @{let, fn, in, while}"),
