@@ -91,13 +91,11 @@ A value's text is for a reader: strings are unquoted and collections use their
 notation, so `@{1, "2"}` and `@{1, 2}` both print `@{1, 2}` but are not equal.
 
 A map key is its text form, so `1` and `"1"` name one entry and a collection uses
-its display text. Keys follow `String`'s shortlex order: shorter strings first,
-then by code unit.
+its display text.
 
 ```frost
 > #{"b": 2, "a": 1, 1: "one", true: "yes"}; // #{1: one, a: 1, b: 2, true: yes}
 > #{"a": 1, "1": "text", 1: "one"}; // #{1: one, a: 1}: the later key wins
-> #{"10": 1, "2": 2}.keys; // @{2, 10}: "2" is shorter, so "2" < "10"
 $k = { str = "k" };
 > #{$k: 1, "k": 2}; // #{k: 2}: the env answered "k"
 $e = {};
