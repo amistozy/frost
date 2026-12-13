@@ -86,7 +86,7 @@ g = {
 
 // A block that ends in a binding is the environment it built: an env value.
 // An env is a scope you can pass around, not data: without a `&str` of its own
-// it prints as `<env>` and has no map key.
+// it prints and keys as `<env>`.
 counter = {
   $count = 0;
   $step = 1;

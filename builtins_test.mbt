@@ -283,13 +283,14 @@ test "a builtin refuses a size it would have to allocate" {
 }
 
 ///|
-test "an env without its own &str is not a map key, wherever a key is taken" {
-  for
-    source in [
-      "#{}.get({})", "#{}.contains({})", "#{}.set({}, 1)", "#{}.remove({})",
-    ] {
-    assert_true(runtime_error_of(source).contains("needs its own `&str`"))
-  }
+test "a keyless env keys as <env>, wherever a key is taken" {
+  // A keyless env renders as `<env>`, and that text is its key in every
+  // operation.
+  assert_eq(run("#{}.get({})"), "=> nil")
+  assert_eq(run("$e = {}; #{ $e: 1 }.get({})"), "=> 1")
+  assert_eq(run("$e = {}; #{ $e: 1 }.contains({})"), "=> true")
+  assert_eq(run("$e = {}; #{}.set($e, 1).get({})"), "=> 1")
+  assert_eq(run("$e = {}; #{ $e: 1 }.remove({})"), "=> #{}")
 }
 
 ///|

@@ -693,9 +693,8 @@ test "an env is the environment a block built" {
   // An env is not data: two envs are never equal, and the comparison answers
   // `false` rather than refusing.
   assert_eq(run("$e = {}; @{$e == $e, $e != $e}"), "=> @{false, true}")
-  assert_true(
-    runtime_error_of("$e = {}; #{ $e: 1 }").contains("needs its own `&str`"),
-  )
+  // A keyless env keys as the builtin `&str` renders it.
+  assert_eq(run("$e = {}; #{ $e: 1 }.keys"), "=> @{<env>}")
   // Every value other than `false` and `nil` is truthy, an env included.
   assert_eq(run("if ({}) 1 else 2"), "=> 1")
 }
@@ -2044,12 +2043,11 @@ test "an env answers a map key with its &str" {
   )
   // A collection key is still its display text: a nested env is `<env>`.
   assert_eq(run("$e = { str = \"x\" }; #{@{$e}: 1}.keys"), "=> @{@{<env>}}")
-  // An env with no `&str` of its own has no key, and a `&str` that answers
-  // something other than a string is reported too.
-  assert_true(
-    runtime_error_of("$e = { $x = 1 }; #{$e: 1}").contains(
-      "needs its own `&str`",
-    ),
+  // A keyless env keys as the builtin `&str` renders it, so two of them name
+  // one entry; a `&str` that answers something else is still reported.
+  assert_eq(
+    run("$a = { $x = 1 }; $b = { $y = 2 }; #{ $a: 1, $b: 2 }.keys"),
+    "=> @{<env>}",
   )
   assert_true(
     runtime_error_of("$e = { str = 1 }; #{$e: 1}").contains(

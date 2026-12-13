@@ -115,7 +115,7 @@ separator: when the next token can continue the expression, it does, so
 | `string` | `"hello"`, `"line\nbreak"` | Unicode text; `length` counts code points. |
 | `vector` | `@{1, 2, 3}` | Persistent indexed sequence; `push`, `concat` and `set` return new vectors and share structure. |
 | `map` | `#{"a": 1}` | Persistent sorted map; keys are strings, and a key of another type is converted to its text form. |
-| `env` | `{ $x = 1 }`, `{}` | The environment a block built: printed as `<env>`, equal and ordered through `key` only, a map key through its own `&str`. |
+| `env` | `{ $x = 1 }`, `{}` | The environment a block built: printed as `<env>`, equal and ordered through `key` only, a map key through its `&str`. |
 | `function` | `{ $x -> $x + 1 }`, `&f` | An anonymous reference. Reading `&f` gives it; the bare `f` calls it. |
 
 A string prints as itself; a vector or a map prints as its notation with each
@@ -126,11 +126,12 @@ source-shaped form. The one place the source text itself is written out is
 `?{ ... }`, whose labels are the expressions as they were written.
 
 A map key is its text form: `1` and `"1"` name the same entry, an env answers with
-its own `&str`, and any other value is its display form, so a collection used as a
-key is its text form. An env without a `&str` of its own has no key, and reading
-one runs that `&str`, so it can raise the way `str` does. Entries print in the
-standard library's string order — shorter strings first, then by code unit —
-which is the order the environment gives names and the order `<` uses on strings:
+the `&str` it carries — its own, or the builtin that writes `<env>` — and any
+other value is its display form, so a collection used as a key is its text form.
+Reading an env key runs that `&str`, so it can raise the way `str` does. Entries
+print in the standard library's string order — shorter strings first, then by code
+unit — which is the order the environment gives names and the order `<` uses on
+strings:
 
 ```frost
 > #{"b": 2, "a": 1, 1: "one", true: "yes"};
@@ -142,6 +143,9 @@ which is the order the environment gives names and the order `<` uses on strings
 $k = { str = "k" };
 > #{$k: 1, "k": 2};
 // #{k: 2}: the env answered "k"
+$e = {};
+> #{ $e: 1 }.keys;
+// @{<env>}: the builtin `&str`
 ```
 
 ### Bindings
@@ -614,7 +618,7 @@ sum_to($n, $acc = 0) = if ($n == 0) $acc else sum_to($n - 1, $acc + $n);
 
 A block that ends in a name binding is the environment it built, and an env is a
 first-class value: a scope you can pass around. It prints as `<env>`, takes part
-in `==` and in the orderings only through `key`, and in a map key through its own
+in `==` and in the orderings only through `key`, and in a map key through its
 `&str`; a program reads its names, calls its functions and runs blocks in it.
 
 ```frost
@@ -848,9 +852,9 @@ env can answer differently: when it binds a `&str` of its own — not the builti
 every frame carries — `println`, `str`, an interpolation hole and a collection
 entry all call it with the env as `self`, and a `&str` that writes the env it
 belongs to stops at a depth limit with a runtime error instead of recursing. A
-map key of an env is that same text, so an env with a `&str` names an entry. The
-host method `Value::display` cannot run Frost code, so it writes `<env>`; an
-env's text is the interpreter's.
+map key of an env is that same text, so an env without a `&str` of its own keys as
+`<env>`. The host method `Value::display` cannot run Frost code, so it writes
+`<env>`; an env's text is the interpreter's.
 
 ### Vectors
 
@@ -1102,10 +1106,10 @@ layout:
   a `match` whose only other arm raises: `value_of`, `map_key_of`, the `expect_*`
   family and the negation case in `eval_core` all read that way.
 - one source for each message. `arity_error` holds the only copy of "expects N
-  argument(s), got M", `map_key_of` the only copy of the env-without-`&str` error,
-  and `name_or_error` the only copy of "undefined name" — the frame and the dot
-  fast paths both report it through it. Every builtin reads its arguments through
-  `expect_arguments`, which is also where the number of them is checked.
+  argument(s), got M", `name_or_error` the only copy of "undefined name" — the
+  frame and the dot fast paths both report it through it. Every builtin reads its
+  arguments through `expect_arguments`, which is also where the number of them is
+  checked.
 - a named constant for a number a program can ask for: `MAX_ITEMS` is the one
   limit `make`, `makei` and `range` report.
 - `if value is Some(x)` over `match` for a single `Option` check — `moongrep lint`

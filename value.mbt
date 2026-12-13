@@ -230,11 +230,10 @@ fn key_text(value : Value) -> String {
 
 ///|
 /// The string a map stores for `value`: a string is itself, an env uses the
-/// `&str` it answers, and every other value is its display text — a collection
-/// included, so a collection used as a key is its display form and two values
-/// that render alike share an entry (an env nested in it is still `<env>`). An env
-/// with no `&str` of its own has no text form and is reported, rather than
-/// collapsed with every other keyless env. Reading an env key runs that `&str`,
+/// `&str` it carries — its own, or the builtin that writes `<env>` — and every
+/// other value is its display text, a collection included, so a collection used
+/// as a key is its display form and two values that render alike share an entry
+/// (an env nested in it is still `<env>`). Reading an env key runs that `&str`,
 /// so it can raise, the way `str` can.
 fn map_key_of(
   interp : Interpreter,
@@ -243,14 +242,7 @@ fn map_key_of(
   pos : Position,
 ) -> String raise FrostError {
   match value {
-    VEnv(table) => {
-      if custom_str(table) is None {
-        raise eval_error(
-          pos, "an env needs its own `&str` to be used as a map key",
-        )
-      }
-      interp.display_in(caller, value, pos)
-    }
+    VEnv(_) => interp.display_in(caller, value, pos)
     _ => key_text(value)
   }
 }
