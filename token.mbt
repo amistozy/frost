@@ -52,6 +52,8 @@ priv enum TokenKind {
   OrOr
   Bang
   Arrow
+  /// `<-`: the rest of the block is the last argument of the call after it.
+  LeftArrow
   Dollar
   /// `?`: starts `?(expr, ...)`, the labelled interpolation.
   Question
@@ -123,9 +125,21 @@ fn TokenKind::describe(self : TokenKind) -> String {
     OrOr => "`||`"
     Bang => "`!`"
     Arrow => "`->`"
+    LeftArrow => "`<-`"
     Dollar => "`$`"
     Question => "`?`"
     Eof => "end of input"
+  }
+}
+
+///|
+/// Whether this token is a name: a value name `$x` or a function name `&f`. The
+/// two sigils are the only names the language has, so this is what a parameter
+/// list is made of.
+fn TokenKind::is_name(self : TokenKind) -> Bool {
+  match self {
+    DollarName(_) | AmpName(_) => true
+    _ => false
   }
 }
 
@@ -170,6 +184,7 @@ fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
     | (OrOr, OrOr)
     | (Bang, Bang)
     | (Arrow, Arrow)
+    | (LeftArrow, LeftArrow)
     | (Dollar, Dollar)
     | (Question, Question)
     | (Eof, Eof) => true
@@ -464,7 +479,16 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
     }
     '=' => self.consume_with_eq(Eq, EqEq)
     '!' => self.consume_with_eq(Bang, NotEq)
-    '<' => self.consume_with_eq(Lt, Le)
+    '<' => {
+      self.advance()
+      if self.advance_if('-') {
+        LeftArrow
+      } else if self.advance_if('=') {
+        Le
+      } else {
+        Lt
+      }
+    }
     '>' => self.consume_with_eq(Gt, Ge)
     '&' => {
       self.advance()

@@ -18,6 +18,7 @@ fn lower_stmt(statement : Stmt) -> CoreStmt {
     Bind(binding) => CBind(lower_binding(binding))
     BindMany(bindings) => CBindMany(bindings.map(lower_binding))
     Eval(node) => CEval(lower_node(node))
+    Continuation(params, call, body) => lower_continuation(params, call, body)
   }
 }
 
@@ -298,4 +299,19 @@ fn lower_prepared(node : Node, offset : Int32) -> CoreNode {
     Prepared(index) => { core: CPrepared(index + offset), pos: node.pos, }
     _ => lower_node(node)
   }
+}
+
+///|
+/// The `<-` statement, lowered: the rest of the block is the call's last argument,
+/// so `$x, $y <- f(a); rest` is `f(a) { $x, $y -> rest }` — the call as written,
+/// with one more argument. The statement keeps its three parts in the tree and the
+/// sugar happens here, the way a write under a dot keeps its base and steps and
+/// lowering builds the forms they stand for.
+fn lower_continuation(
+  params : Array[Param],
+  call : Node,
+  body : Node,
+) -> CoreStmt {
+  let lambda = { expr: FnLit(params, body), pos: body.pos, }
+  CEval(lower_node(append_argument(call, { name: None, value: lambda, })))
 }

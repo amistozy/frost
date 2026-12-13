@@ -86,22 +86,95 @@ fn Parser::expect(
 }
 
 ///|
+/// The statements from the current token to the end of the program. A `<-`
+/// statement takes the rest of what it is written in, so the program ends where
+/// one appears.
+fn Parser::parse_program_body(self : Parser) -> Array[Stmt] raise FrostError {
+  let statements = []
+  while !self.check(Eof) {
+    if self.looks_like_continuation() {
+      let (params, call) = self.parse_continuation()
+      let at = self.current()
+      let rest = { expr: Block(self.parse_program_body()), pos: at.position(), }
+      statements.push(Stmt::Continuation(params, call, rest))
+      return statements
+    }
+    statements.push(self.parse_statement())
+    if self.check(Semicolon) {
+      self.advance()
+    } else if !self.check(Eof) {
+      raise self.error("expected `;` between statements")
+    }
+  }
+  statements
+}
+
+///|
 /// Parse a whole program into top level statements. Top level bindings and
 /// function definitions extend the interpreter's global environment for later
 /// items and later `eval` calls.
 fn parse_program(source : String) -> Array[Stmt] raise FrostError {
   let tokens = tokenize(source)
   let parser = { tokens, src: source, pos: 0, }
-  let statements = []
-  while !parser.check(Eof) {
-    statements.push(parser.parse_statement())
-    if parser.check(Semicolon) {
-      parser.advance()
-    } else if !parser.check(Eof) {
-      raise parser.error("expected `;` between statements")
+  parser.parse_program_body()
+}
+
+///|
+/// Whether the tokens here write a `<-` statement: names separated by commas and
+/// then the arrow. Nothing advances past the trailing `Eof`, so a look-ahead from
+/// a name or a comma always has a token to read.
+fn Parser::looks_like_continuation(self : Parser) -> Bool {
+  let mut at = self.pos
+  while self.tokens[at].kind.is_name() {
+    at += 1
+    if self.tokens[at].kind is LeftArrow {
+      return true
+    }
+    if !self.tokens[at].kind.is_same(Comma) {
+      return false
+    }
+    at += 1
+  }
+  false
+}
+
+///|
+/// The head of a `<-` statement: the parameters written before the arrow, the call
+/// they are handed to, and the `;` the rest of the block starts after. The rest is
+/// not read here — it belongs to the block the statement is written in, which only
+/// its caller can read.
+fn Parser::parse_continuation(
+  self : Parser,
+) -> (Array[Param], Node) raise FrostError {
+  let params : Array[Param] = []
+  while true {
+    let token = self.advance_token()
+    let name = match token.kind {
+      DollarName(name) => "$" + name
+      AmpName(name) => "&" + name
+      _ =>
+        raise syntax_at(
+          token.position(),
+          "expected a parameter like `$x` or `&g`",
+        )
+    }
+    params.push({ name, default: None, })
+    if self.check(Comma) {
+      self.advance()
+    } else {
+      break
     }
   }
-  statements
+  let arrow = self.expect_token(LeftArrow, "`<-`")
+  let call = self.parse_expression()
+  if !takes_argument(call) {
+    raise syntax_at(
+      arrow.position(),
+      "`<-` hands the rest of the block to a call, like `$x <- f(1)`",
+    )
+  }
+  self.expect(Semicolon, "`;` after the call")
+  (params, call)
 }
 
 ///|
@@ -371,20 +444,6 @@ priv struct PathLhs {
   /// The arguments the call step wrote, when the last step is one: they become the
   /// definition's parameters, which only the `=` after it can confirm.
   arguments : Array[Arg[Node]]?
-}
-
-///|
-/// A read of the value the enclosing dot form wrote at `index`.
-fn prepared_node(index : Int32, pos : Position) -> Node {
-  { expr: Prepared(index), pos, }
-}
-
-///|
-/// Append one value to the form being built and answer the read of it, so the
-/// block reads what the form evaluated beside the receiver.
-fn take_value(values : Array[Node], node : Node) -> Node {
-  values.push(node)
-  prepared_node(values.length() - 1, node.pos)
 }
 
 ///|
@@ -713,6 +772,14 @@ fn Parser::parse_block_body(
     if self.check(Eof) {
       raise self.incomplete("unclosed block; expected `}`")
     }
+    if self.looks_like_continuation() {
+      // The rest of the block is the call's last argument, so it is read here,
+      // while the statements that follow it are still ahead.
+      let (params, call) = self.parse_continuation()
+      let rest = self.parse_block_body(self.current())
+      statements.push(Stmt::Continuation(params, call, rest))
+      return { expr: Block(statements), pos: start.position(), }
+    }
     statements.push(self.parse_statement())
     if self.check(Semicolon) {
       self.advance()
@@ -945,29 +1012,11 @@ fn Parser::parse_trailing_lambda(
   self : Parser,
   expression : Node,
 ) -> Node? raise FrostError {
-  match expression.expr {
-    Call(name, arguments) => {
-      arguments.push({ name: None, value: self.parse_trailing_block(), })
-      Some({ expr: Call(name, arguments), pos: expression.pos, })
-    }
-    With(receiver, values, body) =>
-      match body.expr {
-        Call(name, arguments) => {
-          let block = self.parse_trailing_block()
-          let value = take_value(values, block)
-          arguments.push({ name: None, value, })
-          Some({
-            expr: With(receiver, values, {
-              expr: Call(name, arguments),
-              pos: body.pos,
-            }),
-            pos: expression.pos,
-          })
-        }
-        _ => None
-      }
-    _ => None
+  if !takes_argument(expression) {
+    return None
   }
+  let block = self.parse_trailing_block()
+  Some(append_argument(expression, { name: None, value: block, }))
 }
 
 ///|

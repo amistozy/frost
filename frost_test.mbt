@@ -1771,3 +1771,42 @@ test "a `>` statement prints the expression after it" {
     syntax_error_of("f(> 1)").contains("expected an expression, found `>`"),
   )
 }
+
+///|
+test "a call takes the rest of the block as its last argument" {
+  // `apply1` calls its callback once with its argument, `twice` calls it twice,
+  // `never` not at all: the rest runs as often as the call runs it.
+  let prelude = "apply1($x, &f) = f($x); twice(&f) = @{f(1), f(2)}; never(&f) = 0; "
+  assert_eq(run(prelude + "$y <- apply1(41); $y + 1"), "=> 42")
+  assert_eq(run(prelude + "$x <- twice; $x * 10"), "=> @{10, 20}")
+  assert_eq(run(prelude + "$x <- never; 5"), "=> 0")
+  // The statement answers what the call answers, and the rest is a scope of its
+  // own, while free names still resolve in the frame it was written in.
+  assert_eq(run(prelude + "$x <- apply1(41); 0"), "=> 0")
+  assert_eq(run(prelude + "$n = 7; $y <- apply1(1); $y + $n"), "=> 8")
+  // Several nest, each handing the rest to its own call, and a dot call takes the
+  // rest the way a trailing block does.
+  assert_eq(run(prelude + "$a <- apply1(1); $b <- apply1(2); $a + $b"), "=> 3")
+  assert_eq(run("$xs = @{1, 2, 3}; $acc, $x <- $xs.fold(0); $acc + $x"), "=> 6")
+  // `>` prints inside the call, once per call of the rest.
+  assert_eq(run(prelude + "$x <- twice; > $x; 0"), "1\n2\n=> @{0, 0}")
+}
+
+///|
+test "a continuation takes a call, and `<-` is one token" {
+  assert_true(
+    syntax_error_of("$x <- 1;\n$x").contains("`<-` hands the rest of the block"),
+  )
+  assert_true(
+    syntax_error_of("apply1($x, &f) = f($x);\n$y <- apply1(1) $y").contains(
+      "expected `;` after the call",
+    ),
+  )
+  // `$x <-1` reads as the continuation, not as `$x < -1`, which needs the space.
+  assert_true(
+    syntax_error_of("$x = 1;\n$x <-1").contains(
+      "`<-` hands the rest of the block",
+    ),
+  )
+  assert_eq(run("$x = 1; $x < -1"), "=> false")
+}

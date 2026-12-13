@@ -33,6 +33,7 @@ fn usage() -> String {
     $|  { -> body }               lambda with no parameters
     $|  { $x, $y -> body }        lambda with parameters
     $|  f(args) {..} {..}         trailing blocks become lambdas
+    $|  $x, $y <- f(args); rest   the rest of the block is f's last argument
     $|  value.f, value.f(args)    dot call: f runs in the frame on value
     $|  e.$x, e.f(..), e.{ .. }   one form: a frame on the receiver, e or any value
     $|  v.[i]                     read one element of v: get(i) in that frame

@@ -107,6 +107,12 @@ priv enum Stmt {
   Bind(Binding)
   BindMany(Array[Binding])
   Eval(Node)
+  /// `$x, $y <- f(a); rest`: the rest of the block is the call's last argument, a
+  /// lambda with the names written before `<-`, so the statement answers what the
+  /// call answers. The three parts are kept as they were written — the call is
+  /// still a call of the arguments it wrote — and lowering is where the block
+  /// becomes one more of them; see `lower_continuation`.
+  Continuation(Array[Param], Node, Node)
 }
 
 ///|
@@ -224,5 +230,59 @@ fn BinOp::symbol(self : BinOp) -> String {
     Le => "<="
     Gt => ">"
     Ge => ">="
+  }
+}
+
+///|
+/// A read of the value the enclosing dot form wrote at `index`.
+fn prepared_node(index : Int32, pos : Position) -> Node {
+  { expr: Prepared(index), pos, }
+}
+
+///|
+/// Append one value to the form being built and answer the read of it, so the
+/// block reads what the form evaluated beside the receiver.
+fn take_value(values : Array[Node], node : Node) -> Node {
+  values.push(node)
+  prepared_node(values.length() - 1, node.pos)
+}
+
+///|
+/// Whether an expression takes one more argument: a name call appends it, and a
+/// dot call hoists it beside the values it already wrote. Nothing else has an
+/// argument list to add to.
+fn takes_argument(expression : Node) -> Bool {
+  match expression.expr {
+    Call(_, _) => true
+    With(_, _, body) => body.expr is Call(_, _)
+    _ => false
+  }
+}
+
+///|
+/// `expression` with `argument` added as its last argument. A name call appends
+/// it; a dot call hoists it into the values the form wrote, which are evaluated in
+/// the frame the dot is written in and read back inside the frame the receiver
+/// opens, so a block handed to a dot call is one of them.
+fn append_argument(expression : Node, argument : Arg[Node]) -> Node {
+  match expression.expr {
+    Call(name, arguments) =>
+      { expr: Call(name, [..arguments, argument]), pos: expression.pos, }
+    With(receiver, values, body) =>
+      match body.expr {
+        Call(name, arguments) => {
+          let value = take_value(values, argument.value)
+          let arguments = [..arguments, { name: argument.name, value, }]
+          {
+            expr: With(receiver, values, {
+              expr: Call(name, arguments),
+              pos: body.pos,
+            }),
+            pos: expression.pos,
+          }
+        }
+        _ => abort("only a call takes an argument")
+      }
+    _ => abort("only a call takes an argument")
   }
 }

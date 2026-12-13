@@ -360,6 +360,37 @@ value, so `apply0({ 41 + 1 })` passes `42` while `apply0({ -> 41 + 1 })` passes 
 lambda. Put `;` after a call when a block statement follows it instead of a
 trailing lambda.
 
+The rest of a block can be a call's last argument too: `$x, $y <- f(a); rest` is
+`f(a) { $x, $y -> rest }`. The statement keeps the call, the parameters and the
+rest apart, and lowering is where they become one call, so the statement answers
+what the call answers.
+
+```frost
+apply1($x, &f) = f($x);
+> { $y <- apply1(41); $y + 1 }; // 42
+```
+
+Everything after the `;` to the end of the block is that argument, so the rest is
+a scope of its own and runs when the call runs it — never, once or many times:
+
+```frost
+twice(&f) = @{f(1), f(2)};
+> { $x <- twice; $x * 10 }; // @{10, 20}
+```
+
+Several may follow, each handing the rest to its own call, so
+`$a <- f(1); $b <- g(2); $a + $b` is `f(1) { $a -> g(2) { $b -> $a + $b } }`. A
+dot call takes the rest the way it takes a trailing block:
+
+```frost
+apply1($x, &f) = f($x);
+> { $x <- apply1(41); 0 };                       // 0: the call's answer
+> { $a <- apply1(1); $b <- apply1(2); $a + $b }; // 3: two calls, nested
+> { $acc, $x <- @{1, 2, 3}.fold(0); $acc + $x }; // 6: a dot call
+```
+
+`<-` is one token, so the comparison keeps its space: `$x < -1`.
+
 A function stores no definition environment; a call extends the **caller's** frame
 with the parameters, so free names resolve where the name is written:
 

@@ -137,7 +137,8 @@ test "parser precedence shape" {
           }
         _ => fail("expected addition at the root")
       }
-    Bind(_) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+      fail("expected an expression statement")
   }
 }
 
@@ -155,7 +156,7 @@ test "function definitions become bindings" {
         _ => fail("expected a function literal")
       }
     }
-    BindMany(_) => fail("expected a single binding")
+    BindMany(_) | Continuation(_, _, _) => fail("expected a single binding")
     Eval(_) => fail("expected a binding")
   }
 }
@@ -169,7 +170,8 @@ test "a call statement is not a function definition" {
         Call(_, _) => ()
         _ => fail("expected a call expression")
       }
-    Bind(_) | BindMany(_) => fail("expected a call expression statement")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+      fail("expected a call expression statement")
   }
 }
 
@@ -190,7 +192,7 @@ test "a block argument is a value while a trailing block is a lambda" {
         }
         _ => fail("expected a call")
       }
-    Bind(_) | BindMany(_) => fail("expected a call")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) => fail("expected a call")
   }
   let trailing = parse_program("f(1) { 2 }") catch {
     error => fail(error.message())
@@ -207,7 +209,7 @@ test "a block argument is a value while a trailing block is a lambda" {
         }
         _ => fail("expected a call")
       }
-    Bind(_) | BindMany(_) => fail("expected a call")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) => fail("expected a call")
   }
   let no_parens = parse_program("f { 2 }") catch {
     error => fail(error.message())
@@ -224,7 +226,7 @@ test "a block argument is a value while a trailing block is a lambda" {
         }
         _ => fail("expected a call")
       }
-    Bind(_) | BindMany(_) => fail("expected a call")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) => fail("expected a call")
   }
   let block_value = parse_program("x = { 1 }") catch {
     error => fail(error.message())
@@ -238,7 +240,7 @@ test "a block argument is a value while a trailing block is a lambda" {
         }
         _ => fail("expected a definition whose body is a block")
       }
-    BindMany(_) => fail("expected a single binding")
+    BindMany(_) | Continuation(_, _, _) => fail("expected a single binding")
     Eval(_) => fail("expected a binding")
   }
 }
@@ -254,7 +256,7 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
         FnLit(params, _) => assert_eq(params.map(param => param.name), ["$x"])
         _ => fail("expected a parameterized lambda")
       }
-    BindMany(_) => fail("expected a single binding")
+    BindMany(_) | Continuation(_, _, _) => fail("expected a single binding")
     Eval(_) => fail("expected a binding")
   }
   let multiple = parse_program("f { 1 } { 2 }") catch {
@@ -276,7 +278,7 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
         }
         _ => fail("expected a call")
       }
-    Bind(_) | BindMany(_) => fail("expected a call")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) => fail("expected a call")
   }
   let parameterized = parse_program("f { $x -> $x } { $y, $z -> $y }") catch {
     error => fail(error.message())
@@ -299,7 +301,7 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
         }
         _ => fail("expected a call")
       }
-    Bind(_) | BindMany(_) => fail("expected a call")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) => fail("expected a call")
   }
   let zero_params = parse_program("&thunk = { -> 1 }") catch {
     error => fail(error.message())
@@ -310,7 +312,7 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
         FnLit(params, _) => assert_eq(params.length(), 0)
         _ => fail("expected a zero-parameter lambda")
       }
-    BindMany(_) => fail("expected a single binding")
+    BindMany(_) | Continuation(_, _, _) => fail("expected a single binding")
     Eval(_) => fail("expected a binding")
   }
 }
@@ -327,7 +329,8 @@ test "a block holds binding and expression statements" {
           assert_eq(statements.length(), 2)
           match statements[0] {
             Bind(binding) => assert_eq(bound_name(binding), "$x")
-            BindMany(_) => fail("expected a single binding")
+            BindMany(_) | Continuation(_, _, _) =>
+              fail("expected a single binding")
             Eval(_) => fail("expected a binding statement")
           }
           match statements[1] {
@@ -336,12 +339,14 @@ test "a block holds binding and expression statements" {
                 Binary(BinOp::Add, _, _) => ()
                 _ => fail("expected the block result expression")
               }
-            Bind(_) | BindMany(_) => fail("expected an expression statement")
+            Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+              fail("expected an expression statement")
           }
         }
         _ => fail("expected a block")
       }
-    Bind(_) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+      fail("expected an expression statement")
   }
 }
 
@@ -353,12 +358,13 @@ test "top level $x = 1; $x + 1 is a binding then an expression" {
   assert_eq(program.length(), 2)
   match program[0] {
     Bind(binding) => assert_eq(bound_name(binding), "$x")
-    BindMany(_) => fail("expected a single binding")
+    BindMany(_) | Continuation(_, _, _) => fail("expected a single binding")
     Eval(_) => fail("expected a top level binding")
   }
   match program[1] {
     Eval(_) => ()
-    Bind(_) | BindMany(_) => fail("expected an expression")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+      fail("expected an expression")
   }
 }
 
@@ -555,12 +561,13 @@ test "a binding list parses into one statement" {
       assert_eq(bound_name(bindings[0]), "$a")
       assert_eq(bound_name(bindings[1]), "$b")
     }
-    Bind(_) | Eval(_) => fail("expected a binding list")
+    Bind(_) | Eval(_) | Continuation(_, _, _) => fail("expected a binding list")
   }
   let single = parse_program("$a = 1") catch { error => fail(error.message()) }
   match single[0] {
     Bind(binding) => assert_eq(bound_name(binding), "$a")
-    BindMany(_) | Eval(_) => fail("expected a single binding")
+    BindMany(_) | Eval(_) | Continuation(_, _, _) =>
+      fail("expected a single binding")
   }
 }
 
@@ -579,13 +586,14 @@ test "a binding list may hold function definitions" {
       }
       assert_eq(bound_name(bindings[1]), "$y")
     }
-    Bind(_) | Eval(_) => fail("expected a binding list")
+    Bind(_) | Eval(_) | Continuation(_, _, _) => fail("expected a binding list")
   }
   // A single function definition stays a plain Bind statement.
   let single = parse_program("f = 1") catch { error => fail(error.message()) }
   match single[0] {
     Bind(binding) => assert_eq(bound_name(binding), "&f")
-    BindMany(_) | Eval(_) => fail("expected a single binding")
+    BindMany(_) | Eval(_) | Continuation(_, _, _) =>
+      fail("expected a single binding")
   }
 }
 
@@ -611,7 +619,8 @@ test "a dot call parses as a form with its arguments hoisted" {
         _ => fail("expected a call body")
       }
     }
-    Bind(_) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+      fail("expected an expression statement")
   }
   // `1.` is an unfinished dot form, so the REPL keeps reading.
   assert_true(incomplete_message("1.").contains("after `.`"))
@@ -651,7 +660,7 @@ test "a definition with defaults parses into a parameter list" {
         }
         _ => fail("expected a function value")
       }
-    BindMany(_) | Eval(_) => fail("expected a binding")
+    BindMany(_) | Eval(_) | Continuation(_, _, _) => fail("expected a binding")
   }
 }
 
@@ -670,7 +679,8 @@ test "the dollar operator desugars to a call" {
         }
         _ => fail("expected a call")
       }
-    Bind(_) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+      fail("expected an expression statement")
   }
 }
 
@@ -876,7 +886,8 @@ test "every dot spelling parses as the same form" {
         _ => fail("expected a call body")
       }
     }
-    Bind(_) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+      fail("expected an expression statement")
   }
   // `$e.$x` reads the name in the frame the receiver opens.
   let field = parse_program("$e.$x") catch { error => fail(error.message()) }
@@ -886,7 +897,8 @@ test "every dot spelling parses as the same form" {
       assert_eq(values.length(), 0)
       assert_true(body.expr is VarRef("$x"))
     }
-    Bind(_) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+      fail("expected an expression statement")
   }
   // A trailing block becomes the last argument of a call.
   let trailing = parse_program("$xs.map { $x -> $x }") catch {
@@ -905,7 +917,8 @@ test "every dot spelling parses as the same form" {
         _ => fail("expected a call body")
       }
     }
-    Bind(_) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+      fail("expected an expression statement")
   }
   let dot_block = parse_program("$e.{ $x }") catch {
     error => fail(error.message())
@@ -923,7 +936,8 @@ test "every dot spelling parses as the same form" {
         _ => fail("expected a block body")
       }
     }
-    Bind(_) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+      fail("expected an expression statement")
   }
   assert_true(syntax_message("$e.{ $x -> $x }").contains("not a lambda"))
 }
@@ -948,7 +962,7 @@ test "a dot binding parses as the name rebound by one dot form" {
         _ => fail("expected a call body")
       }
     }
-    BindMany(_) | Eval(_) => fail("expected a binding")
+    BindMany(_) | Eval(_) | Continuation(_, _, _) => fail("expected a binding")
   }
   // The tail continues like any postfix chain, one form per dot.
   let chained = parse_program("$xs .= take(2).rev") catch {
@@ -970,7 +984,7 @@ test "a dot binding parses as the name rebound by one dot form" {
         _ => fail("expected the inner call")
       }
     }
-    BindMany(_) | Eval(_) => fail("expected a binding")
+    BindMany(_) | Eval(_) | Continuation(_, _, _) => fail("expected a binding")
   }
   // A block tail is the dot block form, and a name tail a name read.
   let block = parse_program("$e .= { $y = 2 }") catch {
@@ -983,7 +997,7 @@ test "a dot binding parses as the name rebound by one dot form" {
       assert_true(receiver.expr is VarRef("$e"))
       assert_true(body.expr is Block(_))
     }
-    BindMany(_) | Eval(_) => fail("expected a binding")
+    BindMany(_) | Eval(_) | Continuation(_, _, _) => fail("expected a binding")
   }
   let field = parse_program("$e .= $x") catch { error => fail(error.message()) }
   match field[0] {
@@ -991,7 +1005,7 @@ test "a dot binding parses as the name rebound by one dot form" {
       let (_, _, body) = form_parts(bound_value(binding))
       assert_true(body.expr is VarRef("$x"))
     }
-    BindMany(_) | Eval(_) => fail("expected a binding")
+    BindMany(_) | Eval(_) | Continuation(_, _, _) => fail("expected a binding")
   }
   // A dot binding is a statement form: the name has to be a value name.
   assert_true(syntax_message("x .= rev").contains("takes a value name"))
@@ -1008,7 +1022,7 @@ fn augmented_op(source : String) -> String raise {
         Binary(op, _, _) => op.symbol()
         _ => fail("expected the sugar to become a binary expression")
       }
-    BindMany(_) | Eval(_) => fail("expected a binding")
+    BindMany(_) | Eval(_) | Continuation(_, _, _) => fail("expected a binding")
   }
 }
 
@@ -1040,7 +1054,7 @@ test "an augmented binding desugars to `$x = $x op value`" {
         _ => fail("expected an addition")
       }
     }
-    BindMany(_) | Eval(_) => fail("expected a binding")
+    BindMany(_) | Eval(_) | Continuation(_, _, _) => fail("expected a binding")
   }
   assert_true(syntax_message("1.$x += 1").contains("takes a value name"))
   assert_true(syntax_message("1 += 2").contains("takes a value name"))
@@ -1272,7 +1286,8 @@ test "an interpolated literal keeps its text and holes in order" {
           ])
         _ => fail("expected an interpolated literal")
       }
-    Bind(_) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+      fail("expected an expression statement")
   }
   // A hole can hold another interpolated literal.
   let nested = parse_program("\"a\"(\"b\"(1)\"c\")\"d\"") catch {
@@ -1287,13 +1302,15 @@ test "an interpolated literal keeps its text and holes in order" {
           ])
         _ => fail("expected an interpolated literal")
       }
-    Bind(_) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+      fail("expected an expression statement")
   }
   // A literal with no hole keeps the plain form.
   let plain = parse_program("\"a\"") catch { error => fail(error.message()) }
   match plain[0] {
     Eval(node) => assert_true(node.expr is StringLit("a"))
-    Bind(_) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+      fail("expected an expression statement")
   }
 }
 
@@ -1306,7 +1323,8 @@ test "a bracket parses as an index, which lowers to a get call" {
         Index(index) => assert_true(index.expr is NumberLit(1.0))
         _ => fail("expected an index")
       }
-    Bind(_) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+      fail("expected an expression statement")
   }
   match lower_program(bare)[0] {
     CEval(node) =>
@@ -1330,7 +1348,8 @@ test "a bracket parses as an index, which lowers to a get call" {
         _ => fail("expected an index body")
       }
     }
-    Bind(_) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+      fail("expected an expression statement")
   }
   // A vector literal is `@{...}`, and an index cannot follow a value.
   assert_true(syntax_message("[1, 2]").contains("expected `]` after an index"))
@@ -1359,13 +1378,14 @@ test "an index entry parses as a binding of its own" {
         }
       }
     }
-    Bind(_) | Eval(_) => fail("expected a binding list")
+    Bind(_) | Eval(_) | Continuation(_, _, _) => fail("expected a binding list")
   }
   // A single entry is a plain binding statement.
   let single = parse_program("[0] = 1") catch { error => fail(error.message()) }
   match single[0] {
     Bind(BindIndex(_, _)) => ()
-    Bind(_) | BindMany(_) | Eval(_) => fail("expected one index entry")
+    Bind(_) | BindMany(_) | Eval(_) | Continuation(_, _, _) =>
+      fail("expected one index entry")
   }
   // Entries, names and the subject share one list.
   let mixed = parse_program("[0] = 1, $a = 2, self = 3") catch {
@@ -1378,7 +1398,7 @@ test "an index entry parses as a binding of its own" {
       assert_eq(bound_name(bindings[1]), "$a")
       assert_true(bindings[2] is BindSelf(_))
     }
-    Bind(_) | Eval(_) => fail("expected a binding list")
+    Bind(_) | Eval(_) | Continuation(_, _, _) => fail("expected a binding list")
   }
 }
 
@@ -1408,7 +1428,8 @@ test "a labelled list parses into an interpolated literal" {
         }
         _ => fail("expected an interpolated literal")
       }
-    Bind(_) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+      fail("expected an expression statement")
   }
   // The label is the source text of the expression, whitespace collapsed.
   let labelled = parse_program("?{\n  $x,\n  $y + 1\n}") catch {
@@ -1434,7 +1455,8 @@ test "a labelled list parses into an interpolated literal" {
         }
         _ => fail("expected an interpolated literal")
       }
-    Bind(_) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+      fail("expected an expression statement")
   }
   // The empty list is the empty record.
   let empty = parse_program("?{}") catch { error => fail(error.message()) }
@@ -1454,7 +1476,8 @@ test "a labelled list parses into an interpolated literal" {
         }
         _ => fail("expected an interpolated literal")
       }
-    Bind(_) | BindMany(_) => fail("expected an expression statement")
+    Bind(_) | BindMany(_) | Continuation(_, _, _) =>
+      fail("expected an expression statement")
   }
 }
 
@@ -1762,4 +1785,43 @@ test "a `>` statement is a call of println" {
   // It heads a statement only: not an argument, not a binding list.
   assert_true(syntax_message("f(> 1)").contains("expected an expression"))
   assert_true(syntax_message("$a = 1, > 2").contains("expected an expression"))
+}
+
+///|
+test "a continuation keeps the call and the rest apart" {
+  let program = parse_program("$x, $y <- f(1); $x + $y") catch {
+    error => fail(error.message())
+  }
+  guard program is [Continuation(params, call, rest), ..] else {
+    fail("expected a continuation statement")
+  }
+  assert_eq(params.map(param => param.name), ["$x", "$y"])
+  guard call.expr is Call(name, arguments) else {
+    fail("expected the call as written")
+  }
+  assert_eq(name, "&f")
+  assert_eq(arguments.length(), 1)
+  guard rest.expr is Block([Eval(_)]) else {
+    fail("expected the rest of the block")
+  }
+}
+
+///|
+test "lowering a continuation appends the rest as the last argument" {
+  let program = parse_program("$x <- f(1); $x") catch {
+    error => fail(error.message())
+  }
+  let lowered = lower_program(program)
+  guard lowered is [CEval({ core: CCall(name, arguments), .. }), ..] else {
+    fail("expected the call")
+  }
+  assert_eq(name, "&f")
+  assert_eq(arguments.length(), 2)
+  guard arguments[1].value.core is CFnLit(params, body) else {
+    fail("expected the rest as a lambda")
+  }
+  assert_eq(params.map(param => param.name), ["$x"])
+  guard body.core is CBlock([CEval(_)]) else {
+    fail("expected the rest as a block")
+  }
 }
