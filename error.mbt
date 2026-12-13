@@ -67,8 +67,7 @@ fn eval_error(position : Position, message : String) -> FrostError {
 pub fn FrostError::render(self : FrostError, source : String) -> String {
   let text = self.message()
   let position = match self {
-    SyntaxError(position, _) => position
-    RuntimeError(position, _) => position
+    SyntaxError(position, _) | RuntimeError(position, _) => position
     IncompleteInput(_) => return text
   }
   if snippet(source, position) is Some(rendered) {

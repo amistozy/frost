@@ -366,64 +366,47 @@ fn Lexer::advance_if(self : Lexer, expected : UInt16) -> Bool {
 }
 
 ///|
+/// One character of punctuation: consume it and answer the token it spells.
+fn Lexer::consume(self : Lexer, kind : TokenKind) -> TokenKind {
+  self.advance()
+  kind
+}
+
+///|
+/// A token that grows into another one when `=` follows it: `.` is `Dot` and
+/// `.=` is `DotEq`, `+` is `Plus` and `+=` is `AugOp(Add)`, `=` is `Eq` and `==`
+/// is `EqEq`. The plain token is answered when the next character is not `=`.
+fn Lexer::consume_with_eq(
+  self : Lexer,
+  plain : TokenKind,
+  equal : TokenKind,
+) -> TokenKind {
+  self.advance()
+  if self.advance_if('=') {
+    equal
+  } else {
+    plain
+  }
+}
+
+///|
 fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
   let line = self.line
   let col = self.col
   let c = self.peek()
   match c {
     '"' => self.scan_string()
-    '(' => {
-      self.advance()
-      LParen
-    }
-    ')' => {
-      self.advance()
-      RParen
-    }
-    '{' => {
-      self.advance()
-      LBrace
-    }
-    '}' => {
-      self.advance()
-      RBrace
-    }
-    '[' => {
-      self.advance()
-      LBracket
-    }
-    ']' => {
-      self.advance()
-      RBracket
-    }
-    ',' => {
-      self.advance()
-      Comma
-    }
-    ';' => {
-      self.advance()
-      Semicolon
-    }
-    ':' => {
-      self.advance()
-      Colon
-    }
-    '.' => {
-      self.advance()
-      if self.advance_if('=') {
-        DotEq
-      } else {
-        Dot
-      }
-    }
-    '+' => {
-      self.advance()
-      if self.advance_if('=') {
-        AugOp(Add)
-      } else {
-        Plus
-      }
-    }
+    '(' => self.consume(LParen)
+    ')' => self.consume(RParen)
+    '{' => self.consume(LBrace)
+    '}' => self.consume(RBrace)
+    '[' => self.consume(LBracket)
+    ']' => self.consume(RBracket)
+    ',' => self.consume(Comma)
+    ';' => self.consume(Semicolon)
+    ':' => self.consume(Colon)
+    '.' => self.consume_with_eq(Dot, DotEq)
+    '+' => self.consume_with_eq(Plus, AugOp(Add))
     '-' => {
       self.advance()
       if self.advance_if('>') {
@@ -434,30 +417,9 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
         Minus
       }
     }
-    '*' => {
-      self.advance()
-      if self.advance_if('=') {
-        AugOp(Mul)
-      } else {
-        Star
-      }
-    }
-    '/' => {
-      self.advance()
-      if self.advance_if('=') {
-        AugOp(Div)
-      } else {
-        Slash
-      }
-    }
-    '%' => {
-      self.advance()
-      if self.advance_if('=') {
-        AugOp(Mod)
-      } else {
-        Percent
-      }
-    }
+    '*' => self.consume_with_eq(Star, AugOp(Mul))
+    '/' => self.consume_with_eq(Slash, AugOp(Div))
+    '%' => self.consume_with_eq(Percent, AugOp(Mod))
     '$' => {
       self.advance()
       // A `$` glued to a name starts a value name; a lone `$` applies a
@@ -500,38 +462,10 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
         )
       }
     }
-    '=' => {
-      self.advance()
-      if self.advance_if('=') {
-        EqEq
-      } else {
-        Eq
-      }
-    }
-    '!' => {
-      self.advance()
-      if self.advance_if('=') {
-        NotEq
-      } else {
-        Bang
-      }
-    }
-    '<' => {
-      self.advance()
-      if self.advance_if('=') {
-        Le
-      } else {
-        Lt
-      }
-    }
-    '>' => {
-      self.advance()
-      if self.advance_if('=') {
-        Ge
-      } else {
-        Gt
-      }
-    }
+    '=' => self.consume_with_eq(Eq, EqEq)
+    '!' => self.consume_with_eq(Bang, NotEq)
+    '<' => self.consume_with_eq(Lt, Le)
+    '>' => self.consume_with_eq(Gt, Ge)
     '&' => {
       self.advance()
       if self.advance_if('&') {
@@ -566,10 +500,7 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
         )
       }
     }
-    '?' => {
-      self.advance()
-      Question
-    }
+    '?' => self.consume(Question)
     _ => {
       let found : Char = c.to_char().unwrap_or('?')
       raise syntax_at(

@@ -109,18 +109,16 @@ fn Env::with_own_and_subject(
 
 ///|
 /// A name this frame bound wins; then one the subject brings; then one the code
-/// that opened the frame bound.
+/// that opened the frame bound. The three tables are tried in that order and the
+/// search stops at the first that answers, so a lookup costs at most three
+/// searches whatever the depth of the recursion.
 fn Env::lookup(self : Env, name : String) -> Value? {
-  let found = self.own.get(name)
-  if found is Some(_) {
-    found
+  if self.own.get(name) is Some(value) {
+    Some(value)
+  } else if self.bindings.get(name) is Some(value) {
+    Some(value)
   } else {
-    let subject = self.bindings.get(name)
-    if subject is Some(_) {
-      subject
-    } else {
-      self.ambient.get(name)
-    }
+    self.ambient.get(name)
   }
 }
 

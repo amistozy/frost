@@ -305,10 +305,7 @@ fn bind_all(
   env : Env,
   bindings : Array[CoreBinding],
 ) -> Env raise FrostError {
-  let prepared : Array[PreparedBinding] = Array(capacity=bindings.length())
-  for binding in bindings {
-    prepared.push(eval_binding(interp, env, binding))
-  }
+  let prepared = bindings.map(binding => eval_binding(interp, env, binding))
   let mut extended = env
   for index, binding in bindings {
     extended = apply_binding(interp, extended, binding, prepared[index])
@@ -526,24 +523,21 @@ fn eval_core(
     CSelfRef => env.subject_value()
     CIndexRef => index_ref_of(interp)
     CPrepared(index) => prepared_value(interp, index)
-    CVectorLit(items) => {
-      let values : Array[Value] = Array(capacity=items.length())
-      for item in items {
-        values.push(eval_core(interp, env, item))
-      }
-      Value::vector(@vector.from_array(values))
-    }
+    CVectorLit(items) =>
+      Value::vector(
+        @vector.from_array(items.map(item => eval_core(interp, env, item))),
+      )
     CMapLit(entries) => {
       // One build from the entries the literal wrote, the way the standard
-      // library's `from_iter` builds a map: a later entry for the same key
-      // still wins, exactly like `insert`.
-      let pairs : Array[(String, Value)] = Array(capacity=entries.length())
-      for (key_node, value_node) in entries {
+      // library's `SortedMap` constructor builds a map from an array: a later
+      // entry for the same key still wins, exactly like `insert`.
+      let pairs = entries.map(entry => {
+        let (key_node, value_node) = entry
         let key = map_key_of(eval_core(interp, env, key_node), key_node.pos)
         let value = eval_core(interp, env, value_node)
-        pairs.push((key, value))
-      }
-      Value::map(@sorted_map.from_iter(pairs.iter()))
+        (key, value)
+      })
+      Value::map(@sorted_map.SortedMap(pairs))
     }
     CFnLit(params, body) => Value::function(Closure(params, body))
     CCall(name, argument_nodes) => {
@@ -1217,11 +1211,10 @@ fn block_value(env : Env, statements : Array[CoreStmt], value : Value) -> Value 
 /// `IndexRef` inside such a value, so a read outside one is a bug here and not
 /// something a program can cause.
 fn index_ref_of(interp : Interpreter) -> Value {
-  if interp.index_ref is Some(index) {
-    index
-  } else {
+  guard interp.index_ref is Some(index) else {
     abort("an index reference was read outside its entry")
   }
+  index
 }
 
 ///|
@@ -1229,11 +1222,10 @@ fn index_ref_of(interp : Interpreter) -> Value {
 /// parser only writes `Prepared` inside the block of the form that wrote it, so a
 /// read that finds nothing is a bug here and not something a program can cause.
 fn prepared_value(interp : Interpreter, index : Int32) -> Value {
-  if index >= 0 && index < interp.prepared.length() {
-    interp.prepared[index]
-  } else {
+  guard index >= 0 && index < interp.prepared.length() else {
     abort("a prepared value was read outside its form")
   }
+  interp.prepared[index]
 }
 
 ///|
@@ -1248,11 +1240,7 @@ fn eval_values(
   if nodes.is_empty() {
     return empty_arguments
   }
-  let values : Array[Value] = Array(capacity=nodes.length())
-  for node in nodes {
-    values.push(eval_operand(interp, env, node))
-  }
-  values
+  nodes.map(node => eval_operand(interp, env, node))
 }
 
 ///|
