@@ -1388,19 +1388,9 @@ fn Parser::parse_if(self : Parser) -> Node raise FrostError {
 
 ///|
 /// `f($i = 10, $acc = 0) => body`: the definition form written with `=>` instead
-/// of `=`, whose body runs at once. The name is bound in a block of its own, so it
-/// cannot escape, and every parameter defaults to the name it shadows, so a call
-/// that leaves one out carries the value that name already has:
-///
-/// ```text
-/// f($i = 10) => body      ≡ { f($i = $i) = body; f(10) }
-/// f($i) => body           ≡ { f($i = $i) = body; f($i) }
-/// ```
-///
-/// The arguments of that first call are the values the parameters were written
-/// with, or the names themselves where none was written, so they are evaluated once,
-/// where the form stands. The body is an ordinary expression: a block is only the
-/// way to write several statements in it.
+/// of `=`, which calls what it defines at once. The parameters are read here — a
+/// bare name starts the loop from the value that name has — and lowering is where
+/// the block that binds the function and calls it appears; see `lower_loop`.
 fn Parser::parse_loop(
   self : Parser,
   callee : String,
@@ -1408,7 +1398,7 @@ fn Parser::parse_loop(
   position : Position,
 ) -> Node raise FrostError {
   let params : Array[Param] = []
-  let values : Array[Arg[Node]] = []
+  let values : Array[Node] = []
   for argument in arguments {
     let name = if argument.name is Some(name) {
       name
@@ -1421,19 +1411,15 @@ fn Parser::parse_loop(
       name
     }
     // The parameter reads the name it shadows, so a call that leaves it out
-    // carries the value rather than falling back to the first one.
-    let read = { expr: VarRef(name), pos: argument.value.pos, }
+    // carries the value rather than falling back to the first one; the value that
+    // was written is what the loop starts with.
+    let read = { expr: VarRef(name), pos: position, }
     self.add_parameter(params, name, Some(read))
-    values.push({ name: None, value: argument.value, })
+    values.push(argument.value)
   }
   self.advance()
   let body = self.parse_expression()
-  let function = { expr: FnLit(params, body), pos: position, }
-  let entry = { expr: Call(callee, values), pos: position, }
-  {
-    expr: Block([Stmt::Bind(BindName(callee, function)), Stmt::Eval(entry)]),
-    pos: position,
-  }
+  { expr: Loop(callee, params, values, body), pos: position, }
 }
 
 ///|

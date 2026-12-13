@@ -1861,3 +1861,36 @@ test "a bare arrow keeps the call and the rest apart too" {
     fail("expected the rest of the block")
   }
 }
+
+///|
+test "a `=>` loop parses as one form and lowers to a definition and a call" {
+  let program = parse_program("f($i = 3, $acc = 0) => $i + $acc") catch {
+    error => fail(error.message())
+  }
+  // The form is one node: nothing has become statements yet.
+  guard program is [Eval({ expr: Loop(name, params, values, _), .. }), ..] else {
+    fail("expected a loop")
+  }
+  assert_eq(name, "&f")
+  assert_eq(params.map(param => param.name), ["$i", "$acc"])
+  // A parameter carries the name it shadows, and the value written beside it is
+  // what the loop starts with.
+  assert_true(params[0].default is Some({ expr: VarRef("$i"), .. }))
+  assert_eq(values.length(), 2)
+  match values[1].expr {
+    NumberLit(number) => assert_true(number == 0.0)
+    _ => fail("expected the written value")
+  }
+  // Lowering is where the definition and the call appear.
+  guard lower_stmt(program[0])
+    is CEval(
+      { core: CBlock([CBind(CBNamed(callee, function)), CEval(call)]), .. },
+    ) else {
+    fail("expected a definition and a call")
+  }
+  assert_eq(callee, "&f")
+  guard function.core is CFnLit(_, _) else { fail("expected the function") }
+  guard call.core is CCall(called, arguments) else { fail("expected the call") }
+  assert_eq(called, "&f")
+  assert_eq(arguments.length(), 2)
+}

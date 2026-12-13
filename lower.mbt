@@ -44,7 +44,33 @@ fn lower_binding(binding : Binding) -> CoreBinding {
 
 ///|
 fn lower_node(node : Node) -> CoreNode {
-  { core: lower_expr(node.expr), pos: node.pos, }
+  match node.expr {
+    // A loop becomes a block whose first statement defines the function, so it is
+    // lowered here, where the position of the form is known.
+    Loop(name, params, values, body) =>
+      lower_loop(node.pos, name, params, values, body)
+    expr => { core: lower_expr(expr), pos: node.pos, }
+  }
+}
+
+///|
+/// The block a `=>` loop becomes: the definition of the function, and the call
+/// that runs it with the values the parameters were written with. The name and the
+/// call share the position of the form, so a diagnostic about either points at it.
+fn lower_loop(
+  pos : Position,
+  name : String,
+  params : Array[Param],
+  values : Array[Node],
+  body : Node,
+) -> CoreNode {
+  let function = { core: CFnLit(lower_params(params), lower_node(body)), pos, }
+  let arguments : Array[Arg[CoreNode]] = values.map(value => {
+    name: None,
+    value: lower_node(value),
+  })
+  let call = { core: CCall(name, arguments), pos, }
+  { core: CBlock([CBind(CBNamed(name, function)), CEval(call)]), pos, }
 }
 
 ///|
@@ -69,6 +95,7 @@ fn lower_expr(expr : Expr) -> CoreExpr {
       )
     FnLit(params, body) => CFnLit(lower_params(params), lower_node(body))
     Call(name, arguments) => CCall(name, lower_arguments(arguments))
+    Loop(_, _, _, _) => abort("a loop is lowered by lower_node")
     With(receiver, values, body) =>
       CWith(lower_node(receiver), values.map(lower_node), lower_node(body))
     Prepared(index) => CPrepared(index)
