@@ -21,7 +21,8 @@ moon test                                  # run the test suite
 
 The installed command is `frost`; from a checkout, `moon run cmd/main --` stands
 in for it. `examples/` holds a tour, FizzBuzz, a lazy stream, a record/lens
-example, an operators example, an open-recursion example and a sorting example.
+example, an operators example, an open-recursion example, a sorting example and a
+loop example.
 
 | Invocation | Runs |
 | --- | --- |
@@ -170,6 +171,27 @@ greet($name, $greeting = "Hello") = $greeting + ", " + $name;
 > greet($greeting = "Hi", $name = "F"); // Hi, F
 > @{1, 2, 3}.map(&double);              // @{2, 4, 6}
 ```
+
+`f($i = 10) => body` is that definition written with `=>` instead of `=`, and it
+runs at once: the parameters start from the values they were written with, or from
+the names themselves where none was written. Every parameter defaults to the name
+it shadows, so a call that leaves one out carries its value, and the name is bound
+only inside the body.
+
+```frost
+> f($i = 3, $acc = 0) => { if ($i == 0) $acc else { $acc += $i; f($i - 1) } }; // 6
+$i = 2;
+> @{f($i) => $i * 10, f => 7}; // @{20, 7}
+```
+
+| Spelling | Meaning |
+| --- | --- |
+| `f($x) = body` | define; `$x` is required |
+| `f($x = 1) = body` | define; `1` is the default of every call that leaves `$x` out |
+| `f($x) => body` | define and call; `$x` starts from the value it has there |
+| `f($x = 1) => body` | define and call; `$x` starts from `1` |
+| `f = body` | define with no parameters; a bare `f` calls it |
+| `f($x = 1) { body }` | call `&f` with a named argument and a trailing lambda |
 
 A trailing block after a call is a zero-argument lambda appended to the
 arguments. `$x, $y <- f(a); rest` is `f(a) { $x, $y -> rest }`; the bare

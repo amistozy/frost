@@ -1,0 +1,15 @@
+// A loop defined and called at once: `f($i = 10) => body` is the definition form
+// with `=>` for `=`, so the body runs immediately and the name lives only inside
+// it. Every parameter defaults to the name it shadows, so `f($i - 1)` sends a new
+// `$i` and leaves `$acc` where it is.
+// Run with: moon run cmd/main -- examples/loop.frost
+
+> sum($i = 10, $acc = 0) => {
+  if ($i == 0) $acc else { $acc += $i; sum($i - 1) }
+};
+
+// A bare name starts from the value it has where the form stands.
+$i = 3;
+> countdown($i) => {
+  if ($i == 0) "done" else { $i -= 1; countdown }
+};

@@ -2055,3 +2055,53 @@ test "an env answers a map key with its &str" {
     ),
   )
 }
+
+///|
+test "a `=>` loop defines and calls at once" {
+  // The parameters start from the values they were written with.
+  assert_eq(run("f($x = 1) => $x + 1"), "=> 2")
+  assert_eq(run("f($i = 10, $acc = 0) => $acc + $i"), "=> 10")
+  // A bare name starts from the value that name has where the form stands, and a
+  // form with no parameter list is a call that runs once.
+  assert_eq(run("$x = 5; f($x) => $x * 2"), "=> 10")
+  assert_eq(run("f => 41 + 1"), "=> 42")
+  // Those values are read once, where the form stands.
+  assert_eq(run("f($i = { println(\"start\"); 2 }) => $i"), "start\n=> 2")
+  // The result is an ordinary value, so the form stands where a value goes.
+  assert_eq(run("$res = f($x = 1) => $x + 1; $res"), "=> 2")
+  // The name is bound inside the body only.
+  assert_true(
+    runtime_error_of("f($x = 1) => $x; f(2)").contains("undefined name `&f`"),
+  )
+  assert_true(syntax_error_of("f(10) => 1").contains("names its parameters"))
+}
+
+///|
+test "a `=>` loop carries the values a call leaves out" {
+  // `f($i - 1)` sends a new `$i` and leaves `$acc` as it is.
+  assert_eq(
+    run(
+      "f($i = 3, $acc = 0) => if ($i == 0) $acc else { $acc += $i; f($i - 1) }",
+    ),
+    "=> 6",
+  )
+  // A parameter may be rebound before a bare call, or named in the call.
+  assert_eq(
+    run("f($i = 3) => if ($i == 0) \"done\" else { $i -= 1; f }"),
+    "=> done",
+  )
+  assert_eq(
+    run("f($i = 3) => if ($i == 0) \"done\" else f($i = $i - 1)"),
+    "=> done",
+  )
+  // A call that writes every argument is an ordinary call.
+  assert_eq(
+    run("f($i = 3, $acc = 0) => if ($i == 0) $acc else f($i - 1, $acc + 1)"),
+    "=> 3",
+  )
+  // The tail call stays flat, so the loop is iterative.
+  assert_eq(
+    run("f($i = 100000) => if ($i == 0) \"done\" else f($i - 1)"),
+    "=> done",
+  )
+}

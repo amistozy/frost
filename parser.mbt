@@ -1228,7 +1228,17 @@ fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
       self.advance()
       { expr: SelfRef, pos: token.position(), }
     }
-    Ident(name) => self.parse_identifier_call("&" + name, token.position())
+    Ident(name) => {
+      let call = self.parse_identifier_call("&" + name, token.position())
+      guard call.expr is Call(callee, arguments) else {
+        abort("a call the parser built is a call")
+      }
+      if self.check(FatArrow) {
+        self.parse_loop(callee, arguments, token.position())
+      } else {
+        call
+      }
+    }
     DollarName(name) => {
       self.advance()
       { expr: VarRef("$" + name), pos: token.position(), }
@@ -1374,6 +1384,56 @@ fn Parser::parse_if(self : Parser) -> Node raise FrostError {
     None
   }
   { expr: If(condition, then_branch, else_branch), pos: start.position(), }
+}
+
+///|
+/// `f($i = 10, $acc = 0) => body`: the definition form written with `=>` instead
+/// of `=`, whose body runs at once. The name is bound in a block of its own, so it
+/// cannot escape, and every parameter defaults to the name it shadows, so a call
+/// that leaves one out carries the value that name already has:
+///
+/// ```text
+/// f($i = 10) => body      ≡ { f($i = $i) = body; f(10) }
+/// f($i) => body           ≡ { f($i = $i) = body; f($i) }
+/// ```
+///
+/// The arguments of that first call are the values the parameters were written
+/// with, or the names themselves where none was written, so they are evaluated once,
+/// where the form stands. The body is an ordinary expression: a block is only the
+/// way to write several statements in it.
+fn Parser::parse_loop(
+  self : Parser,
+  callee : String,
+  arguments : Array[Arg[Node]],
+  position : Position,
+) -> Node raise FrostError {
+  let params : Array[Param] = []
+  let values : Array[Arg[Node]] = []
+  for argument in arguments {
+    let name = if argument.name is Some(name) {
+      name
+    } else {
+      guard argument.value.expr is VarRef(name) else {
+        raise self.error(
+          "a `=>` loop names its parameters: `f($i = 10) => { ... }` or `f($i) => { ... }`",
+        )
+      }
+      name
+    }
+    // The parameter reads the name it shadows, so a call that leaves it out
+    // carries the value rather than falling back to the first one.
+    let read = { expr: VarRef(name), pos: argument.value.pos, }
+    self.add_parameter(params, name, Some(read))
+    values.push({ name: None, value: argument.value, })
+  }
+  self.advance()
+  let body = self.parse_expression()
+  let function = { expr: FnLit(params, body), pos: position, }
+  let entry = { expr: Call(callee, values), pos: position, }
+  {
+    expr: Block([Stmt::Bind(BindName(callee, function)), Stmt::Eval(entry)]),
+    pos: position,
+  }
 }
 
 ///|

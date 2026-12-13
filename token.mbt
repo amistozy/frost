@@ -52,6 +52,8 @@ priv enum TokenKind {
   OrOr
   Bang
   Arrow
+  /// `=>`: a definition whose body runs at once, `f($i = 10) => { ... }`.
+  FatArrow
   /// `<-`: the rest of the block is the last argument of the call after it.
   LeftArrow
   Dollar
@@ -125,6 +127,7 @@ fn TokenKind::describe(self : TokenKind) -> String {
     OrOr => "`||`"
     Bang => "`!`"
     Arrow => "`->`"
+    FatArrow => "`=>`"
     LeftArrow => "`<-`"
     Dollar => "`$`"
     Question => "`?`"
@@ -184,6 +187,7 @@ fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
     | (OrOr, OrOr)
     | (Bang, Bang)
     | (Arrow, Arrow)
+    | (FatArrow, FatArrow)
     | (LeftArrow, LeftArrow)
     | (Dollar, Dollar)
     | (Question, Question)
@@ -477,7 +481,16 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
         )
       }
     }
-    '=' => self.consume_with_eq(Eq, EqEq)
+    '=' => {
+      self.advance()
+      if self.advance_if('>') {
+        FatArrow
+      } else if self.advance_if('=') {
+        EqEq
+      } else {
+        Eq
+      }
+    }
     '!' => self.consume_with_eq(Bang, NotEq)
     '<' => {
       self.advance()
