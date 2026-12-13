@@ -88,3 +88,24 @@ test "blocks" (b : @bench.T) {
   let source = "range(0, 2000).fold(0) { $acc, $x -> { $y = $x + 1; $acc + $y } }"
   b.bench(fn() { ignore(interpreter.eval(source) catch { _ => Value::nil() }) })
 }
+
+///|
+/// Sorting a vector. The merge itself is a loop over two buffers, so what this
+/// measures is the comparator behind every pair: the same `compare_values` an
+/// ordering runs, once per comparison of the two runs being merged. The input is
+/// a permutation, so no run starts out in order.
+test "sorting" (b : @bench.T) {
+  let interpreter = Interpreter::new()
+  let source = "range(0, 2000).map { $x -> $x * 7919 % 2000 }.sort"
+  b.bench(fn() { ignore(interpreter.eval(source) catch { _ => Value::nil() }) })
+}
+
+///|
+/// Sorting by a function. Over `sorting` this adds one Frost call per element,
+/// because the answers are built once and the merge then compares those; the
+/// vector itself is left as it was.
+test "sorting by a function" (b : @bench.T) {
+  let interpreter = Interpreter::new()
+  let source = "range(0, 2000).sort_by { $x -> $x * 7919 % 2000 }"
+  b.bench(fn() { ignore(interpreter.eval(source) catch { _ => Value::nil() }) })
+}
