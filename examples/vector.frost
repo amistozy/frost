@@ -1,0 +1,19 @@
+// A vector as a value: an env whose names are the components, and whose `str`
+// and `add` make it print and answer `+`. `add` binds `$x`/`$y` in the frame the
+// dot opens, so its block answers a new env and `$v1` stays as it was.
+// Run with: moon run cmd/main -- examples/vector.frost
+
+vector($x, $y) = {
+  str = "("($x)", "($y)")";
+  add($other) = {
+    $x += $other.$x;
+    $y += $other.$y;
+  };
+};
+
+$v1 = vector(1, 2);
+$v2 = vector(3, 4);
+
+> $v1;
+> $v2;
+> $v1 + $v2;
