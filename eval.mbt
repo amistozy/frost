@@ -1305,7 +1305,7 @@ fn ordered_key(
   interp : Interpreter,
   caller : Env,
   value : Value,
-  label : String,
+  label : StringView,
   position : Position,
 ) -> Value raise FrostError {
   guard comparison_key(interp, caller, value, position) is Some(key) else {
@@ -1335,7 +1335,7 @@ fn compare_values(
   caller : Env,
   left : Value,
   right : Value,
-  label : String,
+  label : StringView,
   position : Position,
   depth : Int32,
 ) -> Int32 raise FrostError {
@@ -1424,7 +1424,7 @@ fn compare_values(
 /// than, greater than nor equal to anything — so the caller reports it instead of
 /// choosing a position it does not have. `-0.0` and `0.0` are one number.
 fn compare_numbers(
-  label : String,
+  label : StringView,
   left : Double,
   right : Double,
   position : Position,
