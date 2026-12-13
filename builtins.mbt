@@ -650,11 +650,23 @@ fn builtin_range(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
-  let { pos, .. } = call
+  let { interp, caller, pos, .. } = call
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "contains", 1)
   match receiver {
-    VVector(items) => Value::boolean(items.contains(arguments[0]))
+    VVector(items) => {
+      // An env's `key` is what makes it equal, so the element it makes equal counts
+      // here the way `==` counts it.
+      let needle = arguments[0]
+      let mut found = false
+      for item in items {
+        if values_equal(interp, caller, item, needle, pos) {
+          found = true
+          break
+        }
+      }
+      Value::boolean(found)
+    }
     VMap(entries) => {
       let key = map_key_of(arguments[0], pos)
       Value::boolean(entries.contains(key))

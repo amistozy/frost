@@ -95,9 +95,10 @@ fn Value::map(value : @sorted_map.SortedMap[String, Value]) -> Value {
 
 ///|
 /// An environment is a value, but not data: it holds names to look up, not
-/// entries to read, so it cannot be printed, compared, or used as a map key. The
-/// value is the names the scope bound; the link a dot block opens to its call
-/// site belongs to the frame the body runs in, not to the value.
+/// entries to read. It prints as `<env>`, has an order and an equality only
+/// through the `key` it answers, and cannot be used as a map key. The value is
+/// the names the scope bound; the link a dot block opens to its call site
+/// belongs to the frame the body runs in, not to the value.
 fn Value::env(value : @sorted_map.SortedMap[String, Value]) -> Value {
   VEnv(value)
 }
@@ -253,9 +254,11 @@ fn map_key_of(value : Value, pos : Position) -> String raise FrostError {
 
 ///|
 /// Structural equality: numbers and strings by value, vectors and maps by
-/// contents. A function and an env are not data, so neither is ever equal to
-/// anything — not even to itself, which is why `@{&f} == @{&f}` and
-/// `@{$e} == @{$e}` are both false. `==` on two values runs this implementation.
+/// contents. A function and an env are not data, so a host asking this
+/// implementation never finds two of them equal — not even a value with
+/// itself. A program's `==` is `values_equal` in `eval.mbt`, which asks an
+/// env's `key` first and otherwise applies this same rule: `&f == &f` is still
+/// false, and two envs whose keys are equal are equal.
 pub impl Eq for Value with fn equal(self, other) {
   match (self, other) {
     (VNil, VNil) => true

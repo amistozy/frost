@@ -115,7 +115,7 @@ separator: when the next token can continue the expression, it does, so
 | `string` | `"hello"`, `"line\nbreak"` | Unicode text; `length` counts code points. |
 | `vector` | `@{1, 2, 3}` | Persistent indexed sequence; `push`, `concat` and `set` return new vectors and share structure. |
 | `map` | `#{"a": 1}` | Persistent sorted map; keys are strings, and a key of another type is converted to its text form. |
-| `env` | `{ $x = 1 }`, `{}` | The environment a block built: printed as `<env>`, never equal, never a map key. |
+| `env` | `{ $x = 1 }`, `{}` | The environment a block built: printed as `<env>`, equal and ordered through `key` only, never a map key. |
 | `function` | `{ $x -> $x + 1 }`, `&f` | An anonymous reference. Reading `&f` gives it; the bare `f` calls it. |
 
 A string prints as itself; a vector or a map prints as its notation with each
@@ -556,10 +556,12 @@ forms, indexes and primaries. `$` binds loosest of all and is right associative.
   function of its own — `add`, `sub`, `mul`, `div` or `mod` — which is how an env
   answers them ([Envs](#envs)). A pair that brings none is the error the operator
   reports.
-- `==` and `!=` compare structurally: numbers and strings by value, vectors and
-  maps by contents. Values of different types are not equal, and `==` is never an
-  error. A function and an env have no contents to compare, so `==` is false for
-  either: `$e == $e` is `false`, and so is `&f == &f`.
+- `==` and `!=` compare through the `key` an env answers ([Envs](#envs)), then
+  structurally: numbers and strings by value, vectors and maps by contents. Both
+  sides are read through their key, so an env and a plain value compare either way
+  round. Values of different types are not equal, and `==` is never an error. A
+  function, and an env that answers no `key`, has no contents to compare, so `==`
+  is false for it: `$e == $e` is `false`, and so is `&f == &f`.
 - `<`, `<=`, `>`, `>=` compare two numbers or two strings; strings compare in
   dictionary order. An env takes part by answering `key`, the value an order looks
   at: the two keys are compared, and both sides are read that way
@@ -601,9 +603,9 @@ sum_to($n, $acc = 0) = if ($n == 0) $acc else sum_to($n - 1, $acc + $n);
 ### Envs
 
 A block that ends in a name binding is the environment it built, and an env is a
-first-class value: a scope you can pass around. It prints as `<env>`, is never
-equal to anything and can never be a map key; a program reads its names, calls
-its functions and runs blocks in it.
+first-class value: a scope you can pass around. It prints as `<env>`, takes part
+in `==` and in the orderings only through `key`, and can never be a map key; a
+program reads its names, calls its functions and runs blocks in it.
 
 ```frost
 $point = {
@@ -664,13 +666,15 @@ $q = { $x = 2 };
 
 - Ordering needs one name rather than four: bind `key` and `<`, `<=`, `>`, `>=`
   compare the keys, reading both sides through them. A key is an ordinary
-  comparable value — a number or a string — and `==` stays structural, so envs
-  compare equal through `$a <= $b && $b <= $a`, never through `==`.
+  comparable value — a number or a string — and `==`, `!=` and `contains` read it
+  too, so the equality a type defines and the order it defines always agree. An
+  env with no key takes part in neither.
 
 ```frost
 $a = { $k = 2; key = $k };
 $b = { $k = 3; key = $k };
 > @{$a < $b, $b < $a, 1 < $a}; // @{true, false, true}
+> @{$a == 2, $a == $b};        // @{true, false}
 ```
 
 `$e.$x` and `$e.{ $x }` are the same form, so both read the env's own names and
@@ -844,7 +848,7 @@ env's text is the interpreter's.
 | `$xs.slice($start, $end)` | 2 | Elements `[$start, $end)`; out of range is an error. |
 | `$xs.take($n)`, `$xs.drop($n)` | 1 | First `$n` / all but the first `$n` elements, clipped to the vector. |
 | `$xs.rev` | 0 | Reverse a vector. |
-| `$xs.contains($x)` | 1 | Whether the vector has an element equal to `$x`. |
+| `$xs.contains($x)` | 1 | Whether the vector has an element equal to `$x` by `==`, so an env's `key` counts. |
 | `$xs.set($i, $x)` | 2 | New vector with index `$i` replaced; out of range is an error. |
 | `$xs.map(&f)`, `$xs.filter(&f)` | 1 | Apply `f` to each element / keep the elements where `f` is truthy. |
 | `$xs.fold($init, &f)` | 2 | Left fold with `f($acc, $item)`. |
@@ -929,7 +933,7 @@ one.
 | `lower.mbt` | Lowers the syntax tree to the core IR: every call becomes one `CCall`, and every write under a dot becomes its forms. |
 | `ir.mbt` | Core IR: one call node for every spelling, plus `CWith`, `CPrepared`, `CSelfRef` and `CIndexRef`. |
 | `position.mbt` | Where a diagnostic points: line and column. |
-| `value.mbt` | Runtime values, display for every kind, the map-key conversion, structural equality, `Show`/`Eq` impls. |
+| `value.mbt` | Runtime values, display for every kind, the map-key conversion, the host's structural `Eq`, `Show`/`Eq` impls. |
 | `env.mbt` | Immutable environment: the frame's own names, the subject's table, the ambient, and the subject itself. |
 | `eval.mbt` | Evaluator for the core IR, function application, operators, dot frames, the trampoline. |
 | `builtins.mbt` | Builtin functions and the environment they are installed in. |
@@ -956,15 +960,18 @@ fn run() -> Unit raise FrostError {
 
 `Value` implements the standard `Show` and `Eq` traits: `Show` renders a value the
 way the host's `display` does — the same text as `str`, except that an env is
-`<env>` because `Show` cannot run Frost code — and `==` is Frost's structural
-equality. An env and a function are opaque to `==`: `Eq` never finds two of them
-equal, so Frost's `==` answers `false` for them as well. `Show` renders them as
-`<env>`, `<function>` and `<builtin map>`. A value is one enum rather than a struct
-around one, and the type is declared the way the standard library declares its
-containers: another package sees the type name and its methods, not the
-constructors. Building a value therefore costs one allocation, and reading one
-costs no indirection. `Interpreter` and `Position` are declared the same way: a
-host sees the type name and its methods, not the fields or the constructors.
+`<env>` because `Show` cannot run Frost code — and `Eq` is the structural equality
+a host can run without a frame. Frost's `==` is `values_equal` in `eval.mbt`, which
+asks an env's `key` first because only the interpreter can run it, and otherwise
+applies the same rule: an env and a function have no contents, so `Eq` never finds
+two of them equal and `&f == &f` stays false, while `$a == $b` holds when their
+keys are equal. `Show` renders them as `<env>`, `<function>` and `<builtin map>`.
+A value is one enum rather than a struct around one, and the type is declared the
+way the standard library declares its containers: another package sees the type
+name and its methods, not the constructors. Building a value therefore costs one
+allocation, and reading one costs no indirection. `Interpreter` and `Position` are
+declared the same way: a host sees the type name and its methods, not the fields
+or the constructors.
 
 `FrostError` implements `Show` with `message`; a host that holds the source calls
 `render(source)` for the line and caret, and reads `Position::line` and

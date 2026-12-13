@@ -1066,14 +1066,17 @@ fn eval_binary(
             None => raise number_operand_error("%", left, right, position)
           }
       }
-    Eq | Ne =>
-      // Equality never finds two envs or two functions equal — see `Value`'s
-      // `Eq` — so the comparison answers `false` instead of refusing to run.
+    Eq | Ne => {
+      // Equality asks an env's `key` first, so the order a type defines and the
+      // equality it has cannot disagree; everything else is structural, and an env
+      // with no key is never equal to anything.
+      let same = values_equal(interp, caller, left, right, position)
       if op is Eq {
-        Value::boolean(left == right)
+        Value::boolean(same)
       } else {
-        Value::boolean(left != right)
+        Value::boolean(!same)
       }
+    }
     Lt | Le | Gt | Ge => {
       // An ordering compares values through the `key` an env answers: a value of
       // its own takes part in `<`, `<=`, `>` and `>=` by saying what an order
@@ -1167,6 +1170,62 @@ fn comparison_key(
     )
   }
   key
+}
+
+///|
+/// Whether two values are the same: what `==` answers, and what `contains` and a
+/// collection's own equality ask. A value that answers `key` is compared through it,
+/// the way an ordering compares it, so the equality a type defines and the order it
+/// defines cannot disagree. Everything else is structural — numbers and strings by
+/// value, vectors and maps by contents — and a function, or an env that answers no
+/// `key`, is never equal to anything.
+fn values_equal(
+  interp : Interpreter,
+  caller : Env,
+  left : Value,
+  right : Value,
+  position : Position,
+) -> Bool raise FrostError {
+  let left = comparison_key(interp, caller, left, position)
+  let right = comparison_key(interp, caller, right, position)
+  match (left, right) {
+    (VNil, VNil) => true
+    (VBool(a), VBool(b)) => a == b
+    (VNumber(a), VNumber(b)) => a == b
+    (VString(a), VString(b)) => a == b
+    (VVector(a), VVector(b)) => {
+      let count = a.length()
+      if count != b.length() {
+        return false
+      }
+      for index in 0..<count {
+        let same = values_equal(
+          interp,
+          caller,
+          a.get(index).unwrap(),
+          b.get(index).unwrap(),
+          position,
+        )
+        if !same {
+          return false
+        }
+      }
+      true
+    }
+    (VMap(a), VMap(b)) => {
+      if a.length() != b.length() {
+        return false
+      }
+      for key, value in a {
+        guard b.get(key) is Some(other) else { return false }
+        if !values_equal(interp, caller, value, other, position) {
+          return false
+        }
+      }
+      true
+    }
+    _ => false
+  }
 }
 
 ///|

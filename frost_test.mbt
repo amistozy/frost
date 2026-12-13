@@ -1881,13 +1881,12 @@ test "an env answers the orderings with its key" {
   assert_eq(run("$s = { $n = \"b\"; key = $n }; $s > \"a\""), "=> true")
   // The key runs in a frame on the env, so it reads the caller's names.
   assert_eq(run("$k = 5; $e = { key = $k }; $e < 6"), "=> true")
-  // Two equal keys compare equal through `<=` — `==` itself stays structural, so
-  // an env is still never equal to anything.
+  // Two equal keys order both ways and compare equal, because `==` reads the
+  // same key an ordering does.
   assert_eq(
-    run(points + "$c = { $k = 2; key = $k }; $a <= $c && $c <= $a"),
-    "=> true",
+    run(points + "$c = { $k = 2; key = $k }; @{$a <= $c && $c <= $a, $a == $c}"),
+    "=> @{true, true}",
   )
-  assert_eq(run(points + "$a == $a"), "=> false")
   // Without a key the ordering reports the pair it cannot compare, and a key that
   // answers an env has no order of its own.
   assert_true(
@@ -1897,6 +1896,54 @@ test "an env answers the orderings with its key" {
   )
   assert_true(
     runtime_error_of("$e = { key = self }; $e < 1").contains(
+      "`key` must answer a number or a string",
+    ),
+  )
+}
+
+///|
+test "equality reads the key an env answers" {
+  let points = "$a = { $k = 2; key = $k }; $b = { $k = 3; key = $k }; $c = { $k = 2; key = $k }; "
+  // `==` and `!=` read both sides through `key`, the way the orderings do, so a
+  // type's equality and its order cannot disagree.
+  assert_eq(
+    run(points + "@{$a == $b, $a == $c, $a != $c}"),
+    "=> @{false, true, false}",
+  )
+  // A key is an ordinary value, so it compares with a plain number either way
+  // round.
+  assert_eq(
+    run(points + "@{$a == 2, $a == 3, 2 == $a, $c == $a}"),
+    "=> @{true, false, true, true}",
+  )
+  // `contains` asks the same equality of the elements, and vectors and maps
+  // compare their contents through it.
+  assert_eq(
+    run(
+      points +
+      "@{@{$a} == @{$b}, @{$a} == @{$c}, @{$a}.contains($b), @{$a}.contains($c)}",
+    ),
+    "=> @{false, true, false, true}",
+  )
+  assert_eq(run(points + "#{\"x\": $a} == #{\"x\": $c}"), "=> true")
+  assert_eq(run(points + "#{\"x\": $a} == #{\"x\": $b}"), "=> false")
+  // An env with no key is not data, so it is never equal to anything, itself
+  // included.
+  assert_eq(
+    run("$e = { $x = 1 }; @{$e == $e, $e == { $x = 1 }}"),
+    "=> @{false, false}",
+  )
+  // Plain data keeps the structural rule.
+  assert_eq(
+    run(
+      "@{1 == \"1\", @{1, 2} == @{1, 2}, @{1, 2} == @{1, 2, 3}, #{\"a\": 1} == #{\"a\": 1}}",
+    ),
+    "=> @{false, true, false, true}",
+  )
+  // A key that answers an env has no equality of its own, and equality reports
+  // it the way an ordering does.
+  assert_true(
+    runtime_error_of("$e = { key = self }; $e == 1").contains(
       "`key` must answer a number or a string",
     ),
   )
