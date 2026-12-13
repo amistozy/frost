@@ -561,7 +561,9 @@ forms, indexes and primaries. `$` binds loosest of all and is right associative.
   error. A function and an env have no contents to compare, so `==` is false for
   either: `$e == $e` is `false`, and so is `&f == &f`.
 - `<`, `<=`, `>`, `>=` compare two numbers or two strings; strings compare in
-  dictionary order.
+  dictionary order. An env takes part by answering `key`, the value an order looks
+  at: the two keys are compared, and both sides are read that way
+  ([Envs](#envs)).
 - `&&` and `||` short-circuit and return one of their operands, not a coerced
   boolean: `nil || 5` is `5` and `0 && 5` is `5`.
 - `!` negates truthiness; unary `-` negates a number. `&` is not an operator: it
@@ -658,6 +660,17 @@ $p = {
 $q = { $x = 2 };
 > $p + $q; // @{3}
 > $p - $q; // @{-1}
+```
+
+- Ordering needs one name rather than four: bind `key` and `<`, `<=`, `>`, `>=`
+  compare the keys, reading both sides through them. A key is an ordinary
+  comparable value — a number or a string — and `==` stays structural, so envs
+  compare equal through `$a <= $b && $b <= $a`, never through `==`.
+
+```frost
+$a = { $k = 2; key = $k };
+$b = { $k = 3; key = $k };
+> @{$a < $b, $b < $a, 1 < $a}; // @{true, false, true}
 ```
 
 `$e.$x` and `$e.{ $x }` are the same form, so both read the env's own names and

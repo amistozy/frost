@@ -1863,3 +1863,41 @@ test "an env answers the arithmetic operators with its own functions" {
 
   assert_eq(run("@{1} + @{2}"), "=> @{1, 2}")
 }
+
+///|
+test "an env answers the orderings with its key" {
+  let points = "$a = { $k = 2; key = $k }; $b = { $k = 3; key = $k }; "
+  assert_eq(run(points + "$a < $b"), "=> true")
+  assert_eq(run(points + "$b < $a"), "=> false")
+  assert_eq(run(points + "$a <= $b"), "=> true")
+  assert_eq(run(points + "$b > $a"), "=> true")
+  // Both sides are read through their key, so an env and a plain value compare
+  // either way round.
+  assert_eq(
+    run(points + "@{$a < 3, 1 < $a, 3 < $a}"),
+    "=> @{true, true, false}",
+  )
+  // A key is an ordinary comparable value, so a string works too.
+  assert_eq(run("$s = { $n = \"b\"; key = $n }; $s > \"a\""), "=> true")
+  // The key runs in a frame on the env, so it reads the caller's names.
+  assert_eq(run("$k = 5; $e = { key = $k }; $e < 6"), "=> true")
+  // Two equal keys compare equal through `<=` — `==` itself stays structural, so
+  // an env is still never equal to anything.
+  assert_eq(
+    run(points + "$c = { $k = 2; key = $k }; $a <= $c && $c <= $a"),
+    "=> true",
+  )
+  assert_eq(run(points + "$a == $a"), "=> false")
+  // Without a key the ordering reports the pair it cannot compare, and a key that
+  // answers an env has no order of its own.
+  assert_true(
+    runtime_error_of("$e = { $x = 1 }; $e < 1").contains(
+      "compares numbers or strings, got env and number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("$e = { key = self }; $e < 1").contains(
+      "`key` must answer a number or a string",
+    ),
+  )
+}

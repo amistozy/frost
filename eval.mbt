@@ -1075,7 +1075,15 @@ fn eval_binary(
         Value::boolean(left != right)
       }
     Lt | Le | Gt | Ge => {
-      let order = compare_operands(op, left, right, position)
+      // An ordering compares values through the `key` an env answers: a value of
+      // its own takes part in `<`, `<=`, `>` and `>=` by saying what an order
+      // looks at, and both sides are read that way.
+      let order = compare_operands(
+        op,
+        comparison_key(interp, caller, left, position),
+        comparison_key(interp, caller, right, position),
+        position,
+      )
       let result = match op {
         Lt => order < 0
         Le => order <= 0
@@ -1137,6 +1145,34 @@ fn number_operand_error(
 }
 
 ///|
+/// The value an ordering operator compares: an env that carries `key` answers with
+/// it, in a frame on the env, and everything else is compared as it is. A key is
+/// compared by the same rules as any other value, so it has to be a number or a
+/// string — an env that answers another env would be a key with no order of its
+/// own, and is reported instead of followed.
+fn comparison_key(
+  interp : Interpreter,
+  caller : Env,
+  value : Value,
+  position : Position,
+) -> Value raise FrostError {
+  guard value is VEnv(table) else { return value }
+  guard table.get("&key") is Some(function) else { return value }
+  let key = interp.call_env_function(
+    caller, value, function, empty_arguments, position,
+  )
+  if key is VEnv(_) {
+    raise eval_error(
+      position, "`key` must answer a number or a string, got env",
+    )
+  }
+  key
+}
+
+///|
+/// The order of two comparable values: numbers, and strings in dictionary order.
+/// The values an ordering operator compares are already the `key` an env answered,
+/// when it had one; a value with no order of its own is the mistake reported here.
 fn compare_operands(
   op : BinOp,
   left : Value,
