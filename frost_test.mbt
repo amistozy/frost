@@ -1033,8 +1033,11 @@ test "an operator names the types it cannot take" {
     ),
   )
   assert_true(
-    runtime_error_of("1 < \"a\"").contains(
-      "`<` compares numbers or strings, got number and string",
+    runtime_error_of("1 < { $x = 1 }").contains("`<` needs an env with a `key`"),
+  )
+  assert_true(
+    runtime_error_of("1 < { $x -> $x }").contains(
+      "`<` cannot compare a function",
     ),
   )
   assert_true(runtime_error_of("1 % 0").contains("division by zero in `%`"))
@@ -1877,7 +1880,7 @@ test "an env answers the orderings with its key" {
     run(points + "@{$a < 3, 1 < $a, 3 < $a}"),
     "=> @{true, true, false}",
   )
-  // A key is an ordinary comparable value, so a string works too.
+  // A key may be a string as well.
   assert_eq(run("$s = { $n = \"b\"; key = $n }; $s > \"a\""), "=> true")
   // The key runs in a frame on the env, so it reads the caller's names.
   assert_eq(run("$k = 5; $e = { key = $k }; $e < 6"), "=> true")
@@ -1887,16 +1890,16 @@ test "an env answers the orderings with its key" {
     run(points + "$c = { $k = 2; key = $k }; @{$a <= $c && $c <= $a, $a == $c}"),
     "=> @{true, true}",
   )
-  // Without a key the ordering reports the pair it cannot compare, and a key that
-  // answers an env has no order of its own.
+  // Without a key the ordering says the env has none, and a key that returns
+  // itself is reported rather than followed forever.
   assert_true(
     runtime_error_of("$e = { $x = 1 }; $e < 1").contains(
-      "compares numbers or strings, got env and number",
+      "needs an env with a `key`",
     ),
   )
   assert_true(
     runtime_error_of("$e = { key = self }; $e < 1").contains(
-      "`key` must answer a number or a string",
+      "`key` is nested too deeply",
     ),
   )
 }
@@ -1940,11 +1943,80 @@ test "equality reads the key an env answers" {
     ),
     "=> @{false, true, false, true}",
   )
-  // A key that answers an env has no equality of its own, and equality reports
-  // it the way an ordering does.
+  // A key may be a collection, so an env with one is equal to itself and to
+  // another value with the same key.
+  assert_eq(
+    run("$e = { key = @{1, 2} }; @{$e == @{1, 2}, $e == @{2}, $e == $e}"),
+    "=> @{true, false, true}",
+  )
+  // A key that returns itself is reported rather than followed forever.
   assert_true(
     runtime_error_of("$e = { key = self }; $e == 1").contains(
-      "`key` must answer a number or a string",
+      "`key` is nested too deeply",
     ),
   )
+}
+
+///|
+test "every data value has a place in the order" {
+  // The order follows the type table: nil, booleans, numbers, strings, vectors,
+  // maps. Values of different types compare by that rank instead of reporting a
+  // pair the operator cannot use.
+  assert_eq(
+    run("@{nil < false, false < 0, 0 < \"\", \"\" < @{}, @{} < #{}}"),
+    "=> @{true, true, true, true, true}",
+  )
+  // Vectors compare element by element, and a prefix comes first.
+  assert_eq(
+    run(
+      "@{@{} < @{1}, @{1, 2} < @{1, 3}, @{1, 2} < @{1, 2, 0}, @{2} > @{1, 9}}",
+    ),
+    "=> @{true, true, true, true}",
+  )
+  // Maps compare their entries in key order: key first, then value, and a
+  // prefix comes first.
+  assert_eq(
+    run(
+      "@{#{} < #{\"a\": 1}, #{\"a\": 1} < #{\"a\": 2}, #{\"a\": 2} < #{\"b\": 1}, #{\"a\": 1} < #{\"a\": 1, \"b\": 0}}",
+    ),
+    "=> @{true, true, true, true}",
+  )
+  // A key may be any data value, so a vector places an env in the order and
+  // gives it an equality.
+  assert_eq(
+    run("$e = { key = @{1, 2} }; @{$e < @{1, 3}, $e == @{1, 2}, $e == @{2}}"),
+    "=> @{true, true, false}",
+  )
+  // A key that is an env is read through its own key.
+  assert_eq(
+    run(
+      "$b = { $k = 2; key = $k }; $a = { key = $b }; @{$a < 3, $a == 2, $a < $b}",
+    ),
+    "=> @{true, true, false}",
+  )
+  // A chain that reaches an env with no key has no order, a chain that returns
+  // itself is reported, and a function has no place in the order at all.
+  assert_true(
+    runtime_error_of("$b = { $x = 1 }; $a = { key = $b }; $a < 1").contains(
+      "needs an env with a `key`",
+    ),
+  )
+  assert_true(
+    runtime_error_of("$e = { key = self }; $e < 1").contains(
+      "`key` is nested too deeply",
+    ),
+  )
+  assert_true(
+    runtime_error_of("f($x) = $x; $e = { key = &f }; $e < 1").contains(
+      "cannot compare a function",
+    ),
+  )
+  // NaN is not less than, greater than or equal to anything, so the ordering
+  // reports it; `==` keeps IEEE equality, so NaN is still not equal to itself.
+  assert_true(
+    runtime_error_of("$n = 1e308 * 1e308 - 1e308 * 1e308; $n < 1").contains(
+      "cannot compare NaN",
+    ),
+  )
+  assert_eq(run("$n = 1e308 * 1e308 - 1e308 * 1e308; $n == $n"), "=> false")
 }

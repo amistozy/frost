@@ -559,13 +559,19 @@ forms, indexes and primaries. `$` binds loosest of all and is right associative.
 - `==` and `!=` compare through the `key` an env answers ([Envs](#envs)), then
   structurally: numbers and strings by value, vectors and maps by contents. Both
   sides are read through their key, so an env and a plain value compare either way
-  round. Values of different types are not equal, and `==` is never an error. A
-  function, and an env that answers no `key`, has no contents to compare, so `==`
-  is false for it: `$e == $e` is `false`, and so is `&f == &f`.
-- `<`, `<=`, `>`, `>=` compare two numbers or two strings; strings compare in
-  dictionary order. An env takes part by answering `key`, the value an order looks
-  at: the two keys are compared, and both sides are read that way
-  ([Envs](#envs)).
+  round, and a key may be any data value. Values of different types are not equal.
+  A function, and an env that answers no `key`, have no contents to compare, so
+  `==` is false for them: `$e == $e` is `false`, and so is `&f == &f`. A chain
+  of `key`s that returns itself is reported rather than followed forever.
+- `<`, `<=`, `>`, `>=` put every data value in one total order. Values of
+  different types compare by the rank the type table lists them in — `nil`,
+  booleans, numbers, strings, vectors, maps — and values of one type compare by
+  contents: numbers numerically, strings in dictionary order, vectors element by
+  element, maps entry by entry, always with a prefix before anything longer. An
+  env takes part by answering `key`, which may be any data value; a key that is an
+  env is read through its own `key` ([Envs](#envs)). A function, an env that
+  reaches no key, and NaN have no place in the order, and the operator reports
+  each instead of choosing one.
 - `&&` and `||` short-circuit and return one of their operands, not a coerced
   boolean: `nil || 5` is `5` and `0 && 5` is `5`.
 - `!` negates truthiness; unary `-` negates a number. `&` is not an operator: it
@@ -664,17 +670,21 @@ $q = { $x = 2 };
 > $p - $q; // @{-1}
 ```
 
-- Ordering needs one name rather than four: bind `key` and `<`, `<=`, `>`, `>=`
-  compare the keys, reading both sides through them. A key is an ordinary
-  comparable value — a number or a string — and `==`, `!=` and `contains` read it
-  too, so the equality a type defines and the order it defines always agree. An
-  env with no key takes part in neither.
+- One name gives a type its place in the order: bind `key` and `<`, `<=`, `>`,
+  `>=` compare the keys, reading both sides through them. A key may be any data
+  value — nil, a boolean, a number, a string, a vector or a map — and a key that
+  is an env is read through its own `key`, so a chain of envs ends at a data
+  value. `==`, `!=` and `contains` read it too, so the equality a type defines and
+  the order it defines agree. An env whose chain reaches no key has neither, and a
+  chain that returns itself is reported.
 
 ```frost
 $a = { $k = 2; key = $k };
 $b = { $k = 3; key = $k };
+$c = { $k = @{1, 2}; key = $k };
 > @{$a < $b, $b < $a, 1 < $a}; // @{true, false, true}
 > @{$a == 2, $a == $b};        // @{true, false}
+> @{$c < @{1, 3}, $c == @{1, 2}}; // @{true, true}
 ```
 
 `$e.$x` and `$e.{ $x }` are the same form, so both read the env's own names and

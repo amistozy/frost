@@ -1078,15 +1078,9 @@ fn eval_binary(
       }
     }
     Lt | Le | Gt | Ge => {
-      // An ordering compares values through the `key` an env answers: a value of
-      // its own takes part in `<`, `<=`, `>` and `>=` by saying what an order
-      // looks at, and both sides are read that way.
-      let order = compare_operands(
-        op,
-        comparison_key(interp, caller, left, position),
-        comparison_key(interp, caller, right, position),
-        position,
-      )
+      // An ordering puts every data value in one total order; an env takes part
+      // through the `key` it answers, and both sides are read that way.
+      let order = compare_values(interp, caller, left, right, op, position, 0)
       let result = match op {
         Lt => order < 0
         Le => order <= 0
@@ -1148,37 +1142,52 @@ fn number_operand_error(
 }
 
 ///|
-/// The value an ordering operator compares: an env that carries `key` answers with
-/// it, in a frame on the env, and everything else is compared as it is. A key is
-/// compared by the same rules as any other value, so it has to be a number or a
-/// string — an env that answers another env would be a key with no order of its
-/// own, and is reported instead of followed.
+/// The value a comparison reads: an env is replaced by what its `key` answers,
+/// and a key that is an env is read the same way, so a chain of envs ends at a
+/// data value. `None` when the chain reaches an env that answers no `key`: such
+/// an env has no order and is never equal to anything. A chain deeper than
+/// `MAX_COMPARE_DEPTH` is reported rather than followed, so a `key` that returns
+/// itself ends in an error.
 fn comparison_key(
   interp : Interpreter,
   caller : Env,
   value : Value,
   position : Position,
-) -> Value raise FrostError {
-  guard value is VEnv(table) else { return value }
-  guard table.get("&key") is Some(function) else { return value }
-  let key = interp.call_env_function(
-    caller, value, function, empty_arguments, position,
-  )
-  if key is VEnv(_) {
-    raise eval_error(
-      position, "`key` must answer a number or a string, got env",
-    )
+) -> Value? raise FrostError {
+  let mut current = value
+  let mut depth = 0
+  let mut done = false
+  while !done {
+    match current {
+      VEnv(table) =>
+        match table.get("&key") {
+          Some(function) => {
+            depth += 1
+            if depth > MAX_COMPARE_DEPTH {
+              raise eval_error(
+                position, "`key` is nested too deeply; does it return itself?",
+              )
+            }
+            current = interp.call_env_function(
+              caller, current, function, empty_arguments, position,
+            )
+          }
+          None => return None
+        }
+      _ => done = true
+    }
   }
-  key
+  Some(current)
 }
 
 ///|
 /// Whether two values are the same: what `==` answers, and what `contains` and a
-/// collection's own equality ask. A value that answers `key` is compared through it,
-/// the way an ordering compares it, so the equality a type defines and the order it
-/// defines cannot disagree. Everything else is structural — numbers and strings by
-/// value, vectors and maps by contents — and a function, or an env that answers no
-/// `key`, is never equal to anything.
+/// collection's own equality ask. A value that answers `key` is compared through
+/// it, the way an ordering compares it; a key that is an env is read through its
+/// own `key`, and a chain that reaches no key is never equal. Everything else is
+/// structural — numbers and strings by value, vectors and maps by contents — and
+/// a function is never equal to anything. A cyclic key is reported rather than
+/// followed forever.
 fn values_equal(
   interp : Interpreter,
   caller : Env,
@@ -1186,9 +1195,31 @@ fn values_equal(
   right : Value,
   position : Position,
 ) -> Bool raise FrostError {
-  let left = comparison_key(interp, caller, left, position)
-  let right = comparison_key(interp, caller, right, position)
-  match (left, right) {
+  values_equal_at(interp, caller, left, right, position, 0)
+}
+
+///|
+/// `values_equal` with the depth the nested collections have reached.
+fn values_equal_at(
+  interp : Interpreter,
+  caller : Env,
+  left : Value,
+  right : Value,
+  position : Position,
+  depth : Int32,
+) -> Bool raise FrostError {
+  if depth > MAX_COMPARE_DEPTH {
+    raise eval_error(
+      position, "comparison is nested too deeply; a `key` may return itself",
+    )
+  }
+  guard comparison_key(interp, caller, left, position) is Some(left_key) else {
+    return false
+  }
+  guard comparison_key(interp, caller, right, position) is Some(right_key) else {
+    return false
+  }
+  match (left_key, right_key) {
     (VNil, VNil) => true
     (VBool(a), VBool(b)) => a == b
     (VNumber(a), VNumber(b)) => a == b
@@ -1199,12 +1230,13 @@ fn values_equal(
         return false
       }
       for index in 0..<count {
-        let same = values_equal(
+        let same = values_equal_at(
           interp,
           caller,
           a.get(index).unwrap(),
           b.get(index).unwrap(),
           position,
+          depth + 1,
         )
         if !same {
           return false
@@ -1218,7 +1250,7 @@ fn values_equal(
       }
       for key, value in a {
         guard b.get(key) is Some(other) else { return false }
-        if !values_equal(interp, caller, value, other, position) {
+        if !values_equal_at(interp, caller, value, other, position, depth + 1) {
           return false
         }
       }
@@ -1229,23 +1261,163 @@ fn values_equal(
 }
 
 ///|
-/// The order of two comparable values: numbers, and strings in dictionary order.
-/// The values an ordering operator compares are already the `key` an env answered,
-/// when it had one; a value with no order of its own is the mistake reported here.
-fn compare_operands(
-  op : BinOp,
+/// How deep a comparison follows keys and nested collections before it reports a
+/// cycle. A `key` that returns itself, directly or through a vector or map, would
+/// otherwise never reach a data value.
+const MAX_COMPARE_DEPTH : Int32 = 100
+
+///|
+/// The place a data value has in the total order: the order the type table lists
+/// the types in. Only data values have one; an env is read through its `key`
+/// before it gets here, and a function has no place at all.
+fn order_rank(value : Value) -> Int32 {
+  match value {
+    VNil => 0
+    VBool(_) => 1
+    VNumber(_) => 2
+    VString(_) => 3
+    VVector(_) => 4
+    VMap(_) => 5
+    VEnv(_) | VRef(_) => abort("only a data value has a rank")
+  }
+}
+
+///|
+/// The order of two values. Every data value has a place: values of different
+/// types compare by the rank their type has, and values of one type compare by
+/// contents — numbers numerically, strings in dictionary order, vectors element
+/// by element and maps entry by entry, with a prefix before anything longer. An
+/// env is read through its `key` chain first, so a key may be any data value.
+/// A function, an env whose chain reaches no key, and NaN have no place in the
+/// order, and each is reported instead of given one.
+///
+/// `depth` bounds the recursion through keys and collections, so a cycle is an
+/// error rather than a stack overflow.
+fn compare_values(
+  interp : Interpreter,
+  caller : Env,
   left : Value,
   right : Value,
+  op : BinOp,
+  position : Position,
+  depth : Int32,
+) -> Int32 raise FrostError {
+  if depth > MAX_COMPARE_DEPTH {
+    raise eval_error(
+      position, "comparison is nested too deeply; a `key` may return itself",
+    )
+  }
+  guard comparison_key(interp, caller, left, position) is Some(left_key) else {
+    raise eval_error(
+      position,
+      "`\{op.symbol()}` needs an env with a `key` to compare by, and this env has none",
+    )
+  }
+  guard comparison_key(interp, caller, right, position) is Some(right_key) else {
+    raise eval_error(
+      position,
+      "`\{op.symbol()}` needs an env with a `key` to compare by, and this env has none",
+    )
+  }
+  if left_key is VRef(_) || right_key is VRef(_) {
+    raise eval_error(
+      position,
+      "`\{op.symbol()}` cannot compare a function; a function is not data",
+    )
+  }
+  let left_rank = order_rank(left_key)
+  let right_rank = order_rank(right_key)
+  if left_rank != right_rank {
+    return if left_rank < right_rank { -1 } else { 1 }
+  }
+  match (left_key, right_key) {
+    (VNil, _) => 0
+    (VBool(a), VBool(b)) => if a == b { 0 } else if a { 1 } else { -1 }
+    (VNumber(a), VNumber(b)) => compare_numbers(op, a, b, position)
+    (VString(a), VString(b)) => a.lexical_compare(b)
+    (VVector(a), VVector(b)) => {
+      let common = if a.length() < b.length() { a.length() } else { b.length() }
+      for index in 0..<common {
+        let order = compare_values(
+          interp,
+          caller,
+          a.get(index).unwrap(),
+          b.get(index).unwrap(),
+          op,
+          position,
+          depth + 1,
+        )
+        if order != 0 {
+          return order
+        }
+      }
+      if a.length() < b.length() {
+        -1
+      } else if a.length() > b.length() {
+        1
+      } else {
+        0
+      }
+    }
+    (VMap(a), VMap(b)) => {
+      let left_keys = a.keys().collect()
+      let right_keys = b.keys().collect()
+      let common = if left_keys.length() < right_keys.length() {
+        left_keys.length()
+      } else {
+        right_keys.length()
+      }
+      for index in 0..<common {
+        let key_order = left_keys[index].lexical_compare(right_keys[index])
+        if key_order != 0 {
+          return key_order
+        }
+        let value_order = compare_values(
+          interp,
+          caller,
+          a.get(left_keys[index]).unwrap(),
+          b.get(right_keys[index]).unwrap(),
+          op,
+          position,
+          depth + 1,
+        )
+        if value_order != 0 {
+          return value_order
+        }
+      }
+      if left_keys.length() < right_keys.length() {
+        -1
+      } else if left_keys.length() > right_keys.length() {
+        1
+      } else {
+        0
+      }
+    }
+    _ => abort("every data value has an order")
+  }
+}
+
+///|
+/// The order of two numbers. NaN has no place in an order — it is neither less
+/// than, greater than nor equal to anything — so the operator reports it instead
+/// of choosing a position it does not have. `-0.0` and `0.0` are one number.
+fn compare_numbers(
+  op : BinOp,
+  left : Double,
+  right : Double,
   position : Position,
 ) -> Int32 raise FrostError {
-  match (left, right) {
-    (VNumber(a), VNumber(b)) => a.compare(b)
-    (VString(a), VString(b)) => a.lexical_compare(b)
-    _ =>
-      raise eval_error(
-        position,
-        "`\{op.symbol()}` compares numbers or strings, got \{left.type_name()} and \{right.type_name()}",
-      )
+  if left < right {
+    -1
+  } else if left > right {
+    1
+  } else if left == right {
+    0
+  } else {
+    raise eval_error(
+      position,
+      "`\{op.symbol()}` cannot compare NaN; NaN has no order",
+    )
   }
 }
 
