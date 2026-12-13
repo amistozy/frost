@@ -15,7 +15,7 @@ label($i) = {
 
 loop($i) = {
   if ($i <= 15) {
-    println(label($i));
+    > label($i);
     loop($i + 1)
   } else {
     nil

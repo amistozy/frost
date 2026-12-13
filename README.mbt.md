@@ -35,7 +35,7 @@ moon test                                  # run the test suite
 ```
 
 The installed command is called `frost`; from a checkout, `moon run cmd/main --`
-stands in for it.
+stands in for it. `examples/` also holds `fizzbuzz.frost` and `stream.frost`.
 
 | Invocation | Runs |
 | --- | --- |

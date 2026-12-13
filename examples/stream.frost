@@ -1,0 +1,24 @@
+// Lazy streams as envs: `head`/`tail` are zero-argument functions, and the
+// names they read (`$n`, `$x`) come from the caller's frame, because Frost is
+// dynamically scoped. `take` counts with `$k` so it does not shadow `$n`.
+// Run with: moon run cmd/main -- examples/stream.frost
+
+$stream = {
+  repeat($x) = {
+    head = $x;
+    tail = self;
+  };
+  from($n) = {
+    head = $n;
+    tail = from($n + 1);
+  };
+  take($k, $acc = @{}) =
+    if ($k <= 0) $acc else
+    tail.take($k - 1, $acc.push(head));
+};
+
+$ones = $stream.repeat(1);
+$nats = $stream.from(0);
+
+> $ones.take(10);
+> $nats.take(10);

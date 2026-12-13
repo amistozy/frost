@@ -1,37 +1,37 @@
 // A short tour of Frost.
 // Run with: moon run cmd/main -- examples/tour.frost
 
-println("Hello, Frost!");
+> "Hello, Frost!";
 
 // Vectors and maps are immutable; builtins return new values.
 $numbers = @{1, 2, 3, 4, 5};
-println $ $numbers.map { $x -> $x * 2 };
-println $ $numbers.filter { $x -> $x % 2 == 1 };
+> $numbers.map { $x -> $x * 2 };
+> $numbers.filter { $x -> $x % 2 == 1 };
 
 $counts = #{"one": 1, "two": 2};
 $with_three = $counts.set("three", 3);
-println $ @{$counts.get("three"), $with_three.get("three")};
+> @{$counts.["three"], $with_three.["three"]};
 
 // `f($x) = expr` defines a function; `f` calls it.
 fact($n) = {
   if ($n <= 1) 1 else $n * fact($n - 1)
 };
-println(fact(6));
+> fact(6);
 
 // A function parameter is a `&` name, and calling it is a bare name.
 run_twice(&thunk) = {
   thunk;
   thunk
 };
-run_twice { println("block lambda") };
+run_twice { > "block lambda" };
 
 // A bare name is a call; `&double` is the function itself.
 double($x) = $x * 2;
-println $ @{1, 2, 3}.map(&double);
+> @{1, 2, 3}.map(&double);
 
 // Multiple trailing lambdas are appended in order.
 pair(&f, &g) = @{f, g};
-println(pair { 1 } { 2 });
+> pair { 1 } { 2 };
 
 // A block creates a scope for `$x = value;` bindings.
 $x = "global";
@@ -39,40 +39,40 @@ $inner = {
   $x = "local";
   $x
 };
-println(@{$x, $inner});
+> @{$x, $inner};
 
 // One statement can bind several names: `$a = 1, $b = 2;`. Both values are
 // computed in the surrounding environment, before either name exists.
 $w = 2, $h = 3;
-println(?{$w, $h});
-println($w * $h);
+> ?{$w, $h};
+> $w * $h;
 
 // A binding list may also hold a function definition.
 area($w, $h) = $w * $h, $side = 6;
-println $ @{area(2, 3), $side};
+> @{area(2, 3), $side};
 
 // `$x += 1` is sugar for `$x = $x + 1`, and `-=`, `*=`, `/=`, `%=` follow.
 $total = 0;
 $total += 1;
 $total += 2 * 3;
 $total *= 2;
-println($total);
+> $total;
 
 // A dot makes the receiver the subject, which `self` reads; the receiver is
 // never an argument.
 add($b) = self + $b;
-println(1.add(2));
-println(@{1, 2}.concat(@{3}).rev);
+> 1.add(2);
+> @{1, 2}.concat(@{3}).rev;
 
 // Parameters can carry defaults and be passed by name.
 greet($name, $greeting = "Hello") = $greeting + ", " + $name;
-println(greet("Frost"));
+> greet("Frost");
 
 // `f $ x` passes everything on the right as one argument.
-println $ @{1, 2, 3}.map { $x -> $x * 2 };
-println $ greet($greeting = "Hi", $name = "Frost");
-println(@{3, 1, 2}.rev);
-println("frost".upper);
+> @{1, 2, 3}.map { $x -> $x * 2 };
+> greet($greeting = "Hi", $name = "Frost");
+> @{3, 1, 2}.rev;
+> "frost".upper;
 
 // Dynamic scope: `f` resolves `$x` in the environment of its caller.
 f = $x;
@@ -80,7 +80,7 @@ g = {
   $x = "local";
   f
 };
-println(g);
+> g;
 
 // A block that ends in a binding is the environment it built: an env value.
 // An env is a scope you can pass around, not data, so it cannot be printed,
@@ -89,19 +89,19 @@ counter = {
   $count = 0;
   $step = 1;
 };
-println(@{counter.type, counter.$count});
-println(counter);
+> @{counter.type, counter.$count};
+> counter;
 
 // `$e.{ ... }` runs a body with the env's names in front of the caller's.
-println(counter.{ $count + $step });
+> counter.{ $count + $step };
 
 // An env can describe itself: a `str` field is called when it is written.
 named = { $name = "Frost"; str = "the " + $name + " language" };
-println(named);
+> named;
 
 // On any other value a dot block reads the value as `self`.
 seven = 7;
-println(seven.{ self * 6 });
+> seven.{ self * 6 };
 
 // An env method is a function binding in the env. The receiver is not passed;
 // the body reads the env's names first and the caller's after them.
@@ -111,14 +111,14 @@ $point = {
   shifted($dx, $dy) = { $x = $x + $dx; $y = $y + $dy }
 };
 moved = $point.shifted(10, 20);
-println(@{moved.$x, moved.$y});
+> @{moved.$x, moved.$y};
 
 // A write under a dot is a block: `$e.$x = v` is `$e = $e.{ $x = v }`, so the
 // env another name holds stays as it was.
 $point.$x += 10;
 $point.describe = "a shifted point";
-println(@{$point.$x, $point.describe});
+> @{$point.$x, $point.describe};
 
 // Recursion replaces loops.
 sum_to($n) = if ($n <= 0) 0 else $n + sum_to($n - 1);
-println(sum_to(10));
+> sum_to(10);
