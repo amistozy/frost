@@ -1096,7 +1096,15 @@ fn eval_binary(
     Lt | Le | Gt | Ge => {
       // An ordering puts every data value in one total order; an env takes part
       // through the `key` it answers, and both sides are read that way.
-      let order = compare_values(interp, caller, left, right, op, position, 0)
+      let order = compare_values(
+        interp,
+        caller,
+        left,
+        right,
+        op.symbol_view(),
+        position,
+        0,
+      )
       let result = match op {
         Lt => order < 0
         Le => order <= 0
@@ -1297,13 +1305,13 @@ fn ordered_key(
   interp : Interpreter,
   caller : Env,
   value : Value,
-  op : BinOp,
+  label : StringView,
   position : Position,
 ) -> Value raise FrostError {
   guard comparison_key(interp, caller, value, position) is Some(key) else {
     raise eval_error(
       position,
-      "`\{op.symbol()}` needs an env with a `key` to compare by, and this env has none",
+      "`\{label}` needs an env with a `key` to compare by, and this env has none",
     )
   }
   key
@@ -1317,7 +1325,8 @@ fn ordered_key(
 /// does, by UTF-16 code unit, and a vector or a map compares as its standard
 /// container does. An env is read through its `key` chain first, so a key may be
 /// any data value. A function, an env whose chain reaches no key, and NaN have no
-/// place in the order, and each is reported instead of given one.
+/// place in the order, and each is reported instead of given one, naming the
+/// operation `label` gave as the one that asked.
 ///
 /// `depth` bounds the recursion through keys and collections, so a cycle is an
 /// error rather than a stack overflow.
@@ -1326,7 +1335,7 @@ fn compare_values(
   caller : Env,
   left : Value,
   right : Value,
-  op : BinOp,
+  label : StringView,
   position : Position,
   depth : Int32,
 ) -> Int32 raise FrostError {
@@ -1335,12 +1344,12 @@ fn compare_values(
       position, "comparison is nested too deeply; a `key` may return itself",
     )
   }
-  let left_key = ordered_key(interp, caller, left, op, position)
-  let right_key = ordered_key(interp, caller, right, op, position)
+  let left_key = ordered_key(interp, caller, left, label, position)
+  let right_key = ordered_key(interp, caller, right, label, position)
   if left_key is VRef(_) || right_key is VRef(_) {
     raise eval_error(
       position,
-      "`\{op.symbol()}` cannot compare a function; a function is not data",
+      "`\{label}` cannot compare a function; a function is not data",
     )
   }
   let left_rank = order_rank(left_key)
@@ -1351,7 +1360,7 @@ fn compare_values(
   match (left_key, right_key) {
     (VNil, _) => 0
     (VBool(a), VBool(b)) => if a == b { 0 } else if a { 1 } else { -1 }
-    (VNumber(a), VNumber(b)) => compare_numbers(op, a, b, position)
+    (VNumber(a), VNumber(b)) => compare_numbers(label, a, b, position)
     (VString(a), VString(b)) => a.compare(b)
     (VVector(a), VVector(b)) => {
       // Shortlex, the way `Vector::compare` reads it: the shorter vector is
@@ -1367,7 +1376,7 @@ fn compare_values(
           caller,
           a.get(index).unwrap(),
           b.get(index).unwrap(),
-          op,
+          label,
           position,
           depth + 1,
         )
@@ -1396,7 +1405,7 @@ fn compare_values(
           caller,
           a.get(left_keys[index]).unwrap(),
           b.get(right_keys[index]).unwrap(),
-          op,
+          label,
           position,
           depth + 1,
         )
@@ -1412,10 +1421,10 @@ fn compare_values(
 
 ///|
 /// The order of two numbers. NaN has no place in an order — it is neither less
-/// than, greater than nor equal to anything — so the operator reports it instead
-/// of choosing a position it does not have. `-0.0` and `0.0` are one number.
+/// than, greater than nor equal to anything — so the caller reports it instead of
+/// choosing a position it does not have. `-0.0` and `0.0` are one number.
 fn compare_numbers(
-  op : BinOp,
+  label : StringView,
   left : Double,
   right : Double,
   position : Position,
@@ -1429,7 +1438,7 @@ fn compare_numbers(
   } else {
     raise eval_error(
       position,
-      "`\{op.symbol()}` cannot compare NaN; NaN has no order",
+      "`\{label}` cannot compare NaN; NaN has no order",
     )
   }
 }

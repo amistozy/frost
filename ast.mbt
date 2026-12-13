@@ -220,8 +220,9 @@ priv enum BinOp {
 }
 
 ///|
-/// Operator spelled in diagnostics.
-fn BinOp::symbol(self : BinOp) -> String {
+/// Operator spelled in diagnostics, as a view so a comparison can name the
+/// operator it was asked for without building that text on every call.
+fn BinOp::symbol_view(self : BinOp) -> StringView {
   match self {
     Add => "+"
     Sub => "-"
@@ -235,6 +236,12 @@ fn BinOp::symbol(self : BinOp) -> String {
     Gt => ">"
     Ge => ">="
   }
+}
+
+///|
+/// Operator spelled in diagnostics.
+fn BinOp::symbol(self : BinOp) -> String {
+  self.symbol_view().to_owned()
 }
 
 ///|

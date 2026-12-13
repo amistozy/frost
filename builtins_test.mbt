@@ -192,6 +192,16 @@ test "a builtin rejects the wrong number of arguments" {
       "`map` expects 1 argument(s), got 2",
     ),
   )
+  assert_true(
+    runtime_error_of("@{1}.sort(2)").contains(
+      "`sort` expects 0 argument(s), got 1",
+    ),
+  )
+  assert_true(
+    runtime_error_of("@{1}.sort_by").contains(
+      "`sort_by` expects 1 argument(s), got 0",
+    ),
+  )
 }
 
 ///|
@@ -232,6 +242,21 @@ test "a builtin rejects the wrong type" {
   assert_true(
     runtime_error_of("1.push(2)").contains(
       "`push` expects a vector, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("\"abc\".sort").contains(
+      "`sort` expects a vector, got string",
+    ),
+  )
+  assert_true(
+    runtime_error_of("@{1}.sort_by(1)").contains(
+      "`sort_by` expects a function, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("1.sort_by({ $x -> $x })").contains(
+      "`sort_by` expects a vector, got number",
     ),
   )
 }
@@ -306,6 +331,72 @@ test "split needs a separator and fold a collection" {
   assert_true(
     runtime_error_of("1.contains(1)").contains(
       "`contains` expects a vector, map or string",
+    ),
+  )
+}
+
+///|
+test "sort puts a vector in the language's own order" {
+  assert_eq(run("@{3, 1, 2}.sort"), "=> @{1, 2, 3}")
+  assert_eq(run("@{1, 2, 1}.sort"), "=> @{1, 1, 2}")
+  assert_eq(run("@{\"b\", \"a\", \"C\"}.sort"), "=> @{C, a, b}")
+  assert_eq(
+    run("@{nil, true, 2, \"x\", @{1}, #{}}.sort"),
+    "=> @{nil, true, 2, x, @{1}, #{}}",
+  )
+  // A vector is ordered by length first, then element by element.
+  assert_eq(run("@{@{1, 2}, @{2}}.sort"), "=> @{@{2}, @{1, 2}}")
+  assert_eq(run("@{}.sort"), "=> @{}")
+  assert_eq(run("@{2}.sort"), "=> @{2}")
+  // The receiver keeps its own order; reversing gives the descending one.
+  assert_eq(run("$xs = @{2, 1}; @{$xs.sort, $xs}"), "=> @{@{1, 2}, @{2, 1}}")
+  assert_eq(run("@{3, 1, 2}.sort.rev"), "=> @{3, 2, 1}")
+}
+
+///|
+test "sort_by compares what the function answers" {
+  assert_eq(
+    run(
+      "$people = @{{ $name = \"b\"; $age = 30 }, { $name = \"a\"; $age = 20 }}; $people.sort_by { $p -> $p.$age }.map { $p -> $p.$name }",
+    ),
+    "=> @{a, b}",
+  )
+  // Equal answers leave the elements in the order the vector had them.
+  assert_eq(
+    run(
+      "@{{ $n = \"a\" }, { $n = \"b\" }, { $n = \"c\" }}.sort_by { $p -> 0 }.map { $p -> $p.$n }",
+    ),
+    "=> @{a, b, c}",
+  )
+  // The answer may be a vector, so several fields sort at once.
+  assert_eq(
+    run("@{@{\"b\", 2}, @{\"a\", 3}, @{\"a\", 1}}.sort_by { $p -> $p }"),
+    "=> @{@{a, 1}, @{a, 3}, @{b, 2}}",
+  )
+  // No element, no call.
+  assert_eq(run("@{}.sort_by { $x -> error(\"boom\") }"), "=> @{}")
+}
+
+///|
+test "sort reports a value with no place in the order" {
+  assert_true(
+    runtime_error_of("@{1, { -> 1 }}.sort").contains(
+      "`sort` cannot compare a function; a function is not data",
+    ),
+  )
+  assert_true(
+    runtime_error_of("@{{ $x = 1 }, { $x = 2 }}.sort").contains(
+      "`sort` needs an env with a `key` to compare by",
+    ),
+  )
+  assert_true(
+    runtime_error_of("@{\"nan\".parse_number, 1}.sort").contains(
+      "`sort` cannot compare NaN; NaN has no order",
+    ),
+  )
+  assert_true(
+    runtime_error_of("@{1, { -> 1 }}.sort_by { $x -> $x }").contains(
+      "`sort_by` cannot compare a function",
     ),
   )
 }

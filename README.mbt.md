@@ -316,6 +316,7 @@ $child = $base.{ step = "child" };
 > @{"你好".length, "a,b,c".split(",").join("-")}; // @{2, a-b-c}
 $xs = @{1, 2, 3};
 > @{$xs.[1], $xs.rev, $xs.contains(2)}; // @{2, @{3, 2, 1}, true}
+> @{3, 1, 2}.sort;                       // @{1, 2, 3}
 $m = #{"a": 1};
 $n = $m.set("b", 2);
 > @{$m.["b"], $n.["b"]}; // @{nil, 2}
@@ -390,6 +391,8 @@ depth limit, and an env without one renders as `<env>`.
 | `$xs.slice($start, $end)` | 2 | Elements `[$start, $end)`; out of range is an error. |
 | `$xs.take($n)`, `$xs.drop($n)` | 1 | First `$n` / all but the first `$n`, clipped. |
 | `$xs.rev` | 0 | Reverse a vector. |
+| `$xs.sort` | 0 | New vector in the language's order: by type, then by contents. |
+| `$xs.sort_by(&f)` | 1 | New vector ordered by what `f` answers; equal answers keep their order. |
 | `$xs.contains($x)` | 1 | Whether an element equals `$x` by `==` (an env's `key` counts). |
 | `$xs.set($i, $x)` | 2 | New vector with index `$i` replaced; out of range is an error. |
 | `$xs.map(&f)`, `$xs.filter(&f)` | 1 | Apply `f` / keep elements where `f` is truthy. |

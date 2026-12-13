@@ -55,6 +55,8 @@ fn method_builtins() -> Array[BuiltinEntry] {
     ("filter", Callback, builtin_filter),
     ("fold", Callback, builtin_fold),
     ("each", Callback, builtin_each),
+    ("sort", Callback, builtin_sort),
+    ("sort_by", Callback, builtin_sort_by),
     ("contains", Pure, builtin_contains),
     ("set", Pure, builtin_set),
     ("remove", Pure, builtin_remove),
@@ -633,6 +635,127 @@ fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
       )
   }
   Value::nil()
+}
+
+///|
+/// Merge the runs `[start, middle)` and `[middle, stop)` of `source` into
+/// `target`. An equal pair takes from the left run, so equal elements keep the
+/// order they came in.
+fn[A] merge_runs(
+  source : Array[A],
+  target : Array[A],
+  start : Int32,
+  middle : Int32,
+  stop : Int32,
+  compare : (A, A) -> Int32 raise FrostError,
+) -> Unit raise FrostError {
+  let mut left = start
+  let mut right = middle
+  let mut index = start
+  while left < middle && right < stop {
+    if compare(source[left], source[right]) <= 0 {
+      target[index] = source[left]
+      left += 1
+    } else {
+      target[index] = source[right]
+      right += 1
+    }
+    index += 1
+  }
+  while left < middle {
+    target[index] = source[left]
+    left += 1
+    index += 1
+  }
+  while right < stop {
+    target[index] = source[right]
+    right += 1
+    index += 1
+  }
+}
+
+///|
+/// Sort `items`, using `scratch` as a workspace of the same length, and answer the
+/// buffer that ended up holding the result: the two swap roles, so no pass
+/// allocates. Runs of one more element merge on every pass, and the comparator may
+/// raise, because an ordering reads an env's `key`, which is Frost code. The
+/// standard library's `sort_by` takes a comparator that cannot raise, and
+/// recursing instead would copy the items once per level.
+fn[A] sort_values(
+  items : Array[A],
+  scratch : Array[A],
+  compare : (A, A) -> Int32 raise FrostError,
+) -> Array[A] raise FrostError {
+  let count = items.length()
+  if count <= 1 {
+    return items
+  }
+  let mut source = items
+  let mut target = scratch
+  let mut width = 1
+  while width < count {
+    let mut start = 0
+    while start < count {
+      let middle = if start + width < count { start + width } else { count }
+      let wide = start + width * 2
+      let stop = if wide < count { wide } else { count }
+      merge_runs(source, target, start, middle, stop, compare)
+      start = wide
+    }
+    let merged = source
+    source = target
+    target = merged
+    width *= 2
+  }
+  source
+}
+
+///|
+/// `sort` puts a vector in the order `<` reads, so the two cannot disagree:
+/// `nil` first, then a bool, a number, a string, a vector and a map, and within
+/// one type by contents. A value with no place in that order — a function, an env
+/// whose `key` chain ends nowhere, NaN — is reported, the way `<` reports it.
+fn builtin_sort(call : BuiltinCall) -> Value raise FrostError {
+  let { interp, caller, pos, .. } = call
+  let receiver = receiver_of(call)
+  expect_no_arguments(call, "sort")
+  let items = expect_vector(receiver, "sort", pos).to_array()
+  let scratch : Array[Value] = Array::make(items.length(), Value::nil())
+  let compare : (Value, Value) -> Int32 raise FrostError = (left, right) => {
+    compare_values(interp, caller, left, right, "sort", pos, 0)
+  }
+  Value::vector(@vector.from_array(sort_values(items, scratch, compare)))
+}
+
+///|
+/// `sort_by` orders a vector by what the function answers rather than by the
+/// elements themselves: the function runs once per element, and `sort` compares
+/// the answers, so an answer that is costly to build is built once. Elements
+/// whose answers are equal keep the order the vector had.
+fn builtin_sort_by(call : BuiltinCall) -> Value raise FrostError {
+  let { interp, caller, pos, .. } = call
+  let receiver = receiver_of(call)
+  let arguments = expect_arguments(call, "sort_by", 1)
+  let items = expect_vector(receiver, "sort_by", pos)
+  expect_function(arguments[0], "sort_by", pos)
+  let function = arguments[0]
+  let call_arguments : Array[Value] = [Value::nil()]
+  let entries : Array[(Value, Value)] = []
+  for item in items {
+    call_arguments[0] = item
+    let key = call_function(interp, caller, function, call_arguments, pos)
+    entries.push((key, item))
+  }
+  let scratch : Array[(Value, Value)] = Array::make(
+    entries.length(),
+    (Value::nil(), Value::nil()),
+  )
+  let compare : ((Value, Value), (Value, Value)) -> Int32 raise FrostError = (
+    left,
+    right,
+  ) => compare_values(interp, caller, left.0, right.0, "sort_by", pos, 0)
+  let sorted = sort_values(entries, scratch, compare)
+  Value::vector(@vector.from_array(sorted.map(entry => entry.1)))
 }
 
 ///|
