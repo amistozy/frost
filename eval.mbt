@@ -538,7 +538,12 @@ fn eval_core(
       // entry for the same key still wins, exactly like `insert`.
       let pairs = entries.map(entry => {
         let (key_node, value_node) = entry
-        let key = map_key_of(eval_core(interp, env, key_node), key_node.pos)
+        let key = map_key_of(
+          interp,
+          env,
+          eval_core(interp, env, key_node),
+          key_node.pos,
+        )
         let value = eval_core(interp, env, value_node)
         (key, value)
       })

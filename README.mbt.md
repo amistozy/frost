@@ -115,7 +115,7 @@ separator: when the next token can continue the expression, it does, so
 | `string` | `"hello"`, `"line\nbreak"` | Unicode text; `length` counts code points. |
 | `vector` | `@{1, 2, 3}` | Persistent indexed sequence; `push`, `concat` and `set` return new vectors and share structure. |
 | `map` | `#{"a": 1}` | Persistent sorted map; keys are strings, and a key of another type is converted to its text form. |
-| `env` | `{ $x = 1 }`, `{}` | The environment a block built: printed as `<env>`, equal and ordered through `key` only, never a map key. |
+| `env` | `{ $x = 1 }`, `{}` | The environment a block built: printed as `<env>`, equal and ordered through `key` only, a map key through its own `&str`. |
 | `function` | `{ $x -> $x + 1 }`, `&f` | An anonymous reference. Reading `&f` gives it; the bare `f` calls it. |
 
 A string prints as itself; a vector or a map prints as its notation with each
@@ -125,10 +125,12 @@ is written for a reader, not for reading back, and a value has no second,
 source-shaped form. The one place the source text itself is written out is
 `?{ ... }`, whose labels are the expressions as they were written.
 
-A map key is therefore its display form, so `1` and `"1"` name the same entry and
-a collection used as a key is its text form. Entries print in the standard
-library's string order — shorter strings first, then by code unit — which is the
-order the environment gives names and the order `<` uses on strings:
+A map key is its text form: `1` and `"1"` name the same entry, an env answers with
+its own `&str`, and any other value is its display form, so a collection used as a
+key is its text form. An env without a `&str` of its own has no key, and reading
+one runs that `&str`, so it can raise the way `str` does. Entries print in the
+standard library's string order — shorter strings first, then by code unit —
+which is the order the environment gives names and the order `<` uses on strings:
 
 ```frost
 > #{"b": 2, "a": 1, 1: "one", true: "yes"};
@@ -137,6 +139,9 @@ order the environment gives names and the order `<` uses on strings:
 // #{1: one, a: 1}: the later key overwrites the earlier one
 > #{"10": 1, "2": 2}.keys;
 // @{2, 10}: "2" is shorter, so "2" < "10" too
+$k = { str = "k" };
+> #{$k: 1, "k": 2};
+// #{k: 2}: the env answered "k"
 ```
 
 ### Bindings
@@ -609,8 +614,8 @@ sum_to($n, $acc = 0) = if ($n == 0) $acc else sum_to($n - 1, $acc + $n);
 
 A block that ends in a name binding is the environment it built, and an env is a
 first-class value: a scope you can pass around. It prints as `<env>`, takes part
-in `==` and in the orderings only through `key`, and can never be a map key; a
-program reads its names, calls its functions and runs blocks in it.
+in `==` and in the orderings only through `key`, and in a map key through its own
+`&str`; a program reads its names, calls its functions and runs blocks in it.
 
 ```frost
 $point = {
@@ -675,7 +680,8 @@ $q = { $x = 2 };
   is an env is read through its own `key`, so a chain of envs ends at a data
   value. `==`, `!=` and `contains` read it too, so the equality a type defines and
   the order it defines agree. An env whose chain reaches no key has neither, and a
-  chain that returns itself is reported.
+  chain that returns itself is reported. A map key reads `&str`, not `key`, so the
+  two protocols stay apart.
 
 ```frost
 $a = { $k = 2; key = $k };
@@ -841,7 +847,8 @@ The text a value prints with is also what `str` answers ([Values](#values)). An
 env can answer differently: when it binds a `&str` of its own — not the builtin
 every frame carries — `println`, `str`, an interpolation hole and a collection
 entry all call it with the env as `self`, and a `&str` that writes the env it
-belongs to stops at a depth limit with a runtime error instead of recursing. The
+belongs to stops at a depth limit with a runtime error instead of recursing. A
+map key of an env is that same text, so an env with a `&str` names an entry. The
 host method `Value::display` cannot run Frost code, so it writes `<env>`; an
 env's text is the interpreter's.
 
@@ -1095,9 +1102,9 @@ layout:
   a `match` whose only other arm raises: `value_of`, `map_key_of`, the `expect_*`
   family and the negation case in `eval_core` all read that way.
 - one source for each message. `arity_error` holds the only copy of "expects N
-  argument(s), got M", `map_key_of` the only copy of the env-as-key error, and
-  `name_or_error` the only copy of "undefined name" — the frame and the dot fast
-  paths both report it through it. Every builtin reads its arguments through
+  argument(s), got M", `map_key_of` the only copy of the env-without-`&str` error,
+  and `name_or_error` the only copy of "undefined name" — the frame and the dot
+  fast paths both report it through it. Every builtin reads its arguments through
   `expect_arguments`, which is also where the number of them is checked.
 - a named constant for a number a program can ask for: `MAX_ITEMS` is the one
   limit `make`, `makei` and `range` report.

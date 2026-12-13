@@ -344,7 +344,7 @@ fn builtin_length(call : BuiltinCall) -> Value raise FrostError {
 /// `get` follows the standard library: an index or key that is not there is
 /// `nil`, not an error.
 fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
-  let { pos, .. } = call
+  let { interp, caller, pos, .. } = call
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "get", 1)
   match receiver {
@@ -353,7 +353,7 @@ fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
       items.get(index).unwrap_or(Value::nil())
     }
     VMap(entries) => {
-      let key = map_key_of(arguments[0], pos)
+      let key = map_key_of(interp, caller, arguments[0], pos)
       entries.get(key).unwrap_or(Value::nil())
     }
     _ =>
@@ -668,7 +668,7 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
       Value::boolean(found)
     }
     VMap(entries) => {
-      let key = map_key_of(arguments[0], pos)
+      let key = map_key_of(interp, caller, arguments[0], pos)
       Value::boolean(entries.contains(key))
     }
     VString(text) => {
@@ -687,7 +687,7 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
 /// `set` updates one place in a collection: an index of a vector or a key of
 /// a map, like the standard library's `Vector::set` and `SortedMap::insert`.
 fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
-  let { pos, .. } = call
+  let { interp, caller, pos, .. } = call
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "set", 2)
   match receiver {
@@ -702,7 +702,7 @@ fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
       Value::vector(items.set(index, arguments[1]))
     }
     VMap(entries) => {
-      let key = map_key_of(arguments[0], pos)
+      let key = map_key_of(interp, caller, arguments[0], pos)
       Value::map(entries.insert(key, arguments[1]))
     }
     _ =>
@@ -715,11 +715,11 @@ fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 fn builtin_remove(call : BuiltinCall) -> Value raise FrostError {
-  let { pos, .. } = call
+  let { interp, caller, pos, .. } = call
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "remove", 1)
   let entries = expect_map(receiver, "remove", pos)
-  let key = map_key_of(arguments[0], pos)
+  let key = map_key_of(interp, caller, arguments[0], pos)
   Value::map(entries.remove(key))
 }
 

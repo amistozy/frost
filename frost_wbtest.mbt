@@ -430,7 +430,7 @@ test "persistent map stress" {
   while index < 1000 {
     let key = index * 37 % 1000
     map = map.insert(
-      map_key(Value::number(key.to_double())).unwrap(),
+      key_text(Value::number(key.to_double())),
       Value::number(key.to_double()),
     )
     index += 1
@@ -438,15 +438,14 @@ test "persistent map stress" {
   assert_eq(map.length(), 1000)
   // A map is persistent: binding into it leaves the receiver alone.
   let extended = map.insert(
-    map_key(Value::number(1000.0)).unwrap(),
+    key_text(Value::number(1000.0)),
     Value::number(1000.0),
   )
   assert_eq(map.length(), 1000)
   assert_eq(extended.length(), 1001)
   index = 0
   while index < 1000 {
-    if map.get(map_key(Value::number(index.to_double())).unwrap())
-      is Some(value) {
+    if map.get(key_text(Value::number(index.to_double()))) is Some(value) {
       assert_eq(value.display(), index.to_string())
     } else {
       fail("missing key \{index}")
@@ -456,7 +455,7 @@ test "persistent map stress" {
   index = 0
   while index < 1000 {
     if index % 2 == 0 {
-      map = map.remove(map_key(Value::number(index.to_double())).unwrap())
+      map = map.remove(key_text(Value::number(index.to_double())))
     }
     index += 1
   }
@@ -475,13 +474,10 @@ test "map keys are strings" {
   // and its text form name one entry, and so do two collections that print
   // alike.
   let mut map : @sorted_map.SortedMap[String, Value] = @sorted_map.SortedMap::empty()
-  map = map.insert(
-    map_key(Value::number(1.0)).unwrap(),
-    Value::string("number"),
-  )
-  map = map.insert(map_key(Value::string("1")).unwrap(), Value::string("text"))
-  map = map.insert(map_key(Value::boolean(true)).unwrap(), Value::string("yes"))
-  map = map.insert(map_key(Value::nil()).unwrap(), Value::string("nothing"))
+  map = map.insert(key_text(Value::number(1.0)), Value::string("number"))
+  map = map.insert(key_text(Value::string("1")), Value::string("text"))
+  map = map.insert(key_text(Value::boolean(true)), Value::string("yes"))
+  map = map.insert(key_text(Value::nil()), Value::string("nothing"))
   assert_eq(map.length(), 3)
   if map.get("1") is Some(value) {
     assert_eq(value.display(), "text")
@@ -865,7 +861,7 @@ test "a dot block switches the subject" {
   let value = Value::env(frame.bindings)
   assert_eq(value.display(), "<env>")
   assert_eq(value.type_name(), "env")
-  assert_true(map_key(value) is None)
+  assert_eq(key_text(value), "<env>")
   // Reading the subject answers a frame's own environment when the subject is an
   // env, and the value itself otherwise.
   match frame.bind("z", Value::number(4.0)).subject_value() {

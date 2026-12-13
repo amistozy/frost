@@ -283,14 +283,12 @@ test "a builtin refuses a size it would have to allocate" {
 }
 
 ///|
-test "an env is not a map key, wherever a key is taken" {
+test "an env without its own &str is not a map key, wherever a key is taken" {
   for
     source in [
       "#{}.get({})", "#{}.contains({})", "#{}.set({}, 1)", "#{}.remove({})",
     ] {
-    assert_true(
-      runtime_error_of(source).contains("cannot be used as a map key"),
-    )
+    assert_true(runtime_error_of(source).contains("needs its own `&str`"))
   }
 }
 

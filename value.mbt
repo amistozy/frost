@@ -96,9 +96,9 @@ fn Value::map(value : @sorted_map.SortedMap[String, Value]) -> Value {
 ///|
 /// An environment is a value, but not data: it holds names to look up, not
 /// entries to read. It prints as `<env>`, has an order and an equality only
-/// through the `key` it answers, and cannot be used as a map key. The value is
-/// the names the scope bound; the link a dot block opens to its call site
-/// belongs to the frame the body runs in, not to the value.
+/// through the `key` it answers, and is a map key only through the `&str` it
+/// answers. The value is the names the scope bound; the link a dot block opens to
+/// its call site belongs to the frame the body runs in, not to the value.
 fn Value::env(value : @sorted_map.SortedMap[String, Value]) -> Value {
   VEnv(value)
 }
@@ -216,9 +216,11 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
 }
 
 ///|
-/// The text a map stores for a value that can be a key: a string is itself,
-/// and every other value writes as its display form. An env has no text form,
-/// so a caller that may hold one checks it before asking here.
+/// The text a map stores for a value that can be keyed without running Frost
+/// code: a string is itself, and every other value writes as its display form.
+/// This is the pure fallback a caller uses when it already knows it holds data;
+/// `map_key_of` is what the language uses, because an env's text form is Frost
+/// code.
 fn key_text(value : Value) -> String {
   match value {
     VString(text) => text
@@ -227,29 +229,30 @@ fn key_text(value : Value) -> String {
 }
 
 ///|
-/// The string a map stores for `value`: its display form, which is also what
-/// the environment gives a name. A key of another type is therefore rendered
-/// the way `str` renders it, so `1` and `"1"` name the same entry, `$m.[true]`
-/// is `$m.["true"]`, and a collection used as a key is its text form, so two
-/// values that print alike share an entry. An env has no text form at all, so it
-/// is not a key: `None` asks the caller to report that.
-fn map_key(value : Value) -> String? {
+/// The string a map stores for `value`: a string is itself, an env uses the
+/// `&str` it answers, and every other value is its display text — a collection
+/// included, so a collection used as a key is its display form and two values
+/// that render alike share an entry (an env nested in it is still `<env>`). An env
+/// with no `&str` of its own has no text form and is reported, rather than
+/// collapsed with every other keyless env. Reading an env key runs that `&str`,
+/// so it can raise, the way `str` can.
+fn map_key_of(
+  interp : Interpreter,
+  caller : Env,
+  value : Value,
+  pos : Position,
+) -> String raise FrostError {
   match value {
-    VEnv(_) => None
-    _ => Some(key_text(value))
+    VEnv(table) => {
+      if custom_str(table) is None {
+        raise eval_error(
+          pos, "an env needs its own `&str` to be used as a map key",
+        )
+      }
+      interp.display_in(caller, value, pos)
+    }
+    _ => key_text(value)
   }
-}
-
-///|
-/// The string a map stores for `value`, or the error that says an env has no
-/// text form and so cannot be a key. Every place that takes a key reports it the
-/// same way: `#{$e: 1}`, `$m.get($e)`, `$m.contains($e)`, `$m.set($e, 1)` and
-/// `$m.remove($e)` say one thing.
-fn map_key_of(value : Value, pos : Position) -> String raise FrostError {
-  guard map_key(value) is Some(key) else {
-    raise eval_error(pos, "env cannot be used as a map key")
-  }
-  key
 }
 
 ///|

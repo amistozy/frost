@@ -694,9 +694,7 @@ test "an env is the environment a block built" {
   // `false` rather than refusing.
   assert_eq(run("$e = {}; @{$e == $e, $e != $e}"), "=> @{false, true}")
   assert_true(
-    runtime_error_of("$e = {}; #{ $e: 1 }").contains(
-      "cannot be used as a map key",
-    ),
+    runtime_error_of("$e = {}; #{ $e: 1 }").contains("needs its own `&str`"),
   )
   // Every value other than `false` and `nil` is truthy, an env included.
   assert_eq(run("if ({}) 1 else 2"), "=> 1")
@@ -2025,4 +2023,37 @@ test "every data value has a place in the order" {
     ),
   )
   assert_eq(run("$n = 1e308 * 1e308 - 1e308 * 1e308; $n == $n"), "=> false")
+}
+
+///|
+test "an env answers a map key with its &str" {
+  // An env used as a key answers with its own `&str`, so a later entry with
+  // that text names the same key.
+  assert_eq(
+    run(
+      "$e = { $x = 1; str = \"point-\"($x) }; $m = #{$e: 1}; @{$m.length, $m.keys, $m.get($e), $m.contains($e)}",
+    ),
+    "=> @{1, @{point-1}, 1, true}",
+  )
+  // Two envs whose `&str` agrees name one entry, the later winning.
+  assert_eq(
+    run(
+      "$a = { str = \"same\" }; $b = { str = \"same\" }; $m = #{$a: 1, $b: 2}; @{$m.length, $m.values}",
+    ),
+    "=> @{1, @{2}}",
+  )
+  // A collection key is still its display text: a nested env is `<env>`.
+  assert_eq(run("$e = { str = \"x\" }; #{@{$e}: 1}.keys"), "=> @{@{<env>}}")
+  // An env with no `&str` of its own has no key, and a `&str` that answers
+  // something other than a string is reported too.
+  assert_true(
+    runtime_error_of("$e = { $x = 1 }; #{$e: 1}").contains(
+      "needs its own `&str`",
+    ),
+  )
+  assert_true(
+    runtime_error_of("$e = { str = 1 }; #{$e: 1}").contains(
+      "`&str` must answer a string",
+    ),
+  )
 }
