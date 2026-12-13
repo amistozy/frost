@@ -46,6 +46,7 @@ fn method_builtins() -> Array[
     ("map", Callback, builtin_map),
     ("filter", Callback, builtin_filter),
     ("fold", Callback, builtin_fold),
+    ("each", Callback, builtin_each),
     ("contains", Pure, builtin_contains),
     ("set", Pure, builtin_set),
     ("remove", Pure, builtin_remove),
@@ -589,6 +590,42 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
         "`fold` expects a vector or map, got \{receiver.type_name()}",
       )
   }
+}
+
+///|
+/// Walk a collection for what the callback does: a vector hands it the element, a
+/// map its key and value in key order, and the answer is `nil` because the walk
+/// itself builds nothing. `fold` is the one that accumulates, and the callback
+/// gets one argument array for the whole walk, the way `map` and `fold` do.
+fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
+  let { interp, caller, pos, .. } = call
+  let receiver = receiver_of(call)
+  let arguments = expect_arguments(call, "each", 1)
+  expect_function(arguments[0], "each", pos)
+  let function = arguments[0]
+  match receiver {
+    VVector(items) => {
+      let call_arguments : Array[Value] = [Value::nil()]
+      items.each(item => {
+        call_arguments[0] = item
+        ignore(call_function(interp, caller, function, call_arguments, pos))
+      })
+    }
+    VMap(entries) => {
+      let call_arguments : Array[Value] = [Value::nil(), Value::nil()]
+      entries.each((key, value) => {
+        call_arguments[0] = Value::string(key)
+        call_arguments[1] = value
+        ignore(call_function(interp, caller, function, call_arguments, pos))
+      })
+    }
+    _ =>
+      raise eval_error(
+        pos,
+        "`each` expects a vector or map, got \{receiver.type_name()}",
+      )
+  }
+  Value::nil()
 }
 
 ///|

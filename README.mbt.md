@@ -378,8 +378,9 @@ apply0(&thunk) = thunk;
 > { <- apply0; 41 + 1 }; // 42
 ```
 
-Everything after the `;` to the end of the block is that argument, so the rest is
-a scope of its own and runs when the call runs it — never, once or many times:
+Everything after the `;` to the end of the enclosing block — or of the program,
+where the statement is at the top level — is that argument, so the rest is a
+scope of its own and runs when the call runs it — never, once or many times:
 
 ```frost
 twice(&f) = @{f(1), f(2)};
@@ -812,6 +813,7 @@ env's text is the interpreter's.
 | `$xs.set($i, $x)` | 2 | New vector with index `$i` replaced; out of range is an error. |
 | `$xs.map(&f)`, `$xs.filter(&f)` | 1 | Apply `f` to each element / keep the elements where `f` is truthy. |
 | `$xs.fold($init, &f)` | 2 | Left fold with `f($acc, $item)`. |
+| `$xs.each(&f)` | 1 | Call `f` on each element, in order; answers `nil`. |
 | `make($n, $x)`, `makei($n, &f)`, `singleton($x)` | 1–2 | `$n` copies of `$x`, elements from `f($i)`, or a one-element vector. |
 | `range($start, $end)` | 2 | Integer vector from `$start` up to `$end`, exclusive. |
 
@@ -826,6 +828,7 @@ env's text is the interpreter's.
 | `$m.contains($k)` | 1 | Whether the map has key `$k`. |
 | `$m.keys`, `$m.values` | 0 | Keys as strings / values, in key order. |
 | `$m.fold($init, &f)` | 2 | Left fold with `f($acc, $key, $value)`. |
+| `$m.each(&f)` | 1 | Call `f($key, $value)` on each entry, in key order; answers `nil`. |
 
 ### Strings
 

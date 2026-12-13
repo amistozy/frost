@@ -81,6 +81,30 @@ test "a map hands out its keys and values" {
 }
 
 ///|
+test "each walks a collection for what the callback does" {
+  // A vector hands the callback its element, in order, and the walk is `nil`.
+  assert_eq(run("@{1, 2}.each { $x -> > $x }"), "1\n2\n=> nil")
+  assert_eq(run("@{}.each { $x -> > $x }"), "=> nil")
+  // A map hands it the key and the value, in key order.
+  assert_eq(
+    run("#{\"b\": 2, \"a\": 1}.each { $key, $_ -> > $key }"),
+    "a\nb\n=> nil",
+  )
+  assert_eq(run("#{\"a\": 1}.each { $_, $value -> > $value }"), "1\n=> nil")
+  // The continuation form reads like a loop: the rest is the callback.
+  assert_eq(run("$x <- @{1, 2}.each; > $x * 10"), "10\n20\n=> nil")
+  assert_true(
+    runtime_error_of("1.each { $x -> $x }").contains(
+      "`each` expects a vector or map, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("@{1}.each(1)").contains("`each` expects a function"),
+  )
+  assert_true(runtime_error_of("@{1}.each").contains("expects 1 argument(s)"))
+}
+
+///|
 test "strings split, join, trim and change case" {
   assert_eq(run("\"a,b\".split(\",\")"), "=> @{a, b}")
   assert_eq(run("\"abc\".split(\"b\")"), "=> @{a, c}")
