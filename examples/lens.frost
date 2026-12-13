@@ -1,6 +1,8 @@
-// Envs as records: a block that ends in bindings is a scope, `str` makes it
-// describe itself, and a write under a dot answers a new env.
-// Run with: moon run cmd/main -- examples/envs.frost
+// Records and lenses: an env is a record, and a dot path is the lens.
+// `$person.$name` gets, `$person.{ $age = 42 }` sets, and
+// `$person.{ $age += 1 }` modifies, rebuilding the env along the path — the
+// counterpart of Unison's generated record lenses (`person@age.set`, `.modify`).
+// Run with: moon run cmd/main -- examples/lens.frost
 
 $person = {
   $age = 99;
