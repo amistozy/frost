@@ -83,7 +83,7 @@ the quotes interpolates. `@{...}` is a vector literal, `#{...}` a map literal an
 | `number` | `42`, `3.5`, `1e3` | IEEE-754 double, printed without a trailing `.0`. |
 | `string` | `"hello"` | Unicode text; `length` counts code points. |
 | `vector` | `@{1, 2, 3}` | Persistent indexed sequence. |
-| `map` | `#{"a": 1}` | Persistent sorted map with string keys. |
+| `map` | `#{"a": 1}` | Persistent map with string keys. |
 | `env` | `{ $x = 1 }`, `{}` | A first-class scope; prints as `<env>`. |
 | `function` | `{ $x -> $x + 1 }`, `&f` | A function value; a bare `f` calls it. |
 
