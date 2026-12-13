@@ -128,8 +128,7 @@ source-shaped form. The one place the source text itself is written out is
 A map key is therefore its display form, so `1` and `"1"` name the same entry and
 a collection used as a key is its text form. Entries print in the standard
 library's string order — shorter strings first, then by code unit — which is the
-order the environment gives names, and not the dictionary order `<` uses on
-strings:
+order the environment gives names and the order `<` uses on strings:
 
 ```frost
 > #{"b": 2, "a": 1, 1: "one", true: "yes"};
@@ -137,7 +136,7 @@ strings:
 > #{"a": 1, "1": "text", 1: "one"};
 // #{1: one, a: 1}: the later key overwrites the earlier one
 > #{"10": 1, "2": 2}.keys;
-// @{2, 10}, while "10" < "2" is true
+// @{2, 10}: "2" is shorter, so "2" < "10" too
 ```
 
 ### Bindings
@@ -566,10 +565,10 @@ forms, indexes and primaries. `$` binds loosest of all and is right associative.
 - `<`, `<=`, `>`, `>=` put every data value in one total order. Values of
   different types compare by the rank the type table lists them in — `nil`,
   booleans, numbers, strings, vectors, maps — and values of one type compare by
-  contents: numbers numerically, strings in dictionary order, vectors element by
-  element, maps entry by entry, always with a prefix before anything longer. An
-  env takes part by answering `key`, which may be any data value; a key that is an
-  env is read through its own `key` ([Envs](#envs)). A function, an env that
+  contents in the standard library's shortlex order: the shorter value first, then
+  strings by UTF-16 code unit, vectors element by element and maps entry by entry.
+  An env takes part by answering `key`, which may be any data value; a key that is
+  an env is read through its own `key` ([Envs](#envs)). A function, an env that
   reaches no key, and NaN have no place in the order, and the operator reports
   each instead of choosing one.
 - `&&` and `||` short-circuit and return one of their operands, not a coerced

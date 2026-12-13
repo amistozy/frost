@@ -342,8 +342,8 @@ test "map operations" {
     "=> #{1: one, a: 1}",
   )
   assert_eq(run("#{true: 1}.get(\"true\")"), "=> 1")
-  // Keys order as strings: shorter first, then by code unit, so "2" comes
-  // before "10" even though Frost's `<` on strings is dictionary order.
+  // Keys order as strings: shorter first, then by code unit, the same order
+  // `<` uses on strings.
   assert_eq(
     run("#{1: \"one\", \"2\": \"two\", true: \"yes\"}.keys"),
     "=> @{1, 2, true}",
@@ -1966,20 +1966,26 @@ test "every data value has a place in the order" {
     run("@{nil < false, false < 0, 0 < \"\", \"\" < @{}, @{} < #{}}"),
     "=> @{true, true, true, true, true}",
   )
-  // Vectors compare element by element, and a prefix comes first.
+  // Vectors compare shortlex: the shorter one comes first whatever its
+  // elements are, and equal lengths compare element by element.
   assert_eq(
     run(
-      "@{@{} < @{1}, @{1, 2} < @{1, 3}, @{1, 2} < @{1, 2, 0}, @{2} > @{1, 9}}",
+      "@{@{} < @{1}, @{1, 2} < @{1, 3}, @{1, 2} < @{1, 2, 0}, @{2} < @{1, 9}, @{1, 2, 3} > @{2, 2}}",
     ),
-    "=> @{true, true, true, true}",
+    "=> @{true, true, true, true, true}",
   )
-  // Maps compare their entries in key order: key first, then value, and a
-  // prefix comes first.
+  // Strings compare the same way, by UTF-16 code unit.
+  assert_eq(
+    run("@{\"z\" < \"aa\", \"ab\" > \"b\", \"a\" < \"b\"}"),
+    "=> @{true, true, true}",
+  )
+  // Maps compare shortlex too: fewer entries first, then entry by entry in key
+  // order, key first and then value.
   assert_eq(
     run(
-      "@{#{} < #{\"a\": 1}, #{\"a\": 1} < #{\"a\": 2}, #{\"a\": 2} < #{\"b\": 1}, #{\"a\": 1} < #{\"a\": 1, \"b\": 0}}",
+      "@{#{} < #{\"a\": 1}, #{\"a\": 1} < #{\"a\": 2}, #{\"a\": 2} < #{\"b\": 1}, #{\"a\": 1} < #{\"a\": 1, \"b\": 0}, #{\"z\": 9} < #{\"a\": 1, \"b\": 2}}",
     ),
-    "=> @{true, true, true, true}",
+    "=> @{true, true, true, true, true}",
   )
   // A key may be any data value, so a vector places an env in the order and
   // gives it an equality.

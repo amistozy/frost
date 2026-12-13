@@ -1285,11 +1285,12 @@ fn order_rank(value : Value) -> Int32 {
 ///|
 /// The order of two values. Every data value has a place: values of different
 /// types compare by the rank their type has, and values of one type compare by
-/// contents — numbers numerically, strings in dictionary order, vectors element
-/// by element and maps entry by entry, with a prefix before anything longer. An
-/// env is read through its `key` chain first, so a key may be any data value.
-/// A function, an env whose chain reaches no key, and NaN have no place in the
-/// order, and each is reported instead of given one.
+/// contents in the standard library's shortlex order — the shorter value first,
+/// then element by element or entry by entry. A string compares as `String`
+/// does, by UTF-16 code unit, and a vector or a map compares as its standard
+/// container does. An env is read through its `key` chain first, so a key may be
+/// any data value. A function, an env whose chain reaches no key, and NaN have no
+/// place in the order, and each is reported instead of given one.
 ///
 /// `depth` bounds the recursion through keys and collections, so a cycle is an
 /// error rather than a stack overflow.
@@ -1334,10 +1335,16 @@ fn compare_values(
     (VNil, _) => 0
     (VBool(a), VBool(b)) => if a == b { 0 } else if a { 1 } else { -1 }
     (VNumber(a), VNumber(b)) => compare_numbers(op, a, b, position)
-    (VString(a), VString(b)) => a.lexical_compare(b)
+    (VString(a), VString(b)) => a.compare(b)
     (VVector(a), VVector(b)) => {
-      let common = if a.length() < b.length() { a.length() } else { b.length() }
-      for index in 0..<common {
+      // Shortlex, the way `Vector::compare` reads it: the shorter vector is
+      // first whatever its elements are, and only equal lengths compare their
+      // elements.
+      let count = a.length()
+      if count != b.length() {
+        return if count < b.length() { -1 } else { 1 }
+      }
+      for index in 0..<count {
         let order = compare_values(
           interp,
           caller,
@@ -1351,24 +1358,19 @@ fn compare_values(
           return order
         }
       }
-      if a.length() < b.length() {
-        -1
-      } else if a.length() > b.length() {
-        1
-      } else {
-        0
-      }
+      0
     }
     (VMap(a), VMap(b)) => {
+      // Shortlex, the way `SortedMap::compare` reads it: fewer entries first,
+      // then entry by entry in key order, comparing the key and then the value.
+      let count = a.length()
+      if count != b.length() {
+        return if count < b.length() { -1 } else { 1 }
+      }
       let left_keys = a.keys().collect()
       let right_keys = b.keys().collect()
-      let common = if left_keys.length() < right_keys.length() {
-        left_keys.length()
-      } else {
-        right_keys.length()
-      }
-      for index in 0..<common {
-        let key_order = left_keys[index].lexical_compare(right_keys[index])
+      for index in 0..<count {
+        let key_order = left_keys[index].compare(right_keys[index])
         if key_order != 0 {
           return key_order
         }
@@ -1385,13 +1387,7 @@ fn compare_values(
           return value_order
         }
       }
-      if left_keys.length() < right_keys.length() {
-        -1
-      } else if left_keys.length() > right_keys.length() {
-        1
-      } else {
-        0
-      }
+      0
     }
     _ => abort("every data value has an order")
   }
