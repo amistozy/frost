@@ -28,14 +28,16 @@ MoonBit's standard library: persistent vectors and sorted maps.
 From a checkout:
 
 ```text
-moon run cmd/main -- examples/tour.frost   # run a script
+moon run cmd/main -- examples/tour.frost   # run one script
+moon run cmd/examples                      # run every example
 moon run cmd/main -- -e "1 + 2 * 3"        # evaluate one expression
 moon run cmd/main                          # start the REPL
 moon test                                  # run the test suite
 ```
 
 The installed command is called `frost`; from a checkout, `moon run cmd/main --`
-stands in for it. `examples/` also holds `fizzbuzz.frost` and `stream.frost`.
+stands in for it. `examples/` holds a tour, FizzBuzz, a lazy stream and an env
+example; `moon run cmd/examples` runs all of them.
 
 | Invocation | Runs |
 | --- | --- |
@@ -857,6 +859,7 @@ one.
 | `error.mbt` | `FrostError`, messages and source snippets. |
 | `cmd/main/main.mbt` | CLI: script, `-e`, standard input and REPL modes. |
 | `cmd/golden/main.mbt` | Replays `golden/cli.jsonl` through the interpreter and compares the output. |
+| `cmd/examples/main.mbt` | Runs every `examples/*.frost` script through the interpreter, for the CI example step. |
 | `editors/vscode/` | VS Code extension: the TextMate grammar and language configuration. |
 
 ### Public API
@@ -970,6 +973,7 @@ moon fmt
 moon info
 moon bench --target native --release
 moon run cmd/golden
+moon run cmd/examples
 moonx moonbit-community/moongrep -- lint
 ```
 
@@ -1012,8 +1016,8 @@ request and on demand, on Ubuntu, macOS and Windows. Each job installs the lates
 toolchain, runs `moon update`, then `moon check --deny-warn`, `moon fmt` followed
 by `git diff --exit-code` (so any formatting difference fails the build),
 `moon test --target all`, `moon test --target all --release`, the golden CLI
-battery, and finally the three example scripts — `tour.frost`, `fizzbuzz.frost`
-and `stream.frost` — through the CLI, which the library tests do not cover.
+battery, and finally every `.frost` script under `examples/` through
+`cmd/examples`, which the library tests do not cover.
 
 ## License
 

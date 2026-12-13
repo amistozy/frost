@@ -61,12 +61,6 @@ jobs:
       - name: golden CLI battery
         run: moon run cmd/golden
 
-      # The tests stop at the library; run every example through the CLI as well.
-      - name: run examples/tour.frost
-        run: moon run cmd/main -- examples/tour.frost
-
-      - name: run examples/fizzbuzz.frost
-        run: moon run cmd/main -- examples/fizzbuzz.frost
-
-      - name: run examples/stream.frost
-        run: moon run cmd/main -- examples/stream.frost
+      # The tests stop at the library; run every `examples/*.frost` script.
+      - name: run examples
+        run: moon run cmd/examples

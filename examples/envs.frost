@@ -1,0 +1,28 @@
+// Envs as records: a block that ends in bindings is a scope, `str` makes it
+// describe itself, and a write under a dot answers a new env.
+// Run with: moon run cmd/main -- examples/envs.frost
+
+$person = {
+  $age = 99;
+  $name = "Bob";
+  str = ?{$age, $name};
+};
+
+> $person.$name;
+> $person.{ $age = 42 };
+> $person.{ $age += 1, $name = "Bobby McGee" };
+
+point($x, $y) = {
+  str = "("($x)","($y)")";
+};
+
+line($start, $end) = {
+  str = ""($start)" -> "($end);
+};
+
+$line = line(point(0, 0), point(2, 2));
+> $line;
+> $line.{ $start.$x += 1 };
+
+$line.$end.$y += 1;
+> $line;
