@@ -196,16 +196,12 @@ fn Parser::parse_continuation(
 /// goes into the global environment or a block-local environment.
 fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   let token = self.current()
-  // `> expr` prints: it is `println $ expr`, so everything after the `>` is one
-  // expression and the statement answers what `println` answers. It heads a
-  // statement only, which is the one place a `>` cannot be a comparison.
+  // `> expr` prints: everything after the `>` is one expression, and the
+  // statement answers what printing it answers. It heads a statement only, which
+  // is the one place a `>` cannot be a comparison; lowering builds the call.
   if token.kind is Gt {
     self.advance()
-    let argument : Arg[Node] = { name: None, value: self.parse_expression(), }
-    return Stmt::Eval({
-      expr: Call("&println", [argument]),
-      pos: token.position(),
-    })
+    return Stmt::Print(token.position(), self.parse_expression())
   }
   if token.kind is DollarName(name) {
     if binding_operator(self.next_kind()) is Some(op) {

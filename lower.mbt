@@ -19,6 +19,11 @@ fn lower_stmt(statement : Stmt) -> CoreStmt {
     BindMany(bindings) => CBindMany(bindings.map(lower_binding))
     Eval(node) => CEval(lower_node(node))
     Continuation(params, call, body) => lower_continuation(params, call, body)
+    Print(position, node) =>
+      CEval({
+        core: CCall("&println", [{ name: None, value: lower_node(node), }]),
+        pos: position,
+      })
   }
 }
 

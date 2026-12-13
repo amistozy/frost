@@ -101,8 +101,7 @@ priv enum StrPiece {
 /// At the top level, `Bind` extends the interpreter's global environment for
 /// later items and later `eval` calls. Inside a block, `Bind` extends the
 /// block's local environment for the rest of that block. `BindMany` is the
-/// `$a = 1, $b = 2;` form of the same statement. `> expr` is an `Eval` of
-/// `println $ expr`, so it needs no node of its own.
+/// `$a = 1, $b = 2;` form of the same statement.
 priv enum Stmt {
   Bind(Binding)
   BindMany(Array[Binding])
@@ -113,6 +112,11 @@ priv enum Stmt {
   /// still a call of the arguments it wrote — and lowering is where the block
   /// becomes one more of them; see `lower_continuation`.
   Continuation(Array[Param], Node, Node)
+  /// `> expr` prints the expression the way `println $ expr` does. The arrow's
+  /// position is kept beside the expression, so a diagnostic about the call it
+  /// becomes still points at the `>`; lowering is where the call of `&println`
+  /// appears, beside the `&get` a bracket stands for.
+  Print(Position, Node)
 }
 
 ///|
