@@ -31,6 +31,11 @@ struct Interpreter {
   /// nothing, which is what lets a block that wrote no value of its own — the
   /// inner levels of a path write — read the array the form around it installed.
   mut prepared : Array[Value]
+  /// The value the last statement of a block produced, where the block that owns
+  /// it reads it. `run_statements` answers the environment it built, and the
+  /// value travels here instead of in a returned pair, which would be one
+  /// allocation per block evaluation.
+  mut last_value : Value
   /// How many env renderings are open. An env's `&str` is Frost code, so a
   /// `&str` that renders the env it belongs to would call itself forever; this
   /// counter bounds the nesting.
@@ -40,7 +45,7 @@ struct Interpreter {
 ///|
 /// An interpreter with the builtins installed and an empty global frame.
 pub fn Interpreter::new() -> Interpreter {
-  let initial = builtin_environment()
+  let initial = builtin_table
   {
     global: Env::new(initial, Value::env(initial)),
     initial,
@@ -48,6 +53,7 @@ pub fn Interpreter::new() -> Interpreter {
     call: CallRecord::new(),
     index_ref: None,
     prepared: [],
+    last_value: Value::nil(),
     render_depth: 0,
   }
 }
@@ -271,9 +277,9 @@ pub fn Interpreter::eval(
   source : String,
 ) -> Value raise FrostError {
   let statements = lower_program(parse_program(source))
-  let (global, result) = run_statements(self, self.global, statements)
+  let global = run_statements(self, self.global, statements)
   self.global = global
-  result
+  self.last_value
 }
 
 ///|
@@ -312,13 +318,24 @@ fn bind_all(
 
 ///|
 /// Bind one statement's value.
+///
+/// A statement that binds one element — which is what `$x = value;` and
+/// `self = value;` are — evaluates and applies it directly: the `PreparedBinding`
+/// the multi-element pass needs would be one allocation per binding. Only an
+/// index entry, which carries two values, goes through that pass.
 fn bind_binding(
   interp : Interpreter,
   env : Env,
   binding : CoreBinding,
 ) -> Env raise FrostError {
-  let prepared = eval_binding(interp, env, binding)
-  apply_binding(interp, env, binding, prepared)
+  match binding {
+    CBNamed(name, value_node) =>
+      bind_name(env, name, value_node, eval_core(interp, env, value_node))
+    CBSelf(value_node) =>
+      with_env(interp, env, eval_core(interp, env, value_node))
+    CBIndex(_, _) =>
+      apply_binding(interp, env, binding, eval_binding(interp, env, binding))
+  }
 }
 
 ///|
@@ -429,14 +446,14 @@ fn set_entry(
 }
 
 ///|
-/// Evaluate statements in order in `env` and return the extended environment
-/// together with the value of the last expression. The top level keeps that
-/// environment as its global one; a block drops it when the block ends.
+/// Evaluate statements in order in `env` and return the extended environment. The
+/// value of the last expression is left in `last_value` for the block that owns
+/// it, which is what keeps a block evaluation to one environment.
 fn run_statements(
   interp : Interpreter,
   env : Env,
   statements : Array[CoreStmt],
-) -> (Env, Value) raise FrostError {
+) -> Env raise FrostError {
   let mut current = env
   let mut result = Value::nil()
   for statement in statements {
@@ -452,7 +469,8 @@ fn run_statements(
       CEval(node) => result = eval_core(interp, current, node)
     }
   }
-  (current, result)
+  interp.last_value = result
+  current
 }
 
 ///|
@@ -548,8 +566,8 @@ fn eval_core(
       // the block only; the outer environment is never mutated. What the block
       // answers is `block_value`: the environment it built, or the subject its
       // last statement wrote.
-      let (block_env, value) = run_statements(interp, env, statements)
-      block_value(block_env, statements, value)
+      let block_env = run_statements(interp, env, statements)
+      block_value(block_env, statements, interp.last_value)
     }
     CUnary(Neg, operand) => {
       let value = eval_operand(interp, env, operand)
@@ -624,19 +642,23 @@ fn eval_arguments(
   } else {
     Array(capacity=argument_nodes.length())
   }
-  let any_named = argument_nodes.any(argument => argument.name is Some(_))
+  // One pass over the arguments: whether one of them is named is answered while
+  // the values are collected, so an ordinary call reads its arguments once.
+  let mut any_named = false
+  for argument in argument_nodes {
+    if argument.name is Some(_) {
+      any_named = true
+    }
+    values.push(eval_operand(interp, env, argument.value))
+  }
   let record = interp.call
   if any_named {
     let names : Array[String?] = Array(capacity=argument_nodes.length())
     for argument in argument_nodes {
-      values.push(eval_operand(interp, env, argument.value))
       names.push(argument.name)
     }
     record.names = Some(names)
   } else {
-    for argument in argument_nodes {
-      values.push(eval_operand(interp, env, argument.value))
-    }
     record.names = None
   }
   record.arguments = values
@@ -864,8 +886,9 @@ fn call_function(
 /// One frame per call: the caller's tables are carried along, a receiver a dot
 /// supplied switches the frame's subject, and the parameters go into one own
 /// table, built name by name and handed back as a single environment, so a call
-/// allocates one frame rather than one per name. A default is the only part that
-/// needs a frame of its own, because it runs in the frame built so far.
+/// allocates one frame rather than one per name or per change of subject. A
+/// default is the only part that needs a frame of its own, because it runs in the
+/// frame built so far.
 fn bind_positional_arguments(
   interp : Interpreter,
   caller : Env,
@@ -873,17 +896,16 @@ fn bind_positional_arguments(
   params : Array[CoreParam],
   values : Array[Value],
 ) -> Env raise FrostError {
-  let frame = if subject is Some(value) {
-    caller.with_subject(value)
-  } else {
-    caller
-  }
   if params.is_empty() {
     // No parameter table to build: a zero-argument call runs in the frame it
     // was written in, with the subject a dot supplied.
-    return frame
+    return if subject is Some(value) {
+      caller.with_subject(value)
+    } else {
+      caller
+    }
   }
-  let mut own = frame.own
+  let mut own = caller.own
   let count = values.length()
   let mut next = 0
   for param in params {
@@ -891,13 +913,27 @@ fn bind_positional_arguments(
       own = own.insert(param.name, values[next])
       next += 1
     } else if param.default is Some(default_node) {
-      let value = eval_core(interp, frame.with_own(own), default_node)
+      // A default runs in the frame built so far, subject included, so that
+      // frame exists for as long as the default runs and no longer.
+      let frame = if subject is Some(value) {
+        caller.with_own_and_subject(own, value)
+      } else {
+        caller.with_own(own)
+      }
+      let value = eval_core(interp, frame, default_node)
       own = own.insert(param.name, value)
     } else {
       own = own.insert(param.name, Value::nil())
     }
   }
-  frame.with_own(own)
+  // One frame for the call: the parameters' table, with the subject the dot
+  // supplied when there is one. A plain call keeps the subject it runs in, so
+  // it takes the same frame the caller has, with a new own table.
+  if subject is Some(value) {
+    caller.with_own_and_subject(own, value)
+  } else {
+    caller.with_own(own)
+  }
 }
 
 ///|
@@ -976,28 +1012,36 @@ fn eval_binary(
             "`+` expects two numbers, two strings, or two vectors, got \{left.type_name()} and \{right.type_name()}",
           )
       }
-    Sub => {
-      let (a, b) = number_operands("-", left, right, position)
-      Value::number(a - b)
-    }
-    Mul => {
-      let (a, b) = number_operands("*", left, right, position)
-      Value::number(a * b)
-    }
-    Div => {
-      let (a, b) = number_operands("/", left, right, position)
-      if b == 0.0 {
-        raise eval_error(position, "division by zero")
+    Sub =>
+      match (left, right) {
+        (VNumber(a), VNumber(b)) => Value::number(a - b)
+        _ => raise number_operand_error("-", left, right, position)
       }
-      Value::number(a / b)
-    }
-    Mod => {
-      let (a, b) = number_operands("%", left, right, position)
-      if b == 0.0 {
-        raise eval_error(position, "division by zero in `%`")
+    Mul =>
+      match (left, right) {
+        (VNumber(a), VNumber(b)) => Value::number(a * b)
+        _ => raise number_operand_error("*", left, right, position)
       }
-      Value::number(a % b)
-    }
+    Div =>
+      match (left, right) {
+        (VNumber(a), VNumber(b)) =>
+          if b == 0.0 {
+            raise eval_error(position, "division by zero")
+          } else {
+            Value::number(a / b)
+          }
+        _ => raise number_operand_error("/", left, right, position)
+      }
+    Mod =>
+      match (left, right) {
+        (VNumber(a), VNumber(b)) =>
+          if b == 0.0 {
+            raise eval_error(position, "division by zero in `%`")
+          } else {
+            Value::number(a % b)
+          }
+        _ => raise number_operand_error("%", left, right, position)
+      }
     Eq | Ne =>
       // Equality never finds two envs or two functions equal — see `Value`'s
       // `Eq` — so the comparison answers `false` instead of refusing to run.
@@ -1023,20 +1067,21 @@ fn eval_binary(
 }
 
 ///|
-fn number_operands(
+/// The error a numeric operator reports when an operand is not a number. It is a
+/// value rather than the pair of numbers `-`, `*`, `/` and `%` used to ask a
+/// helper for, because a pair would be one allocation per arithmetic step; each
+/// operator matches its operands where it has them and asks for the message only
+/// when the match fails.
+fn number_operand_error(
   op : String,
   left : Value,
   right : Value,
   position : Position,
-) -> (Double, Double) raise FrostError {
-  match (left, right) {
-    (VNumber(a), VNumber(b)) => (a, b)
-    _ =>
-      raise eval_error(
-        position,
-        "`\{op}` expects two numbers, got \{left.type_name()} and \{right.type_name()}",
-      )
-  }
+) -> FrostError {
+  eval_error(
+    position,
+    "`\{op}` expects two numbers, got \{left.type_name()} and \{right.type_name()}",
+  )
 }
 
 ///|

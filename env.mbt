@@ -95,6 +95,19 @@ fn Env::with_subject(self : Env, subject : Value) -> Env {
 }
 
 ///|
+/// The frame with another own table and another subject at once: what a call
+/// builds, so a call a dot supplied a receiver to answers one environment rather
+/// than one per change. A plain call takes `with_own` instead, which is the same
+/// frame with the subject it already has.
+fn Env::with_own_and_subject(
+  self : Env,
+  own : @sorted_map.SortedMap[String, Value],
+  subject : Value,
+) -> Env {
+  { own, bindings: self.bindings, ambient: self.ambient, subject, }
+}
+
+///|
 /// A name this frame bound wins; then one the subject brings; then one the code
 /// that opened the frame bound.
 fn Env::lookup(self : Env, name : String) -> Value? {

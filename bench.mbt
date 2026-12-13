@@ -78,3 +78,13 @@ test "printing" (b : @bench.T) {
     ignore(interpreter.take_output())
   })
 }
+
+///|
+/// A block with a name of its own per step: what a callback body that binds a
+/// local costs. The block answers its last expression, so the binding is the only
+/// thing it adds to the step.
+test "blocks" (b : @bench.T) {
+  let interpreter = Interpreter::new()
+  let source = "range(0, 2000).fold(0) { $acc, $x -> { $y = $x + 1; $acc + $y } }"
+  b.bench(fn() { ignore(interpreter.eval(source) catch { _ => Value::nil() }) })
+}

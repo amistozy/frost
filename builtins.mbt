@@ -108,6 +108,15 @@ fn builtin_environment() -> @sorted_map.SortedMap[String, Value] {
 }
 
 ///|
+/// The table every interpreter starts from, built once for the whole program.
+/// Nothing in it is per-interpreter — a builtin carries its name, its shape and
+/// its implementation, and the table is immutable — so a `new` shares it and
+/// only the frame that grows on top of it belongs to that interpreter. Building
+/// it per interpreter would cost some forty closures and a map each time a REPL
+/// starts or a host runs one more program.
+let builtin_table : @sorted_map.SortedMap[String, Value] = builtin_environment()
+
+///|
 /// Report a call that wrote the wrong number of arguments. A method call does
 /// not count its receiver, which is not among the arguments it wrote.
 fn arity_error(
