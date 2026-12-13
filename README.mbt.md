@@ -84,7 +84,7 @@ the quotes interpolates. `@{...}` is a vector literal, `#{...}` a map literal an
 | `string` | `"hello"` | Unicode text; `length` counts code points. |
 | `vector` | `@{1, 2, 3}` | Persistent indexed sequence. |
 | `map` | `#{"a": 1}` | Persistent sorted map with string keys. |
-| `env` | `{ $x = 1 }`, `{}` | A scope; prints as `<env>`, compares and orders through `key`. |
+| `env` | `{ $x = 1 }`, `{}` | A first-class scope; prints as `<env>`. |
 | `function` | `{ $x -> $x + 1 }`, `&f` | A function value; a bare `f` calls it. |
 
 A value's text is for a reader: strings are unquoted and collections use their
