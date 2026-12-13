@@ -1826,7 +1826,7 @@ test "the arrow may stand alone" {
 }
 
 ///|
-test "an env answers `+` with its own add" {
+test "an env answers the arithmetic operators with its own functions" {
   let points = "$p = { $x = 1; add($other) = @{self.$x + $other.$x} }; $q = { $x = 2 }; "
   // The env a `+` is written on carries `&add`, and `add` runs in a frame on it.
   assert_eq(run(points + "$p + $q"), "=> @{3}")
@@ -1843,5 +1843,23 @@ test "an env answers `+` with its own add" {
   // not take `1 + 2` away from the operator's own pairs.
   assert_eq(run("$k = 10; $m = { add($other) = $k + $other }; $m + 1"), "=> 11")
   assert_eq(run("&add = { $a, $b -> 99 }; 1 + 2"), "=> 3")
+  // `-`, `*`, `/` and `%` ask for `sub`, `mul`, `div` and `mod` the same way.
+  let numbers = "$n = { $v = 6; add($o) = $v + $o; sub($o) = $v - $o; mul($o) = $v * $o; div($o) = $v / $o; mod($o) = $v % $o }; "
+  assert_eq(
+    run(numbers + "@{$n + 2, $n - 2, $n * 2, $n / 2, $n % 4}"),
+    "=> @{8, 4, 12, 3, 2}",
+  )
+  assert_true(
+    runtime_error_of("$e = { $x = 1 }; $e - 1").contains(
+      "`-` expects two numbers",
+    ),
+  )
+  assert_true(
+    runtime_error_of("$e = { $x = 1 }; $e % 2").contains(
+      "`%` expects two numbers",
+    ),
+  )
+  assert_eq(run("1 - 2"), "=> -1")
+
   assert_eq(run("@{1} + @{2}"), "=> @{1, 2}")
 }

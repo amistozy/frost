@@ -993,8 +993,8 @@ fn bind_named_arguments(
 ///|
 /// Evaluate a binary operator. `&&` and `||` never reach here because they
 /// short-circuit and may return either operand. The interpreter and the caller's
-/// frame are for the one operator that can run Frost code: `+` on an env that
-/// carries `add`.
+/// frame are for the arithmetic operators, which can run Frost code: `+`, `-`,
+/// `*`, `/` and `%` fall back to an env's own `add`, `sub`, `mul`, `div` or `mod`.
 fn eval_binary(
   interp : Interpreter,
   caller : Env,
@@ -1009,38 +1009,32 @@ fn eval_binary(
         (VNumber(a), VNumber(b)) => Value::number(a + b)
         (VString(a), VString(b)) => Value::string(a + b)
         (VVector(a), VVector(b)) => Value::vector(a.concat(b))
-        _ => {
-          // An env that carries `add` answers `+` itself, the way one that
-          // carries `str` answers rendering: the left side is the receiver, and
-          // `add` runs in a frame on it. A pair that brings no `add` is the
-          // mistake the message names.
-          let carried = if left is VEnv(table) {
-            table.get("&add")
-          } else {
-            None
-          }
-          match carried {
-            Some(function) =>
-              interp.call_env_function(
-                caller,
-                left,
-                function,
-                [right],
-                position,
-              )
+        _ =>
+          match
+            eval_env_operator(interp, caller, "&add", left, right, position) {
+            Some(value) => value
             None => raise add_error(left, right, position)
           }
-        }
       }
     Sub =>
       match (left, right) {
         (VNumber(a), VNumber(b)) => Value::number(a - b)
-        _ => raise number_operand_error("-", left, right, position)
+        _ =>
+          match
+            eval_env_operator(interp, caller, "&sub", left, right, position) {
+            Some(value) => value
+            None => raise number_operand_error("-", left, right, position)
+          }
       }
     Mul =>
       match (left, right) {
         (VNumber(a), VNumber(b)) => Value::number(a * b)
-        _ => raise number_operand_error("*", left, right, position)
+        _ =>
+          match
+            eval_env_operator(interp, caller, "&mul", left, right, position) {
+            Some(value) => value
+            None => raise number_operand_error("*", left, right, position)
+          }
       }
     Div =>
       match (left, right) {
@@ -1050,7 +1044,12 @@ fn eval_binary(
           } else {
             Value::number(a / b)
           }
-        _ => raise number_operand_error("/", left, right, position)
+        _ =>
+          match
+            eval_env_operator(interp, caller, "&div", left, right, position) {
+            Some(value) => value
+            None => raise number_operand_error("/", left, right, position)
+          }
       }
     Mod =>
       match (left, right) {
@@ -1060,7 +1059,12 @@ fn eval_binary(
           } else {
             Value::number(a % b)
           }
-        _ => raise number_operand_error("%", left, right, position)
+        _ =>
+          match
+            eval_env_operator(interp, caller, "&mod", left, right, position) {
+            Some(value) => value
+            None => raise number_operand_error("%", left, right, position)
+          }
       }
     Eq | Ne =>
       // Equality never finds two envs or two functions equal — see `Value`'s
@@ -1094,6 +1098,24 @@ fn add_error(left : Value, right : Value, position : Position) -> FrostError {
     position,
     "`+` expects two numbers, two strings, or two vectors, got \{left.type_name()} and \{right.type_name()}",
   )
+}
+
+///|
+/// An arithmetic operator's fallback: the function the value on the left brings
+/// under `name` — an env's own `add`, `sub`, `mul`, `div` or `mod` — called with
+/// the right operand, in a frame on that env. `None` when the left side brings no
+/// such function, which leaves the operator to report the pair it cannot use.
+fn eval_env_operator(
+  interp : Interpreter,
+  caller : Env,
+  name : String,
+  left : Value,
+  right : Value,
+  position : Position,
+) -> Value? raise FrostError {
+  guard left is VEnv(table) else { return None }
+  guard table.get(name) is Some(function) else { return None }
+  Some(interp.call_env_function(caller, left, function, [right], position))
 }
 
 ///|
