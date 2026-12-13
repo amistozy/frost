@@ -1108,6 +1108,10 @@ layout:
 
 - one `///|` block per item, with a doc comment on everything `pub`; a `priv` type
   or helper is documented when its name does not say enough.
+- a repeated complex type gets a private alias rather than a repeated spelling:
+  `BuiltinFn` and `BuiltinEntry` name the builtin tables, and a read-only string
+  parameter is a `StringView` (`expect_arguments`'s `name`), so passing a `String`
+  does not copy it.
 - `guard … else` for the early exit when the rest is the success path, rather than
   a `match` whose only other arm raises: `value_of`, `map_key_of`, `ordered_key`,
   the `expect_*` family and the negation case in `eval_core` all read that way.

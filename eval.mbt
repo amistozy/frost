@@ -909,11 +909,9 @@ fn bind_positional_arguments(
   }
   let mut own = caller.own
   let count = values.length()
-  let mut next = 0
-  for param in params {
-    if next < count {
-      own = own.insert(param.name, values[next])
-      next += 1
+  for index, param in params {
+    if index < count {
+      own = own.insert(param.name, values[index])
     } else if param.default is Some(default_node) {
       // A default runs in the frame built so far, subject included, so that
       // frame exists for as long as the default runs and no longer.

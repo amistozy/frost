@@ -17,6 +17,11 @@ priv struct BuiltinCall {
 type BuiltinFn = (BuiltinCall) -> Value raise FrostError
 
 ///|
+/// One row of a builtin table: the name, what the builtin reads, and its
+/// implementation.
+type BuiltinEntry = (String, BuiltinShape, BuiltinFn)
+
+///|
 /// The most items a builtin will build in one call. A program asks for the
 /// length, so the interpreter has to refuse one that would exhaust memory.
 const MAX_ITEMS : Int32 = 1_000_000
@@ -31,7 +36,7 @@ const MAX_ITEMS : Int32 = 1_000_000
 /// names are also the ones a dot resolves in the initial environment before it
 /// looks at the call site, so no binding can take `length` or `map` away from a
 /// value — see `Interpreter.initial`.
-fn method_builtins() -> Array[(String, BuiltinShape, BuiltinFn)] {
+fn method_builtins() -> Array[BuiltinEntry] {
   [
     ("str", Pure, builtin_str),
     ("type", Pure, builtin_type),
@@ -74,7 +79,7 @@ fn method_builtins() -> Array[(String, BuiltinShape, BuiltinFn)] {
 /// method table misses — which it never does, because the two sets of names are
 /// disjoint. They are listed separately so the method namespace stays visible in
 /// one place.
-fn plain_builtins() -> Array[(String, BuiltinShape, BuiltinFn)] {
+fn plain_builtins() -> Array[BuiltinEntry] {
   [
     ("print", Pure, builtin_print),
     ("println", Pure, builtin_println),
@@ -122,7 +127,7 @@ let builtin_table : @sorted_map.SortedMap[String, Value] = builtin_environment()
 /// Report a call that wrote the wrong number of arguments. A method call does
 /// not count its receiver, which is not among the arguments it wrote.
 fn arity_error(
-  name : String,
+  name : StringView,
   expected : Int32,
   got : Int32,
   pos : Position,
@@ -150,7 +155,7 @@ fn receiver_of(call : BuiltinCall) -> Value {
 /// argument and `$xs.get` wrote none.
 fn expect_arguments(
   call : BuiltinCall,
-  name : String,
+  name : StringView,
   expected : Int32,
 ) -> Array[Value] raise FrostError {
   if call.arguments.length() != expected {
@@ -164,7 +169,7 @@ fn expect_arguments(
 /// the call carries, so no argument array is built.
 fn expect_no_arguments(
   call : BuiltinCall,
-  name : String,
+  name : StringView,
 ) -> Unit raise FrostError {
   if !call.arguments.is_empty() {
     arity_error(name, 0, call.arguments.length(), call.pos)
@@ -174,7 +179,7 @@ fn expect_no_arguments(
 ///|
 fn expect_vector(
   value : Value,
-  name : String,
+  name : StringView,
   pos : Position,
 ) -> @vector.Vector[Value] raise FrostError {
   guard value is VVector(items) else {
@@ -189,7 +194,7 @@ fn expect_vector(
 ///|
 fn expect_string(
   value : Value,
-  name : String,
+  name : StringView,
   pos : Position,
 ) -> String raise FrostError {
   guard value is VString(text) else {
@@ -204,7 +209,7 @@ fn expect_string(
 ///|
 fn expect_map(
   value : Value,
-  name : String,
+  name : StringView,
   pos : Position,
 ) -> @sorted_map.SortedMap[String, Value] raise FrostError {
   guard value is VMap(entries) else {
@@ -216,7 +221,7 @@ fn expect_map(
 ///|
 fn expect_number(
   value : Value,
-  name : String,
+  name : StringView,
   pos : Position,
 ) -> Double raise FrostError {
   guard value is VNumber(number) else {
@@ -231,7 +236,7 @@ fn expect_number(
 ///|
 fn expect_function(
   value : Value,
-  name : String,
+  name : StringView,
   pos : Position,
 ) -> Unit raise FrostError {
   guard value is VRef(_) else {
@@ -245,7 +250,7 @@ fn expect_function(
 ///|
 fn expect_integer(
   value : Value,
-  name : String,
+  name : StringView,
   pos : Position,
 ) -> Int32 raise FrostError {
   let number = expect_number(value, name, pos)
@@ -264,7 +269,7 @@ fn expect_integer(
 ///|
 fn expect_index(
   value : Value,
-  name : String,
+  name : StringView,
   pos : Position,
 ) -> Int32 raise FrostError {
   let index = expect_integer(value, name, pos)
