@@ -120,7 +120,7 @@ fn Interpreter::print_value(
 /// How many env renderings may nest. An env's `&str` is ordinary Frost code, so
 /// a `&str` that renders the env it belongs to would call itself forever; the
 /// limit turns that into a runtime error instead of a stack overflow.
-let max_render_depth : Int32 = 64
+const MAX_RENDER_DEPTH : Int32 = 64
 
 ///|
 /// The `&str` an env answers rendering with: its own, unless that is the builtin
@@ -137,7 +137,7 @@ fn custom_str(table : @sorted_map.SortedMap[String, Value]) -> Value? {
 /// notation with the entries written the same way, and an env the text a `&str`
 /// of its own answers — not the builtin that every frame carries. Rendering is
 /// therefore ordinary Frost code: it can raise, and an env that renders itself
-/// stops at `max_render_depth`.
+/// stops at `MAX_RENDER_DEPTH`.
 fn Interpreter::write_text(
   self : Interpreter,
   caller : Env,
@@ -175,7 +175,7 @@ fn Interpreter::write_text(
     }
     VEnv(table) =>
       if custom_str(table) is Some(function) {
-        if self.render_depth >= max_render_depth {
+        if self.render_depth >= MAX_RENDER_DEPTH {
           raise eval_error(
             pos, "`&str` renders too deeply; does it render `self`?",
           )
@@ -657,11 +657,7 @@ fn eval_arguments(
   }
   let record = interp.call
   if any_named {
-    let names : Array[String?] = Array(capacity=argument_nodes.length())
-    for argument in argument_nodes {
-      names.push(argument.name)
-    }
-    record.names = Some(names)
+    record.names = Some(argument_nodes.map(argument => argument.name))
   } else {
     record.names = None
   }
@@ -1014,32 +1010,41 @@ fn eval_binary(
         (VNumber(a), VNumber(b)) => Value::number(a + b)
         (VString(a), VString(b)) => Value::string(a + b)
         (VVector(a), VVector(b)) => Value::vector(a.concat(b))
-        _ =>
-          match
-            eval_env_operator(interp, caller, "&add", left, right, position) {
-            Some(value) => value
-            None => raise add_error(left, right, position)
+        _ => {
+          let fallback = eval_env_operator(
+            interp, caller, "&add", left, right, position,
+          )
+          guard fallback is Some(value) else {
+            raise add_error(left, right, position)
           }
+          value
+        }
       }
     Sub =>
       match (left, right) {
         (VNumber(a), VNumber(b)) => Value::number(a - b)
-        _ =>
-          match
-            eval_env_operator(interp, caller, "&sub", left, right, position) {
-            Some(value) => value
-            None => raise number_operand_error("-", left, right, position)
+        _ => {
+          let fallback = eval_env_operator(
+            interp, caller, "&sub", left, right, position,
+          )
+          guard fallback is Some(value) else {
+            raise number_operand_error("-", left, right, position)
           }
+          value
+        }
       }
     Mul =>
       match (left, right) {
         (VNumber(a), VNumber(b)) => Value::number(a * b)
-        _ =>
-          match
-            eval_env_operator(interp, caller, "&mul", left, right, position) {
-            Some(value) => value
-            None => raise number_operand_error("*", left, right, position)
+        _ => {
+          let fallback = eval_env_operator(
+            interp, caller, "&mul", left, right, position,
+          )
+          guard fallback is Some(value) else {
+            raise number_operand_error("*", left, right, position)
           }
+          value
+        }
       }
     Div =>
       match (left, right) {
@@ -1049,12 +1054,15 @@ fn eval_binary(
           } else {
             Value::number(a / b)
           }
-        _ =>
-          match
-            eval_env_operator(interp, caller, "&div", left, right, position) {
-            Some(value) => value
-            None => raise number_operand_error("/", left, right, position)
+        _ => {
+          let fallback = eval_env_operator(
+            interp, caller, "&div", left, right, position,
+          )
+          guard fallback is Some(value) else {
+            raise number_operand_error("/", left, right, position)
           }
+          value
+        }
       }
     Mod =>
       match (left, right) {
@@ -1064,12 +1072,15 @@ fn eval_binary(
           } else {
             Value::number(a % b)
           }
-        _ =>
-          match
-            eval_env_operator(interp, caller, "&mod", left, right, position) {
-            Some(value) => value
-            None => raise number_operand_error("%", left, right, position)
+        _ => {
+          let fallback = eval_env_operator(
+            interp, caller, "&mod", left, right, position,
+          )
+          guard fallback is Some(value) else {
+            raise number_operand_error("%", left, right, position)
           }
+          value
+        }
       }
     Eq | Ne => {
       // Equality asks an env's `key` first, so the order a type defines and the
@@ -1161,26 +1172,17 @@ fn comparison_key(
 ) -> Value? raise FrostError {
   let mut current = value
   let mut depth = 0
-  let mut done = false
-  while !done {
-    match current {
-      VEnv(table) =>
-        match table.get("&key") {
-          Some(function) => {
-            depth += 1
-            if depth > MAX_COMPARE_DEPTH {
-              raise eval_error(
-                position, "`key` is nested too deeply; does it return itself?",
-              )
-            }
-            current = interp.call_env_function(
-              caller, current, function, empty_arguments, position,
-            )
-          }
-          None => return None
-        }
-      _ => done = true
+  while current is VEnv(table) {
+    guard table.get("&key") is Some(function) else { return None }
+    depth += 1
+    if depth > MAX_COMPARE_DEPTH {
+      raise eval_error(
+        position, "`key` is nested too deeply; does it return itself?",
+      )
     }
+    current = interp.call_env_function(
+      caller, current, function, empty_arguments, position,
+    )
   }
   Some(current)
 }
@@ -1288,6 +1290,26 @@ fn order_rank(value : Value) -> Int32 {
 }
 
 ///|
+/// The key an ordering compares: the value's `key` chain, or the error that an
+/// env on the way down has no `key` at all. Both sides of an ordering read
+/// through it, so the message is written once.
+fn ordered_key(
+  interp : Interpreter,
+  caller : Env,
+  value : Value,
+  op : BinOp,
+  position : Position,
+) -> Value raise FrostError {
+  guard comparison_key(interp, caller, value, position) is Some(key) else {
+    raise eval_error(
+      position,
+      "`\{op.symbol()}` needs an env with a `key` to compare by, and this env has none",
+    )
+  }
+  key
+}
+
+///|
 /// The order of two values. Every data value has a place: values of different
 /// types compare by the rank their type has, and values of one type compare by
 /// contents in the standard library's shortlex order — the shorter value first,
@@ -1313,18 +1335,8 @@ fn compare_values(
       position, "comparison is nested too deeply; a `key` may return itself",
     )
   }
-  guard comparison_key(interp, caller, left, position) is Some(left_key) else {
-    raise eval_error(
-      position,
-      "`\{op.symbol()}` needs an env with a `key` to compare by, and this env has none",
-    )
-  }
-  guard comparison_key(interp, caller, right, position) is Some(right_key) else {
-    raise eval_error(
-      position,
-      "`\{op.symbol()}` needs an env with a `key` to compare by, and this env has none",
-    )
-  }
+  let left_key = ordered_key(interp, caller, left, op, position)
+  let right_key = ordered_key(interp, caller, right, op, position)
   if left_key is VRef(_) || right_key is VRef(_) {
     raise eval_error(
       position,

@@ -1105,13 +1105,13 @@ layout:
 - one `///|` block per item, with a doc comment on everything `pub`; a `priv` type
   or helper is documented when its name does not say enough.
 - `guard … else` for the early exit when the rest is the success path, rather than
-  a `match` whose only other arm raises: `value_of`, `map_key_of`, the `expect_*`
-  family and the negation case in `eval_core` all read that way.
+  a `match` whose only other arm raises: `value_of`, `map_key_of`, `ordered_key`,
+  the `expect_*` family and the negation case in `eval_core` all read that way.
 - one source for each message. `arity_error` holds the only copy of "expects N
-  argument(s), got M", `name_or_error` the only copy of "undefined name" — the
-  frame and the dot fast paths both report it through it. Every builtin reads its
-  arguments through `expect_arguments`, which is also where the number of them is
-  checked.
+  argument(s), got M", `ordered_key` the only copy of the keyless-env comparison
+  error, and `name_or_error` the only copy of "undefined name" — the frame and the
+  dot fast paths both report it through it. Every builtin reads its arguments
+  through `expect_arguments`, which is also where the number of them is checked.
 - a named constant for a number a program can ask for: `MAX_ITEMS` is the one
   limit `make`, `makei` and `range` report.
 - `if value is Some(x)` over `match` for a single `Option` check — `moongrep lint`
