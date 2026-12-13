@@ -84,16 +84,15 @@ the quotes interpolates. `@{...}` is a vector literal, `#{...}` a map literal an
 | `string` | `"hello"` | Unicode text; `length` counts code points. |
 | `vector` | `@{1, 2, 3}` | Persistent indexed sequence. |
 | `map` | `#{"a": 1}` | Persistent sorted map with string keys. |
-| `env` | `{ $x = 1 }`, `{}` | A scope; prints as `<env>`, orders and compares through `key`, and keys a map through `&str`. |
+| `env` | `{ $x = 1 }`, `{}` | A scope; prints as `<env>`, compares and orders through `key`. |
 | `function` | `{ $x -> $x + 1 }`, `&f` | A function value; a bare `f` calls it. |
 
 A value's text is for a reader: strings are unquoted and collections use their
 notation, so `@{1, "2"}` and `@{1, 2}` both print `@{1, 2}` but are not equal.
 
-A map key is its text form. `1` and `"1"` name one entry, a collection uses its
-display text, and an env uses its own `&str` (or the builtin one, which writes
-`<env>`). Keys follow `String`'s shortlex order: shorter strings first, then by
-code unit.
+A map key is its text form, so `1` and `"1"` name one entry and a collection uses
+its display text. Keys follow `String`'s shortlex order: shorter strings first,
+then by code unit.
 
 ```frost
 > #{"b": 2, "a": 1, 1: "one", true: "yes"}; // #{1: one, a: 1, b: 2, true: yes}
@@ -102,7 +101,7 @@ code unit.
 $k = { str = "k" };
 > #{$k: 1, "k": 2}; // #{k: 2}: the env answered "k"
 $e = {};
-> #{ $e: 1 }.keys; // @{<env>}: the builtin `&str`
+> #{ $e: 1 }.keys; // @{<env>}: no str, so <env>
 ```
 
 ### Bindings
@@ -276,9 +275,9 @@ sum_to($n, $acc = 0) = if ($n == 0) $acc else sum_to($n - 1, $acc + $n);
 ### Envs
 
 A block that ends in a name binding is the environment it built: a first-class
-scope. An env prints as `<env>` unless it binds its own `str`, takes part in `==`
-and ordering through `key`, and is a map key through `&str`. A method is a
-function binding in the env; the receiver is not passed as an argument.
+scope. An env prints as `<env>` unless it binds its own `str`, and takes part in
+`==` and ordering through `key`. A method is a function binding in the env; the
+receiver is not passed as an argument.
 
 ```frost
 $point = {
@@ -294,7 +293,7 @@ $moved = $point.shifted(10, 20);
 An env can answer its own text, arithmetic and comparison:
 `str` is its rendering, `add`/`sub`/`mul`/`div`/`mod` the operator fallbacks, and
 `key` its place in equality and order. `key` may be any data value; an env key is
-followed through its own `key`. Map keys read `&str`, not `key`.
+followed through its own `key`. A map key is that text, never its `key`.
 
 ```frost
 $p = { $x = 1; str = "p("($x)")"; add($o) = $x + $o; key = $x };
@@ -379,8 +378,7 @@ does not change `@{1, 2}.length`; an env receiver reads its own table first.
 | `error($message)` | 1 | Raise a runtime error with the text of `$message`. |
 
 An env can answer `str` itself; a `str` that renders its own env stops at a
-depth limit. A map key of an env is that same text, so a keyless env keys as
-`<env>`.
+depth limit, and an env without one renders as `<env>`.
 
 ### Vectors
 
