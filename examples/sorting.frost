@@ -1,0 +1,14 @@
+// Sorting a vector of mixed values: `sort` reads the order the language already
+// has, so a value that answers `str` for a reader and `key` for a comparison
+// takes its place beside plain data. `point(1, 2)` and `point(3, 2)` answer keys
+// 3 and 5, so they land among the numbers rather than after them.
+// Run with: moon run cmd/main -- examples/sorting.frost
+
+point($x, $y) = {
+  str = "("($x)","($y)")";
+  key = $x + $y;
+};
+
+$xs = @{point(1, 2), 4, point(3, 2), 2, 1};
+> $xs;
+> $xs.sort;
