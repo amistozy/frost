@@ -1810,3 +1810,17 @@ test "a continuation takes a call, and `<-` is one token" {
   )
   assert_eq(run("$x = 1; $x < -1"), "=> false")
 }
+
+///|
+test "the arrow may stand alone" {
+  // `<- f(a); rest` is `f(a) { rest }`: the rest becomes a zero-argument lambda,
+  // so it runs when the call runs it and `>` prints once per call.
+  let prelude = "apply0(&thunk) = thunk; never(&f) = 0; twice(&f) = @{f(1), f(2)}; "
+  assert_eq(run(prelude + "<- apply0; 41 + 1"), "=> 42")
+  assert_eq(run(prelude + "<- never; 5"), "=> 0")
+  assert_eq(run(prelude + "<- twice; > 0; 7"), "0\n0\n=> @{7, 7}")
+  assert_eq(run("<- @{1, 2, 3}.fold(0); 7"), "=> 7")
+  assert_true(
+    syntax_error_of("<- 1;\n2").contains("`<-` hands the rest of the block"),
+  )
+}

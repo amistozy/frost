@@ -120,11 +120,14 @@ fn parse_program(source : String) -> Array[Stmt] raise FrostError {
 }
 
 ///|
-/// Whether the tokens here write a `<-` statement: names separated by commas and
-/// then the arrow. Nothing advances past the trailing `Eof`, so a look-ahead from
-/// a name or a comma always has a token to read.
+/// Whether the tokens here write a `<-` statement: the arrow alone, or names
+/// separated by commas and then the arrow. Nothing advances past the trailing
+/// `Eof`, so a look-ahead from a name or a comma always has a token to read.
 fn Parser::looks_like_continuation(self : Parser) -> Bool {
   let mut at = self.pos
+  if self.tokens[at].kind is LeftArrow {
+    return true
+  }
   while self.tokens[at].kind.is_name() {
     at += 1
     if self.tokens[at].kind is LeftArrow {
@@ -147,7 +150,7 @@ fn Parser::parse_continuation(
   self : Parser,
 ) -> (Array[Param], Node) raise FrostError {
   let params : Array[Param] = []
-  while true {
+  while !self.check(LeftArrow) {
     let token = self.advance_token()
     let name = match token.kind {
       DollarName(name) => "$" + name

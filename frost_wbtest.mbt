@@ -1825,3 +1825,18 @@ test "lowering a continuation appends the rest as the last argument" {
     fail("expected the rest as a block")
   }
 }
+
+///|
+test "a bare arrow keeps the call and the rest apart too" {
+  let program = parse_program("<- f(1); 0") catch {
+    error => fail(error.message())
+  }
+  guard program is [Continuation(params, call, rest), ..] else {
+    fail("expected a continuation statement")
+  }
+  assert_eq(params.length(), 0)
+  guard call.expr is Call(_, [_]) else { fail("expected the call as written") }
+  guard rest.expr is Block([Eval(_)]) else {
+    fail("expected the rest of the block")
+  }
+}

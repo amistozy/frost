@@ -370,6 +370,14 @@ apply1($x, &f) = f($x);
 > { $y <- apply1(41); $y + 1 }; // 42
 ```
 
+The arrow may also stand alone: `<- f(a); rest` is `f(a) { rest }`, the same
+statement with no parameters to hand the rest.
+
+```frost
+apply0(&thunk) = thunk;
+> { <- apply0; 41 + 1 }; // 42
+```
+
 Everything after the `;` to the end of the block is that argument, so the rest is
 a scope of its own and runs when the call runs it — never, once or many times:
 
