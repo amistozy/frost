@@ -550,6 +550,8 @@ comparisons, `+` and `-`, `*`, `/` and `%`, unary `-` and `!`, then calls, dot
 forms, indexes and primaries. `$` binds loosest of all and is right associative.
 
 - `+` adds two numbers, concatenates two strings, or concatenates two vectors.
+  Anything else asks the value on the **left** for an `&add` of its own, which is
+  how an env answers `+` ([Envs](#envs)); a pair that brings none is an error.
   `-`, `*`, `/` and `%` require numbers; division by zero is an error.
 - `==` and `!=` compare structurally: numbers and strings by value, vectors and
   maps by contents. Values of different types are not equal, and `==` is never an
@@ -636,6 +638,17 @@ $point = { $x = 1, $y = 2 };
 $named = $point.{ str = "("($x)", "($y)")" };
 > $named;    // (1, 2)
 > @{$named}; // @{(1, 2)}
+```
+
+- An env can answer `+` the same way: the operator adds numbers, strings and
+  vectors itself, and anything else calls the `add` the left value brings, in a
+  frame on it. The left side is the receiver, so the right side's `add` is never
+  asked, and a pair that finds no `add` reports the operator's error.
+
+```frost
+$p = { $x = 1; add($other) = @{self.$x + $other.$x} };
+$q = { $x = 2 };
+> $p + $q; // @{3}
 ```
 
 `$e.$x` and `$e.{ $x }` are the same form, so both read the env's own names and

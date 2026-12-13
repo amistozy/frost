@@ -1824,3 +1824,24 @@ test "the arrow may stand alone" {
     syntax_error_of("<- 1;\n2").contains("`<-` hands the rest of the block"),
   )
 }
+
+///|
+test "an env answers `+` with its own add" {
+  let points = "$p = { $x = 1; add($other) = @{self.$x + $other.$x} }; $q = { $x = 2 }; "
+  // The env a `+` is written on carries `&add`, and `add` runs in a frame on it.
+  assert_eq(run(points + "$p + $q"), "=> @{3}")
+  // The left side is the receiver: `$q` brings no `add`, so the pair is the
+  // mistake `+` reports even though `$p` has one.
+  assert_true(
+    runtime_error_of(points + "$q + $p").contains("`+` expects two numbers"),
+  )
+  assert_true(
+    runtime_error_of("$e = { $x = 1 }; $e + 1").contains("`+` expects"),
+  )
+  assert_true(runtime_error_of("1 + { $x = 1 }").contains("`+` expects"))
+  // The callback reads the caller's names, and a `&add` bound in scope still does
+  // not take `1 + 2` away from the operator's own pairs.
+  assert_eq(run("$k = 10; $m = { add($other) = $k + $other }; $m + 1"), "=> 11")
+  assert_eq(run("&add = { $a, $b -> 99 }; 1 + 2"), "=> 3")
+  assert_eq(run("@{1} + @{2}"), "=> @{1, 2}")
+}

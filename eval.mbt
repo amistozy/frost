@@ -184,7 +184,9 @@ fn Interpreter::write_text(
         defer {
           self.render_depth -= 1
         }
-        let text = self.call_env_str(caller, value, function, pos)
+        let text = self.call_env_function(
+          caller, value, function, empty_arguments, pos,
+        )
         match text {
           VString(text) => builder.write_string(text)
           _ =>
@@ -201,13 +203,16 @@ fn Interpreter::write_text(
 }
 
 ///|
-/// Call an env's own `&str` while rendering it: no arguments, the env as the
-/// receiver, and the env's names in the frame, the way `$e.str` calls it.
-fn Interpreter::call_env_str(
+/// Call a function an env brought, with the env itself as the receiver: the `&str`
+/// a rendering asks for, or the `&add` a `+` falls back to. A builtin that reads
+/// only its receiver and its arguments (`Pure`) cannot observe the frame a dot
+/// would open, so it runs in the caller's; anything else runs in that frame.
+fn Interpreter::call_env_function(
   self : Interpreter,
   caller : Env,
   env_value : Value,
   function : Value,
+  arguments : Array[Value],
   pos : Position,
 ) -> Value raise FrostError {
   let call_env = if function is VRef(Builtin(_, Pure, _)) {
@@ -219,7 +224,7 @@ fn Interpreter::call_env_str(
   record.env = call_env
   record.receiver = Some(env_value)
   record.callee = function
-  record.arguments = empty_arguments
+  record.arguments = arguments
   record.names = None
   record.position = pos
   apply(self)
@@ -578,7 +583,7 @@ fn eval_core(
     CBin(op, left_node, right_node) => {
       let left = eval_operand(interp, env, left_node)
       let right = eval_operand(interp, env, right_node)
-      eval_binary(op, left, right, node.pos)
+      eval_binary(interp, env, op, left, right, node.pos)
     }
     CAnd(left_node, right_node) => {
       let left = eval_operand(interp, env, left_node)
@@ -987,8 +992,12 @@ fn bind_named_arguments(
 
 ///|
 /// Evaluate a binary operator. `&&` and `||` never reach here because they
-/// short-circuit and may return either operand.
+/// short-circuit and may return either operand. The interpreter and the caller's
+/// frame are for the one operator that can run Frost code: `+` on an env that
+/// carries `add`.
 fn eval_binary(
+  interp : Interpreter,
+  caller : Env,
   op : BinOp,
   left : Value,
   right : Value,
@@ -1000,11 +1009,28 @@ fn eval_binary(
         (VNumber(a), VNumber(b)) => Value::number(a + b)
         (VString(a), VString(b)) => Value::string(a + b)
         (VVector(a), VVector(b)) => Value::vector(a.concat(b))
-        _ =>
-          raise eval_error(
-            position,
-            "`+` expects two numbers, two strings, or two vectors, got \{left.type_name()} and \{right.type_name()}",
-          )
+        _ => {
+          // An env that carries `add` answers `+` itself, the way one that
+          // carries `str` answers rendering: the left side is the receiver, and
+          // `add` runs in a frame on it. A pair that brings no `add` is the
+          // mistake the message names.
+          let carried = if left is VEnv(table) {
+            table.get("&add")
+          } else {
+            None
+          }
+          match carried {
+            Some(function) =>
+              interp.call_env_function(
+                caller,
+                left,
+                function,
+                [right],
+                position,
+              )
+            None => raise add_error(left, right, position)
+          }
+        }
       }
     Sub =>
       match (left, right) {
@@ -1058,6 +1084,16 @@ fn eval_binary(
       Value::boolean(result)
     }
   }
+}
+
+///|
+/// The error `+` reports for a pair it cannot add, after the `add` an env on the
+/// left brings had its chance.
+fn add_error(left : Value, right : Value, position : Position) -> FrostError {
+  eval_error(
+    position,
+    "`+` expects two numbers, two strings, or two vectors, got \{left.type_name()} and \{right.type_name()}",
+  )
 }
 
 ///|
