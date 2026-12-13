@@ -36,7 +36,7 @@ enum Value {
 /// carries the caller's environment to make that call.
 priv enum FuncKind {
   Closure(Array[CoreParam], CoreNode)
-  Builtin(String, BuiltinShape, (BuiltinCall) -> Value raise FrostError)
+  Builtin(String, BuiltinShape, BuiltinFn)
 }
 
 ///|

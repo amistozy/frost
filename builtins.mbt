@@ -12,6 +12,11 @@ priv struct BuiltinCall {
 }
 
 ///|
+/// The implementation of a builtin: it receives the call record and answers a
+/// value, raising what a Frost program can raise.
+type BuiltinFn = (BuiltinCall) -> Value raise FrostError
+
+///|
 /// The most items a builtin will build in one call. A program asks for the
 /// length, so the interpreter has to refuse one that would exhaust memory.
 const MAX_ITEMS : Int32 = 1_000_000
@@ -26,9 +31,7 @@ const MAX_ITEMS : Int32 = 1_000_000
 /// names are also the ones a dot resolves in the initial environment before it
 /// looks at the call site, so no binding can take `length` or `map` away from a
 /// value — see `Interpreter.initial`.
-fn method_builtins() -> Array[
-  (String, BuiltinShape, (BuiltinCall) -> Value raise FrostError),
-] {
+fn method_builtins() -> Array[(String, BuiltinShape, BuiltinFn)] {
   [
     ("str", Pure, builtin_str),
     ("type", Pure, builtin_type),
@@ -71,9 +74,7 @@ fn method_builtins() -> Array[
 /// method table misses — which it never does, because the two sets of names are
 /// disjoint. They are listed separately so the method namespace stays visible in
 /// one place.
-fn plain_builtins() -> Array[
-  (String, BuiltinShape, (BuiltinCall) -> Value raise FrostError),
-] {
+fn plain_builtins() -> Array[(String, BuiltinShape, BuiltinFn)] {
   [
     ("print", Pure, builtin_print),
     ("println", Pure, builtin_println),

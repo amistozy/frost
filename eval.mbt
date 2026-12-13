@@ -1718,9 +1718,14 @@ fn dot_call(
     }
     collected
   }
+  let (call_env, call_receiver) = if pure {
+    (env, Some(receiver))
+  } else {
+    (with_env(interp, env, receiver), None)
+  }
   let record = interp.call
-  record.env = if pure { env } else { with_env(interp, env, receiver) }
-  record.receiver = if pure { Some(receiver) } else { None }
+  record.env = call_env
+  record.receiver = call_receiver
   record.callee = callee
   record.arguments = call_arguments
   if arguments.any(argument => argument.name is Some(_)) {
