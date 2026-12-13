@@ -1,0 +1,21 @@
+// Open recursion: `process` calls `step`, and a dot call reads `step` on the
+// receiver, not where `process` was written. An env derived from `$base` can
+// override `step`, and the inherited `process` runs the override. Naming the base
+// env reaches the base implementation, the `super` call.
+// Run with: moon run cmd/main -- examples/open_recursion.frost
+
+$base = {
+  process = "start -> "(step)" -> end";
+  step = "base";
+};
+
+$child = $base.{ step = "child" };
+
+> $base.process;
+> $child.process;
+
+$over = $base.{
+  step = "child("($base.step)")";
+};
+
+> $over.process;
