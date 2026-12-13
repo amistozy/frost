@@ -1,0 +1,38 @@
+// Values that answer for themselves: `str` tells the interpreter how to print an
+// env, and `add`, `sub`, `mul`, `div` and `mod` tell it what an operator means for
+// one. Both are ordinary names in the env, so the operator calls the function the
+// left value brings, in a frame on it; a block that ends in a binding answers the
+// env it built, so an operator answers a new value instead of changing one.
+// Run with: moon run cmd/main -- examples/operators.frost
+
+vector($x, $y) = {
+  str = "("($x)", "($y)")";
+  add($other) = {
+    $x += $other.$x;
+    $y += $other.$y;
+  };
+};
+
+$v1 = vector(1, 2);
+$v2 = vector(3, 4);
+
+> $v1;
+> $v2;
+> $v1 + $v2;
+> $v1; // (1, 2): `add` answered a new env, and `$v1` kept its own
+
+path($s) = {
+  str = $s;
+  div($other) = {
+    $s += "/"($other);
+  };
+};
+
+$path = path("foo");
+$path2 = path("bar");
+
+> @{$path, $path2};
+> $path / $path2;
+
+$path /= $path2;
+> $path / "baz"; // foo/bar/baz: `/=` put the joined env back in `$path`

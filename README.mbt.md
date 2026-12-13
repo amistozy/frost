@@ -37,8 +37,8 @@ moon test                                  # run the test suite
 
 The installed command is called `frost`; from a checkout, `moon run cmd/main --`
 stands in for it. `examples/` holds a tour, FizzBuzz, a lazy stream, a record/lens
-example and a vector type built from an env; `moon run cmd/examples` runs all of
-them.
+example and an operators example, where a vector and a path are envs that print
+themselves and answer `+` and `/`; `moon run cmd/examples` runs all of them.
 
 | Invocation | Runs |
 | --- | --- |
