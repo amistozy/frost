@@ -100,6 +100,7 @@ fn CallRecord::new() -> CallRecord {
 /// Append text produced by `print` / `println`. Keeping output in the
 /// interpreter makes evaluation deterministic and lets the CLI flush it at the
 /// right moment (and lets tests assert on it).
+#inline
 fn Interpreter::write(self : Interpreter, text : String) -> Unit {
   self.output.write_string(text)
 }
@@ -618,6 +619,7 @@ fn eval_core(
 /// condition of an `if` — is usually a name or a literal, and this function is
 /// small enough for the compiler to inline, which keeps the call to `eval_core`
 /// out of the hot path.
+#inline
 fn eval_operand(
   interp : Interpreter,
   env : Env,
@@ -1513,6 +1515,7 @@ fn lookup_in_frame(
 /// The names a receiver brings to a dot form: an env hands over its own table,
 /// and every other value brings the builtin table, which is the environment it
 /// was made in.
+#inline
 fn subject_environment(
   interp : Interpreter,
   receiver : Value,
@@ -1673,12 +1676,14 @@ fn prepared_in_order(arguments : Array[Arg[CoreNode]], count : Int32) -> Bool {
 }
 
 ///|
-/// The fast path of a dot form: when its block is one call of a name, and that
-/// name answers a builtin that reads only its receiver and its arguments
-/// (`Pure`), the frame the dot would open cannot be observed. The call then runs
-/// in the caller's frame with the receiver the dot wrote, and takes the values the
-/// form already evaluated as its arguments. Fills the call record and answers
-/// `true` when it applies.
+/// The fast path of a dot form: when its block is one call of a name the frame
+/// resolves, the callee is already known, so the body is not evaluated again to
+/// find it. A pure builtin (`Pure`) cannot observe the frame the dot would open,
+/// so it runs in the caller's frame with the receiver the dot wrote; anything
+/// else with no values of its own runs in the frame the dot would open. A form
+/// that wrote values for a non-pure callee keeps the general path, which installs
+/// them for `Prepared` reads. The values the form already evaluated are the
+/// arguments. Fills the call record and answers `true` when it applies.
 fn dot_call(
   interp : Interpreter,
   env : Env,
@@ -1690,7 +1695,13 @@ fn dot_call(
   guard lookup_in_frame(interp, env, receiver, name) is Some(callee) else {
     return false
   }
-  guard callee is VRef(Builtin(_, Pure, _)) else { return false }
+  let pure = callee is VRef(Builtin(_, Pure, _))
+  // A non-pure callee runs the body, which may install the form's values for a
+  // `Prepared` read; leave that form to the general path. A pure builtin never
+  // looks at the frame or the block, so its values are already its arguments.
+  if !pure && !values.is_empty() {
+    return false
+  }
   // A form that wrote no value of its own reads the array the form around it
   // installed, so the fast path reads the same slot the block would.
   let store = if values.is_empty() { interp.prepared } else { values }
@@ -1708,8 +1719,8 @@ fn dot_call(
     collected
   }
   let record = interp.call
-  record.env = env
-  record.receiver = Some(receiver)
+  record.env = if pure { env } else { with_env(interp, env, receiver) }
+  record.receiver = if pure { Some(receiver) } else { None }
   record.callee = callee
   record.arguments = call_arguments
   if arguments.any(argument => argument.name is Some(_)) {

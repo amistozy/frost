@@ -134,6 +134,7 @@ fn arity_error(
 /// frame that wrote the call. Every frame carries a subject — the program's is the
 /// builtin environment — so a bare call always has one, and a frame whose subject
 /// is an env answers the environment it has built, the way reading `self` does.
+#inline
 fn receiver_of(call : BuiltinCall) -> Value {
   if call.receiver is Some(value) {
     value

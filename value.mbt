@@ -60,11 +60,13 @@ let true_value : Value = VBool(true)
 let false_value : Value = VBool(false)
 
 ///|
+#inline
 fn Value::nil() -> Value {
   nil_value
 }
 
 ///|
+#inline
 fn Value::boolean(value : Bool) -> Value {
   if value {
     true_value
@@ -74,21 +76,25 @@ fn Value::boolean(value : Bool) -> Value {
 }
 
 ///|
+#inline
 fn Value::number(value : Double) -> Value {
   VNumber(value)
 }
 
 ///|
+#inline
 fn Value::string(value : String) -> Value {
   VString(value)
 }
 
 ///|
+#inline
 fn Value::vector(value : @vector.Vector[Value]) -> Value {
   VVector(value)
 }
 
 ///|
+#inline
 fn Value::map(value : @sorted_map.SortedMap[String, Value]) -> Value {
   VMap(value)
 }
@@ -99,6 +105,7 @@ fn Value::map(value : @sorted_map.SortedMap[String, Value]) -> Value {
 /// through the `key` it answers, and is a map key only through the `&str` it
 /// answers. The value is the names the scope bound; the link a dot block opens to
 /// its call site belongs to the frame the body runs in, not to the value.
+#inline
 fn Value::env(value : @sorted_map.SortedMap[String, Value]) -> Value {
   VEnv(value)
 }
@@ -108,6 +115,7 @@ fn Value::env(value : @sorted_map.SortedMap[String, Value]) -> Value {
 /// produce. Reading a name that holds one yields the function itself, so it can
 /// be passed, returned and stored; calling it is the job of a call, which only a
 /// name spelling can make.
+#inline
 fn Value::function(value : FuncKind) -> Value {
   VRef(value)
 }
@@ -130,6 +138,7 @@ pub fn Value::type_name(self : Value) -> String {
 ///|
 /// Frost's truth rule: only `false` and `nil` are false. Empty collections and
 /// zero are truthy, which keeps conditions explicit.
+#inline
 pub fn Value::is_truthy(self : Value) -> Bool {
   match self {
     VNil => false
@@ -242,6 +251,7 @@ fn map_key_of(
   pos : Position,
 ) -> String raise FrostError {
   match value {
+    VString(text) => text
     VEnv(_) => interp.display_in(caller, value, pos)
     _ => key_text(value)
   }

@@ -1048,6 +1048,10 @@ errors.
   on a value opens a frame that brings the same table, which is what keeps a
   binding from taking over `length` or `map`; an env brings its own. A builtin
   reads its subject as `self` instead of from an argument slot.
+- A dot call whose body is one call resolves the callee once and leaves it in the
+  call record: a pure builtin runs without opening a frame, and a user method with
+  no written values runs in the frame the dot would open, so the body is not
+  walked twice.
 - `&f = ...` binds a function and `$x = ...` a value; a bare name calls `&f`, and
   reading a name never calls it. A call's callee is a name, so a computed function
   is given one first (`&h = ...; h`). A bare name in tail position is still a tail

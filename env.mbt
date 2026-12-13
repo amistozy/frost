@@ -69,6 +69,7 @@ fn Env::new(
 /// Return a new environment with `name` bound to `value` in the frame's own
 /// table. The receiver is unchanged, an existing binding with the same name is
 /// shadowed, and the subject's table and the ambient are carried along.
+#inline
 fn Env::bind(self : Env, name : String, value : Value) -> Env {
   self.with_own(self.own.insert(name, value))
 }
@@ -77,6 +78,7 @@ fn Env::bind(self : Env, name : String, value : Value) -> Env {
 /// The frame with its own table replaced: what a caller that bound several names
 /// itself hands back, so a call builds one environment rather than one per name.
 /// The subject's table and the ambient are carried along untouched.
+#inline
 fn Env::with_own(self : Env, own : @sorted_map.SortedMap[String, Value]) -> Env {
   {
     own,
@@ -90,6 +92,7 @@ fn Env::with_own(self : Env, own : @sorted_map.SortedMap[String, Value]) -> Env 
 /// The frame with another subject and its tables untouched: what a dot hands the
 /// call it makes. `self = value` goes through `set_subject` instead, because a new
 /// subject brings its own table along.
+#inline
 fn Env::with_subject(self : Env, subject : Value) -> Env {
   { own: self.own, bindings: self.bindings, ambient: self.ambient, subject, }
 }
@@ -99,6 +102,7 @@ fn Env::with_subject(self : Env, subject : Value) -> Env {
 /// builds, so a call a dot supplied a receiver to answers one environment rather
 /// than one per change. A plain call takes `with_own` instead, which is the same
 /// frame with the subject it already has.
+#inline
 fn Env::with_own_and_subject(
   self : Env,
   own : @sorted_map.SortedMap[String, Value],
@@ -171,6 +175,7 @@ fn Env::bound_table(self : Env) -> @sorted_map.SortedMap[String, Value] {
 /// frame bound, then the ones it was opened over. A dot frame binds nothing of
 /// its own, so a call name is read from the subject's table first and from here
 /// second.
+#inline
 fn Env::lookup_beside(self : Env, name : String) -> Value? {
   if self.own.get(name) is Some(value) {
     Some(value)
