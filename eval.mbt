@@ -333,7 +333,13 @@ fn bind_binding(
 ) -> Env raise FrostError {
   match binding {
     CBNamed(name, value_node) =>
-      bind_name(env, name, value_node, eval_core(interp, env, value_node))
+      bind_name(
+        interp,
+        env,
+        name,
+        value_node,
+        eval_core(interp, env, value_node),
+      )
     CBSelf(value_node) =>
       with_env(interp, env, eval_core(interp, env, value_node))
     CBIndex(_, _) =>
@@ -376,7 +382,7 @@ fn apply_binding(
 ) -> Env raise FrostError {
   match (binding, prepared) {
     (CBNamed(name, value_node), PValue(value)) =>
-      bind_name(env, name, value_node, value)
+      bind_name(interp, env, name, value_node, value)
     (CBSelf(_), PValue(value)) =>
       // The value's table becomes the frame's, and the names the frame had bound
       // become its ambient: still visible, but under the subject's names.
@@ -391,20 +397,31 @@ fn apply_binding(
 /// Bind a value or function name into the frame's own table. A function name must
 /// hold a function. A binding does not label the value it holds: a name belongs to a
 /// builtin, not to a reference.
+///
+/// A frame whose subject is not an env cannot shadow a builtin: its subject's
+/// table is the builtin table itself, so replacing the subject — even with
+/// `self = self` — would move the binding into `ambient` under the builtin. An
+/// env receiver is the way to give a builtin another meaning.
 fn bind_name(
+  interp : Interpreter,
   env : Env,
   name : String,
   value_node : CoreNode,
   value : Value,
 ) -> Env raise FrostError {
-  if !name.has_prefix("&") {
-    return env.bind(name, value)
-  }
-  guard value is VRef(_) else {
-    raise eval_error(
-      value_node.pos,
-      "`\{name}` needs a function, got \{value.type_name()}",
-    )
+  if name.has_prefix("&") {
+    if !(env.subject is VEnv(_)) && interp.initial.get(name) is Some(_) {
+      raise eval_error(
+        value_node.pos,
+        "`\{name}` is a builtin; only an env can shadow it",
+      )
+    }
+    guard value is VRef(_) else {
+      raise eval_error(
+        value_node.pos,
+        "`\{name}` needs a function, got \{value.type_name()}",
+      )
+    }
   }
   env.bind(name, value)
 }
@@ -563,7 +580,7 @@ fn eval_core(
       } else if else_branch is Some(branch) {
         eval_core(interp, env, branch)
       } else {
-        Value::nil()
+        env.subject_value()
       }
     CBlock(statements) => {
       // A block introduces a scope by threading an extended environment
@@ -718,7 +735,7 @@ fn eval_core_tail(
       } else if else_branch is Some(branch) {
         eval_core_tail(interp, env, branch)
       } else {
-        Some(Value::nil())
+        Some(env.subject_value())
       }
     CAnd(left_node, right_node) => {
       let left = eval_core(interp, env, left_node)

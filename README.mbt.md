@@ -79,7 +79,7 @@ the quotes interpolates. `@{...}` is a vector literal, `#{...}` a map literal an
 
 | Type | Examples | Notes |
 | --- | --- | --- |
-| `nil` | `nil` | The result of a binding, an `if` without `else`, and `println`. |
+| `nil` | `nil` | The absent value: a missing `get`, a failed `parse_number`, and the result of `each`, `assert` or a binding statement. |
 | `bool` | `true`, `false` | Only `false` and `nil` are falsy. |
 | `number` | `42`, `3.5`, `1e3` | IEEE-754 double, printed without a trailing `.0`. |
 | `string` | `"hello"` | Unicode text; `length` counts code points. |
@@ -141,14 +141,16 @@ $p.$xs.[0] += 10;
 > @{$p.$x, $p.$xs.[0]}; // @{2, 11}
 ```
 
-`> expr` prints `expr` and answers what `println` answers. It is a statement
+`> expr` prints `expr` and answers `self`, like `println`. It is a statement
 only; inside an expression `>` is the comparison.
 
 ### Blocks and scopes
 
 A block is an expression that runs in a new scope. It answers its last
 expression, the environment it built when its last statement binds a name, or the
-subject when that statement writes `self` or an index.
+subject when that statement writes `self` or an index. `print`, `println` and an
+`if` that chose no branch answer `self`, so a block ending in one keeps the
+environment or subject it has built.
 
 ```frost
 $x = 1;
@@ -280,14 +282,14 @@ $p = { $k = 2; key = $k };
 
 ### Control flow
 
-`if` is an expression; a missing `else` yields `nil`. Loops are recursive
-functions with the call in tail position.
+`if` is an expression; a branch that is not taken answers `self`. Loops are
+recursive functions with the call in tail position.
 
 ```frost
 classify($n) = if ($n < 0) "negative" else if ($n == 0) "zero" else "positive";
 > @{classify(-1), classify(0), classify(1)};
 // @{negative, zero, positive}
-> if (false) "yes"; // nil
+> if (false) "yes"; // <env>: a missing else answers self
 sum_to($n, $acc = 0) = if ($n == 0) $acc else sum_to($n - 1, $acc + $n);
 > sum_to(10); // 55
 ```
@@ -385,14 +387,16 @@ the frame that wrote it. Ten more take no subject: `print`, `println`, `assert`,
 
 A builtin is a function under an `&` name: `&map` is the builtin itself. A dot on
 an ordinary value starts from the builtin table, so a local `length($xs) = 99`
-does not change `@{1, 2}.length`; an env receiver reads its own table first.
+does not change `@{1, 2}.length`; an env receiver reads its own table first, and
+only an env receiver can shadow a builtin — binding one in a frame on an ordinary
+value is an error.
 
 ### Output, types and errors
 
 | Call | Arguments | Description |
 | --- | --- | --- |
-| `print($v)` | 1 | Write the text of `$v`, without a newline. |
-| `println($v?)` | 0–1 | Like `print`, then a newline. |
+| `print($v)` | 1 | Write the text of `$v`, without a newline; answers `self`. |
+| `println($v?)` | 0–1 | Like `print`, then a newline; answers `self`. |
 | `$v.str` | 0 | The text of `$v` as a string. |
 | `$v.type` | 0 | Type name. |
 | `assert($cond, $message)` | 2 | Raise a runtime error when `$cond` is falsy. |

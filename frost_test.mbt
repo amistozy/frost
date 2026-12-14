@@ -257,7 +257,7 @@ test "lexical details" {
 test "bindings and recursion" {
   assert_eq(run("{ $x = 1; $y = 2; $x + $y }"), "=> 3")
   assert_eq(run("if (1 < 2) \"yes\" else \"no\""), "=> yes")
-  assert_eq(run("if (1 > 2) \"yes\""), "=> nil")
+  assert_eq(run("if (1 > 2) \"yes\""), "=> <env>")
   assert_eq(
     run("sum($n) = if ($n <= 0) 0 else $n + sum($n - 1); sum(10)"),
     "=> 55",
@@ -588,7 +588,7 @@ test "the dollar operator applies to the rest of the expression" {
   assert_eq(run("f($a) = $a; f $ 1 + 2 * 3"), "=> 7")
   assert_eq(
     run("println $ @{1, 2, 3}.map { $x -> $x + 1 }"),
-    "@{2, 3, 4}\n=> nil",
+    "@{2, 3, 4}\n=> <env>",
   )
   assert_eq(run("f(&g) = g(2); f $ { $x -> $x * 3 }"), "=> 6")
   assert_eq(run("f(&g) = g; f $ { -> 41 + 1 }"), "=> 42")
@@ -1065,8 +1065,8 @@ test "a body ends in a tail call whatever it ends in" {
   assert_eq(run("f = { $a = 1, $b = 2 }; f"), "=> <env>")
   // The statements before the last one run first.
   assert_eq(run("f = { println(\"a\"); println(\"b\"); 3 }; f"), "a\nb\n=> 3")
-  // An `if` without `else` is `nil` when it is not taken.
-  assert_eq(run("f($x) = if ($x) 1; @{f(true), f(false)}"), "=> @{1, nil}")
+  // An `if` without `else` keeps the subject when it is not taken.
+  assert_eq(run("f($x) = if ($x) 1; @{f(true), f(false)}"), "=> @{1, <env>}")
   // `&&` and `||` hand back an operand, in tail position too.
   assert_eq(run("f($x) = $x && 2; @{f(nil), f(1)}"), "=> @{nil, 2}")
   assert_eq(run("f($x) = $x || 2; @{f(nil), f(1)}"), "=> @{2, 1}")
@@ -1237,14 +1237,14 @@ test "a builtin is in the program's table" {
   // the caller's table, so a builtin is reachable at any depth.
   assert_eq(
     run("f($n) = if ($n == 0) println(\"done\") else f($n - 1); f(5)"),
-    "done\n=> nil",
+    "done\n=> <env>",
   )
   // An env value is the table its block ran in, builtins included: a builtin
   // rebound after the snapshot is not the one the snapshot holds.
-  assert_eq(run("$e = {}; $e.println(\"hi\")"), "hi\n=> nil")
+  assert_eq(run("$e = {}; $e.println(\"hi\")"), "hi\n=> <env>")
   assert_eq(
     run("$e = {}; &println = { $x -> 0 }; $e.println(\"hi\")"),
-    "hi\n=> nil",
+    "hi\n=> <env>",
   )
 }
 
@@ -1364,14 +1364,22 @@ test "an index entry updates the subject" {
   // A bracket is still a read where a value belongs.
   assert_eq(run("@{1, 2}.{[0] + [1]}"), "=> 3")
   // Indexing goes through the ordinary names `&get` and `&set`, so an env can
-  // answer both itself, and a definition of one is still a definition. An entry
-  // reads the `&set` in force when it is applied, so an entry written before a
-  // definition of `set` still uses the builtin.
+  // answer both itself, and a definition of one is still a definition.
   assert_eq(run("$e = { get($i) = 42 }; $e.{[0]}"), "=> 42")
   assert_eq(run("$e = { set($i, $v) = @{9} }; $e.{[0] = 1}"), "=> @{9}")
   assert_eq(run("get($i) = 7; [0]"), "=> 7")
-  assert_eq(run("@{1, 2}.{set($i, $v) = @{9}, [0] = 1}"), "=> @{9}")
-  assert_eq(run("@{1, 2}.{[0] = 9, set($i, $v) = @{7}}"), "=> @{9, 2}")
+  // A frame on a value reads the builtin table for its subject's names, so a
+  // binding cannot shadow one there: only an env can.
+  assert_true(
+    runtime_error_of("@{1, 2}.{set($i, $v) = @{9}, [0] = 1}").contains(
+      "`&set` is a builtin; only an env can shadow it",
+    ),
+  )
+  assert_true(
+    runtime_error_of("@{1, 2}.{[0] = 9, set($i, $v) = @{7}}").contains(
+      "`&set` is a builtin; only an env can shadow it",
+    ),
+  )
   // The sugar forms reach an element too: `[i] += v` is `[i] = [i] + v` and
   // `[i] .= f` is `[i] = [i].f`, with the read taken from the old subject.
   assert_eq(run("@{1, 2}.{[0] += 10}"), "=> @{11, 2}")
@@ -1478,7 +1486,7 @@ test "a labelled list writes a record of the text and the value" {
   // A run of whitespace, a newline included, reads as one space.
   assert_eq(run("$x = 1; ?{\n  $x + 1\n}"), "=> {$x + 1 = 2}")
   // It is an ordinary string, so it composes, and the empty list is `{}`.
-  assert_eq(run("println(?{2 * 3})"), "{2 * 3 = 6}\n=> nil")
+  assert_eq(run("println(?{2 * 3})"), "{2 * 3 = 6}\n=> <env>")
   assert_eq(run("?{1} + \"!\""), "=> {1 = 1}!")
   assert_eq(run("?{}"), "=> {}")
   // The brackets take a comma-separated list, so a trailing comma is allowed and
@@ -1611,9 +1619,7 @@ test "a path under self writes the subject" {
   // The element comes from the name `get`, and the store goes through the name
   // `set`, exactly as a bare `[i]` and an `[i] = v` entry do.
   assert_eq(
-    run(
-      "$xs = @{@{1, 2}}; $xs.{ get($i) = @{7}, set($i, $v) = @{9}; [0].[0] += 1 }",
-    ),
+    run("$xs = { get($i) = @{7}, set($i, $v) = @{9} }; $xs.{[0].[0] += 1}"),
     "=> @{9}",
   )
   // A path under a value name binds that name, so the block answers its
@@ -1641,7 +1647,7 @@ test "an env describes itself with its own str" {
   // and a collection entry all use it, with the env as `self` and its names in
   // scope, the way `$e.str` calls it.
   assert_eq(run("$e = { str = \"custom\" }; \"x = \"($e)"), "=> x = custom")
-  assert_eq(run("$e = { str = \"custom\" }; println($e)"), "custom\n=> nil")
+  assert_eq(run("$e = { str = \"custom\" }; println($e)"), "custom\n=> <env>")
   assert_eq(run("$e = { str = \"custom\" }; @{$e}"), "=> @{custom}")
   assert_eq(run("$e = { str = \"custom\" }; ?{$e}"), "=> {$e = custom}")
   assert_eq(
@@ -1753,15 +1759,16 @@ test "a dot tail evaluates its values beside the statement" {
 ///|
 test "a `>` statement prints the expression after it" {
   // `> expr` is `println $ expr`, so everything after the `>` is one expression,
-  // and the statement answers what `println` answers.
-  assert_eq(run("> 1 + 2"), "3\n=> nil")
-  assert_eq(run("$xs = @{1, 2}; > $xs"), "@{1, 2}\n=> nil")
-  assert_eq(run("> { println(\"inner\"); 7 }"), "inner\n7\n=> nil")
-  assert_eq(run("> 1; > 2"), "1\n2\n=> nil")
+  // and the statement answers what `println` answers: `self`.
+  assert_eq(run("> 1 + 2"), "3\n=> <env>")
+  assert_eq(run("$xs = @{1, 2}; > $xs"), "@{1, 2}\n=> <env>")
+  assert_eq(run("> { println(\"inner\"); 7 }"), "inner\n7\n=> <env>")
+  assert_eq(run("> 1; > 2"), "1\n2\n=> <env>")
   // The rest of the expression, `$` included, is the argument.
-  assert_eq(run("f($x) = $x * 2; > f $ 3"), "6\n=> nil")
-  // It is a statement, so it runs wherever a statement does — a dot block too.
-  assert_eq(run("1.{ > self + 1 }"), "2\n=> nil")
+  assert_eq(run("f($x) = $x * 2; > f $ 3"), "6\n=> <env>")
+  // It is a statement, so it runs wherever a statement does — a dot block too,
+  // where the subject is the receiver.
+  assert_eq(run("1.{ > self + 1 }"), "2\n=> 1")
   // It is a call of `&println` and nothing else, so a binding of that name wins.
   assert_eq(run("&println = { $x -> nil }; > 1"), "=> nil")
   // Outside a statement the token is still the comparison, and it cannot head an
@@ -2103,5 +2110,61 @@ test "a `=>` loop carries the values a call leaves out" {
   assert_eq(
     run("f($i = 100000) => if ($i == 0) \"done\" else f($i - 1)"),
     "=> done",
+  )
+}
+
+///|
+test "print and a missing else answer the subject" {
+  // `print` and `println` write their argument and answer `self`, so a block
+  // that ends in one keeps what its earlier statements built.
+  assert_eq(run("print(\"a\")"), "a=> <env>")
+  assert_eq(run("@{1, 2}.{ [0] = 9; print(\"x\") }"), "x=> @{9, 2}")
+  assert_eq(run("@{1, 2}.{ [0] = 9; println(\"x\") }"), "x\n=> @{9, 2}")
+  assert_eq(run("1.{ print(\"x\") }"), "x=> 1")
+  // The same holds for an `if` whose condition chose no branch.
+  assert_eq(run("1.{ if (false) 42 }"), "=> 1")
+  assert_eq(run("@{1, 2}.{ [0] = 9; if (false) 1 }"), "=> @{9, 2}")
+  assert_eq(run("f($x) = if ($x) 1; f(false).$x"), "=> false")
+  assert_eq(run("{ $y = 2; if (false) 3 }.$y"), "=> 2")
+}
+
+///|
+test "only an env can shadow a builtin" {
+  // A frame on a value reads the builtin table for its subject's names, so a
+  // binding cannot shadow one there.
+  assert_true(
+    runtime_error_of("@{1, 2}.{ length($z) = 99 }").contains(
+      "`&length` is a builtin; only an env can shadow it",
+    ),
+  )
+  assert_true(
+    runtime_error_of("@{1, 2}.{ println($x) = $x }").contains(
+      "`&println` is a builtin; only an env can shadow it",
+    ),
+  )
+  // An env receiver and the program's own frame can.
+  assert_eq(run("$e = {}; $e.{ length($z) = 99; length(@{3}) }"), "=> 99")
+  assert_eq(run("length($z) = 99; length(@{3})"), "=> 99")
+  assert_eq(run("length($z) = 99; @{1, 2}.length"), "=> 2")
+  // A value name is in the other table and never collides with a builtin.
+  assert_eq(run("@{1, 2}.{ $length = 99; $length }"), "=> 99")
+}
+
+///|
+test "self = self leaves the frame unchanged" {
+  // With no builtin shadowed there is nothing an env binding would lose, so
+  // rebinding the subject to itself changes no lookup in any frame.
+  assert_eq(
+    run("@{1, 2}.{ $y = 5; self = self; @{self.length, $y} }"),
+    "=> @{2, 5}",
+  )
+  assert_eq(run("$x = 1; self = self; $x"), "=> 1")
+  // In a value frame the subject stays the value and the frame's names stay in
+  // reach; in an env frame a shadowing definition survives as well.
+  assert_eq(run("@{1, 2}.{ [0] = 9; self = self }"), "=> @{9, 2}")
+  assert_eq(run("@{1, 2}.{ [0] = 9; self = self; [1] }"), "=> 2")
+  assert_eq(
+    run("$e = {}; $e.{ length($z) = 99; self = self; length(@{3}) }"),
+    "=> 99",
   )
 }

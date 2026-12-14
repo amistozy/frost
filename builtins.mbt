@@ -297,7 +297,7 @@ fn builtin_print(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let arguments = expect_arguments(call, "print", 1)
   interp.print_value(caller, arguments[0], pos)
-  Value::nil()
+  receiver_of(call)
 }
 
 ///|
@@ -315,7 +315,7 @@ fn builtin_println(call : BuiltinCall) -> Value raise FrostError {
         "`println` expects 0 or 1 argument(s), got \{arguments.length()}",
       )
   }
-  Value::nil()
+  receiver_of(call)
 }
 
 ///|
