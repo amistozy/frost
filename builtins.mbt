@@ -1032,11 +1032,13 @@ fn builtin_max(call : BuiltinCall) -> Value raise FrostError {
 }
 
 ///|
+/// Raise a runtime error when the condition is falsy; a passing assert answers
+/// `self`, so it leaves the subject unchanged.
 fn builtin_assert(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let arguments = expect_arguments(call, "assert", 2)
   if arguments[0].is_truthy() {
-    Value::nil()
+    receiver_of(call)
   } else {
     let text = interp.display_in(caller, arguments[1], pos)
     raise eval_error(pos, "assertion failed: \{text}")

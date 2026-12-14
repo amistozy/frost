@@ -79,7 +79,7 @@ the quotes interpolates. `@{...}` is a vector literal, `#{...}` a map literal an
 
 | Type | Examples | Notes |
 | --- | --- | --- |
-| `nil` | `nil` | The absent value: a missing `get`, a failed `parse_number`, or what `assert` answers. |
+| `nil` | `nil` | The absent value: a missing `get`, an empty `pop`/`peek`, or a failed `parse_number`. |
 | `bool` | `true`, `false` | Only `false` and `nil` are falsy. |
 | `number` | `42`, `3.5`, `1e3` | IEEE-754 double, printed without a trailing `.0`. |
 | `string` | `"hello"` | Unicode text; `length` counts code points. |
@@ -418,7 +418,7 @@ does not change `@{1, 2}.length`; an env receiver reads its own table first.
 | `println($v?)` | 0–1 | Like `print`, then a newline; answers `self`. |
 | `$v.str` | 0 | The text of `$v` as a string. |
 | `$v.type` | 0 | Type name. |
-| `assert($cond, $message)` | 2 | Raise a runtime error when `$cond` is falsy. |
+| `assert($cond, $message)` | 2 | Raise a runtime error when `$cond` is falsy; a passing call answers `self`. |
 | `error($message)` | 1 | Raise a runtime error with the text of `$message`. |
 
 An env can answer `str` itself; a `str` that renders its own env stops at a

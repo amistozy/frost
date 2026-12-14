@@ -167,7 +167,8 @@ test "min, max and abs work on numbers" {
 
 ///|
 test "assert and error report through the runtime" {
-  assert_eq(run("assert(true, \"ok\")"), "=> nil")
+  assert_eq(run("assert(true, \"ok\")"), "=> <env>")
+  assert_eq(run("1.{ assert(true, \"ok\") }"), "=> 1")
   assert_true(
     runtime_error_of("assert(false, \"nope\")").contains(
       "assertion failed: nope",
