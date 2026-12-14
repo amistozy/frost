@@ -603,21 +603,33 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 /// Walk a collection for what the callback does: a vector hands it the element, a
-/// map its key and value in key order, and the answer is `nil` because the walk
-/// itself builds nothing. `fold` is the one that accumulates, and the callback
-/// gets one argument array for the whole walk, the way `map` and `fold` do.
+/// map its key and value in key order. Like a block's expression statements, an
+/// env a callback answers is applied to the environment the next call runs in;
+/// the walk answers the last non-nil result (or `nil` when none answered one).
+/// `fold` is the one that accumulates, and the callback gets one argument array
+/// for the whole walk, the way `map` and `fold` do.
 fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "each", 1)
   expect_function(arguments[0], "each", pos)
   let function = arguments[0]
+  let mut current = caller
+  let mut answer = Value::nil()
   match receiver {
     VVector(items) => {
       let call_arguments : Array[Value] = [Value::nil()]
       items.each(item => {
         call_arguments[0] = item
-        ignore(call_function(interp, caller, function, call_arguments, pos))
+        let result = call_function(
+          interp, current, function, call_arguments, pos,
+        )
+        if !result.is_nil() {
+          if result is VEnv(_) {
+            current = with_env(interp, current, result)
+          }
+          answer = result
+        }
       })
     }
     VMap(entries) => {
@@ -625,7 +637,15 @@ fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
       entries.each((key, value) => {
         call_arguments[0] = Value::string(key)
         call_arguments[1] = value
-        ignore(call_function(interp, caller, function, call_arguments, pos))
+        let result = call_function(
+          interp, current, function, call_arguments, pos,
+        )
+        if !result.is_nil() {
+          if result is VEnv(_) {
+            current = with_env(interp, current, result)
+          }
+          answer = result
+        }
       })
     }
     _ =>
@@ -634,7 +654,7 @@ fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
         "`each` expects a vector or map, got \{receiver.type_name()}",
       )
   }
-  Value::nil()
+  answer
 }
 
 ///|

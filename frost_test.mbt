@@ -2207,3 +2207,30 @@ test "a value-to-value subject switch keeps the frame" {
     ).contains("undefined name `$y`"),
   )
 }
+
+///|
+test "environment modifications thread as side effects" {
+  // An expression statement that answers an env applies it to the environment
+  // for what follows, so a branch or nested block's modification persists.
+  assert_eq(run("{ $x = 1; if (true) { $x = 2 }; $x }"), "=> 2")
+  assert_eq(run("{ $x = 1; if (true) { $x = 2 }; $x; $x }"), "=> 2")
+  assert_eq(run("{ $x = 1; if (true) { $x = 2 }; $x; $z = 3 }.$x"), "=> 2")
+  assert_eq(run("$x = 0; { $x = 1 }; $x"), "=> 1")
+  assert_eq(run("$x = 1; { $x = 2 }; $x"), "=> 2")
+  // A block that ends in an expression answers its value, not its environment.
+  assert_eq(run("$x = 1; { $x = 2; $x }; $x"), "=> 1")
+  // The motivating form: the earlier update is not lost when the last
+  // statement produces no branch or a print.
+  assert_eq(run("$x = 0; { $x += 1; if (false) { $y += 1 } }; $x"), "=> 1")
+  assert_eq(run("$x = 0; { $x += 1; println(\"hi\") }; $x"), "hi\n=> 1")
+  // A scalar expression statement is just a value: it changes neither the
+  // frame's names nor its subject.
+  assert_eq(run("$e = { $x = 1 }; $e.{ 5; $x }"), "=> 1")
+  assert_eq(run("1.{ 2; self }"), "=> 1")
+  assert_eq(run("@{1, 2}.{ @{9, 8}; self }"), "=> @{1, 2}")
+  // An env assigned as a value is a value, not a side effect on this frame.
+  assert_eq(run("$x = 1; $e = { $x = 2 }; $x"), "=> 1")
+  // `if` without `else` answers self, so a false condition changes nothing.
+  assert_eq(run("$x = 1; if (false) { $x = 2 }; $x"), "=> 1")
+  assert_eq(run("$x = 0; if (true) { $x = 1 }; $x"), "=> 1")
+}

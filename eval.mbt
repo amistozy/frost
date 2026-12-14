@@ -466,7 +466,9 @@ fn set_entry(
 }
 
 ///|
-/// Evaluate statements in order in `env` and return the extended environment. The
+/// Evaluate statements in order in `env` and return the extended environment.
+/// An expression statement that answers an env applies it to the frame before the
+/// next statement, so an environment modification threads as a side effect. The
 /// value of the last expression is left in `last_value` for the block that owns
 /// it, which is what keeps a block evaluation to one environment.
 fn run_statements(
@@ -486,7 +488,13 @@ fn run_statements(
         current = bind_all(interp, current, bindings)
         result = Value::nil()
       }
-      CEval(node) => result = eval_core(interp, current, node)
+      CEval(node) => {
+        let value = eval_core(interp, current, node)
+        if value is VEnv(_) {
+          current = with_env(interp, current, value)
+        }
+        result = value
+      }
     }
   }
   interp.last_value = result
@@ -780,7 +788,10 @@ fn eval_core_tail_block(
         if last {
           return eval_core_tail(interp, current, node)
         } else {
-          ignore(eval_core(interp, current, node))
+          let value = eval_core(interp, current, node)
+          if value is VEnv(_) {
+            current = with_env(interp, current, value)
+          }
         }
     }
     if last {

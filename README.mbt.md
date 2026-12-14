@@ -79,7 +79,7 @@ the quotes interpolates. `@{...}` is a vector literal, `#{...}` a map literal an
 
 | Type | Examples | Notes |
 | --- | --- | --- |
-| `nil` | `nil` | The absent value: a missing `get`, a failed `parse_number`, and the result of `each`, `assert` or a binding statement. |
+| `nil` | `nil` | The absent value: a missing `get`, a failed `parse_number`, or what `assert` answers (and `each` when no callback answers a value). |
 | `bool` | `true`, `false` | Only `false` and `nil` are falsy. |
 | `number` | `42`, `3.5`, `1e3` | IEEE-754 double, printed without a trailing `.0`. |
 | `string` | `"hello"` | Unicode text; `length` counts code points. |
@@ -105,8 +105,10 @@ $e = {};
 
 ### Bindings
 
-A binding is a statement: it extends the environment for the rest of the block
-and evaluates to `nil`. `$x = value` binds a value, `&f = value` binds a function
+A binding is a statement, not an expression: it extends the environment for the
+rest of the block and has no value. (A block ending in one answers the environment
+it built; a host evaluating a program that ends in one gets `nil` because there is
+no final expression.) `$x = value` binds a value, `&f = value` binds a function
 and rejects a non-function. Several names may be bound in one statement; every
 value is read in the environment the statement started in, then applied left to
 right.
@@ -150,16 +152,23 @@ only; inside an expression `>` is the comparison.
 
 ### Blocks and scopes
 
-A block is an expression that runs in a new scope. It answers its last
-expression, the environment it built when its last statement binds a name, or the
-subject when that statement writes `self` or an index. `print`, `println` and an
-`if` that chose no branch answer `self`, so a block ending in one keeps the
-environment or subject it has built.
+A block is an expression that runs in a new scope. Its statements run in order:
+a name binding extends the environment as a side effect, and an expression
+statement that answers an env applies it to the environment for what follows, so
+a modification made by a branch or nested block persists. Any other value is just
+the statement's value and leaves the frame unchanged. The block answers its last
+expression's value, the environment it built when its last statement binds a
+name, or the subject when that statement writes `self` or an index. `print`,
+`println` and an `if` that chose no branch answer `self`, so in a frame on an env
+they hand back the env with the changes made so far.
 
 ```frost
 $x = 1;
-{ $x = 2; > $x }; // 2
-> $x;             // 1: the block had its own $x
+> { $x = 2; $x }; // 2: the block's own $x
+> $x;             // 1: the block's scope stayed in the block
+$t = 0;
+{ $t += 1; if (false) { $y += 1 } };
+> $t; // 1: the update threaded out as a side effect
 ```
 
 ### Functions
@@ -289,14 +298,18 @@ $p = { $k = 2; key = $k };
 
 ### Control flow
 
-`if` is an expression; a branch that is not taken answers `self`. Loops are
-recursive functions with the call in tail position.
+`if` is an expression; a branch that is not taken answers `self`. A branch that is
+taken keeps the environment it built, so a binding inside it threads out as a side
+effect. Loops are recursive functions with the call in tail position.
 
 ```frost
 classify($n) = if ($n < 0) "negative" else if ($n == 0) "zero" else "positive";
 > @{classify(-1), classify(0), classify(1)};
 // @{negative, zero, positive}
 > if (false) "yes"; // <env>: a missing else answers self
+$flag = 0;
+if (true) { $flag = 1 };
+> $flag; // 1: the branch modified the environment as a side effect
 sum_to($n, $acc = 0) = if ($n == 0) $acc else sum_to($n - 1, $acc + $n);
 > sum_to(10); // 55
 ```
@@ -430,7 +443,7 @@ depth limit, and an env without one renders as `<env>`.
 | `$xs.set($i, $x)` | 2 | New vector with index `$i` replaced; out of range is an error. |
 | `$xs.map(&f)`, `$xs.filter(&f)` | 1 | Apply `f` / keep elements where `f` is truthy. |
 | `$xs.fold($init, &f)` | 2 | Left fold with `f($acc, $item)`. |
-| `$xs.each(&f)` | 1 | Call `f` on each element, in order; answers `nil`. |
+| `$xs.each(&f)` | 1 | Call `f` on each element, in order; applies env results and answers the last non-nil result, or `nil`. |
 | `make($n, $x)`, `makei($n, &f)`, `singleton($x)` | 1–2 | Copies of `$x`, elements from `f($i)`, or one element. |
 | `range($start, $end)` | 2 | Integer vector from `$start` up to `$end`, exclusive. |
 
@@ -445,7 +458,7 @@ depth limit, and an env without one renders as `<env>`.
 | `$m.contains($k)` | 1 | Whether the map has key `$k`. |
 | `$m.keys`, `$m.values` | 0 | Keys as strings / values, in key order. |
 | `$m.fold($init, &f)` | 2 | Left fold with `f($acc, $key, $value)`. |
-| `$m.each(&f)` | 1 | Call `f($key, $value)` on each entry, in key order. |
+| `$m.each(&f)` | 1 | Call `f($key, $value)` on each entry, in key order; applies env results and answers the last non-nil result. |
 
 ### Strings
 
@@ -475,7 +488,9 @@ stay separate. Lowering turns every call into one `CCall`, every index read into
 `f(...) => body` loop into the definition and the call it makes. It also places
 argument values beside the dot form that reads them, in one array the frame
 carries. The evaluator therefore has one call case, and the trampoline only
-applies a value to already-evaluated arguments.
+applies a value to already-evaluated arguments. An expression statement that
+answers an env applies it to the frame before the next statement runs, which is
+how an environment modification travels as a side effect.
 
 | File | Purpose |
 | --- | --- |

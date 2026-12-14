@@ -37,6 +37,10 @@
 /// to a value keeps the frame's own names: the table did not change, so
 /// `self = self` leaves the frame alone.
 ///
+/// An expression statement that answers an env applies it to its frame before the
+/// next statement runs, so an environment modified inside a branch or nested
+/// block stays in scope as a side effect.
+///
 /// There are no binding cells: `bind` returns a new environment and leaves the
 /// old one intact, so a block threads an extended environment through its
 /// statements and leaving the block is returning to the previous value.
