@@ -19,27 +19,28 @@
 /// A dot form switches the subject. `receiver.{ ... }`, `receiver.name(...)` and
 /// `receiver.$name` run in a frame whose `bindings` are the receiver's own
 /// environment — the builtin table for an ordinary value, its own table for an
-/// env — and whose `subject` is the receiver. When the receiver brings a
-/// different table (an env, or a value from an env frame), `own` becomes empty
-/// and the `ambient` of the code that wrote the dot is carried over, so the
-/// previous subject's table is not part of that frame and two nested dot blocks
-/// switch subjects twice rather than stacking two tables. When both the frame's
-/// subject and the receiver are ordinary values the table is the same builtin
-/// table: the frame keeps its `own` and `ambient` and only `subject` changes, so a
-/// value dot nested inside a value frame keeps the names bound so far.
+/// env — and whose `subject` is the receiver.
+///
+/// A receiver whose table differs from the frame's rebuilds it around that table:
+/// an env receiver empties `own` into the `ambient` and forgets the previous
+/// subject's table, so the frame's earlier names stay visible but no longer
+/// shadow the receiver's. A value receiver brings the builtin table: when the
+/// frame's subject was an env, only names the builtin table claims sink into the
+/// ambient, while the frame's own names and the env's unclaimed names stay in
+/// `own`, so environment modifications survive a value result. When both the
+/// subject and the receiver are ordinary values the table does not change at all:
+/// the frame keeps its `own`, `bindings` and `ambient` and only `subject` changes,
+/// so a value dot nested in a value frame keeps the names bound so far.
 ///
 /// `self = value` builds that same frame over the frame it is written in, which is
-/// what makes `{ ...; self = $e; ... }` and `$e.{ ... }` one form. The value's
-/// table becomes `bindings`, and the names the frame had bound move into its
-/// `ambient`, where they are still visible but no longer shadow the subject's:
-/// restoring an env this way reads through the env's own names while the binding
-/// that holds it, and the parameters of the call, stay in reach. A value assigned
+/// what makes `{ ...; self = $e; ... }` and `$e.{ ... }` one form. A value assigned
 /// to a value keeps the frame's own names: the table did not change, so
 /// `self = self` leaves the frame alone.
 ///
-/// An expression statement that answers an env applies it to its frame before the
-/// next statement runs, so an environment modified inside a branch or nested
-/// block stays in scope as a side effect.
+/// A block expression statement is `self = expr`: its value becomes the subject
+/// for the next statement, so an env it answers updates the environment as a side
+/// effect. A program's top-level expression statement keeps its value and only
+/// threads an env answer into the environment.
 ///
 /// There are no binding cells: `bind` returns a new environment and leaves the
 /// old one intact, so a block threads an extended environment through its

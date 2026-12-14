@@ -17,10 +17,11 @@ priv struct Node {
 ///   the environment it built, unless that statement writes the subject (`self =`
 ///   or `[i] =`), which the block answers instead. `$name = value;` extends the
 ///   environment for the rest of the block, and `$a = 1, $b = 2;` binds several
-///   names in one statement; an expression statement that answers an env applies
-///   it to the frame as a side effect (a scalar value leaves the frame unchanged).
-///   There is no assignment node because variables are immutable: `$name op= value`
-///   is sugar for `$name = $name op value`, and the parser rewrites it away.
+///   names in one statement; an expression statement behaves like `self = expr`,
+///   threading its value as the subject (an env updates the environment as a side
+///   effect). There is no assignment node because variables are immutable:
+///   `$name op= value` is sugar for `$name = $name op value`, and the parser
+///   rewrites it away.
 /// * `FnLit` is the internal representation of a reference: a lambda, and the
 ///   right-hand side of the sugar `f(a) = ...`. The literal is anonymous: a
 ///   `&name` binding labels the slot it is stored in, not the function, so two

@@ -603,11 +603,11 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 /// Walk a collection for what the callback does: a vector hands it the element, a
-/// map its key and value in key order. Like a block's expression statements, an
-/// env a callback answers is applied to the environment the next call runs in;
-/// the walk answers the last non-nil result (or `nil` when none answered one).
-/// `fold` is the one that accumulates, and the callback gets one argument array
-/// for the whole walk, the way `map` and `fold` do.
+/// map its key and value in key order. The walk threads each non-nil callback
+/// result through `with_env` so the next call runs in the environment it left,
+/// and answers the last non-nil result (or `nil` when none answered one). `fold` is
+/// the one that accumulates, and the callback gets one argument array for the
+/// whole walk, the way `map` and `fold` do.
 fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let receiver = receiver_of(call)
@@ -625,9 +625,7 @@ fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
           interp, current, function, call_arguments, pos,
         )
         if !result.is_nil() {
-          if result is VEnv(_) {
-            current = with_env(interp, current, result)
-          }
+          current = with_env(interp, current, result)
           answer = result
         }
       })
@@ -641,9 +639,7 @@ fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
           interp, current, function, call_arguments, pos,
         )
         if !result.is_nil() {
-          if result is VEnv(_) {
-            current = with_env(interp, current, result)
-          }
+          current = with_env(interp, current, result)
           answer = result
         }
       })

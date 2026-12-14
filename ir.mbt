@@ -64,7 +64,9 @@ priv struct CoreParam {
 }
 
 ///|
-/// A core statement.
+/// A core statement. A block expression statement lowers to a `CBSelf` binding,
+/// which is how it threads its value; top-level statements and `> expr` stay
+/// `CEval`.
 priv enum CoreStmt {
   CBind(CoreBinding)
   CBindMany(Array[CoreBinding])

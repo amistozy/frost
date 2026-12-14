@@ -2223,11 +2223,11 @@ test "environment modifications thread as side effects" {
   // statement produces no branch or a print.
   assert_eq(run("$x = 0; { $x += 1; if (false) { $y += 1 } }; $x"), "=> 1")
   assert_eq(run("$x = 0; { $x += 1; println(\"hi\") }; $x"), "hi\n=> 1")
-  // A scalar expression statement is just a value: it changes neither the
-  // frame's names nor its subject.
+  // An expression statement in a block behaves like `self = expr`: a scalar
+  // value replaces the subject, while an env updates the environment.
   assert_eq(run("$e = { $x = 1 }; $e.{ 5; $x }"), "=> 1")
-  assert_eq(run("1.{ 2; self }"), "=> 1")
-  assert_eq(run("@{1, 2}.{ @{9, 8}; self }"), "=> @{1, 2}")
+  assert_eq(run("1.{ 2; self }"), "=> 2")
+  assert_eq(run("@{1, 2}.{ @{9, 8}; self }"), "=> @{9, 8}")
   // An env assigned as a value is a value, not a side effect on this frame.
   assert_eq(run("$x = 1; $e = { $x = 2 }; $x"), "=> 1")
   // `if` without `else` answers self, so a false condition changes nothing.

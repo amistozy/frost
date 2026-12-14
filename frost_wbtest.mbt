@@ -1842,7 +1842,7 @@ test "lowering a continuation appends the rest as the last argument" {
     fail("expected the rest as a lambda")
   }
   assert_eq(params.map(param => param.name), ["$x"])
-  guard body.core is CBlock([CEval(_)]) else {
+  guard body.core is CBlock([CBind(CBSelf(_))]) else {
     fail("expected the rest as a block")
   }
 }
@@ -1883,8 +1883,13 @@ test "a `=>` loop parses as one form and lowers to a definition and a call" {
   }
   // Lowering is where the definition and the call appear.
   guard lower_stmt(program[0])
-    is CEval(
-      { core: CBlock([CBind(CBNamed(callee, function)), CEval(call)]), .. },
+    is CBind(
+      CBSelf(
+        {
+          core: CBlock([CBind(CBNamed(callee, function)), CBind(CBSelf(call))]),
+          ..
+        },
+      ),
     ) else {
     fail("expected a definition and a call")
   }

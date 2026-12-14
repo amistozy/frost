@@ -122,12 +122,13 @@ $a = 1, $b = 2;
 ```
 
 `self = value` and `[i] = value` bind the **subject** instead of a name: they open
-a frame on the value, the way a dot does. When neither the subject nor the value
-is an env they bring the same builtin table, so only the subject changes: the
-names already bound stay in the frame, and `self = self` is a no-op. A switch
-that involves an env rebuilds the frame over the receiver's table. Index entries
-are applied in order, so they compose, and every right-hand side reads the old
-subject.
+a frame on the value, the way a dot does. Switching between two values changes
+only the subject, because both bring the builtin table; a value assigned from an
+env keeps the env's names the builtin table does not claim in the frame, letting
+only the builtin names sink under it; an env receiver starts a frame on its own
+table and moves the earlier names into the ambient. `self = self` is therefore a
+no-op. Index entries are applied in order, so they compose, and every right-hand
+side reads the old subject.
 
 ```frost
 $xs = @{1, 2};
@@ -152,15 +153,15 @@ only; inside an expression `>` is the comparison.
 
 ### Blocks and scopes
 
-A block is an expression that runs in a new scope. Its statements run in order:
-a name binding extends the environment as a side effect, and an expression
-statement that answers an env applies it to the environment for what follows, so
-a modification made by a branch or nested block persists. Any other value is just
-the statement's value and leaves the frame unchanged. The block answers its last
-expression's value, the environment it built when its last statement binds a
-name, or the subject when that statement writes `self` or an index. `print`,
-`println` and an `if` that chose no branch answer `self`, so in a frame on an env
-they hand back the env with the changes made so far.
+A block is an expression that runs in a new scope. A binding statement extends the
+environment as a side effect, and an expression statement behaves like `self =
+expr`: its value becomes the subject for what follows, so an env it answers
+updates the environment and any other value replaces the subject. The block
+answers its last expression's value, the environment it built when its last
+statement binds a name, or the subject when that statement writes `self` or an
+index. `print`, `println` and an `if` that chose no branch answer `self`, so they
+leave the frame as it was. A program's top-level statements keep the last value
+for the host and thread only an env answer into the environment.
 
 ```frost
 $x = 1;
@@ -250,13 +251,14 @@ A call's callee is always a name:
 
 A dot opens a frame on its receiver: the receiver's table (the builtins for an
 ordinary value, its own names for an env), the receiver as `self`, and the
-caller's names as ambient. When both the frame and the receiver are on values
-they bring the same builtin table, so only the subject changes and the frame
-keeps its own names; a switch to or from an env rebuilds the frame and moves the
-old names into the ambient. The receiver is not an argument. A name no builtin
-claims is read from the code that wrote the dot. `self` is a keyword: it reads
-the frame's subject, or the environment an env subject has built, and no binding
-can shadow it.
+caller's names as ambient. Names the receiver's table claims win over earlier
+names; a value dot inside a value frame keeps the whole frame because both bring
+the builtin table, a value dot inside an env frame keeps the env's names the
+builtin table does not claim, and an env receiver starts a fresh frame over its
+table with the earlier names in the ambient. The receiver is not an argument. A
+name no builtin claims is read from the code that wrote the dot. `self` is a
+keyword: it reads the frame's subject, or the environment an env subject has
+built, and no binding can shadow it.
 
 ```frost
 > @{1, 2, 3}.map { $x -> $x * 2 }; // @{2, 4, 6}
@@ -443,7 +445,7 @@ depth limit, and an env without one renders as `<env>`.
 | `$xs.set($i, $x)` | 2 | New vector with index `$i` replaced; out of range is an error. |
 | `$xs.map(&f)`, `$xs.filter(&f)` | 1 | Apply `f` / keep elements where `f` is truthy. |
 | `$xs.fold($init, &f)` | 2 | Left fold with `f($acc, $item)`. |
-| `$xs.each(&f)` | 1 | Call `f` on each element, in order; applies env results and answers the last non-nil result, or `nil`. |
+| `$xs.each(&f)` | 1 | Call `f` on each element, in order; threads non-nil results and answers the last, or `nil`. |
 | `make($n, $x)`, `makei($n, &f)`, `singleton($x)` | 1–2 | Copies of `$x`, elements from `f($i)`, or one element. |
 | `range($start, $end)` | 2 | Integer vector from `$start` up to `$end`, exclusive. |
 
@@ -458,7 +460,7 @@ depth limit, and an env without one renders as `<env>`.
 | `$m.contains($k)` | 1 | Whether the map has key `$k`. |
 | `$m.keys`, `$m.values` | 0 | Keys as strings / values, in key order. |
 | `$m.fold($init, &f)` | 2 | Left fold with `f($acc, $key, $value)`. |
-| `$m.each(&f)` | 1 | Call `f($key, $value)` on each entry, in key order; applies env results and answers the last non-nil result. |
+| `$m.each(&f)` | 1 | Call `f($key, $value)` on each entry, in key order; threads non-nil results like `each`. |
 
 ### Strings
 
@@ -484,13 +486,13 @@ depth limit, and an env without one renders as `<env>`.
 
 The parser keeps the source's shape: call spellings, dot forms and index entries
 stay separate. Lowering turns every call into one `CCall`, every index read into
-`get`, every write under a dot into the block forms that rebuild the value, and a
-`f(...) => body` loop into the definition and the call it makes. It also places
-argument values beside the dot form that reads them, in one array the frame
-carries. The evaluator therefore has one call case, and the trampoline only
-applies a value to already-evaluated arguments. An expression statement that
-answers an env applies it to the frame before the next statement runs, which is
-how an environment modification travels as a side effect.
+`get`, every write under a dot into the block forms that rebuild the value, every
+block expression statement into `self = expr` so its value threads as the
+subject, and a `f(...) => body` loop into the definition and the call it makes. It
+also places argument values beside the dot form that reads them, in one array the
+frame carries. The evaluator therefore has one call case, and the trampoline only
+applies a value to already-evaluated arguments. A program's top-level statements
+stay values and only thread an env answer into the environment.
 
 | File | Purpose |
 | --- | --- |

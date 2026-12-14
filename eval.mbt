@@ -467,10 +467,10 @@ fn set_entry(
 
 ///|
 /// Evaluate statements in order in `env` and return the extended environment.
-/// An expression statement that answers an env applies it to the frame before the
-/// next statement, so an environment modification threads as a side effect. The
-/// value of the last expression is left in `last_value` for the block that owns
-/// it, which is what keeps a block evaluation to one environment.
+/// A block expression statement is `self = expr` and threads its value as the
+/// subject; a top-level statement keeps its value and only an env answer updates
+/// the frame. The value of the last expression is left in `last_value` for the
+/// block that owns it, which is what keeps a block evaluation to one environment.
 fn run_statements(
   interp : Interpreter,
   env : Env,
@@ -771,8 +771,9 @@ fn eval_core_tail(
 }
 
 ///|
-/// A block in tail position: its statements run as usual and only the last one
-/// is evaluated in tail position, so `{ ...; f(x) }` is a tail call.
+/// A block in tail position: its statements run as usual and a last expression
+/// statement — lowered to `self = expr` — is evaluated in tail position, so
+/// `{ ...; f(x) }` is a tail call.
 fn eval_core_tail_block(
   interp : Interpreter,
   env : Env,
@@ -782,7 +783,12 @@ fn eval_core_tail_block(
   for index, statement in statements {
     let last = index == statements.length() - 1
     match statement {
-      CBind(binding) => current = bind_binding(interp, current, binding)
+      CBind(binding) =>
+        if last && binding is CBSelf(value_node) {
+          return eval_core_tail(interp, current, value_node)
+        } else {
+          current = bind_binding(interp, current, binding)
+        }
       CBindMany(bindings) => current = bind_all(interp, current, bindings)
       CEval(node) =>
         if last {
@@ -1513,25 +1519,53 @@ fn block_value_kind(statements : Array[CoreStmt]) -> BlockValue {
 ///|
 /// The environment a dot form or `self = value` runs in. A dot switches the
 /// subject: the frame's `bindings` become the receiver's own environment — the
-/// builtin table for an ordinary value, its own table for an env — its `subject`
-/// is the receiver, its `own` is empty, and the `ambient` of the code that wrote
-/// the dot is carried over untouched. `self = value` builds the same frame over
-/// the frame it is written in, which is what makes `{ ...; self = $e; ... }` and
+/// builtin table for an ordinary value, its own table for an env — and its
+/// `subject` is the receiver. `self = value` builds the same frame over the frame
+/// it is written in, which is what makes `{ ...; self = $e; ... }` and
 /// `$e.{ ... }` one form.
 ///
-/// The exception is a value on both sides: an ordinary value brings the builtin
-/// table the frame already has, so the table does not change and the frame keeps
-/// its names, changing only its `subject`. A dot nested in a frame on a value
-/// therefore keeps the outer names, and `self = self` is a no-op; a switch to or
-/// from an env rebuilds the frame. A dot whose body is one name read, or one call
-/// of a pure builtin, does not build one at all; see `dot_name` and `dot_call`.
+/// A receiver with a table of its own rebuilds the frame around that table, and
+/// an env receiver always does. When both subjects are values the table does not
+/// change: the frame keeps its names and only `subject` changes, so a value dot
+/// nested in a frame on a value keeps the outer names and `self = self` is a
+/// no-op. An env receiver empties `own` into the ambient; a value receiver from
+/// an env keeps the frame's own names and the env's unclaimed names in `own`,
+/// letting only the names the builtin table claims sink into the ambient. A dot
+/// whose body is one name read, or one call of a pure builtin, does not build one
+/// at all; see `dot_name` and `dot_call`.
 fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
   if !(env.subject is VEnv(_)) && !(receiver is VEnv(_)) {
     return env.with_subject(receiver)
   }
+  let bindings = subject_environment(interp, receiver)
+  if env.subject is VEnv(old) && !(receiver is VEnv(_)) {
+    // Switching from an env subject to a value: the new table is the builtin
+    // table, so only names it claims have to sink under it; the frame's own
+    // names and the env's other names stay in `own`.
+    let mut own = @sorted_map.SortedMap::empty()
+    let mut demoted = @sorted_map.SortedMap::empty()
+    for (key, value) in env.own {
+      if bindings.get(key) is Some(_) {
+        demoted = demoted.insert(key, value)
+      } else {
+        own = own.insert(key, value)
+      }
+    }
+    for (key, value) in old {
+      if bindings.get(key) is None && own.get(key) is None {
+        own = own.insert(key, value)
+      }
+    }
+    return {
+      own,
+      bindings,
+      ambient: env.ambient.merge(demoted),
+      subject: receiver,
+    }
+  }
   {
     own: @sorted_map.SortedMap::empty(),
-    bindings: subject_environment(interp, receiver),
+    bindings,
     ambient: env.bound_table(),
     subject: receiver,
   }
@@ -1539,11 +1573,11 @@ fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
 
 ///|
 /// The value a dot body reads, resolved without opening the frame the dot would
-/// build: the subject's own table first, then the names beside it. When both the
-/// frame's subject and the receiver are values the frame keeps its own names and
-/// its builtin table, so `env.lookup` is exactly what the new frame would answer;
-/// otherwise the frame binds nothing of its own and checks the receiver's table
-/// before `lookup_beside`.
+/// build. The lookup mirrors `with_env`: a value on both sides leaves the frame
+/// unchanged, so `env.lookup` is the answer; an env receiver checks the receiver's
+/// table before the names beside it; a value receiver from an env checks the kept
+/// own names, then the builtin table, then the old env's unclaimed names, then
+/// the ambient.
 fn lookup_in_frame(
   interp : Interpreter,
   env : Env,
@@ -1552,6 +1586,20 @@ fn lookup_in_frame(
 ) -> Value? {
   if !(env.subject is VEnv(_)) && !(receiver is VEnv(_)) {
     return env.lookup(name)
+  }
+  if !(receiver is VEnv(_)) {
+    if env.subject is VEnv(old) {
+      if env.own.get(name) is Some(value) && interp.initial.get(name) is None {
+        return Some(value)
+      }
+      if interp.initial.get(name) is Some(value) {
+        return Some(value)
+      }
+      if old.get(name) is Some(value) {
+        return Some(value)
+      }
+      return env.ambient.get(name)
+    }
   }
   if subject_environment(interp, receiver).get(name) is Some(value) {
     Some(value)

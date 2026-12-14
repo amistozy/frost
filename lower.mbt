@@ -6,19 +6,36 @@
 /// place the receiver, and because they spell their arguments differently — always
 /// means "call this value with these arguments", so each becomes one `CCall`.
 /// A write under a dot is one `Binding`, kept as it is written, and becomes the
-/// forms the language gives it: see `lower_path`. Every other node lowers one to
-/// one.
+/// forms the language gives it: see `lower_path`. A block expression statement
+/// becomes `self = expr`, so its value threads as the subject; a program's
+/// top-level expression statements stay values that only thread an env answer.
+/// Every other node lowers one to one.
 fn lower_program(statements : Array[Stmt]) -> Array[CoreStmt] {
-  statements.map(lower_stmt)
+  statements.map(lower_top_stmt)
 }
 
 ///|
+/// One top-level statement of a program, where an expression statement keeps its
+/// value for the host instead of opening a subject binding.
+fn lower_top_stmt(statement : Stmt) -> CoreStmt {
+  match statement {
+    Eval(node) => CEval(lower_node(node))
+    Continuation(params, call, body) =>
+      CEval(continuation_call(params, call, body))
+    Bind(_) | BindMany(_) | Print(_, _) => lower_stmt(statement)
+  }
+}
+
+///|
+/// One statement of a block, where an expression statement threads its value as
+/// the subject the way `self = expr` does.
 fn lower_stmt(statement : Stmt) -> CoreStmt {
   match statement {
     Bind(binding) => CBind(lower_binding(binding))
     BindMany(bindings) => CBindMany(bindings.map(lower_binding))
-    Eval(node) => CEval(lower_node(node))
-    Continuation(params, call, body) => lower_continuation(params, call, body)
+    Eval(node) => CBind(CBSelf(lower_node(node)))
+    Continuation(params, call, body) =>
+      CBind(CBSelf(continuation_call(params, call, body)))
     Print(position, node) =>
       CEval({
         core: CCall("&println", [{ name: None, value: lower_node(node), }]),
@@ -70,7 +87,7 @@ fn lower_loop(
     value: lower_node(value),
   })
   let call = { core: CCall(name, arguments), pos, }
-  { core: CBlock([CBind(CBNamed(name, function)), CEval(call)]), pos, }
+  { core: CBlock([CBind(CBNamed(name, function)), CBind(CBSelf(call))]), pos, }
 }
 
 ///|
@@ -334,16 +351,16 @@ fn lower_prepared(node : Node, offset : Int32) -> CoreNode {
 }
 
 ///|
-/// The `<-` statement, lowered: the rest of the block is the call's last argument,
-/// so `$x, $y <- f(a); rest` is `f(a) { $x, $y -> rest }` — the call as written,
+/// The `<-` statement's call: the rest of the block is its last argument, so
+/// `$x, $y <- f(a); rest` is `f(a) { $x, $y -> rest }` — the call as written,
 /// with one more argument. The statement keeps its three parts in the tree and the
 /// sugar happens here, the way a write under a dot keeps its base and steps and
 /// lowering builds the forms they stand for.
-fn lower_continuation(
+fn continuation_call(
   params : Array[Param],
   call : Node,
   body : Node,
-) -> CoreStmt {
+) -> CoreNode {
   let lambda = { expr: FnLit(params, body), pos: body.pos, }
-  CEval(lower_node(append_argument(call, { name: None, value: lambda, })))
+  lower_node(append_argument(call, { name: None, value: lambda, }))
 }
