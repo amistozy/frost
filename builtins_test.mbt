@@ -83,8 +83,8 @@ test "a map hands out its keys and values" {
 ///|
 test "each walks a collection for what the callback does" {
   // A vector hands the callback its element, in order; the walk threads the
-  // callback results and answers the last non-nil one, so a callback that only
-  // prints answers the subject it ran on.
+  // callback results and answers the last one, so a callback that only prints
+  // answers the subject it ran on.
   assert_eq(run("@{1, 2}.each { $x -> > $x }"), "1\n2\n=> @{1, 2}")
   assert_eq(run("@{}.each { $x -> > $x }"), "=> nil")
   // A map hands it the key and the value, in key order.
@@ -99,6 +99,9 @@ test "each walks a collection for what the callback does" {
   // next call the way consecutive statements do.
   assert_eq(run("@{1, 2, 3}.each { $x -> $x }"), "=> 3")
   assert_eq(run("$sum = 0; @{1, 2, 3}.each { $x -> $sum += $x }; $sum"), "=> 6")
+  // A nil result is threaded like any other value, and the last result answers.
+  assert_eq(run("@{1, 2}.each { $x -> if ($x == 2) nil else 1 }"), "=> nil")
+  assert_eq(run("@{1, 2}.each { $x -> if ($x == 1) nil else self }"), "=> nil")
   assert_true(
     runtime_error_of("1.each { $x -> $x }").contains(
       "`each` expects a vector or map, got number",

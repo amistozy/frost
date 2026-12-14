@@ -79,7 +79,7 @@ the quotes interpolates. `@{...}` is a vector literal, `#{...}` a map literal an
 
 | Type | Examples | Notes |
 | --- | --- | --- |
-| `nil` | `nil` | The absent value: a missing `get`, a failed `parse_number`, or what `assert` answers (and `each` when no callback answers a value). |
+| `nil` | `nil` | The absent value: a missing `get`, a failed `parse_number`, what `assert` answers, or `each` on an empty collection. |
 | `bool` | `true`, `false` | Only `false` and `nil` are falsy. |
 | `number` | `42`, `3.5`, `1e3` | IEEE-754 double, printed without a trailing `.0`. |
 | `string` | `"hello"` | Unicode text; `length` counts code points. |
@@ -442,7 +442,7 @@ depth limit, and an env without one renders as `<env>`.
 | `$xs.set($i, $x)` | 2 | New vector with index `$i` replaced; out of range is an error. |
 | `$xs.map(&f)`, `$xs.filter(&f)` | 1 | Apply `f` / keep elements where `f` is truthy. |
 | `$xs.fold($init, &f)` | 2 | Left fold with `f($acc, $item)`. |
-| `$xs.each(&f)` | 1 | Call `f` on each element, in order; threads non-nil results and answers the last, or `nil`. |
+| `$xs.each(&f)` | 1 | Call `f` on each element, in order; threads results and answers the last, or `nil` on an empty collection. |
 | `make($n, $x)`, `makei($n, &f)`, `singleton($x)` | 1–2 | Copies of `$x`, elements from `f($i)`, or one element. |
 | `range($start, $end)` | 2 | Integer vector from `$start` up to `$end`, exclusive. |
 
@@ -457,7 +457,7 @@ depth limit, and an env without one renders as `<env>`.
 | `$m.contains($k)` | 1 | Whether the map has key `$k`. |
 | `$m.keys`, `$m.values` | 0 | Keys as strings / values, in key order. |
 | `$m.fold($init, &f)` | 2 | Left fold with `f($acc, $key, $value)`. |
-| `$m.each(&f)` | 1 | Call `f($key, $value)` on each entry, in key order; threads non-nil results like `each`. |
+| `$m.each(&f)` | 1 | Call `f($key, $value)` on each entry, in key order; threads results like `each`. |
 
 ### Strings
 
