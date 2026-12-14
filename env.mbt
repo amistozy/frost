@@ -19,18 +19,23 @@
 /// A dot form switches the subject. `receiver.{ ... }`, `receiver.name(...)` and
 /// `receiver.$name` run in a frame whose `bindings` are the receiver's own
 /// environment — the builtin table for an ordinary value, its own table for an
-/// env — and whose `subject` is the receiver, with `own` empty and an `ambient`
-/// of what the code that wrote the dot had bound. The previous subject's table
-/// is not part of that frame, so two nested dot blocks switch subjects twice
-/// rather than stacking two tables. Because the frame binds nothing of its own,
-/// a call name resolves without looking in `own`.
+/// env — and whose `subject` is the receiver. When the receiver brings a
+/// different table (an env, or a value from an env frame), `own` becomes empty
+/// and the `ambient` of the code that wrote the dot is carried over, so the
+/// previous subject's table is not part of that frame and two nested dot blocks
+/// switch subjects twice rather than stacking two tables. When both the frame's
+/// subject and the receiver are ordinary values the table is the same builtin
+/// table: the frame keeps its `own` and `ambient` and only `subject` changes, so a
+/// value dot nested inside a value frame keeps the names bound so far.
 ///
 /// `self = value` builds that same frame over the frame it is written in, which is
 /// what makes `{ ...; self = $e; ... }` and `$e.{ ... }` one form. The value's
 /// table becomes `bindings`, and the names the frame had bound move into its
 /// `ambient`, where they are still visible but no longer shadow the subject's:
 /// restoring an env this way reads through the env's own names while the binding
-/// that holds it, and the parameters of the call, stay in reach.
+/// that holds it, and the parameters of the call, stay in reach. A value assigned
+/// to a value keeps the frame's own names: the table did not change, so
+/// `self = self` leaves the frame alone.
 ///
 /// There are no binding cells: `bind` returns a new environment and leaves the
 /// old one intact, so a block threads an extended environment through its
@@ -89,9 +94,10 @@ fn Env::with_own(self : Env, own : @sorted_map.SortedMap[String, Value]) -> Env 
 }
 
 ///|
-/// The frame with another subject and its tables untouched: what a dot hands the
-/// call it makes. `self = value` goes through `set_subject` instead, because a new
-/// subject brings its own table along.
+/// The frame with another subject and its tables untouched: what a value-to-value
+/// switch uses, because both subjects bring the same builtin table and nothing
+/// has to sink under it. A switch that involves an env goes through `with_env`
+/// instead, which rebuilds the frame over the receiver's table.
 #inline
 fn Env::with_subject(self : Env, subject : Value) -> Env {
   { own: self.own, bindings: self.bindings, ambient: self.ambient, subject, }

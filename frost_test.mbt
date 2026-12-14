@@ -2167,4 +2167,43 @@ test "self = self leaves the frame unchanged" {
     run("$e = {}; $e.{ length($z) = 99; self = self; length(@{3}) }"),
     "=> 99",
   )
+  // The names before it stay part of the environment a later block answers.
+  assert_eq(run("@{1, 2}.{ $y = 1; self = self; $z = 2 }.$y"), "=> 1")
+  assert_eq(run("@{1, 2}.{ $y = 1; self = self; {} }.$y"), "=> 1")
+  assert_eq(
+    run("$e = @{1, 2}.{ $y = 1; self = self; $z = 2 }; @{$e.$y, $e.$z}"),
+    "=> @{1, 2}",
+  )
+}
+
+///|
+test "a value-to-value subject switch keeps the frame" {
+  // Both subjects bring the builtin table, so only the subject changes: the
+  // names bound so far stay in `own` and appear in the environment a block
+  // answers.
+  assert_eq(run("@{1, 2}.{ $y = 1; self = @{3}; $z = 2 }.$y"), "=> 1")
+  assert_eq(run("@{1, 2}.{ $y = 1; self = @{3}; $z = 2 }.$z"), "=> 2")
+  assert_eq(run("@{1, 2}.{ $y = 1; [0] = 9; $z = 2 }.$y"), "=> 1")
+  // A nested dot on a value keeps them too, so `self = xxx` and `xxx.{ ... }`
+  // remain one form.
+  assert_eq(run("@{1, 2}.{ $y = 1; @{3}.{ $z = 2 } }.$y"), "=> 1")
+  assert_eq(run("@{1, 2}.{ $y = 1; @{3}.{ $z = 2 } }.$z"), "=> 2")
+  assert_eq(
+    run(
+      "$e = @{1, 2}.{ $y = 1; self = @{3}; $z = 2 }; $f = @{1, 2}.{ $y = 1; @{3}.{ $z = 2 } }; @{$e.$y, $e.$z, $f.$y, $f.$z}",
+    ),
+    "=> @{1, 2, 1, 2}",
+  )
+  // A switch that involves an env still rebuilds the frame: the old names sink
+  // into the ambient and do not join the environment a binding block answers.
+  assert_true(
+    runtime_error_of("$e = { $x = 1 }; { $y = 2; self = $e; $z = 3 }.$y").contains(
+      "undefined name `$y`",
+    ),
+  )
+  assert_true(
+    runtime_error_of(
+      "$e = { $x = 1 }; @{1, 2}.{ $y = 2; self = $e; $z = 3 }.$y",
+    ).contains("undefined name `$y`"),
+  )
 }

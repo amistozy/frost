@@ -120,8 +120,12 @@ $a = 1, $b = 2;
 ```
 
 `self = value` and `[i] = value` bind the **subject** instead of a name: they open
-a frame on the value, the way a dot does. Index entries are applied in order, so
-they compose, and every right-hand side reads the old subject.
+a frame on the value, the way a dot does. When neither the subject nor the value
+is an env they bring the same builtin table, so only the subject changes: the
+names already bound stay in the frame, and `self = self` is a no-op. A switch
+that involves an env rebuilds the frame over the receiver's table. Index entries
+are applied in order, so they compose, and every right-hand side reads the old
+subject.
 
 ```frost
 $xs = @{1, 2};
@@ -237,7 +241,10 @@ A call's callee is always a name:
 
 A dot opens a frame on its receiver: the receiver's table (the builtins for an
 ordinary value, its own names for an env), the receiver as `self`, and the
-caller's names as ambient. The receiver is not an argument. A name no builtin
+caller's names as ambient. When both the frame and the receiver are on values
+they bring the same builtin table, so only the subject changes and the frame
+keeps its own names; a switch to or from an env rebuilds the frame and moves the
+old names into the ambient. The receiver is not an argument. A name no builtin
 claims is read from the code that wrote the dot. `self` is a keyword: it reads
 the frame's subject, or the environment an env subject has built, and no binding
 can shadow it.

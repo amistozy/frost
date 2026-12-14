@@ -1500,15 +1500,24 @@ fn block_value_kind(statements : Array[CoreStmt]) -> BlockValue {
 }
 
 ///|
-/// The environment a dot form runs in. A dot switches the subject: the frame's
-/// `bindings` are the receiver's own environment — the builtin table for an
-/// ordinary value, its own table for an env — its `subject` is the receiver, its
-/// `own` is empty, and the `ambient` of the code that wrote the dot is carried
-/// over untouched. `self = value` builds the same frame over the frame it is
-/// written in, which is what makes `{ ...; self = $e; ... }` and `$e.{ ... }` one
-/// form. A dot whose body is one name read, or one call of a pure builtin, does
-/// not build one at all; see `dot_name` and `dot_call`.
+/// The environment a dot form or `self = value` runs in. A dot switches the
+/// subject: the frame's `bindings` become the receiver's own environment — the
+/// builtin table for an ordinary value, its own table for an env — its `subject`
+/// is the receiver, its `own` is empty, and the `ambient` of the code that wrote
+/// the dot is carried over untouched. `self = value` builds the same frame over
+/// the frame it is written in, which is what makes `{ ...; self = $e; ... }` and
+/// `$e.{ ... }` one form.
+///
+/// The exception is a value on both sides: an ordinary value brings the builtin
+/// table the frame already has, so the table does not change and the frame keeps
+/// its names, changing only its `subject`. A dot nested in a frame on a value
+/// therefore keeps the outer names, and `self = self` is a no-op; a switch to or
+/// from an env rebuilds the frame. A dot whose body is one name read, or one call
+/// of a pure builtin, does not build one at all; see `dot_name` and `dot_call`.
 fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
+  if !(env.subject is VEnv(_)) && !(receiver is VEnv(_)) {
+    return env.with_subject(receiver)
+  }
   {
     own: @sorted_map.SortedMap::empty(),
     bindings: subject_environment(interp, receiver),
@@ -1519,15 +1528,20 @@ fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
 
 ///|
 /// The value a dot body reads, resolved without opening the frame the dot would
-/// build: the subject's own table first, then the names beside it. A dot frame
-/// binds nothing of its own, so this is exactly what looking the name up in that
-/// frame answers — which is what the fast paths need and all they need.
+/// build: the subject's own table first, then the names beside it. When both the
+/// frame's subject and the receiver are values the frame keeps its own names and
+/// its builtin table, so `env.lookup` is exactly what the new frame would answer;
+/// otherwise the frame binds nothing of its own and checks the receiver's table
+/// before `lookup_beside`.
 fn lookup_in_frame(
   interp : Interpreter,
   env : Env,
   receiver : Value,
   name : String,
 ) -> Value? {
+  if !(env.subject is VEnv(_)) && !(receiver is VEnv(_)) {
+    return env.lookup(name)
+  }
   if subject_environment(interp, receiver).get(name) is Some(value) {
     Some(value)
   } else {
@@ -1671,8 +1685,8 @@ fn eval_with_tail(
 
 ///|
 /// The fast path of a dot whose block is one name read: the name resolves in the
-/// frame the dot would open, and a frame that binds nothing of its own adds
-/// nothing to that lookup, so it is answered without building one.
+/// frame the dot would open, and `lookup_in_frame` answers it without building
+/// that frame.
 fn dot_name(
   interp : Interpreter,
   env : Env,
