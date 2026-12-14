@@ -1368,18 +1368,10 @@ test "an index entry updates the subject" {
   assert_eq(run("$e = { get($i) = 42 }; $e.{[0]}"), "=> 42")
   assert_eq(run("$e = { set($i, $v) = @{9} }; $e.{[0] = 1}"), "=> @{9}")
   assert_eq(run("get($i) = 7; [0]"), "=> 7")
-  // A frame on a value reads the builtin table for its subject's names, so a
-  // binding cannot shadow one there: only an env can.
-  assert_true(
-    runtime_error_of("@{1, 2}.{set($i, $v) = @{9}, [0] = 1}").contains(
-      "`&set` is a builtin; only an env can shadow it",
-    ),
-  )
-  assert_true(
-    runtime_error_of("@{1, 2}.{[0] = 9, set($i, $v) = @{7}}").contains(
-      "`&set` is a builtin; only an env can shadow it",
-    ),
-  )
+  // A frame on a value reads the builtin table for its subject's names, so an
+  // outer binding does not replace one; a binding inside the frame does.
+  assert_eq(run("@{1, 2}.{set($i, $v) = @{9}, [0] = 1}"), "=> @{9}")
+  assert_eq(run("@{1, 2}.{[0] = 9, set($i, $v) = @{7}}"), "=> @{9, 2}")
   // The sugar forms reach an element too: `[i] += v` is `[i] = [i] + v` and
   // `[i] .= f` is `[i] = [i].f`, with the read taken from the old subject.
   assert_eq(run("@{1, 2}.{[0] += 10}"), "=> @{11, 2}")
@@ -2129,20 +2121,10 @@ test "print and a missing else answer the subject" {
 }
 
 ///|
-test "only an env can shadow a builtin" {
-  // A frame on a value reads the builtin table for its subject's names, so a
-  // binding cannot shadow one there.
-  assert_true(
-    runtime_error_of("@{1, 2}.{ length($z) = 99 }").contains(
-      "`&length` is a builtin; only an env can shadow it",
-    ),
-  )
-  assert_true(
-    runtime_error_of("@{1, 2}.{ println($x) = $x }").contains(
-      "`&println` is a builtin; only an env can shadow it",
-    ),
-  )
-  // An env receiver and the program's own frame can.
+test "a binding can shadow a builtin in its frame" {
+  // A frame on a value starts from the builtin table, but an inner binding can
+  // still shadow one inside the frame; an outer binding does not change a dot.
+  assert_eq(run("@{1, 2}.{ length($z) = 99; length(@{3}) }"), "=> 99")
   assert_eq(run("$e = {}; $e.{ length($z) = 99; length(@{3}) }"), "=> 99")
   assert_eq(run("length($z) = 99; length(@{3})"), "=> 99")
   assert_eq(run("length($z) = 99; @{1, 2}.length"), "=> 2")

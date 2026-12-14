@@ -333,13 +333,7 @@ fn bind_binding(
 ) -> Env raise FrostError {
   match binding {
     CBNamed(name, value_node) =>
-      bind_name(
-        interp,
-        env,
-        name,
-        value_node,
-        eval_core(interp, env, value_node),
-      )
+      bind_name(env, name, value_node, eval_core(interp, env, value_node))
     CBSelf(value_node) =>
       with_env(interp, env, eval_core(interp, env, value_node))
     CBIndex(_, _) =>
@@ -382,7 +376,7 @@ fn apply_binding(
 ) -> Env raise FrostError {
   match (binding, prepared) {
     (CBNamed(name, value_node), PValue(value)) =>
-      bind_name(interp, env, name, value_node, value)
+      bind_name(env, name, value_node, value)
     (CBSelf(_), PValue(value)) =>
       // The value's table becomes the frame's, and the names the frame had bound
       // become its ambient: still visible, but under the subject's names.
@@ -397,25 +391,13 @@ fn apply_binding(
 /// Bind a value or function name into the frame's own table. A function name must
 /// hold a function. A binding does not label the value it holds: a name belongs to a
 /// builtin, not to a reference.
-///
-/// A frame whose subject is not an env cannot shadow a builtin: its subject's
-/// table is the builtin table itself, so replacing the subject — even with
-/// `self = self` — would move the binding into `ambient` under the builtin. An
-/// env receiver is the way to give a builtin another meaning.
 fn bind_name(
-  interp : Interpreter,
   env : Env,
   name : String,
   value_node : CoreNode,
   value : Value,
 ) -> Env raise FrostError {
   if name.has_prefix("&") {
-    if !(env.subject is VEnv(_)) && interp.initial.get(name) is Some(_) {
-      raise eval_error(
-        value_node.pos,
-        "`\{name}` is a builtin; only an env can shadow it",
-      )
-    }
     guard value is VRef(_) else {
       raise eval_error(
         value_node.pos,
@@ -467,10 +449,9 @@ fn set_entry(
 
 ///|
 /// Evaluate statements in order in `env` and return the extended environment.
-/// A block expression statement is `self = expr` and threads its value as the
-/// subject; a top-level statement keeps its value and only an env answer updates
-/// the frame. The value of the last expression is left in `last_value` for the
-/// block that owns it, which is what keeps a block evaluation to one environment.
+/// An expression statement is `self = expr` and threads its value as the subject.
+/// The value of the last statement is left in `last_value` for the block that owns
+/// it, which is what keeps a block evaluation to one environment.
 fn run_statements(
   interp : Interpreter,
   env : Env,
@@ -482,11 +463,19 @@ fn run_statements(
     match statement {
       CBind(binding) => {
         current = bind_binding(interp, current, binding)
-        result = Value::nil()
+        if binding_writes_subject(binding) {
+          result = current.subject_value()
+        } else {
+          result = Value::nil()
+        }
       }
       CBindMany(bindings) => {
         current = bind_all(interp, current, bindings)
-        result = Value::nil()
+        if bindings.any(binding => binding_writes_subject(binding)) {
+          result = current.subject_value()
+        } else {
+          result = Value::nil()
+        }
       }
       CEval(node) => {
         let value = eval_core(interp, current, node)

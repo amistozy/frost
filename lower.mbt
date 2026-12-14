@@ -6,29 +6,16 @@
 /// place the receiver, and because they spell their arguments differently — always
 /// means "call this value with these arguments", so each becomes one `CCall`.
 /// A write under a dot is one `Binding`, kept as it is written, and becomes the
-/// forms the language gives it: see `lower_path`. A block expression statement
-/// becomes `self = expr`, so its value threads as the subject; a program's
-/// top-level expression statements stay values that only thread an env answer.
-/// Every other node lowers one to one.
+/// forms the language gives it: see `lower_path`. An expression statement becomes
+/// `self = expr`, so its value threads as the subject, and every other node lowers
+/// one to one.
 fn lower_program(statements : Array[Stmt]) -> Array[CoreStmt] {
-  statements.map(lower_top_stmt)
+  statements.map(lower_stmt)
 }
 
 ///|
-/// One top-level statement of a program, where an expression statement keeps its
-/// value for the host instead of opening a subject binding.
-fn lower_top_stmt(statement : Stmt) -> CoreStmt {
-  match statement {
-    Eval(node) => CEval(lower_node(node))
-    Continuation(params, call, body) =>
-      CEval(continuation_call(params, call, body))
-    Bind(_) | BindMany(_) | Print(_, _) => lower_stmt(statement)
-  }
-}
-
-///|
-/// One statement of a block, where an expression statement threads its value as
-/// the subject the way `self = expr` does.
+/// One statement, where an expression statement threads its value as the subject
+/// the way `self = expr` does.
 fn lower_stmt(statement : Stmt) -> CoreStmt {
   match statement {
     Bind(binding) => CBind(lower_binding(binding))

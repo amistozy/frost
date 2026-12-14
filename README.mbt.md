@@ -160,8 +160,7 @@ updates the environment and any other value replaces the subject. The block
 answers its last expression's value, the environment it built when its last
 statement binds a name, or the subject when that statement writes `self` or an
 index. `print`, `println` and an `if` that chose no branch answer `self`, so they
-leave the frame as it was. A program's top-level statements keep the last value
-for the host and thread only an env answer into the environment.
+leave the frame as it was.
 
 ```frost
 $x = 1;
@@ -409,9 +408,7 @@ the frame that wrote it. Ten more take no subject: `print`, `println`, `assert`,
 
 A builtin is a function under an `&` name: `&map` is the builtin itself. A dot on
 an ordinary value starts from the builtin table, so a local `length($xs) = 99`
-does not change `@{1, 2}.length`; an env receiver reads its own table first, and
-only an env receiver can shadow a builtin — binding one in a frame on an ordinary
-value is an error.
+does not change `@{1, 2}.length`; an env receiver reads its own table first.
 
 ### Output, types and errors
 
@@ -487,12 +484,11 @@ depth limit, and an env without one renders as `<env>`.
 The parser keeps the source's shape: call spellings, dot forms and index entries
 stay separate. Lowering turns every call into one `CCall`, every index read into
 `get`, every write under a dot into the block forms that rebuild the value, every
-block expression statement into `self = expr` so its value threads as the
-subject, and a `f(...) => body` loop into the definition and the call it makes. It
-also places argument values beside the dot form that reads them, in one array the
-frame carries. The evaluator therefore has one call case, and the trampoline only
-applies a value to already-evaluated arguments. A program's top-level statements
-stay values and only thread an env answer into the environment.
+expression statement into `self = expr` so its value threads as the subject, and a
+`f(...) => body` loop into the definition and the call it makes. It also places
+argument values beside the dot form that reads them, in one array the frame
+carries. The evaluator therefore has one call case, and the trampoline only
+applies a value to already-evaluated arguments.
 
 | File | Purpose |
 | --- | --- |

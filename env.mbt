@@ -37,10 +37,8 @@
 /// to a value keeps the frame's own names: the table did not change, so
 /// `self = self` leaves the frame alone.
 ///
-/// A block expression statement is `self = expr`: its value becomes the subject
-/// for the next statement, so an env it answers updates the environment as a side
-/// effect. A program's top-level expression statement keeps its value and only
-/// threads an env answer into the environment.
+/// An expression statement is `self = expr`: its value becomes the subject for the
+/// next statement, so an env it answers updates the environment as a side effect.
 ///
 /// There are no binding cells: `bind` returns a new environment and leaves the
 /// old one intact, so a block threads an extended environment through its

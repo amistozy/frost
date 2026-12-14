@@ -705,7 +705,7 @@ fn core_statement(source : String) -> CoreStmt raise {
 /// is anything else.
 fn lowered_call(source : String) -> (String, Array[Arg[CoreNode]]) raise {
   let node = match core_statement(source) {
-    CEval(node) => node
+    CBind(CBSelf(node)) => node
     _ => fail("expected an expression statement in \{source}")
   }
   match node.core {
@@ -732,7 +732,7 @@ test "the three call spellings lower to one core call" {
   // A dot call is a form: the name is read inside the frame the receiver opens,
   // and the argument travels as one of the values the form evaluated first.
   let dotted = match core_statement("$x.f($a)") {
-    CEval(node) => node
+    CBind(CBSelf(node)) => node
     _ => fail("expected an expression statement")
   }
   guard dotted.core is CWith(receiver, values, body) else {
@@ -761,7 +761,7 @@ test "lowering keeps argument names, order and source lines" {
   assert_eq(named.map(argument => argument.name), [Some("$b"), None])
   // A dot call keeps the names it wrote, on the values the form hoisted.
   let dotted = match core_statement("$x.f($y = 1)") {
-    CEval(node) => node
+    CBind(CBSelf(node)) => node
     _ => fail("expected an expression statement")
   }
   guard dotted.core is CWith(_, values, body) else {
@@ -779,7 +779,7 @@ test "lowering keeps argument names, order and source lines" {
   }
   // A call keeps the line it started on.
   let node = match core_statement("\n\nf(1)") {
-    CEval(node) => node
+    CBind(CBSelf(node)) => node
     _ => fail("expected an expression statement")
   }
   assert_eq(node.pos.line(), 3)
@@ -1342,7 +1342,7 @@ test "a bracket parses as an index, which lowers to a get call" {
       fail("expected an expression statement")
   }
   match lower_program(bare)[0] {
-    CEval(node) =>
+    CBind(CBSelf(node)) =>
       match node.core {
         CCall(name, arguments) => {
           assert_eq(name, "&get")
@@ -1350,7 +1350,7 @@ test "a bracket parses as an index, which lowers to a get call" {
         }
         _ => fail("expected a call")
       }
-    CBind(_) | CBindMany(_) => fail("expected an expression statement")
+    _ => fail("expected an expression statement")
   }
   let dotted = parse_program("$xs.[1]") catch { error => fail(error.message()) }
   match dotted[0] {
@@ -1833,7 +1833,7 @@ test "lowering a continuation appends the rest as the last argument" {
     error => fail(error.message())
   }
   let lowered = lower_program(program)
-  guard lowered is [CEval({ core: CCall(name, arguments), .. }), ..] else {
+  guard lowered is [CBind(CBSelf({ core: CCall(name, arguments), .. })), ..] else {
     fail("expected the call")
   }
   assert_eq(name, "&f")
