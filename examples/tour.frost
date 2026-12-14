@@ -7,7 +7,8 @@
 $numbers = @{1, 2, 3, 4, 5};
 > $numbers.map { $x -> $x * 2 };
 > $numbers.filter { $x -> $x % 2 == 1 };
-// `each` walks a collection, threads callback results, and answers the last one.
+// `each` walks a collection, threads callback results, and answers the last one (the
+// collection itself when empty).
 $numbers.each { $x -> > $x * 10 };
 
 $counts = #{"one": 1, "two": 2};

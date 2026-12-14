@@ -605,9 +605,9 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
 /// Walk a collection for what the callback does: a vector hands it the element, a
 /// map its key and value in key order. The walk threads every callback result
 /// through `with_env` so the next call runs in the environment it left, and
-/// answers the last result (or `nil` for an empty collection). `fold` is the one
-/// that accumulates, and the callback gets one argument array for the whole walk,
-/// the way `map` and `fold` do.
+/// answers the last result; an empty walk changes nothing and answers the
+/// collection itself. `fold` is the one that accumulates, and the callback gets
+/// one argument array for the whole walk, the way `map` and `fold` do.
 fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let receiver = receiver_of(call)
@@ -615,7 +615,7 @@ fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
   expect_function(arguments[0], "each", pos)
   let function = arguments[0]
   let mut current = caller
-  let mut answer = Value::nil()
+  let mut answer = receiver
   match receiver {
     VVector(items) => {
       let call_arguments : Array[Value] = [Value::nil()]

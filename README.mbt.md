@@ -79,7 +79,7 @@ the quotes interpolates. `@{...}` is a vector literal, `#{...}` a map literal an
 
 | Type | Examples | Notes |
 | --- | --- | --- |
-| `nil` | `nil` | The absent value: a missing `get`, a failed `parse_number`, what `assert` answers, or `each` on an empty collection. |
+| `nil` | `nil` | The absent value: a missing `get`, a failed `parse_number`, or what `assert` answers. |
 | `bool` | `true`, `false` | Only `false` and `nil` are falsy. |
 | `number` | `42`, `3.5`, `1e3` | IEEE-754 double, printed without a trailing `.0`. |
 | `string` | `"hello"` | Unicode text; `length` counts code points. |
@@ -442,7 +442,7 @@ depth limit, and an env without one renders as `<env>`.
 | `$xs.set($i, $x)` | 2 | New vector with index `$i` replaced; out of range is an error. |
 | `$xs.map(&f)`, `$xs.filter(&f)` | 1 | Apply `f` / keep elements where `f` is truthy. |
 | `$xs.fold($init, &f)` | 2 | Left fold with `f($acc, $item)`. |
-| `$xs.each(&f)` | 1 | Call `f` on each element, in order; threads results and answers the last, or `nil` on an empty collection. |
+| `$xs.each(&f)` | 1 | Call `f` on each element, in order; threads results and answers the last, or the collection when empty. |
 | `make($n, $x)`, `makei($n, &f)`, `singleton($x)` | 1–2 | Copies of `$x`, elements from `f($i)`, or one element. |
 | `range($start, $end)` | 2 | Integer vector from `$start` up to `$end`, exclusive. |
 

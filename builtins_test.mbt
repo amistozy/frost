@@ -86,7 +86,8 @@ test "each walks a collection for what the callback does" {
   // callback results and answers the last one, so a callback that only prints
   // answers the subject it ran on.
   assert_eq(run("@{1, 2}.each { $x -> > $x }"), "1\n2\n=> @{1, 2}")
-  assert_eq(run("@{}.each { $x -> > $x }"), "=> nil")
+  assert_eq(run("@{}.each { $x -> > $x }"), "=> @{}")
+  assert_eq(run("#{}.each { $key, $_ -> nil }"), "=> #{}")
   // A map hands it the key and the value, in key order.
   assert_eq(
     run("#{\"b\": 2, \"a\": 1}.each { $key, $_ -> > $key }"),
