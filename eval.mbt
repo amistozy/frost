@@ -520,15 +520,32 @@ fn name_or_error(
 /// The tree-walking core. `env` is the current immutable environment: binding
 /// constructs return an extended copy for their body instead of mutating it.
 /// Every call spelling is already `CCall` here, so this match has one call case
-/// and the trampoline in `apply` has one shape to carry.
+/// and the trampoline in `apply` has one shape to carry. Let/sequence chains
+/// recurse through the direct self-tail arms below, which MoonBit's
+/// self-tail-recursion optimization keeps at constant host stack.
 fn eval_core(
   interp : Interpreter,
   env : Env,
   node : CoreNode,
 ) -> Value raise FrostError {
   match node.core {
-    CLet(_, _, _) | CLetIndex(_, _, _) | CLetMany(_, _) | CSeq(_, _) =>
-      eval_core_chain(interp, env, node)
+    CLet(name, value_node, body) => {
+      let value = eval_core(interp, env, value_node)
+      let next_env = bind_name(env, name, value_node, value)
+      eval_core(interp, next_env, body)
+    }
+    CLetIndex(index_node, value_node, body) => {
+      let next_env = bind_index_now(interp, env, index_node, value_node)
+      eval_core(interp, next_env, body)
+    }
+    CLetMany(bindings, body) => {
+      let next_env = bind_all(interp, env, bindings)
+      eval_core(interp, next_env, body)
+    }
+    CSeq(first, second) => {
+      ignore(eval_core(interp, env, first))
+      eval_core(interp, env, second)
+    }
     CNilLit => Value::nil()
     CBoolLit(value) => Value::boolean(value)
     CNumberLit(value) => value
@@ -624,44 +641,6 @@ fn eval_core(
 }
 
 ///|
-/// Evaluate a chain of let/sequence prefixes in place, then the expression at
-/// its end, so a long block does not grow the host stack.
-fn eval_core_chain(
-  interp : Interpreter,
-  env : Env,
-  node : CoreNode,
-) -> Value raise FrostError {
-  let mut current_env = env
-  let mut current_node = node
-  while true {
-    match current_node.core {
-      CLet(name, value_node, body) => {
-        let value = eval_core(interp, current_env, value_node)
-        current_env = bind_name(current_env, name, value_node, value)
-        current_node = body
-      }
-      CLetIndex(index_node, value_node, body) => {
-        current_env = bind_index_now(
-          interp, current_env, index_node, value_node,
-        )
-        current_node = body
-      }
-      CLetMany(bindings, body) => {
-        current_env = bind_all(interp, current_env, bindings)
-        current_node = body
-      }
-      CSeq(first, second) => {
-        ignore(eval_core(interp, current_env, first))
-        current_node = second
-      }
-      _ => return eval_core(interp, current_env, current_node)
-    }
-  } nobreak {
-    abort("`eval_core_chain` returns from every arm: the loop never breaks")
-  }
-}
-
-///|
 /// Evaluate one operand of an expression: the two forms that need no
 /// sub-evaluation are read here, and everything else goes back through
 /// `eval_core`.
@@ -749,18 +728,33 @@ fn eval_call(
 /// or `None` when it produced a call, which the record now holds and which the
 /// loop in `apply` performs next instead of recursing.
 ///
-/// A let/sequence prefix chain goes through `eval_core_tail_chain`, so a long
-/// block runs without growing the host stack; the value cases keep the direct
-/// tail path. Because lowering merged every spelling of a call into `CCall`,
-/// this is the only place that fills the record for a tail call.
+/// A let/sequence chain recurses through the direct self-tail arms below, which
+/// MoonBit's self-tail-recursion optimization keeps at constant host stack.
+/// Because lowering merged every spelling of a call into `CCall`, this is the
+/// only place that fills the record for a tail call.
 fn eval_core_tail(
   interp : Interpreter,
   env : Env,
   node : CoreNode,
 ) -> Value? raise FrostError {
   match node.core {
-    CLet(_, _, _) | CLetIndex(_, _, _) | CLetMany(_, _) | CSeq(_, _) =>
-      eval_core_tail_chain(interp, env, node)
+    CLet(name, value_node, body) => {
+      let value = eval_core(interp, env, value_node)
+      let next_env = bind_name(env, name, value_node, value)
+      eval_core_tail(interp, next_env, body)
+    }
+    CLetIndex(index_node, value_node, body) => {
+      let next_env = bind_index_now(interp, env, index_node, value_node)
+      eval_core_tail(interp, next_env, body)
+    }
+    CLetMany(bindings, body) => {
+      let next_env = bind_all(interp, env, bindings)
+      eval_core_tail(interp, next_env, body)
+    }
+    CSeq(first, second) => {
+      ignore(eval_core(interp, env, first))
+      eval_core_tail(interp, env, second)
+    }
     CCall(name, argument_nodes) => {
       eval_call(interp, env, name, argument_nodes, node.pos)
       None
@@ -795,46 +789,6 @@ fn eval_core_tail(
     CSelfRef => Some(env.subject_value())
     CEnvValue => Some(Value::env(env.snapshot()))
     _ => Some(eval_core(interp, env, node))
-  }
-}
-
-///|
-/// Evaluate a tail chain of let/sequence prefixes in place, then the expression
-/// at its end, without growing the host stack.
-fn eval_core_tail_chain(
-  interp : Interpreter,
-  env : Env,
-  node : CoreNode,
-) -> Value? raise FrostError {
-  let mut current_env = env
-  let mut current_node = node
-  while true {
-    match current_node.core {
-      CLet(name, value_node, body) => {
-        let value = eval_core(interp, current_env, value_node)
-        current_env = bind_name(current_env, name, value_node, value)
-        current_node = body
-      }
-      CLetIndex(index_node, value_node, body) => {
-        current_env = bind_index_now(
-          interp, current_env, index_node, value_node,
-        )
-        current_node = body
-      }
-      CLetMany(bindings, body) => {
-        current_env = bind_all(interp, current_env, bindings)
-        current_node = body
-      }
-      CSeq(first, second) => {
-        ignore(eval_core(interp, current_env, first))
-        current_node = second
-      }
-      _ => return eval_core_tail(interp, current_env, current_node)
-    }
-  } nobreak {
-    abort(
-      "`eval_core_tail_chain` returns from every arm: the loop never breaks",
-    )
   }
 }
 
