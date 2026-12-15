@@ -138,12 +138,6 @@ async fn display_result(
   value : @frost.Value,
 ) -> String? {
   let text = interpreter.display(value) catch {
-    @frost.RuntimeError(_, _) as error => {
-      write_stderr("frost: \{error.message()}\n")
-      return None
-    }
-    // Rendering only runs Frost code, whose errors are runtime ones; report any
-    // other kind the same way rather than losing it.
     error => {
       write_stderr("frost: \{error.message()}\n")
       return None
@@ -153,24 +147,43 @@ async fn display_result(
 }
 
 ///|
-async fn run_source(source : String, show_result : Bool) -> Unit {
-  let interpreter = @frost.Interpreter::new()
-  let (value, error_message, _) = eval_capture(interpreter, source)
+/// Write and clear whatever the program printed so far.
+async fn flush_output(interpreter : @frost.Interpreter) -> Unit {
   let output = interpreter.take_output()
   if !output.is_empty() {
     write_stdout(output)
   }
+}
+
+///|
+/// Print a result unless it is `nil`; `false` means displaying it failed and the
+/// error is already on standard error.
+async fn show_value(
+  interpreter : @frost.Interpreter,
+  value : @frost.Value,
+) -> Bool {
+  if value.is_nil() {
+    return true
+  }
+  if display_result(interpreter, value) is Some(text) {
+    write_stdout("\{text}\n")
+    true
+  } else {
+    false
+  }
+}
+
+///|
+async fn run_source(source : String, show_result : Bool) -> Unit {
+  let interpreter = @frost.Interpreter::new()
+  let (value, error_message, _) = eval_capture(interpreter, source)
+  flush_output(interpreter)
   if !error_message.is_empty() {
     write_stderr("frost: \{error_message}\n")
     @env.exit(1)
   }
-  if show_result && value is Some(result) && !result.is_nil() {
-    let text = display_result(interpreter, result)
-    if text is Some(text) {
-      write_stdout("\{text}\n")
-    } else {
-      @env.exit(1)
-    }
+  if show_result && value is Some(result) && !show_value(interpreter, result) {
+    @env.exit(1)
   }
 }
 
@@ -222,17 +235,11 @@ async fn run_repl() -> Unit {
       }
       pending = false
       buffer.reset()
-      let output = interpreter.take_output()
-      if !output.is_empty() {
-        write_stdout(output)
-      }
+      flush_output(interpreter)
       if !error_message.is_empty() {
         write_stderr("frost: \{error_message}\n")
-      } else if value is Some(result) && !result.is_nil() {
-        let text = display_result(interpreter, result)
-        if text is Some(text) {
-          write_stdout("\{text}\n")
-        }
+      } else if value is Some(result) {
+        ignore(show_value(interpreter, result))
       }
     } else {
       write_stdout("\n")

@@ -104,7 +104,7 @@ fn plain_builtins() -> Array[BuiltinEntry] {
 /// — and the program runs in a frame over it, with the builtins themselves as
 /// its subject, so `self` is that environment. The program's frame grows from
 /// there; this table never does.
-fn builtin_environment() -> @sorted_map.SortedMap[String, Value] {
+fn builtin_environment() -> EnvTable {
   @sorted_map.from_iter(
     method_builtins()
     .iter()
@@ -123,7 +123,7 @@ fn builtin_environment() -> @sorted_map.SortedMap[String, Value] {
 /// only the frame that grows on top of it belongs to that interpreter. Building
 /// it per interpreter would cost some forty closures and a map each time a REPL
 /// starts or a host runs one more program.
-let builtin_table : @sorted_map.SortedMap[String, Value] = builtin_environment()
+let builtin_table : EnvTable = builtin_environment()
 
 ///|
 /// Report a call that wrote the wrong number of arguments. A method call does
@@ -213,7 +213,7 @@ fn expect_map(
   value : Value,
   name : StringView,
   pos : Position,
-) -> @sorted_map.SortedMap[String, Value] raise FrostError {
+) -> EnvTable raise FrostError {
   guard value is VMap(entries) else {
     raise eval_error(pos, "`\{name}` expects a map, got \{value.type_name()}")
   }
@@ -388,11 +388,7 @@ fn builtin_pop(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   expect_no_arguments(call, "pop")
   let items = expect_vector(receiver, "pop", pos)
-  if items.pop() is Some(rest) {
-    Value::vector(rest)
-  } else {
-    Value::nil()
-  }
+  items.pop().map(rest => Value::vector(rest)).unwrap_or(Value::nil())
 }
 
 ///|
@@ -401,11 +397,7 @@ fn builtin_peek(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   expect_no_arguments(call, "peek")
   let items = expect_vector(receiver, "peek", pos)
-  if items.peek() is Some(value) {
-    value
-  } else {
-    Value::nil()
-  }
+  items.peek().unwrap_or(Value::nil())
 }
 
 ///|
@@ -773,10 +765,9 @@ fn builtin_range(call : BuiltinCall) -> Value raise FrostError {
     )
   }
   let count = if length > 0 { length.to_int() } else { 0 }
-  let items = @vector.makei(count, index => {
-    Value::number((start + index).to_double())
-  })
-  Value::vector(items)
+  Value::vector(
+    @vector.makei(count, index => Value::number((start + index).to_double())),
+  )
 }
 
 ///|
@@ -789,14 +780,11 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
       // An env's `key` is what makes it equal, so the element it makes equal counts
       // here the way `==` counts it.
       let needle = arguments[0]
-      let mut found = false
-      for item in items {
-        if values_equal(interp, caller, item, needle, pos) {
-          found = true
-          break
-        }
-      }
-      Value::boolean(found)
+      Value::boolean(
+        items
+        .iter()
+        .any(item => values_equal(interp, caller, item, needle, pos)),
+      )
     }
     VMap(entries) => {
       let key = map_key_of(interp, caller, arguments[0], pos)
@@ -986,12 +974,9 @@ fn builtin_parse_number(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
   let receiver = receiver_of(call)
   expect_no_arguments(call, "parse_number")
-  if try_parse_number(expect_string(receiver, "parse_number", pos))
-    is Some(number) {
-    Value::number(number)
-  } else {
-    Value::nil()
-  }
+  try_parse_number(expect_string(receiver, "parse_number", pos))
+  .map(number => Value::number(number))
+  .unwrap_or(Value::nil())
 }
 
 ///|

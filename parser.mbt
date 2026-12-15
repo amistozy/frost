@@ -568,8 +568,7 @@ fn Parser::parse_path_lhs(self : Parser) -> PathLhs? raise FrostError {
   }
   let steps : Array[PathStep] = []
   let mut arguments : Array[Arg[Node]]? = None
-  let mut done = false
-  while !done && self.check(Dot) {
+  while self.check(Dot) {
     match self.tokens[self.pos + 1].kind {
       DollarName(_) | AmpName(_) | LBracket | Ident(_) => ()
       _ => return None
@@ -595,7 +594,7 @@ fn Parser::parse_path_lhs(self : Parser) -> PathLhs? raise FrostError {
         }
         arguments = Some(written)
         steps.push(PathCall("&" + found, step.position()))
-        done = true
+        break
       }
       _ => return None
     }
@@ -1494,8 +1493,7 @@ fn label_text(src : String, start : Int32, end : Int32) -> String {
   let builder = StringBuilder()
   let mut wrote = false
   let mut pending = false
-  let mut index = start
-  while index < end {
+  for index in start..<end {
     let c = src[index]
     if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
       if wrote {
@@ -1509,7 +1507,6 @@ fn label_text(src : String, start : Int32, end : Int32) -> String {
       builder.write_char(c.to_char().unwrap_or('?'))
       wrote = true
     }
-    index += 1
   }
   builder.to_string()
 }

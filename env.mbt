@@ -48,9 +48,9 @@
 /// Frost is dynamically scoped: a function stores no definition environment, so
 /// a call extends the *caller's* frame with the parameters, in its own table.
 priv struct Env {
-  own : @sorted_map.SortedMap[String, Value]
-  bindings : @sorted_map.SortedMap[String, Value]
-  ambient : @sorted_map.SortedMap[String, Value]
+  own : EnvTable
+  bindings : EnvTable
+  ambient : EnvTable
   /// The subject: the value a dot handed this frame, or the one `self = value`
   /// bound. `self` reads `subject_value`, which answers this value for anything
   /// but an env.
@@ -62,10 +62,7 @@ priv struct Env {
 /// one on the builtins, with the builtins themselves as the subject, so the
 /// outermost frame is a dot block on them like any other. Nothing is bound
 /// beside it and the ambient is empty.
-fn Env::new(
-  bindings : @sorted_map.SortedMap[String, Value],
-  subject : Value,
-) -> Env {
+fn Env::new(bindings : EnvTable, subject : Value) -> Env {
   {
     own: @sorted_map.SortedMap::empty(),
     bindings,
@@ -88,7 +85,7 @@ fn Env::bind(self : Env, name : String, value : Value) -> Env {
 /// itself hands back, so a call builds one environment rather than one per name.
 /// The subject's table and the ambient are carried along untouched.
 #inline
-fn Env::with_own(self : Env, own : @sorted_map.SortedMap[String, Value]) -> Env {
+fn Env::with_own(self : Env, own : EnvTable) -> Env {
   {
     own,
     bindings: self.bindings,
@@ -115,7 +112,7 @@ fn Env::with_subject(self : Env, subject : Value) -> Env {
 #inline
 fn Env::with_own_and_subject(
   self : Env,
-  own : @sorted_map.SortedMap[String, Value],
+  own : EnvTable,
   subject : Value,
 ) -> Env {
   { own, bindings: self.bindings, ambient: self.ambient, subject, }
@@ -143,7 +140,7 @@ fn Env::lookup(self : Env, name : String) -> Value? {
 ///
 /// A key both sides hold resolves to the frame's own, the way `SortedMap::merge`
 /// resolves a key two maps hold to the right operand.
-fn Env::snapshot(self : Env) -> @sorted_map.SortedMap[String, Value] {
+fn Env::snapshot(self : Env) -> EnvTable {
   self.bindings.merge(self.own)
 }
 
@@ -166,7 +163,7 @@ fn Env::subject_value(self : Env) -> Value {
 ///|
 /// What this frame hands to a frame opened inside it as its `ambient`: the names
 /// bound here, over the ambient this frame was opened over.
-fn Env::bound_table(self : Env) -> @sorted_map.SortedMap[String, Value] {
+fn Env::bound_table(self : Env) -> EnvTable {
   if self.own.is_empty() {
     // Nothing of this frame's own is in the way, so the ambient it was opened
     // over is handed on as it is.

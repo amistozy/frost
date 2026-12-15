@@ -12,7 +12,7 @@ struct Interpreter {
   /// from. A dot on a value searches it before any scope, which is what keeps a
   /// binding from taking over `length`, `map` or `println` for a value; a subject
   /// that is not an env brings it back as its table.
-  initial : @sorted_map.SortedMap[String, Value]
+  initial : EnvTable
   /// The text `print` and `println` produced since the last `take_output`, in
   /// the interpreter rather than on the process's standard output so that
   /// evaluation stays deterministic and the CLI can order it around prompts.
@@ -127,7 +127,7 @@ const MAX_RENDER_DEPTH : Int32 = 64
 /// The `&str` an env answers rendering with: its own, unless that is the builtin
 /// which renders it in the first place. A frame built on the builtins carries
 /// that one in its table, so taking it would call itself.
-fn custom_str(table : @sorted_map.SortedMap[String, Value]) -> Value? {
+fn custom_str(table : EnvTable) -> Value? {
   table
   .get("&str")
   .filter(function => !(function is VRef(Builtin("str", _, _))))
@@ -987,14 +987,13 @@ fn bind_named_arguments(
       positionals.push(value)
     }
   }
-  let mut next = 0
+  let pending = positionals.iter()
   for index, param in params {
     if bound[index] {
       continue
     }
-    if next < positionals.length() {
-      call_env = call_env.bind(param.name, positionals[next])
-      next += 1
+    if pending.next() is Some(value) {
+      call_env = call_env.bind(param.name, value)
     } else if param.default is Some(default_node) {
       let value = eval_core(interp, call_env, default_node)
       call_env = call_env.bind(param.name, value)
@@ -1262,8 +1261,8 @@ fn values_equal_at(
         let same = values_equal_at(
           interp,
           caller,
-          a.get(index).unwrap(),
-          b.get(index).unwrap(),
+          a[index],
+          b[index],
           position,
           depth + 1,
         )
@@ -1388,8 +1387,8 @@ fn compare_values(
         let order = compare_values(
           interp,
           caller,
-          a.get(index).unwrap(),
-          b.get(index).unwrap(),
+          a[index],
+          b[index],
           label,
           position,
           depth + 1,
@@ -1593,10 +1592,7 @@ fn lookup_in_frame(
 /// and every other value brings the builtin table, which is the environment it
 /// was made in.
 #inline
-fn subject_environment(
-  interp : Interpreter,
-  receiver : Value,
-) -> @sorted_map.SortedMap[String, Value] {
+fn subject_environment(interp : Interpreter, receiver : Value) -> EnvTable {
   match receiver {
     VEnv(table) => table
     _ => interp.initial

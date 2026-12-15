@@ -1,4 +1,9 @@
 ///|
+/// A table of names to values: what a scope binds, what an env value carries,
+/// and what a frame's subject or ambient supplies.
+type EnvTable = @sorted_map.SortedMap[String, Value]
+
+///|
 /// A first-class Frost value.
 ///
 /// The representation is deliberately hidden: user programs can only build
@@ -17,8 +22,8 @@ enum Value {
   VNumber(Double)
   VString(String)
   VVector(@vector.Vector[Value])
-  VMap(@sorted_map.SortedMap[String, Value])
-  VEnv(@sorted_map.SortedMap[String, Value])
+  VMap(EnvTable)
+  VEnv(EnvTable)
   /// A function value: a lambda literal, a definition or a builtin.
   VRef(FuncKind)
 }
@@ -95,7 +100,7 @@ fn Value::vector(value : @vector.Vector[Value]) -> Value {
 
 ///|
 #inline
-fn Value::map(value : @sorted_map.SortedMap[String, Value]) -> Value {
+fn Value::map(value : EnvTable) -> Value {
   VMap(value)
 }
 
@@ -106,7 +111,7 @@ fn Value::map(value : @sorted_map.SortedMap[String, Value]) -> Value {
 /// answers. The value is the names the scope bound; the link a dot block opens to
 /// its call site belongs to the frame the body runs in, not to the value.
 #inline
-fn Value::env(value : @sorted_map.SortedMap[String, Value]) -> Value {
+fn Value::env(value : EnvTable) -> Value {
   VEnv(value)
 }
 
