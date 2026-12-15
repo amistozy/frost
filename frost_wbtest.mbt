@@ -695,19 +695,25 @@ test "the dollar operator desugars to a call" {
 
 ///|
 /// Lower the first statement of `source`.
-fn core_statement(source : String) -> CoreStmt raise {
+fn core_item(source : String) -> CoreItem raise {
   let program = parse_program(source) catch { error => fail(error.message()) }
   lower_program(program)[0]
+}
+
+///|
+/// Lower the first statement of `source` and return its expression.
+fn core_expression(source : String) -> CoreNode raise {
+  match core_item(source) {
+    ItemExpr(node) => node
+    _ => fail("expected an expression statement in \{source}")
+  }
 }
 
 ///|
 /// Lower the first statement of `source` and return its call, failing when it
 /// is anything else.
 fn lowered_call(source : String) -> (String, Array[Arg[CoreNode]]) raise {
-  let node = match core_statement(source) {
-    CEval(node) => node
-    _ => fail("expected an expression statement in \{source}")
-  }
+  let node = core_expression(source)
   match node.core {
     CCall(name, arguments) => (name, arguments)
     _ => fail("expected a call in \{source}")
@@ -731,10 +737,7 @@ test "the three call spellings lower to one core call" {
   }
   // A dot call is a form: the name is read inside the frame the receiver opens,
   // and the argument travels as one of the values the form evaluated first.
-  let dotted = match core_statement("$x.f($a)") {
-    CEval(node) => node
-    _ => fail("expected an expression statement")
-  }
+  let dotted = core_expression("$x.f($a)")
   guard dotted.core is CWith(receiver, values, body) else {
     fail("expected a dot form")
   }
@@ -760,10 +763,7 @@ test "lowering keeps argument names, order and source lines" {
   let (_, named) = lowered_call("f($b = 1, $a)")
   assert_eq(named.map(argument => argument.name), [Some("$b"), None])
   // A dot call keeps the names it wrote, on the values the form hoisted.
-  let dotted = match core_statement("$x.f($y = 1)") {
-    CEval(node) => node
-    _ => fail("expected an expression statement")
-  }
+  let dotted = core_expression("$x.f($y = 1)")
   guard dotted.core is CWith(_, values, body) else {
     fail("expected a dot form")
   }
@@ -778,10 +778,7 @@ test "lowering keeps argument names, order and source lines" {
     _ => fail("expected the appended argument")
   }
   // A call keeps the line it started on.
-  let node = match core_statement("\n\nf(1)") {
-    CEval(node) => node
-    _ => fail("expected an expression statement")
-  }
+  let node = core_expression("\n\nf(1)")
   assert_eq(node.pos.line(), 3)
 }
 
@@ -791,7 +788,7 @@ test "a binding list lowers into one core statement" {
     error => fail(error.message())
   }
   match lower_program(program) {
-    [CBindMany(bindings)] => {
+    [ItemBindMany(bindings)] => {
       assert_eq(bindings.map(binding => core_bound_name(binding)), ["$a", "&f"])
       match core_bound_value(bindings[0]).core {
         CNumberLit(VNumber(number)) => assert_eq(number, 1.0)
@@ -1342,7 +1339,7 @@ test "a bracket parses as an index, which lowers to a get call" {
       fail("expected an expression statement")
   }
   match lower_program(bare)[0] {
-    CEval(node) =>
+    ItemExpr(node) =>
       match node.core {
         CCall(name, arguments) => {
           assert_eq(name, "&get")
@@ -1669,8 +1666,8 @@ test "a leading index is the base of a write, not a step of it" {
 test "a write under a dot lowers to one form per level" {
   // The outermost form carries the values the statement writes; its block writes
   // the field with the value it read.
-  let core = core_statement("$e.$x = 1")
-  guard core is CBind(CBNamed(base, form)) else {
+  let core = core_item("$e.$x = 1")
+  guard core is ItemBind(CBNamed(base, form)) else {
     fail("expected the base to be rebound")
   }
   assert_eq(base, "$e")
@@ -1683,22 +1680,23 @@ test "a write under a dot lowers to one form per level" {
     CNumberLit(number) => assert_true(number == Value::number(1.0))
     _ => fail("expected the written value")
   }
-  guard body.core is CBlock([CBind(CBNamed(field, read))]) else {
+  guard body.core is CLet(field, read, answer) else {
     fail("expected the field to be written")
   }
   assert_eq(field, "$x")
   assert_true(read.core is CPrepared(0))
+  assert_true(answer.core is CEnvValue)
   // The index is a value of the statement too, and every level below the first
-  // reads the one above it inside its own block.
-  let nested = core_statement("$e.$a.[0].$b = 1")
-  guard nested is CBind(CBNamed(_, form)) else {
+  // reads the one above it inside its own binding.
+  let nested = core_item("$e.$a.[0].$b = 1")
+  guard nested is ItemBind(CBNamed(_, form)) else {
     fail("expected the base to be rebound")
   }
   guard form.core is CWith(_, values, body) else {
     fail("expected the outermost form")
   }
   assert_eq(values.length(), 2)
-  guard body.core is CBlock([CBind(CBNamed(field, inner))]) else {
+  guard body.core is CLet(field, inner, _) else {
     fail("expected the first field to be written")
   }
   assert_eq(field, "$a")
@@ -1706,10 +1704,11 @@ test "a write under a dot lowers to one form per level" {
     fail("expected the level of `$a`")
   }
   assert_eq(values.length(), 0)
-  guard body.core is CBlock([CBind(CBIndex(index, inner))]) else {
+  guard body.core is CLetIndex(index, inner, answer) else {
     fail("expected the element to be written")
   }
   assert_true(index.core is CPrepared(0))
+  assert_true(answer.core is CSelfRef)
   guard inner.core is CWith(receiver, _, body) else {
     fail("expected the level of the element")
   }
@@ -1718,26 +1717,27 @@ test "a write under a dot lowers to one form per level" {
   }
   assert_eq(name, "&get")
   assert_true(arguments[0].value.core is CPrepared(0))
-  guard body.core is CBlock([CBind(CBNamed(field, read))]) else {
+  guard body.core is CLet(field, read, answer) else {
     fail("expected the last field to be written")
   }
   assert_eq(field, "$b")
   assert_true(read.core is CPrepared(1))
+  assert_true(answer.core is CEnvValue)
 }
 
 ///|
 test "a dot tail and a leading element lower to forms too" {
   // The tail's own value moves beside the statement, and the tail's form reads it
   // from the array that form installed.
-  let core = core_statement("$e.$x .= take(f)")
-  guard core is CBind(CBNamed(_, form)) else {
+  let core = core_item("$e.$x .= take(f)")
+  guard core is ItemBind(CBNamed(_, form)) else {
     fail("expected the base to be rebound")
   }
   guard form.core is CWith(_, values, body) else {
     fail("expected the outermost form")
   }
   assert_eq(values.length(), 1)
-  guard body.core is CBlock([CBind(CBNamed(field, tail))]) else {
+  guard body.core is CLet(field, tail, _) else {
     fail("expected the field to be written")
   }
   assert_eq(field, "$x")
@@ -1746,18 +1746,17 @@ test "a dot tail and a leading element lower to forms too" {
   }
   assert_eq(tail_values.length(), 0)
   assert_true(receiver.core is CVarRef("$x"))
-  guard body.core is CBlock([CEval(call)]) else {
+  guard body.core is CCall(name, arguments) else {
     fail("expected the tail call")
   }
-  guard call.core is CCall(name, arguments) else {
-    fail("expected the tail call")
+  guard arguments[0].value.core is CPrepared(0) else {
+    fail("expected the tail argument")
   }
   assert_eq(name, "&take")
-  assert_true(arguments[0].value.core is CPrepared(0))
   // A leading `[i]` is written the way an index entry is: the statement evaluates
   // the index, and the form below reads the element through it.
-  let entry = core_statement("[0].$x = 1")
-  guard entry is CBind(CBIndex(index, form)) else {
+  let entry = core_item("[0].$x = 1")
+  guard entry is ItemBind(CBIndex(index, form)) else {
     fail("expected an index entry")
   }
   match index.core {
@@ -1787,7 +1786,7 @@ test "a `>` statement keeps the arrow apart and lowers to a call of println" {
   assert_true(node.expr is Binary(BinOp::Add, _, _))
   // Lowering is where the call appears, beside the `&get` a bracket stands for.
   let lowered = lower_program(program)
-  guard lowered is [CEval({ core: CCall(name, arguments), pos, }), ..] else {
+  guard lowered is [ItemExpr({ core: CCall(name, arguments), pos, }), ..] else {
     fail("expected a call")
   }
   assert_eq(name, "&println")
@@ -1833,7 +1832,7 @@ test "lowering a continuation appends the rest as the last argument" {
     error => fail(error.message())
   }
   let lowered = lower_program(program)
-  guard lowered is [CEval({ core: CCall(name, arguments), .. }), ..] else {
+  guard lowered is [ItemExpr({ core: CCall(name, arguments), .. }), ..] else {
     fail("expected the call")
   }
   assert_eq(name, "&f")
@@ -1842,9 +1841,10 @@ test "lowering a continuation appends the rest as the last argument" {
     fail("expected the rest as a lambda")
   }
   assert_eq(params.map(param => param.name), ["$x"])
-  guard body.core is CBlock([CEval(_)]) else {
-    fail("expected the rest as a block")
+  guard body.core is CVarRef(name) else {
+    fail("expected the rest as an expression")
   }
+  assert_eq(name, "$x")
 }
 
 ///|
@@ -1882,18 +1882,17 @@ test "a `=>` loop parses as one form and lowers to a definition and a call" {
     _ => fail("expected the written value")
   }
   // Lowering is where the definition and the call appear.
-  guard lower_stmt(program[0])
-    is CEval(
-      {
-        core: CBlock([CBind(CBNamed(callee, function)), CBind(CBSelf(call))]),
-        ..
-      },
-    ) else {
+  guard lower_program(program)
+    is [ItemExpr({ core: CLet(callee, function, answer), .. }), ..] else {
     fail("expected a definition and a call")
   }
   assert_eq(callee, "&f")
   guard function.core is CFnLit(_, _) else { fail("expected the function") }
+  guard answer.core is CWith(call, [], self_node) else {
+    fail("expected the call answer")
+  }
   guard call.core is CCall(called, arguments) else { fail("expected the call") }
   assert_eq(called, "&f")
   assert_eq(arguments.length(), 2)
+  assert_true(self_node.core is CSelfRef)
 }

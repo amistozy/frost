@@ -1,36 +1,132 @@
 ///|
 /// Lowering from the syntax tree to the core IR.
 ///
-/// The trees differ in two places. A call — `f(a)`, `f $ x` and `x.f(a)` are three
+/// The trees differ in three places. A call — `f(a)`, `f $ x` and `x.f(a)` are three
 /// `Expr` spellings, because the parser has to tell a definition from a call and
 /// place the receiver, and because they spell their arguments differently — always
 /// means "call this value with these arguments", so each becomes one `CCall`.
 /// A write under a dot is one `Binding`, kept as it is written, and becomes the
-/// forms the language gives it: see `lower_path`. An expression statement stays
-/// `CEval`: it evaluates for its value and effects without changing the subject.
-/// Only an explicit `self = expr` (or its `.e` sugar) switches the subject. Every
-/// other node lowers one to one.
-fn lower_program(statements : Array[Stmt]) -> Array[CoreStmt] {
-  statements.map(lower_stmt)
+/// forms the language gives it: see `lower_path`. Statements become expression
+/// forms: a binding becomes `CLet` / `CLetIndex` / `CLetMany`, a sequence becomes
+/// `CSeq`, and a block answers its last expression, an environment (`CEnvValue`),
+/// or the subject after a write (`CSelfRef`).
+fn lower_program(statements : Array[Stmt]) -> Array[CoreItem] {
+  statements.map(statement => {
+    match statement {
+      Bind(binding) => ItemBind(lower_binding(binding))
+      BindMany(bindings) => ItemBindMany(bindings.map(lower_binding))
+      Eval(node) => ItemExpr(lower_node(node))
+      Continuation(params, call, body) =>
+        ItemExpr(continuation_call(params, call, body))
+      Print(position, node) => ItemExpr(println_call(position, node))
+    }
+  })
 }
 
 ///|
-/// One statement. An expression statement and a continuation evaluate for their
-/// value and effects without changing the subject; only an explicit `self = expr`
-/// binding (including `.e` sugar) switches it.
-fn lower_stmt(statement : Stmt) -> CoreStmt {
-  match statement {
-    Bind(binding) => CBind(lower_binding(binding))
-    BindMany(bindings) => CBindMany(bindings.map(lower_binding))
-    Eval(node) => CEval(lower_node(node))
-    Continuation(params, call, body) =>
-      CEval(continuation_call(params, call, body))
-    Print(position, node) =>
-      CEval({
-        core: CCall("&println", [{ name: None, value: lower_node(node), }]),
-        pos: position,
-      })
+/// The expression a `> expr` statement becomes.
+fn println_call(position : Position, node : Node) -> CoreNode {
+  {
+    core: CCall("&println", [{ name: None, value: lower_node(node), }]),
+    pos: position,
   }
+}
+
+///|
+/// The empty prefix of a block, or a block that ends with a name binding: the
+/// current frame as an environment value.
+fn env_value_node(pos : Position) -> CoreNode {
+  { core: CEnvValue, pos, }
+}
+
+///|
+/// The value a `self = value` or `[i] = value` tail answers: the frame's subject.
+fn self_ref_node(pos : Position) -> CoreNode {
+  { core: CSelfRef, pos, }
+}
+
+///|
+/// Lower a binding followed by `body`.
+fn wrap_binding(
+  binding : CoreBinding,
+  body : CoreNode,
+  pos : Position,
+) -> CoreNode {
+  match binding {
+    CBNamed(name, value) => { core: CLet(name, value, body), pos, }
+    CBSelf(value) => { core: CWith(value, [], body), pos, }
+    CBIndex(index, value) => { core: CLetIndex(index, value, body), pos, }
+  }
+}
+
+///|
+/// Lower a binding that ends a block: its answer is the subject when the binding
+/// writes the subject, and the environment it built otherwise.
+fn lower_binding_tail(binding : CoreBinding, pos : Position) -> CoreNode {
+  let tail = if binding_writes_subject(binding) {
+    self_ref_node(pos)
+  } else {
+    env_value_node(pos)
+  }
+  wrap_binding(binding, tail, pos)
+}
+
+///|
+/// Lower a block's last statement to the expression that produces its answer.
+fn lower_block_tail(statement : Stmt, pos : Position) -> CoreNode {
+  match statement {
+    Eval(node) => lower_node(node)
+    Print(position, node) => println_call(position, node)
+    Continuation(params, call, body) => continuation_call(params, call, body)
+    Bind(binding) => lower_binding_tail(lower_binding(binding), pos)
+    BindMany(bindings) => {
+      let lowered = bindings.map(lower_binding)
+      let tail = if lowered.any(binding => binding_writes_subject(binding)) {
+        self_ref_node(pos)
+      } else {
+        env_value_node(pos)
+      }
+      { core: CLetMany(lowered, tail), pos, }
+    }
+  }
+}
+
+///|
+/// Lower a statement that is followed by `body`.
+fn lower_statement_before(
+  statement : Stmt,
+  body : CoreNode,
+  pos : Position,
+) -> CoreNode {
+  match statement {
+    Bind(binding) => wrap_binding(lower_binding(binding), body, pos)
+    BindMany(bindings) =>
+      { core: CLetMany(bindings.map(lower_binding), body), pos, }
+    Eval(node) => { core: CSeq(lower_node(node), body), pos: node.pos, }
+    Print(position, node) =>
+      { core: CSeq(println_call(position, node), body), pos: position, }
+    Continuation(params, call, rest) => {
+      let call = continuation_call(params, call, rest)
+      { core: CSeq(call, body), pos: call.pos, }
+    }
+  }
+}
+
+///|
+/// Lower a block as an expression: statements before the last wrap the
+/// expression its last statement produces.
+fn lower_block(statements : Array[Stmt], pos : Position) -> CoreNode {
+  let count = statements.length()
+  if count == 0 {
+    return env_value_node(pos)
+  }
+  let mut body = lower_block_tail(statements[count - 1], pos)
+  let mut index = count - 1
+  while index > 0 {
+    index -= 1
+    body = lower_statement_before(statements[index], body, pos)
+  }
+  body
 }
 
 ///|
@@ -51,18 +147,20 @@ fn lower_binding(binding : Binding) -> CoreBinding {
 ///|
 fn lower_node(node : Node) -> CoreNode {
   match node.expr {
-    // A loop becomes a block whose first statement defines the function, so it is
-    // lowered here, where the position of the form is known.
+    // A loop and a block become expression chains, so they are lowered here,
+    // where the position of the form is known.
     Loop(name, params, values, body) =>
       lower_loop(node.pos, name, params, values, body)
+    Block(statements) => lower_block(statements, node.pos)
     expr => { core: lower_expr(expr), pos: node.pos, }
   }
 }
 
 ///|
-/// The block a `=>` loop becomes: the definition of the function, and the call
-/// that runs it with the values the parameters were written with. The name and the
-/// call share the position of the form, so a diagnostic about either points at it.
+/// The expression a `=>` loop becomes: the definition of the function, and the
+/// call that runs it with the values the parameters were written with. The name
+/// and the call share the position of the form, so a diagnostic about either
+/// points at it.
 fn lower_loop(
   pos : Position,
   name : String,
@@ -76,7 +174,8 @@ fn lower_loop(
     value: lower_node(value),
   })
   let call = { core: CCall(name, arguments), pos, }
-  { core: CBlock([CBind(CBNamed(name, function)), CBind(CBSelf(call))]), pos, }
+  let answer = { core: CWith(call, [], self_ref_node(pos)), pos, }
+  { core: CLet(name, function, answer), pos, }
 }
 
 ///|
@@ -112,7 +211,7 @@ fn lower_expr(expr : Expr) -> CoreExpr {
         lower_node(then_branch),
         else_branch.map(lower_node),
       )
-    Block(statements) => CBlock(statements.map(lower_stmt))
+    Block(_) => abort("a block is lowered by lower_node")
     Unary(op, operand) => CUnary(op, lower_node(operand))
     Binary(op, left, right) => CBin(op, lower_node(left), lower_node(right))
     And(left, right) => CAnd(lower_node(left), lower_node(right))
@@ -223,13 +322,13 @@ fn lower_path(
   let mut level = last
   while level > 0 {
     let at = step_read(steps, prepared, level - 1)
-    let block = { core: CBlock([CBind(binding)]), pos: at.pos, }
-    let form = { core: CWith(at, [], block), pos: at.pos, }
+    let body = lower_binding_tail(binding, at.pos)
+    let form = { core: CWith(at, [], body), pos: at.pos, }
     binding = step_binding(steps[level - 1], prepared[level - 1], form)
     level -= 1
   }
-  let block = { core: CBlock([CBind(binding)]), pos: receiver.pos, }
-  let form = { core: CWith(receiver, values, block), pos: receiver.pos, }
+  let body = lower_binding_tail(binding, receiver.pos)
+  let form = { core: CWith(receiver, values, body), pos: receiver.pos, }
   if leading is Some(index) {
     CBIndex(index, form)
   } else if base.expr is VarRef(name) {
@@ -292,8 +391,7 @@ fn lower_tail(
         values.push(lower_node(value))
       }
       let body = lower_tail_body(body, first)
-      let block = { core: CBlock([CEval(body)]), pos: body.pos, }
-      { core: CWith(root, [], block), pos: root.pos, }
+      { core: CWith(root, [], body), pos: root.pos, }
     }
     PathRef => read
     _ => abort("a `.=` tail is a chain of dot forms")

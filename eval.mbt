@@ -31,11 +31,6 @@ struct Interpreter {
   /// nothing, which is what lets a block that wrote no value of its own — the
   /// inner levels of a path write — read the array the form around it installed.
   mut prepared : Array[Value]
-  /// The value the last statement of a block produced, where the block that owns
-  /// it reads it. `run_statements` answers the environment it built, and the
-  /// value travels here instead of in a returned pair, which would be one
-  /// allocation per block evaluation.
-  mut last_value : Value
   /// How many env renderings are open. An env's `&str` is Frost code, so a
   /// `&str` that renders the env it belongs to would call itself forever; this
   /// counter bounds the nesting.
@@ -53,7 +48,6 @@ pub fn Interpreter::new() -> Interpreter {
     call: CallRecord::new(),
     index_ref: None,
     prepared: [],
-    last_value: Value::nil(),
     render_depth: 0,
   }
 }
@@ -282,10 +276,10 @@ pub fn Interpreter::eval(
   self : Interpreter,
   source : String,
 ) -> Value raise FrostError {
-  let statements = lower_program(parse_program(source))
-  let global = run_statements(self, self.global, statements)
+  let items = lower_program(parse_program(source))
+  let (global, value) = run_program(self, self.global, items)
   self.global = global
-  self.last_value
+  value
 }
 
 ///|
@@ -336,8 +330,7 @@ fn bind_binding(
       bind_name(env, name, value_node, eval_core(interp, env, value_node))
     CBSelf(value_node) =>
       with_env(interp, env, eval_core(interp, env, value_node))
-    CBIndex(_, _) =>
-      apply_binding(interp, env, binding, eval_binding(interp, env, binding))
+    CBIndex(index, value) => bind_index_now(interp, env, index, value)
   }
 }
 
@@ -448,20 +441,38 @@ fn set_entry(
 }
 
 ///|
-/// Evaluate statements in order in `env` and return the extended environment.
-/// An expression statement evaluates for its value and effects without changing
-/// the subject. The value of the last statement is left in `last_value` for the
-/// block that owns it, which is what keeps a block evaluation to one environment.
-fn run_statements(
+/// Evaluate one standalone `[i] = value` entry in `env`: the index is evaluated
+/// once, handed to the value expression through `IndexRef`, and the entry then
+/// becomes the frame's subject.
+fn bind_index_now(
   interp : Interpreter,
   env : Env,
-  statements : Array[CoreStmt],
+  index_node : CoreNode,
+  value_node : CoreNode,
 ) -> Env raise FrostError {
+  let index_value = eval_core(interp, env, index_node)
+  let saved = interp.index_ref
+  interp.index_ref = Some(index_value)
+  let element = eval_core(interp, env, value_node)
+  interp.index_ref = saved
+  apply_index(interp, env, index_value, element, index_node.pos)
+}
+
+///|
+/// Evaluate top-level items in order and return the final frame and last value.
+/// Top-level bindings extend the interpreter's persistent environment; every
+/// other item runs for its value and effects.
+fn run_program(
+  interp : Interpreter,
+  env : Env,
+  items : Array[CoreItem],
+) -> (Env, Value) raise FrostError {
   let mut current = env
   let mut result = Value::nil()
-  for statement in statements {
-    match statement {
-      CBind(binding) => {
+  for item in items {
+    match item {
+      ItemExpr(node) => result = eval_core(interp, current, node)
+      ItemBind(binding) => {
         current = bind_binding(interp, current, binding)
         if binding_writes_subject(binding) {
           result = current.subject_value()
@@ -469,7 +480,7 @@ fn run_statements(
           result = Value::nil()
         }
       }
-      CBindMany(bindings) => {
+      ItemBindMany(bindings) => {
         current = bind_all(interp, current, bindings)
         if bindings.any(binding => binding_writes_subject(binding)) {
           result = current.subject_value()
@@ -477,11 +488,9 @@ fn run_statements(
           result = Value::nil()
         }
       }
-      CEval(node) => result = eval_core(interp, current, node)
     }
   }
-  interp.last_value = result
-  current
+  (current, result)
 }
 
 ///|
@@ -518,6 +527,8 @@ fn eval_core(
   node : CoreNode,
 ) -> Value raise FrostError {
   match node.core {
+    CLet(_, _, _) | CLetIndex(_, _, _) | CLetMany(_, _) | CSeq(_, _) =>
+      eval_core_chain(interp, env, node)
     CNilLit => Value::nil()
     CBoolLit(value) => Value::boolean(value)
     CNumberLit(value) => value
@@ -527,9 +538,9 @@ fn eval_core(
       for piece in pieces {
         match piece {
           CText(text) => builder.write_string(text)
-          CHole(node) => {
-            let value = eval_core(interp, env, node)
-            interp.write_text(env, value, builder, node.pos)
+          CHole(hole) => {
+            let value = eval_core(interp, env, hole)
+            interp.write_text(env, value, builder, hole.pos)
           }
         }
       }
@@ -539,6 +550,7 @@ fn eval_core(
     CSelfRef => env.subject_value()
     CIndexRef => index_ref_of(interp)
     CPrepared(index) => prepared_value(interp, index)
+    CEnvValue => Value::env(env.snapshot())
     CVectorLit(items) =>
       Value::vector(
         @vector.from_array(items.map(item => eval_core(interp, env, item))),
@@ -575,15 +587,6 @@ fn eval_core(
       } else {
         env.subject_value()
       }
-    CBlock(statements) => {
-      // A block introduces a scope by threading an extended environment
-      // through its statements. Bindings are visible to later statements in
-      // the block only; the outer environment is never mutated. What the block
-      // answers is `block_value`: the environment it built, or the subject its
-      // last statement wrote.
-      let block_env = run_statements(interp, env, statements)
-      block_value(block_env, statements, interp.last_value)
-    }
     CUnary(Neg, operand) => {
       let value = eval_operand(interp, env, operand)
       guard value is VNumber(number) else {
@@ -617,6 +620,44 @@ fn eval_core(
         eval_core(interp, env, right_node)
       }
     }
+  }
+}
+
+///|
+/// Evaluate a chain of let/sequence prefixes in place, then the expression at
+/// its end, so a long block does not grow the host stack.
+fn eval_core_chain(
+  interp : Interpreter,
+  env : Env,
+  node : CoreNode,
+) -> Value raise FrostError {
+  let mut current_env = env
+  let mut current_node = node
+  while true {
+    match current_node.core {
+      CLet(name, value_node, body) => {
+        let value = eval_core(interp, current_env, value_node)
+        current_env = bind_name(current_env, name, value_node, value)
+        current_node = body
+      }
+      CLetIndex(index_node, value_node, body) => {
+        current_env = bind_index_now(
+          interp, current_env, index_node, value_node,
+        )
+        current_node = body
+      }
+      CLetMany(bindings, body) => {
+        current_env = bind_all(interp, current_env, bindings)
+        current_node = body
+      }
+      CSeq(first, second) => {
+        ignore(eval_core(interp, current_env, first))
+        current_node = second
+      }
+      _ => return eval_core(interp, current_env, current_node)
+    }
+  } nobreak {
+    abort("`eval_core_chain` returns from every arm: the loop never breaks")
   }
 }
 
@@ -708,17 +749,18 @@ fn eval_call(
 /// or `None` when it produced a call, which the record now holds and which the
 /// loop in `apply` performs next instead of recursing.
 ///
-/// Only the constructs that can deliver a call as their result look inside: a
-/// call, the chosen branch of an `if`, a block's last expression, and the
-/// operand of `&&`/`||` that is actually returned. Everything else evaluates
-/// normally. Because lowering merged every spelling of a call into `CCall`, this
-/// is the only place that fills the record for a tail call.
+/// A let/sequence prefix chain goes through `eval_core_tail_chain`, so a long
+/// block runs without growing the host stack; the value cases keep the direct
+/// tail path. Because lowering merged every spelling of a call into `CCall`,
+/// this is the only place that fills the record for a tail call.
 fn eval_core_tail(
   interp : Interpreter,
   env : Env,
   node : CoreNode,
 ) -> Value? raise FrostError {
   match node.core {
+    CLet(_, _, _) | CLetIndex(_, _, _) | CLetMany(_, _) | CSeq(_, _) =>
+      eval_core_tail_chain(interp, env, node)
     CCall(name, argument_nodes) => {
       eval_call(interp, env, name, argument_nodes, node.pos)
       None
@@ -751,45 +793,49 @@ fn eval_core_tail(
       eval_with_tail(interp, env, receiver_node, value_nodes, body)
     CVarRef(name) => Some(value_of(env, name, node.pos))
     CSelfRef => Some(env.subject_value())
-    CBlock(statements) => eval_core_tail_block(interp, env, statements)
+    CEnvValue => Some(Value::env(env.snapshot()))
     _ => Some(eval_core(interp, env, node))
   }
 }
 
 ///|
-/// A block in tail position: its statements run as usual and a last expression
-/// statement — lowered to `CEval` — is evaluated in tail position, so
-/// `{ ...; f(x) }` is a tail call.
-fn eval_core_tail_block(
+/// Evaluate a tail chain of let/sequence prefixes in place, then the expression
+/// at its end, without growing the host stack.
+fn eval_core_tail_chain(
   interp : Interpreter,
   env : Env,
-  statements : Array[CoreStmt],
+  node : CoreNode,
 ) -> Value? raise FrostError {
-  let length = statements.length()
-  if length == 0 {
-    return Some(block_value(env, statements, Value::nil()))
-  }
-  let mut current = env
-  for index in 0..<(length - 1) {
-    match statements[index] {
-      CBind(binding) => current = bind_binding(interp, current, binding)
-      CBindMany(bindings) => current = bind_all(interp, current, bindings)
-      CEval(node) => ignore(eval_core(interp, current, node))
-    }
-  }
-  match statements[length - 1] {
-    CBind(binding) =>
-      if binding is CBSelf(value_node) {
-        return eval_core_tail(interp, current, value_node)
-      } else {
-        current = bind_binding(interp, current, binding)
+  let mut current_env = env
+  let mut current_node = node
+  while true {
+    match current_node.core {
+      CLet(name, value_node, body) => {
+        let value = eval_core(interp, current_env, value_node)
+        current_env = bind_name(current_env, name, value_node, value)
+        current_node = body
       }
-    CBindMany(bindings) => current = bind_all(interp, current, bindings)
-    CEval(node) => return eval_core_tail(interp, current, node)
+      CLetIndex(index_node, value_node, body) => {
+        current_env = bind_index_now(
+          interp, current_env, index_node, value_node,
+        )
+        current_node = body
+      }
+      CLetMany(bindings, body) => {
+        current_env = bind_all(interp, current_env, bindings)
+        current_node = body
+      }
+      CSeq(first, second) => {
+        ignore(eval_core(interp, current_env, first))
+        current_node = second
+      }
+      _ => return eval_core_tail(interp, current_env, current_node)
+    }
+  } nobreak {
+    abort(
+      "`eval_core_tail_chain` returns from every arm: the loop never breaks",
+    )
   }
-  // A block that ends in a binding answers its subject or its environment,
-  // never the value of an expression.
-  Some(block_value(current, statements, Value::nil()))
 }
 
 ///|
@@ -1460,46 +1506,6 @@ fn compare_numbers(
 }
 
 ///|
-/// What a block answers: the value of its last expression, the subject its last
-/// statement wrote, or the environment it built.
-priv enum BlockValue {
-  BlockExpression
-  BlockSubject
-  BlockEnvironment
-}
-
-///|
-/// What a block answers, read from its last statement.
-///
-/// A block is a scope, so a block that ends in a name binding — the empty block
-/// included — answers the environment it built. The subject can always be read back
-/// with `self`, while an environment can only be built by a block, which is why the
-/// environment is the default. The one exception is a last statement that writes the
-/// subject: `[i] = value` and `self = value` answer that subject, because that is
-/// what they produced. Every other block is its last expression.
-#inline
-fn block_value_kind(statements : Array[CoreStmt]) -> BlockValue {
-  if statements.is_empty() {
-    return BlockEnvironment
-  }
-  match statements[statements.length() - 1] {
-    CEval(_) => BlockExpression
-    CBind(binding) =>
-      if binding_writes_subject(binding) {
-        BlockSubject
-      } else {
-        BlockEnvironment
-      }
-    CBindMany(bindings) =>
-      if bindings.any(binding => binding_writes_subject(binding)) {
-        BlockSubject
-      } else {
-        BlockEnvironment
-      }
-  }
-}
-
-///|
 /// The environment a dot form or `self = value` runs in. A dot switches the
 /// subject: the frame's `bindings` become the receiver's own environment — the
 /// builtin table for an ordinary value, its own table for an env — and its
@@ -1639,18 +1645,6 @@ fn binding_writes_subject(binding : CoreBinding) -> Bool {
   match binding {
     CBSelf(_) | CBIndex(_, _) => true
     CBNamed(_, _) => false
-  }
-}
-
-///|
-/// The value a block answers once its statements have run. `value` is what its last
-/// expression produced, and only a block that ends in one answers it.
-#inline
-fn block_value(env : Env, statements : Array[CoreStmt], value : Value) -> Value {
-  match block_value_kind(statements) {
-    BlockExpression => value
-    BlockSubject => env.subject_value()
-    BlockEnvironment => Value::env(env.snapshot())
   }
 }
 

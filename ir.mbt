@@ -6,8 +6,9 @@ priv struct CoreNode {
 }
 
 ///|
-/// The core IR: the syntax tree with every call spelling already merged into
-/// `CCall`, and every dot spelling into `CWith`.
+/// The core IR: an expression tree with every statement lowered into `let`-like
+/// forms, every call spelling merged into `CCall`, and every dot spelling into
+/// `CWith`.
 ///
 /// `CCall` names its callee and nothing else: a call written after a dot runs in
 /// the frame the dot opened, so the frame, not the node, carries the receiver.
@@ -15,6 +16,12 @@ priv struct CoreNode {
 /// dot were evaluated in the frame the dot is written in, before the frame was
 /// built, and travel in its array, which the body reads through `CPrepared`.
 /// `CSelfRef` reads the frame's subject, which is not a name at all.
+///
+/// Statements are expressions here: `CLet` binds one name for its body,
+/// `CLetIndex` applies one index write, `CLetMany` evaluates all right-hand sides
+/// before applying a binding list in order, and `CSeq` sequences a discarded
+/// expression before the next one. A block that answers its environment ends in
+/// `CEnvValue`; a tail `self = value` write is a `CWith` around its body.
 priv enum CoreExpr {
   CNilLit
   CBoolLit(Bool)
@@ -39,7 +46,19 @@ priv enum CoreExpr {
   CCall(String, Array[Arg[CoreNode]])
   CWith(CoreNode, Array[CoreNode], CoreNode)
   CIf(CoreNode, CoreNode, CoreNode?)
-  CBlock(Array[CoreStmt])
+  /// `$x = value; body`.
+  CLet(String, CoreNode, CoreNode)
+  /// `[i] = value; body`, with the index evaluated once.
+  CLetIndex(CoreNode, CoreNode, CoreNode)
+  /// `$a = 1, $b = 2; body`: every right-hand side evaluates in the outer
+  /// frame, then the bindings apply in order before `body` runs.
+  CLetMany(Array[CoreBinding], CoreNode)
+  /// `first; second`: `first` evaluates for its value and effects, then `second`
+  /// runs in the same frame.
+  CSeq(CoreNode, CoreNode)
+  /// The current frame as an environment value: what an empty block, or a block
+  /// ending in name bindings, answers.
+  CEnvValue
   CUnary(UnOp, CoreNode)
   CBin(BinOp, CoreNode, CoreNode)
   CAnd(CoreNode, CoreNode)
@@ -64,19 +83,9 @@ priv struct CoreParam {
 }
 
 ///|
-/// A core statement. An explicit `self = value` (including `.e` sugar) lowers to a
-/// `CBSelf` binding; ordinary expression statements, continuations and `> expr`
-/// stay `CEval`, which evaluates for its value and effects without changing the
-/// subject.
-priv enum CoreStmt {
-  CBind(CoreBinding)
-  CBindMany(Array[CoreBinding])
-  CEval(CoreNode)
-}
-
-///|
-/// One binding of a core statement. Every value is evaluated before any element is
-/// applied; the elements are then applied in the order they were written.
+/// One binding of a `CLetMany` or a top-level program item. Every value is
+/// evaluated before any element is applied; the elements are then applied in the
+/// order they were written.
 priv enum CoreBinding {
   /// A name: a value name or a function name.
   CBNamed(String, CoreNode)
@@ -84,4 +93,13 @@ priv enum CoreBinding {
   CBSelf(CoreNode)
   /// One index entry: `[i] = value`, which is `self = set(i, value)` applied now.
   CBIndex(CoreNode, CoreNode)
+}
+
+///|
+/// One item of a top-level program. Top-level bindings extend the interpreter's
+/// persistent frame; expressions run for their value and effects.
+priv enum CoreItem {
+  ItemExpr(CoreNode)
+  ItemBind(CoreBinding)
+  ItemBindMany(Array[CoreBinding])
 }
