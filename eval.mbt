@@ -314,6 +314,21 @@ fn bind_all(
 }
 
 ///|
+/// Apply a binding list. A one-element list is an ordinary binding applied
+/// directly, avoiding the preparation array a multi-element list needs.
+fn bind_list(
+  interp : Interpreter,
+  env : Env,
+  bindings : Array[CoreBinding],
+) -> Env raise FrostError {
+  if bindings.length() == 1 {
+    bind_binding(interp, env, bindings[0])
+  } else {
+    bind_all(interp, env, bindings)
+  }
+}
+
+///|
 /// Bind one statement's value.
 ///
 /// A statement that binds one element — which is what `$x = value;` and
@@ -534,12 +549,8 @@ fn eval_core(
       let next_env = bind_name(env, name, value_node, value)
       eval_core(interp, next_env, body)
     }
-    CLetIndex(index_node, value_node, body) => {
-      let next_env = bind_index_now(interp, env, index_node, value_node)
-      eval_core(interp, next_env, body)
-    }
     CLetMany(bindings, body) => {
-      let next_env = bind_all(interp, env, bindings)
+      let next_env = bind_list(interp, env, bindings)
       eval_core(interp, next_env, body)
     }
     CSeq(first, second) => {
@@ -743,12 +754,8 @@ fn eval_core_tail(
       let next_env = bind_name(env, name, value_node, value)
       eval_core_tail(interp, next_env, body)
     }
-    CLetIndex(index_node, value_node, body) => {
-      let next_env = bind_index_now(interp, env, index_node, value_node)
-      eval_core_tail(interp, next_env, body)
-    }
     CLetMany(bindings, body) => {
-      let next_env = bind_all(interp, env, bindings)
+      let next_env = bind_list(interp, env, bindings)
       eval_core_tail(interp, next_env, body)
     }
     CSeq(first, second) => {

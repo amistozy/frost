@@ -489,9 +489,10 @@ The parser keeps the source's shape: call spellings, dot forms and index entries
 stay separate. Lowering turns every call into one `CCall`, every index read into
 `get`, every write under a dot into the forms that rebuild the value, and a
 `f(...) => body` loop into a `let` that defines the function and calls it.
-Statements become expressions: `$x = e; rest` is a `CLet`, `[i] = e; rest` a
-`CLetIndex`, a binding list a `CLetMany` (all right-hand sides evaluated in the
-outer frame first), and an expression statement sequences with `CSeq`. A block
+Statements become expressions: `$x = e; rest` is a `CLet`, a binding list a
+`CLetMany` (all right-hand sides evaluated in the outer frame first; a one-element
+list covers `[i] = e; rest` too), and an expression statement sequences with
+`CSeq`. A block
 that ends in a binding answers `CEnvValue`, while a tail `self = e` lowers to a
 `CWith` around its body (`CSelfRef` for the block's answer). It also places
 argument values beside the dot form that reads them, in one array the frame

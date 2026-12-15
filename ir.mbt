@@ -18,10 +18,10 @@ priv struct CoreNode {
 /// `CSelfRef` reads the frame's subject, which is not a name at all.
 ///
 /// Statements are expressions here: `CLet` binds one name for its body,
-/// `CLetIndex` applies one index write, `CLetMany` evaluates all right-hand sides
-/// before applying a binding list in order, and `CSeq` sequences a discarded
-/// expression before the next one. A block that answers its environment ends in
-/// `CEnvValue`; a tail `self = value` write is a `CWith` around its body.
+/// `CLetMany` evaluates all right-hand sides before applying a binding list in
+/// order, and `CSeq` sequences a discarded expression before the next one. A
+/// block that answers its environment ends in `CEnvValue`; a tail `self = value`
+/// write is a `CWith` around its body.
 priv enum CoreExpr {
   CNilLit
   CBoolLit(Bool)
@@ -48,10 +48,9 @@ priv enum CoreExpr {
   CIf(CoreNode, CoreNode, CoreNode?)
   /// `$x = value; body`.
   CLet(String, CoreNode, CoreNode)
-  /// `[i] = value; body`, with the index evaluated once.
-  CLetIndex(CoreNode, CoreNode, CoreNode)
   /// `$a = 1, $b = 2; body`: every right-hand side evaluates in the outer
-  /// frame, then the bindings apply in order before `body` runs.
+  /// frame, then the bindings apply in order before `body` runs. A one-element
+  /// list is an ordinary binding and covers `[i] = value; body` too.
   CLetMany(Array[CoreBinding], CoreNode)
   /// `first; second`: `first` evaluates for its value and effects, then `second`
   /// runs in the same frame.

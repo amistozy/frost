@@ -7,7 +7,7 @@
 /// means "call this value with these arguments", so each becomes one `CCall`.
 /// A write under a dot is one `Binding`, kept as it is written, and becomes the
 /// forms the language gives it: see `lower_path`. Statements become expression
-/// forms: a binding becomes `CLet` / `CLetIndex` / `CLetMany`, a sequence becomes
+/// forms: a name binding becomes `CLet`, a binding list `CLetMany`, and a sequence
 /// `CSeq`, and a block answers its last expression, an environment (`CEnvValue`),
 /// or the subject after a write (`CSelfRef`).
 fn lower_program(statements : Array[Stmt]) -> Array[CoreItem] {
@@ -55,7 +55,8 @@ fn wrap_binding(
   match binding {
     CBNamed(name, value) => { core: CLet(name, value, body), pos, }
     CBSelf(value) => { core: CWith(value, [], body), pos, }
-    CBIndex(index, value) => { core: CLetIndex(index, value, body), pos, }
+    CBIndex(index, value) =>
+      { core: CLetMany([CBIndex(index, value)], body), pos, }
   }
 }
 

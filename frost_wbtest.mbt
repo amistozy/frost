@@ -1704,7 +1704,7 @@ test "a write under a dot lowers to one form per level" {
     fail("expected the level of `$a`")
   }
   assert_eq(values.length(), 0)
-  guard body.core is CLetIndex(index, inner, answer) else {
+  guard body.core is CLetMany([CBIndex(index, inner)], answer) else {
     fail("expected the element to be written")
   }
   assert_true(index.core is CPrepared(0))
