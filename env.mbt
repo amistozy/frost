@@ -123,6 +123,7 @@ fn Env::with_own_and_subject(
 /// that opened the frame bound. The three tables are tried in that order and the
 /// search stops at the first that answers, so a lookup costs at most three
 /// searches whatever the depth of the recursion.
+#inline
 fn Env::lookup(self : Env, name : String) -> Value? {
   if self.own.get(name) is Some(value) {
     Some(value)
@@ -152,6 +153,7 @@ fn Env::snapshot(self : Env) -> EnvTable {
 /// answers that value. A block whose last statement writes the subject answers this
 /// too, which is why such a block on an env answers the same environment the block
 /// would have built.
+#inline
 fn Env::subject_value(self : Env) -> Value {
   if self.subject is VEnv(_) {
     Value::env(self.snapshot())

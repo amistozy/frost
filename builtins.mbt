@@ -155,6 +155,7 @@ fn receiver_of(call : BuiltinCall) -> Value {
 /// The arguments a call wrote, after checking how many. A method call does not
 /// count its receiver: it is not in this array, so `$xs.get(1)` wrote one
 /// argument and `$xs.get` wrote none.
+#inline
 fn expect_arguments(
   call : BuiltinCall,
   name : StringView,
@@ -169,6 +170,7 @@ fn expect_arguments(
 ///|
 /// A method that takes no arguments of its own: the receiver is the only value
 /// the call carries, so no argument array is built.
+#inline
 fn expect_no_arguments(
   call : BuiltinCall,
   name : StringView,

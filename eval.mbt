@@ -486,6 +486,7 @@ fn run_statements(
 
 ///|
 /// Read a name, or report the position of the expression that needed it.
+#inline
 fn value_of(env : Env, name : String, pos : Position) -> Value raise FrostError {
   name_or_error(env.lookup(name), name, pos)
 }
@@ -494,6 +495,7 @@ fn value_of(env : Env, name : String, pos : Position) -> Value raise FrostError 
 /// The answer to a lookup already made: the value when there is one, and the
 /// `undefined name` message when there is not — the one copy of it that both a
 /// frame and the dot fast paths report.
+#inline
 fn name_or_error(
   found : Value?,
   name : String,
@@ -684,6 +686,7 @@ fn eval_arguments(
 /// A call that a dot wrote runs in the frame the dot opened, so its callee is read
 /// there and its receiver is not a field of the node at all: the frame's subject
 /// is the receiver, and a builtin that reads it falls back to `subject_value`.
+#inline
 fn eval_call(
   interp : Interpreter,
   env : Env,
@@ -721,7 +724,7 @@ fn eval_core_tail(
       None
     }
     CIf(condition, then_branch, else_branch) =>
-      if eval_core(interp, env, condition).is_truthy() {
+      if eval_operand(interp, env, condition).is_truthy() {
         eval_core_tail(interp, env, then_branch)
       } else if else_branch is Some(branch) {
         eval_core_tail(interp, env, branch)
@@ -729,7 +732,7 @@ fn eval_core_tail(
         Some(env.subject_value())
       }
     CAnd(left_node, right_node) => {
-      let left = eval_core(interp, env, left_node)
+      let left = eval_operand(interp, env, left_node)
       if left.is_truthy() {
         eval_core_tail(interp, env, right_node)
       } else {
@@ -737,7 +740,7 @@ fn eval_core_tail(
       }
     }
     COr(left_node, right_node) => {
-      let left = eval_core(interp, env, left_node)
+      let left = eval_operand(interp, env, left_node)
       if left.is_truthy() {
         Some(left)
       } else {
@@ -762,30 +765,30 @@ fn eval_core_tail_block(
   env : Env,
   statements : Array[CoreStmt],
 ) -> Value? raise FrostError {
+  let length = statements.length()
+  if length == 0 {
+    return Some(block_value(env, statements, Value::nil()))
+  }
   let mut current = env
-  for index, statement in statements {
-    let last = index == statements.length() - 1
-    match statement {
-      CBind(binding) =>
-        if last && binding is CBSelf(value_node) {
-          return eval_core_tail(interp, current, value_node)
-        } else {
-          current = bind_binding(interp, current, binding)
-        }
+  for index in 0..<(length - 1) {
+    match statements[index] {
+      CBind(binding) => current = bind_binding(interp, current, binding)
       CBindMany(bindings) => current = bind_all(interp, current, bindings)
-      CEval(node) =>
-        if last {
-          return eval_core_tail(interp, current, node)
-        } else {
-          ignore(eval_core(interp, current, node))
-        }
-    }
-    if last {
-      // A block that ends in a binding answers its subject or its environment,
-      // never the value of an expression.
-      return Some(block_value(current, statements, Value::nil()))
+      CEval(node) => ignore(eval_core(interp, current, node))
     }
   }
+  match statements[length - 1] {
+    CBind(binding) =>
+      if binding is CBSelf(value_node) {
+        return eval_core_tail(interp, current, value_node)
+      } else {
+        current = bind_binding(interp, current, binding)
+      }
+    CBindMany(bindings) => current = bind_all(interp, current, bindings)
+    CEval(node) => return eval_core_tail(interp, current, node)
+  }
+  // A block that ends in a binding answers its subject or its environment,
+  // never the value of an expression.
   Some(block_value(current, statements, Value::nil()))
 }
 
@@ -1474,6 +1477,7 @@ priv enum BlockValue {
 /// environment is the default. The one exception is a last statement that writes the
 /// subject: `[i] = value` and `self = value` answer that subject, because that is
 /// what they produced. Every other block is its last expression.
+#inline
 fn block_value_kind(statements : Array[CoreStmt]) -> BlockValue {
   if statements.is_empty() {
     return BlockEnvironment
@@ -1521,18 +1525,38 @@ fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
     // Switching from an env subject to a value: the new table is the builtin
     // table, so only names it claims have to sink under it; the frame's own
     // names and the env's other names stay in `own`.
+    let same_table = physical_equal(old, bindings)
+    if same_table {
+      // The old env brings the same table as the receiver (the common
+      // top-level case): unless an own name shadows a builtin, the frame's
+      // tables stay as they are and only the subject changes. Every builtin
+      // name starts with `&`, so only those own names can be claimed.
+      let mut claimed = false
+      for (key, _) in env.own {
+        if key.has_prefix("&") && bindings.get(key) is Some(_) {
+          claimed = true
+          break
+        }
+      }
+      if !claimed {
+        return env.with_subject(receiver)
+      }
+    }
     let mut own = @sorted_map.SortedMap::empty()
     let mut demoted = @sorted_map.SortedMap::empty()
     for (key, value) in env.own {
-      if bindings.get(key) is Some(_) {
+      if key.has_prefix("&") && bindings.get(key) is Some(_) {
         demoted = demoted.insert(key, value)
       } else {
         own = own.insert(key, value)
       }
     }
-    for (key, value) in old {
-      if bindings.get(key) is None && own.get(key) is None {
-        own = own.insert(key, value)
+    if !same_table {
+      for (key, value) in old {
+        if !(key.has_prefix("&") && bindings.get(key) is Some(_)) &&
+          own.get(key) is None {
+          own = own.insert(key, value)
+        }
       }
     }
     return {
@@ -1568,14 +1592,22 @@ fn lookup_in_frame(
   }
   if !(receiver is VEnv(_)) {
     if env.subject is VEnv(old) {
-      if env.own.get(name) is Some(value) && interp.initial.get(name) is None {
+      // Builtins live under `&` names in the initial table.
+      let builtin = if name.has_prefix("&") {
+        interp.initial.get(name)
+      } else {
+        None
+      }
+      if env.own.get(name) is Some(value) && builtin is None {
         return Some(value)
       }
-      if interp.initial.get(name) is Some(value) {
+      if builtin is Some(value) {
         return Some(value)
       }
-      if old.get(name) is Some(value) {
-        return Some(value)
+      if !physical_equal(old, interp.initial) {
+        if old.get(name) is Some(value) {
+          return Some(value)
+        }
       }
       return env.ambient.get(name)
     }
@@ -1602,6 +1634,7 @@ fn subject_environment(interp : Interpreter, receiver : Value) -> EnvTable {
 ///|
 /// Whether one element writes the subject: `self = value` or an index entry. A
 /// name element binds a name instead, the way a `$name = value` does.
+#inline
 fn binding_writes_subject(binding : CoreBinding) -> Bool {
   match binding {
     CBSelf(_) | CBIndex(_, _) => true
@@ -1612,6 +1645,7 @@ fn binding_writes_subject(binding : CoreBinding) -> Bool {
 ///|
 /// The value a block answers once its statements have run. `value` is what its last
 /// expression produced, and only a block that ends in one answers it.
+#inline
 fn block_value(env : Env, statements : Array[CoreStmt], value : Value) -> Value {
   match block_value_kind(statements) {
     BlockExpression => value
