@@ -2166,13 +2166,13 @@ test "a value-to-value subject switch keeps the frame" {
   assert_eq(run("@{1, 2}.{ $y = 1; self = @{3}; $z = 2 }.$y"), "=> 1")
   assert_eq(run("@{1, 2}.{ $y = 1; self = @{3}; $z = 2 }.$z"), "=> 2")
   assert_eq(run("@{1, 2}.{ $y = 1; [0] = 9; $z = 2 }.$y"), "=> 1")
-  // A nested dot on a value keeps them too, so `self = xxx` and `xxx.{ ... }`
-  // remain one form.
-  assert_eq(run("@{1, 2}.{ $y = 1; @{3}.{ $z = 2 } }.$y"), "=> 1")
-  assert_eq(run("@{1, 2}.{ $y = 1; @{3}.{ $z = 2 } }.$z"), "=> 2")
+  // A nested dot on a value keeps them too when it is threaded explicitly, so
+  // `self = xxx` and `.xxx.{ ... }` remain one form.
+  assert_eq(run("@{1, 2}.{ $y = 1; .@{3}.{ $z = 2 } }.$y"), "=> 1")
+  assert_eq(run("@{1, 2}.{ $y = 1; .@{3}.{ $z = 2 } }.$z"), "=> 2")
   assert_eq(
     run(
-      "$e = @{1, 2}.{ $y = 1; self = @{3}; $z = 2 }; $f = @{1, 2}.{ $y = 1; @{3}.{ $z = 2 } }; @{$e.$y, $e.$z, $f.$y, $f.$z}",
+      "$e = @{1, 2}.{ $y = 1; self = @{3}; $z = 2 }; $f = @{1, 2}.{ $y = 1; .@{3}.{ $z = 2 } }; @{$e.$y, $e.$z, $f.$y, $f.$z}",
     ),
     "=> @{1, 2, 1, 2}",
   )
@@ -2191,28 +2191,35 @@ test "a value-to-value subject switch keeps the frame" {
 }
 
 ///|
-test "environment modifications thread as side effects" {
-  // An expression statement that answers an env applies it to the environment
-  // for what follows, so a branch or nested block's modification persists.
-  assert_eq(run("{ $x = 1; if (true) { $x = 2 }; $x }"), "=> 2")
-  assert_eq(run("{ $x = 1; if (true) { $x = 2 }; $x; $x }"), "=> 2")
-  assert_eq(run("{ $x = 1; if (true) { $x = 2 }; $x; $z = 3 }.$x"), "=> 2")
-  assert_eq(run("$x = 0; { $x = 1 }; $x"), "=> 1")
-  assert_eq(run("$x = 1; { $x = 2 }; $x"), "=> 2")
+test "explicit .e threads values as the subject" {
+  // An expression statement only evaluates for its value and effects; it does
+  // not change the subject. A leading `.e` is sugar for `self = e` and threads
+  // the value, so an env it answers updates the environment for what follows.
+  assert_eq(run("{ $x = 1; .if (true) { $x = 2 }; $x }"), "=> 2")
+  assert_eq(run("{ $x = 1; .if (true) { $x = 2 }; $x; $x }"), "=> 2")
+  assert_eq(run("{ $x = 1; .if (true) { $x = 2 }; $x; $z = 3 }.$x"), "=> 2")
+  assert_eq(run("$x = 0; .{ $x = 1 }; $x"), "=> 1")
+  assert_eq(run("$x = 1; .{ $x = 2 }; $x"), "=> 2")
   // A block that ends in an expression answers its value, not its environment.
+  assert_eq(run("$x = 1; .{ $x = 2; $x }; $x"), "=> 1")
+  // The earlier update is not lost when the last statement produces no branch
+  // or a print.
+  assert_eq(run("$x = 0; .{ $x += 1; if (false) { $y += 1 } }; $x"), "=> 1")
+  assert_eq(run("$x = 0; .{ $x += 1; println(\"hi\") }; $x"), "hi\n=> 1")
+  // Plain expression statements do not change the subject: neither a branch nor
+  // a nested block threads its environment unless written with `.e`.
+  assert_eq(run("$x = 0; { $x = 1 }; $x"), "=> 0")
+  assert_eq(run("$x = 0; if (true) { $x = 1 }; $x"), "=> 0")
   assert_eq(run("$x = 1; { $x = 2; $x }; $x"), "=> 1")
-  // The motivating form: the earlier update is not lost when the last
-  // statement produces no branch or a print.
-  assert_eq(run("$x = 0; { $x += 1; if (false) { $y += 1 } }; $x"), "=> 1")
-  assert_eq(run("$x = 0; { $x += 1; println(\"hi\") }; $x"), "hi\n=> 1")
-  // An expression statement in a block behaves like `self = expr`: a scalar
-  // value replaces the subject, while an env updates the environment.
   assert_eq(run("$e = { $x = 1 }; $e.{ 5; $x }"), "=> 1")
-  assert_eq(run("1.{ 2; self }"), "=> 2")
-  assert_eq(run("@{1, 2}.{ @{9, 8}; self }"), "=> @{9, 8}")
+  assert_eq(run("1.{ 2; self }"), "=> 1")
+  assert_eq(run("@{1, 2}.{ @{9, 8}; self }"), "=> @{1, 2}")
+  // The explicit dot replaces the subject, scalar values included.
+  assert_eq(run("1.{ .2; self }"), "=> 2")
+  assert_eq(run("@{1, 2}.{ .@{9, 8}; self }"), "=> @{9, 8}")
   // An env assigned as a value is a value, not a side effect on this frame.
   assert_eq(run("$x = 1; $e = { $x = 2 }; $x"), "=> 1")
   // `if` without `else` answers self, so a false condition changes nothing.
-  assert_eq(run("$x = 1; if (false) { $x = 2 }; $x"), "=> 1")
-  assert_eq(run("$x = 0; if (true) { $x = 1 }; $x"), "=> 1")
+  assert_eq(run("$x = 1; .if (false) { $x = 2 }; $x"), "=> 1")
+  assert_eq(run("$x = 0; .if (true) { $x = 1 }; $x"), "=> 1")
 }

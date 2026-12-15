@@ -64,8 +64,10 @@ priv struct CoreParam {
 }
 
 ///|
-/// A core statement. An expression statement lowers to a `CBSelf` binding, which
-/// is how it threads its value; `> expr` stays `CEval`.
+/// A core statement. An explicit `self = value` (including `.e` sugar) lowers to a
+/// `CBSelf` binding; ordinary expression statements, continuations and `> expr`
+/// stay `CEval`, which evaluates for its value and effects without changing the
+/// subject.
 priv enum CoreStmt {
   CBind(CoreBinding)
   CBindMany(Array[CoreBinding])

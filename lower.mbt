@@ -6,23 +6,25 @@
 /// place the receiver, and because they spell their arguments differently — always
 /// means "call this value with these arguments", so each becomes one `CCall`.
 /// A write under a dot is one `Binding`, kept as it is written, and becomes the
-/// forms the language gives it: see `lower_path`. An expression statement becomes
-/// `self = expr`, so its value threads as the subject, and every other node lowers
-/// one to one.
+/// forms the language gives it: see `lower_path`. An expression statement stays
+/// `CEval`: it evaluates for its value and effects without changing the subject.
+/// Only an explicit `self = expr` (or its `.e` sugar) switches the subject. Every
+/// other node lowers one to one.
 fn lower_program(statements : Array[Stmt]) -> Array[CoreStmt] {
   statements.map(lower_stmt)
 }
 
 ///|
-/// One statement, where an expression statement threads its value as the subject
-/// the way `self = expr` does.
+/// One statement. An expression statement and a continuation evaluate for their
+/// value and effects without changing the subject; only an explicit `self = expr`
+/// binding (including `.e` sugar) switches it.
 fn lower_stmt(statement : Stmt) -> CoreStmt {
   match statement {
     Bind(binding) => CBind(lower_binding(binding))
     BindMany(bindings) => CBindMany(bindings.map(lower_binding))
-    Eval(node) => CBind(CBSelf(lower_node(node)))
+    Eval(node) => CEval(lower_node(node))
     Continuation(params, call, body) =>
-      CBind(CBSelf(continuation_call(params, call, body)))
+      CEval(continuation_call(params, call, body))
     Print(position, node) =>
       CEval({
         core: CCall("&println", [{ name: None, value: lower_node(node), }]),

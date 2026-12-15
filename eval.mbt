@@ -449,9 +449,9 @@ fn set_entry(
 
 ///|
 /// Evaluate statements in order in `env` and return the extended environment.
-/// An expression statement is `self = expr` and threads its value as the subject.
-/// The value of the last statement is left in `last_value` for the block that owns
-/// it, which is what keeps a block evaluation to one environment.
+/// An expression statement evaluates for its value and effects without changing
+/// the subject. The value of the last statement is left in `last_value` for the
+/// block that owns it, which is what keeps a block evaluation to one environment.
 fn run_statements(
   interp : Interpreter,
   env : Env,
@@ -477,13 +477,7 @@ fn run_statements(
           result = Value::nil()
         }
       }
-      CEval(node) => {
-        let value = eval_core(interp, current, node)
-        if value is VEnv(_) {
-          current = with_env(interp, current, value)
-        }
-        result = value
-      }
+      CEval(node) => result = eval_core(interp, current, node)
     }
   }
   interp.last_value = result
@@ -761,7 +755,7 @@ fn eval_core_tail(
 
 ///|
 /// A block in tail position: its statements run as usual and a last expression
-/// statement — lowered to `self = expr` — is evaluated in tail position, so
+/// statement — lowered to `CEval` — is evaluated in tail position, so
 /// `{ ...; f(x) }` is a tail call.
 fn eval_core_tail_block(
   interp : Interpreter,
@@ -783,10 +777,7 @@ fn eval_core_tail_block(
         if last {
           return eval_core_tail(interp, current, node)
         } else {
-          let value = eval_core(interp, current, node)
-          if value is VEnv(_) {
-            current = with_env(interp, current, value)
-          }
+          ignore(eval_core(interp, current, node))
         }
     }
     if last {

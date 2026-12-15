@@ -603,29 +603,22 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 /// Walk a collection for what the callback does: a vector hands it the element, a
-/// map its key and value in key order. The walk threads every callback result
-/// through `with_env` so the next call runs in the environment it left, and
-/// answers the last result; an empty walk changes nothing and answers the
-/// collection itself. `fold` is the one that accumulates, and the callback gets
-/// one argument array for the whole walk, the way `map` and `fold` do.
+/// map its key and value in key order, and the answer is the collection itself
+/// because the walk builds nothing. `fold` is the one that accumulates, and the
+/// callback gets one argument array for the whole walk, the way `map` and `fold`
+/// do.
 fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "each", 1)
   expect_function(arguments[0], "each", pos)
   let function = arguments[0]
-  let mut current = caller
-  let mut answer = receiver
   match receiver {
     VVector(items) => {
       let call_arguments : Array[Value] = [Value::nil()]
       items.each(item => {
         call_arguments[0] = item
-        let result = call_function(
-          interp, current, function, call_arguments, pos,
-        )
-        current = with_env(interp, current, result)
-        answer = result
+        ignore(call_function(interp, caller, function, call_arguments, pos))
       })
     }
     VMap(entries) => {
@@ -633,11 +626,7 @@ fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
       entries.each((key, value) => {
         call_arguments[0] = Value::string(key)
         call_arguments[1] = value
-        let result = call_function(
-          interp, current, function, call_arguments, pos,
-        )
-        current = with_env(interp, current, result)
-        answer = result
+        ignore(call_function(interp, caller, function, call_arguments, pos))
       })
     }
     _ =>
@@ -646,7 +635,7 @@ fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
         "`each` expects a vector or map, got \{receiver.type_name()}",
       )
   }
-  answer
+  receiver
 }
 
 ///|

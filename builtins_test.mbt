@@ -82,9 +82,8 @@ test "a map hands out its keys and values" {
 
 ///|
 test "each walks a collection for what the callback does" {
-  // A vector hands the callback its element, in order; the walk threads the
-  // callback results and answers the last one, so a callback that only prints
-  // answers the subject it ran on.
+  // A vector hands the callback its element, in order; callback results are
+  // ignored and the walk answers the collection itself.
   assert_eq(run("@{1, 2}.each { $x -> > $x }"), "1\n2\n=> @{1, 2}")
   assert_eq(run("@{}.each { $x -> > $x }"), "=> @{}")
   assert_eq(run("#{}.each { $key, $_ -> nil }"), "=> #{}")
@@ -96,13 +95,25 @@ test "each walks a collection for what the callback does" {
   assert_eq(run("#{\"a\": 1}.each { $_, $value -> > $value }"), "1\n=> #{a: 1}")
   // The continuation form reads like a loop: the rest is the callback.
   assert_eq(run("$x <- @{1, 2}.each; > $x * 10"), "10\n20\n=> @{1, 2}")
-  // The last result answers, and an environment modification chains into the
-  // next call the way consecutive statements do.
-  assert_eq(run("@{1, 2, 3}.each { $x -> $x }"), "=> 3")
-  assert_eq(run("$sum = 0; @{1, 2, 3}.each { $x -> $sum += $x }; $sum"), "=> 6")
-  // A nil result is threaded like any other value, and the last result answers.
-  assert_eq(run("@{1, 2}.each { $x -> if ($x == 2) nil else 1 }"), "=> nil")
-  assert_eq(run("@{1, 2}.each { $x -> if ($x == 1) nil else self }"), "=> nil")
+  // Callback results are ignored: the collection answers every call, whether
+  // the callback answers a value, nil or something else.
+  assert_eq(run("@{1, 2, 3}.each { $x -> $x }"), "=> @{1, 2, 3}")
+  assert_eq(run("$sum = 0; @{1, 2, 3}.each { $x -> $sum += $x }; $sum"), "=> 0")
+  assert_eq(run("@{1, 2}.each { $x -> if ($x == 2) nil else 1 }"), "=> @{1, 2}")
+  assert_eq(
+    run("@{1, 2}.each { $x -> if ($x == 1) nil else self }"),
+    "=> @{1, 2}",
+  )
+  // The walk is an ordinary expression statement, so it does not change the
+  // enclosing subject; a leading `.` threads the answered collection.
+  assert_eq(
+    run("$numbers = @{1, 2}; $numbers.each { $x -> > $x }; self.type"),
+    "1\n2\n=> env",
+  )
+  assert_eq(
+    run("$numbers = @{1, 2}; .$numbers.each { $x -> > $x }; self.type"),
+    "1\n2\n=> vector",
+  )
   assert_true(
     runtime_error_of("1.each { $x -> $x }").contains(
       "`each` expects a vector or map, got number",

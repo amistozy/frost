@@ -186,8 +186,9 @@ fn Parser::parse_continuation(
 /// way `println $ expr` does and answers what `println` answers. A name says what
 /// it binds: `$a` holds a
 /// value, `&f` holds a function, and the bare `g($x) = $x` form is sugar for
-/// `&g = { $x -> $x }`. `self = value` binds no name and switches the subject,
-/// and `[i] = value` is that same statement with `set(i, value)` as its value.
+/// `&g = { $x -> $x }`. `self = value` binds no name and switches the subject, and
+/// a leading `.` is sugar for it: `.e` means `self = e`. `[i] = value` is that same
+/// statement with `set(i, value)` as its value.
 /// `$a += 1` is parsed as `$a = $a + 1`, and `$a .= rev` as `$a = $a.rev`. A path
 /// under a value name, `self`, or a leading `[i]` takes the same forms —
 /// `$e.$x = v`, `$e.[i] += v`, `$e.$x .= f` — and the definition sugar too:
@@ -196,6 +197,12 @@ fn Parser::parse_continuation(
 /// goes into the global environment or a block-local environment.
 fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   let token = self.current()
+  // `.e` is the explicit way to thread an expression as the subject: it is
+  // sugar for `self = e`, and the whole expression after the dot is the value.
+  if token.kind is Dot {
+    self.advance()
+    return Stmt::Bind(BindSelf(self.parse_expression()))
+  }
   // `> expr` prints: everything after the `>` is one expression, and the
   // statement answers what printing it answers. It heads a statement only, which
   // is the one place a `>` cannot be a comparison; lowering builds the call.

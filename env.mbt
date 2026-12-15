@@ -37,8 +37,9 @@
 /// to a value keeps the frame's own names: the table did not change, so
 /// `self = self` leaves the frame alone.
 ///
-/// An expression statement is `self = expr`: its value becomes the subject for the
-/// next statement, so an env it answers updates the environment as a side effect.
+/// An expression statement evaluates for its value and effects without changing
+/// the frame. The explicit `.e` sugar (or `self = e`) is what threads the value as
+/// the subject, so an env it answers updates the environment as a side effect.
 ///
 /// There are no binding cells: `bind` returns a new environment and leaves the
 /// old one intact, so a block threads an extended environment through its
