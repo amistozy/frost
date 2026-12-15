@@ -162,8 +162,10 @@ test "truthiness" {
 }
 
 ///|
-fn runtime_error_of(source : String) -> String raise {
-  let interpreter = @frost.Interpreter::new()
+fn runtime_error_with(
+  interpreter : @frost.Interpreter,
+  source : String,
+) -> String raise {
   let value = interpreter.eval(source) catch {
     @frost.RuntimeError(_, _) as error => return error.message()
     @frost.SyntaxError(_, message) =>
@@ -172,6 +174,11 @@ fn runtime_error_of(source : String) -> String raise {
       fail("expected a runtime error, got incomplete: \{message}")
   }
   fail("expected a runtime error, got \{value.display()}")
+}
+
+///|
+fn runtime_error_of(source : String) -> String raise {
+  runtime_error_with(@frost.Interpreter::new(), source)
 }
 
 ///|
@@ -426,6 +433,14 @@ test "interpreter state persists across eval calls" {
   ignore(interpreter.eval("println(\"first\")"))
   assert_eq(interpreter.take_output(), "first\n")
   assert_eq(interpreter.eval("$x + 1").display(), "2")
+  // An error inside a binding list unwinds past its slot restore; the next
+  // evaluation still starts from clean prepared state.
+  assert_true(
+    runtime_error_with(interpreter, "@{1, 2}.{[0] += \"x\"}").contains(
+      "`+` expects",
+    ),
+  )
+  assert_eq(interpreter.eval("@{1, 2}.{[0] = 9}").display(), "@{9, 2}")
 }
 
 ///|
@@ -1387,6 +1402,13 @@ test "an index entry updates the subject" {
   assert_eq(
     run("@{1, 2}.{[0] += { @{3}.{[0] += 1, [0] += 1}; 1 }}"),
     "=> @{2, 2}",
+  )
+  // A binding list inside an entry or its `&set` prepares its own slots, so it
+  // does not replace the slots the entry list is still reading.
+  assert_eq(run("@{1, 2}.{[{ $a = 0, $b = 0; 0 }] += 1}"), "=> @{2, 2}")
+  assert_eq(
+    run("@{0}.{set($i, $v) = { $a = 1, $b = 2; @{$v, $i} }, [0] = 9, [1] = 8}"),
+    "=> @{8, 1}",
   )
   assert_true(runtime_error_of("@{1}.{[0] += \"x\"}").contains("`+` expects"))
   assert_true(runtime_error_of("@{1}.{[0] /= 0}").contains("division by zero"))

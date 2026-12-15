@@ -17,11 +17,13 @@ priv struct CoreNode {
 /// built, and travel in its array, which the body reads through `CPrepared`.
 /// `CSelfRef` reads the frame's subject, which is not a name at all.
 ///
-/// Statements are expressions here: `CLet` binds one name for its body,
-/// `CLetMany` evaluates all right-hand sides before applying a binding list in
-/// order, and `CSeq` sequences a discarded expression before the next one. A
-/// block that answers its environment ends in `CEnvValue`; a tail `self = value`
-/// write is a `CWith` around its body.
+/// Statements are expressions here: `CLet` binds one name for its body, `CPrepare`
+/// evaluates a flat list of right-hand sides in the current frame and exposes
+/// them through `CPrepared` before running its body (so binding lists can be
+/// lowered to sequential `CLet`/`CWith` applications), `CPrepareBody` restores
+/// the enclosing slots before the block body runs, and `CSeq` sequences a
+/// discarded expression before the next one. A block that answers its environment
+/// ends in `CEnvValue`; a tail `self = value` write is a `CWith` around its body.
 priv enum CoreExpr {
   CNilLit
   CBoolLit(Bool)
@@ -36,9 +38,10 @@ priv enum CoreExpr {
   CSelfRef
   /// The index of the entry whose value is being read.
   CIndexRef
-  /// One value the enclosing `CWith` wrote beside its dot and evaluated in the
-  /// caller before opening the frame: a dot argument, an index, or a value a
-  /// write under the dot carries. The index is the position in that array.
+  /// One previously evaluated value. A non-negative index reads the enclosing
+  /// `CWith`'s value array (a dot argument, an index, or a value a write under
+  /// the dot carries). A negative index reads the current `CPrepare` slots from
+  /// the end (`-1` is the value just prepared).
   CPrepared(Int32)
   CVectorLit(Array[CoreNode])
   CMapLit(Array[(CoreNode, CoreNode)])
@@ -48,10 +51,16 @@ priv enum CoreExpr {
   CIf(CoreNode, CoreNode, CoreNode?)
   /// `$x = value; body`.
   CLet(String, CoreNode, CoreNode)
-  /// `$a = 1, $b = 2; body`: every right-hand side evaluates in the outer
-  /// frame, then the bindings apply in order before `body` runs. A one-element
-  /// list is an ordinary binding and covers `[i] = value; body` too.
-  CLetMany(Array[CoreBinding], CoreNode)
+  /// Evaluate `values` left to right in the current frame into the prepared
+  /// slots, then run `body` in the same scope. Body reads them through negative
+  /// `CPrepared` indexes (`-1` is the last value just appended); non-negative
+  /// indexes keep reading the enclosing dot form's prepared values.
+  CPrepare(Array[CoreNode], CoreNode)
+  /// Marks the end of a binding list's sequential applications: restores the
+  /// slots of an enclosing `CPrepare` before `body` runs, so a nested binding
+  /// list cannot take its caller's slots away. Lowering puts it between the
+  /// wrappers and the block body.
+  CPrepareBody(CoreNode)
   /// `first; second`: `first` evaluates for its value and effects, then `second`
   /// runs in the same frame.
   CSeq(CoreNode, CoreNode)
@@ -82,9 +91,9 @@ priv struct CoreParam {
 }
 
 ///|
-/// One binding of a `CLetMany` or a top-level program item. Every value is
-/// evaluated before any element is applied; the elements are then applied in the
-/// order they were written.
+/// One binding of a top-level program item. Every value is evaluated before any
+/// element is applied; the elements are then applied in the order they were
+/// written.
 priv enum CoreBinding {
   /// A name: a value name or a function name.
   CBNamed(String, CoreNode)

@@ -1704,12 +1704,25 @@ test "a write under a dot lowers to one form per level" {
     fail("expected the level of `$a`")
   }
   assert_eq(values.length(), 0)
-  guard body.core is CLetMany([CBIndex(index, inner)], answer) else {
+  guard body.core is CPrepare(inputs, applied) else {
     fail("expected the element to be written")
   }
-  assert_true(index.core is CPrepared(0))
+  assert_eq(inputs.length(), 2)
+  assert_true(inputs[0].core is CPrepared(0))
+  guard applied.core is CWith(set, [], marked) else {
+    fail("expected the element update")
+  }
+  guard set.core is CCall(set_name, set_arguments) else {
+    fail("expected a set call")
+  }
+  assert_eq(set_name, "&set")
+  assert_true(set_arguments[0].value.core is CPrepared(-2))
+  assert_true(set_arguments[1].value.core is CPrepared(-1))
+  guard marked.core is CPrepareBody(answer) else {
+    fail("expected the body after the prepared values")
+  }
   assert_true(answer.core is CSelfRef)
-  guard inner.core is CWith(receiver, _, body) else {
+  guard inputs[1].core is CWith(receiver, _, body) else {
     fail("expected the level of the element")
   }
   guard receiver.core is CCall(name, arguments) else {

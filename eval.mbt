@@ -31,6 +31,15 @@ struct Interpreter {
   /// nothing, which is what lets a block that wrote no value of its own — the
   /// inner levels of a path write — read the array the form around it installed.
   mut prepared : Array[Value]
+  /// The values a `CPrepare` has evaluated for its binding list. Negative
+  /// `CPrepared` indexes read this array from the end; each prepare saves the
+  /// array it replaced on `prepare_stack`, and the `CPrepareBody` marker after
+  /// its applications restores it before the block body runs. The dot form's
+  /// `prepared` array stays separate for non-negative indexes.
+  mut prepare_slots : Array[Value]
+  /// The slot arrays enclosing `CPrepare`s saved when they began, so a nested
+  /// binding list that finishes puts its caller's slots back.
+  mut prepare_stack : Array[Array[Value]]
   /// How many env renderings are open. An env's `&str` is Frost code, so a
   /// `&str` that renders the env it belongs to would call itself forever; this
   /// counter bounds the nesting.
@@ -48,6 +57,8 @@ pub fn Interpreter::new() -> Interpreter {
     call: CallRecord::new(),
     index_ref: None,
     prepared: [],
+    prepare_slots: [],
+    prepare_stack: [],
     render_depth: 0,
   }
 }
@@ -276,6 +287,10 @@ pub fn Interpreter::eval(
   self : Interpreter,
   source : String,
 ) -> Value raise FrostError {
+  // An error can unwind past a `CPrepareBody` marker, so each evaluation starts
+  // from clean prepare state.
+  self.prepare_slots = []
+  self.prepare_stack = []
   let items = lower_program(parse_program(source))
   let (global, value) = run_program(self, self.global, items)
   self.global = global
@@ -311,21 +326,6 @@ fn bind_all(
     extended = apply_binding(interp, extended, binding, prepared[index])
   }
   extended
-}
-
-///|
-/// Apply a binding list. A one-element list is an ordinary binding applied
-/// directly, avoiding the preparation array a multi-element list needs.
-fn bind_list(
-  interp : Interpreter,
-  env : Env,
-  bindings : Array[CoreBinding],
-) -> Env raise FrostError {
-  if bindings.length() == 1 {
-    bind_binding(interp, env, bindings[0])
-  } else {
-    bind_all(interp, env, bindings)
-  }
 }
 
 ///|
@@ -549,9 +549,22 @@ fn eval_core(
       let next_env = bind_name(env, name, value_node, value)
       eval_core(interp, next_env, body)
     }
-    CLetMany(bindings, body) => {
-      let next_env = bind_list(interp, env, bindings)
-      eval_core(interp, next_env, body)
+    CPrepare(inputs, body) => {
+      let slots : Array[Value] = Array(capacity=inputs.length())
+      interp.prepare_stack.push(interp.prepare_slots)
+      interp.prepare_slots = slots
+      for node in inputs {
+        let value = eval_core(interp, env, node)
+        slots.push(value)
+      }
+      eval_core(interp, env, body)
+    }
+    CPrepareBody(body) => {
+      match interp.prepare_stack.pop() {
+        Some(saved) => interp.prepare_slots = saved
+        None => abort("a prepared body was reached outside its binding list")
+      }
+      eval_core(interp, env, body)
     }
     CSeq(first, second) => {
       ignore(eval_core(interp, env, first))
@@ -754,9 +767,22 @@ fn eval_core_tail(
       let next_env = bind_name(env, name, value_node, value)
       eval_core_tail(interp, next_env, body)
     }
-    CLetMany(bindings, body) => {
-      let next_env = bind_list(interp, env, bindings)
-      eval_core_tail(interp, next_env, body)
+    CPrepare(inputs, body) => {
+      let slots : Array[Value] = Array(capacity=inputs.length())
+      interp.prepare_stack.push(interp.prepare_slots)
+      interp.prepare_slots = slots
+      for node in inputs {
+        let value = eval_core(interp, env, node)
+        slots.push(value)
+      }
+      eval_core_tail(interp, env, body)
+    }
+    CPrepareBody(body) => {
+      match interp.prepare_stack.pop() {
+        Some(saved) => interp.prepare_slots = saved
+        None => abort("a prepared body was reached outside its binding list")
+      }
+      eval_core_tail(interp, env, body)
     }
     CSeq(first, second) => {
       ignore(eval_core(interp, env, first))
@@ -1621,14 +1647,18 @@ fn index_ref_of(interp : Interpreter) -> Value {
 }
 
 ///|
-/// One value the enclosing dot form evaluated before it opened its frame. The
-/// parser only writes `Prepared` inside the block of the form that wrote it, so a
-/// read that finds nothing is a bug here and not something a program can cause.
+/// One prepared value. Non-negative indexes read the enclosing dot form's slots;
+/// negative indexes count from the end of the current `CPrepare` slots, which is
+/// how a binding list body reads the values just prepared. A read outside either
+/// range is a bug in the lowering.
 fn prepared_value(interp : Interpreter, index : Int32) -> Value {
-  guard index >= 0 && index < interp.prepared.length() else {
+  let values = if index < 0 { interp.prepare_slots } else { interp.prepared }
+  let length = values.length()
+  let at = if index < 0 { length + index } else { index }
+  guard at >= 0 && at < length else {
     abort("a prepared value was read outside its form")
   }
-  interp.prepared[index]
+  values[at]
 }
 
 ///|
