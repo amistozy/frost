@@ -243,7 +243,7 @@ fn expect_function(
   name : StringView,
   pos : Position,
 ) -> Unit raise FrostError {
-  guard value is VRef(_) else {
+  guard is_callable(value) else {
     raise eval_error(
       pos,
       "`\{name}` expects a function, got \{value.type_name()}",

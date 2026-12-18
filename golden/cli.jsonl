@@ -13,11 +13,11 @@
 {"src":"f = 42; f","out":"42\n"}
 {"src":"double($x) = $x * 2; double(21)","out":"42\n"}
 {"src":"&f = { $x -> $x + 1 }; f(1)","out":"2\n"}
-{"src":"&f = { $x -> $x + 1 }; &f","out":"<function>\n"}
-{"src":"f = 1; &f = { -> 2 }; @{f, &f}","out":"@{2, <function>}\n"}
+{"src":"&f = { $x -> $x + 1 }; &f","out":"<env>\n"}
+{"src":"f = 1; &f = { -> 2 }; @{f, &f}","out":"@{2, <env>}\n"}
 {"src":"f($a, $b = 10) = $a + $b; @{f(1), f(1, 2), f($b = 5, $a = 1)}","out":"@{11, 3, 6}\n"}
 {"src":"apply(&g, $x) = g($x); double($x) = $x * 2; apply(&double, 3)","out":"6\n"}
-{"src":"f = { $x -> $x }; f(1).type","out":"function\n"}
+{"src":"f = { $x -> $x }; f(1).type","out":"env\n"}
 {"src":"sum($n, $acc = 0) = if ($n == 0) $acc else sum($n - 1, $acc + $n); sum(1000)","out":"500500\n"}
 {"src":"double($x) = $x * 2; @{1, 2, 3}.map(&double)","out":"@{2, 4, 6}\n"}
 {"src":"@{1, 2, 3}.map { $x -> $x * 2 }","out":"@{2, 4, 6}\n"}
@@ -35,7 +35,7 @@
 {"src":"1 / 0","err":"division by zero"}
 {"src":"nope + 1","err":"undefined name `&nope`"}
 {"src":"f()","err":"`()` is not allowed"}
-{"src":"&f = 1","err":"needs a function"}
+{"src":"&f = 1; &f","out":"1\n"}
 {"src":"(f)(1)","err":"cannot call an expression"}
 {"src":"$x = ;","err":"expected an expression"}
 {"src":"{} == {}","out":"false\n"}
@@ -102,7 +102,7 @@
 {"src":"$e = {}; $e.f = 42; $e.f","out":"42\n"}
 {"src":"$e = { $x = 1 }; $e.{ self.$x = 2 }.$x","out":"2\n"}
 {"src":"$xs = @{1, 2}; $xs.[{ println(\"i\"); 0 }] += 1; $xs","out":"i\n@{2, 2}\n"}
-{"src":"$e = {}; $e.&f = 1","err":"needs a function"}
+{"src":"$e = {}; $e.&f = 1; $e.&f","out":"1\n"}
 {"src":"$e = 1; $e.$x = 2","out":""}
 {"src":"42.$x","err":"undefined name `$x`"}
 {"src":"$e = {}; $e.$x += 1","err":"undefined name `$x`"}

@@ -30,6 +30,20 @@ fn bound_value(binding : Binding) -> Node raise {
 }
 
 ///|
+/// The parameters of a lambda literal's desugared block, checking that the
+/// literal became `{ call(params) = body }`.
+fn lambda_params(node : Node) -> Array[Param] raise {
+  guard node.expr is Block([Bind(BindName(name, function))]) else {
+    fail("expected a desugared lambda block")
+  }
+  assert_eq(name, "&call")
+  guard function.expr is FnLit(params, _) else {
+    fail("expected the lambda's function")
+  }
+  params
+}
+
+///|
 /// The three parts of a dot form, which is what every dot spelling that reads or
 /// calls parses to.
 fn form_parts(node : Node) -> (Node, Array[Node], Node) raise {
@@ -186,10 +200,7 @@ test "a block argument is a value while a trailing block is a lambda" {
       match node.expr {
         Call(_, arguments) => {
           assert_eq(arguments.length(), 2)
-          match arguments[1].value.expr {
-            FnLit(params, _) => assert_eq(params.length(), 0)
-            _ => fail("expected a trailing lambda")
-          }
+          assert_eq(lambda_params(arguments[1].value).length(), 0)
         }
         _ => fail("expected a call")
       }
@@ -204,10 +215,7 @@ test "a block argument is a value while a trailing block is a lambda" {
       match node.expr {
         Call(_, arguments) => {
           assert_eq(arguments.length(), 1)
-          match arguments[0].value.expr {
-            FnLit(_, _) => ()
-            _ => fail("expected a trailing lambda")
-          }
+          assert_eq(lambda_params(arguments[0].value).length(), 0)
         }
         _ => fail("expected a call")
       }
@@ -239,10 +247,9 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
   }
   match lambda_value[0] {
     Bind(binding) =>
-      match bound_value(binding).expr {
-        FnLit(params, _) => assert_eq(params.map(param => param.name), ["$x"])
-        _ => fail("expected a parameterized lambda")
-      }
+      assert_eq(lambda_params(bound_value(binding)).map(param => param.name), [
+        "$x",
+      ])
     BindMany(_) | Continuation(_, _, _) | Print(_, _) =>
       fail("expected a single binding")
     Eval(_) => fail("expected a binding")
@@ -255,14 +262,8 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
       match node.expr {
         Call(_, arguments) => {
           assert_eq(arguments.length(), 2)
-          match arguments[0].value.expr {
-            FnLit(params, _) => assert_eq(params.length(), 0)
-            _ => fail("expected the first trailing lambda")
-          }
-          match arguments[1].value.expr {
-            FnLit(params, _) => assert_eq(params.length(), 0)
-            _ => fail("expected the second trailing lambda")
-          }
+          assert_eq(lambda_params(arguments[0].value).length(), 0)
+          assert_eq(lambda_params(arguments[1].value).length(), 0)
         }
         _ => fail("expected a call")
       }
@@ -277,16 +278,14 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
       match node.expr {
         Call(_, arguments) => {
           assert_eq(arguments.length(), 2)
-          match arguments[0].value.expr {
-            FnLit(params, _) =>
-              assert_eq(params.map(param => param.name), ["$x"])
-            _ => fail("expected the first parameterized lambda")
-          }
-          match arguments[1].value.expr {
-            FnLit(params, _) =>
-              assert_eq(params.map(param => param.name), ["$y", "$z"])
-            _ => fail("expected the second parameterized lambda")
-          }
+          assert_eq(
+            lambda_params(arguments[0].value).map(param => param.name),
+            ["$x"],
+          )
+          assert_eq(
+            lambda_params(arguments[1].value).map(param => param.name),
+            ["$y", "$z"],
+          )
         }
         _ => fail("expected a call")
       }
@@ -297,11 +296,7 @@ test "parameterized lambdas and multiple trailing lambdas parse" {
     error => fail(error.message())
   }
   match zero_params[0] {
-    Bind(binding) =>
-      match bound_value(binding).expr {
-        FnLit(params, _) => assert_eq(params.length(), 0)
-        _ => fail("expected a zero-parameter lambda")
-      }
+    Bind(binding) => assert_eq(lambda_params(bound_value(binding)).length(), 0)
     BindMany(_) | Continuation(_, _, _) | Print(_, _) =>
       fail("expected a single binding")
     Eval(_) => fail("expected a binding")
@@ -1886,10 +1881,17 @@ test "lowering a continuation appends the rest as the last argument" {
   }
   assert_eq(name, "&f")
   assert_eq(arguments.length(), 2)
-  guard arguments[1].value.core is CFnLit(params, body) else {
+  guard arguments[1].value.core is CLet(Some(field), function, env_node) else {
+    fail("expected the rest as a lambda environment")
+  }
+  assert_eq(field, "&call")
+  guard function.core is CFnLit(params, body) else {
     fail("expected the rest as a lambda")
   }
   assert_eq(params.map(param => param.name), ["$x"])
+  guard env_node.core is CEnvValue else {
+    fail("expected the lambda environment value")
+  }
   guard body.core is CVarRef(name) else {
     fail("expected the rest as an expression")
   }

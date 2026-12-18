@@ -23,10 +23,10 @@ priv struct Node {
 ///   because variables are immutable:
 ///   `$name op= value` is sugar for `$name = $name op value`, and the parser
 ///   rewrites it away.
-/// * `FnLit` is the internal representation of a reference: a lambda, and the
-///   right-hand side of the sugar `f(a) = ...`. The literal is anonymous: a
-///   `&name` binding labels the slot it is stored in, not the function, so two
-///   names can hold the same function.
+/// * `FnLit` is the internal representation of a function: the right-hand side
+///   of the sugar `f(a) = ...`, and the `call` field a lambda literal desugars
+///   to. The literal is anonymous: a `&name` binding labels the slot it is
+///   stored in, not the function, so two names can hold the same function.
 /// * `Call` is a call of one name: `f(arguments)`. Every spelling that calls a
 ///   name builds or extends this node, so the callee travels as a name and the
 ///   evaluator never has to ask what a callee expression evaluated to.
@@ -41,8 +41,8 @@ priv struct Node {
 ///   i-th one with `Prepared(i)`. A write under a dot is a `Binding` instead — the
 ///   base, the steps and the value, as written — and lowering turns it into these
 ///   forms; see `BindPath`.
-/// * `VarRef` is a name read: `$x` for a value and `&f` for the function itself,
-///   which is how `$g = &f` stores a function instead of calling it.
+/// * `VarRef` is a name read: `$x` for a value and `&f` for the callable itself,
+///   which is how `$g = &f` stores a function or an env instead of calling it.
 /// * `SelfRef` is the subject: `self` reads the value the frame's dot set. It is
 ///   a node of its own rather than a name because no table holds it — a frame
 ///   carries it beside its bindings, and a call inherits the caller's.
@@ -130,15 +130,17 @@ priv enum Stmt {
 ///|
 /// One element of a binding statement.
 ///
-/// `$name = value` binds a value and `&name = reference` binds a function, which
-/// the bare name calls and `&name` reads. `self = value` binds no name: it opens a
+/// `$name = value` binds a value and `&name = reference` binds a callable name,
+/// which the bare name calls and `&name` reads; the value may be a function or an
+/// env carrying a `call` field. `self = value` binds no name: it opens a
 /// frame on the value the way a dot does, so the value's table answers first and
 /// the names the frame had bound become its ambient. `[i] = value` is that same
 /// binding one step further, `self = set(i, value)`, but it is applied when
 /// the element's turn comes, not while the values are read, which is what lets the
 /// entries of one statement compose.
 ///
-/// The sugar forms all belong to a name: `f($a) = expr` is `&f = { $a -> expr }`,
+/// The sugar forms all belong to a name: `f($a) = expr` binds a function to `&f`,
+/// a lambda literal `{ $a -> expr }` is sugar for the block `{ call($a) = expr }`,
 /// `$name op= value` is `$name = $name op value`, and `$name .= f` is
 /// `$name = $name.f`. Both reach an index entry as well: `[i] op= v` is
 /// `[i] = [i] op v` and `[i] .= f` is `[i] = [i].f`, where the `[i]` on the right
@@ -255,6 +257,16 @@ fn BinOp::symbol(self : BinOp) -> String {
 /// A read of the value the enclosing dot form wrote at `index`.
 fn prepared_node(index : Int32, pos : Position) -> Node {
   { expr: Prepared(index), pos, }
+}
+
+///|
+/// The block a lambda literal stands for: `{ params -> body }` is sugar for
+/// `{ call(params) = body }`, an environment whose `&call` field holds the
+/// function. `FnLit` stays internal to definitions and to the `call` field this
+/// block binds.
+fn lambda_env(params : Array[Param], body : Node, pos : Position) -> Node {
+  let function = { expr: FnLit(params, body), pos, }
+  { expr: Block([Stmt::Bind(BindName("&call", function))]), pos, }
 }
 
 ///|

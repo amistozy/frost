@@ -18,9 +18,9 @@ fn usage() -> String {
     $|
     $|Language:
     $|  $x = expr;                immutable value binding (global at top level)
-    $|  &f = ref;                 bind a function: `f` calls it, `&f` is it
-    $|  f($x) = expr;             the definition sugar for &f
-    $|  f = expr;                 zero-parameter definition: &f = { -> expr }
+    $|  &f = value;               bind a callable name: `f` calls it, `&f` is it
+    $|  f($x) = expr;             bind a function under &f
+    $|  f = expr;                 zero-parameter function: f calls expr
     $|  $a = 1, $b = 2;           bind several names at once
     $|  $x += 1;                  sugar for $x = $x + 1
     $|  $x .= rev;                sugar for $x = $x.rev; any dot tail works
@@ -30,8 +30,8 @@ fn usage() -> String {
     $|  f($a, $b = 1) = expr;     parameters with defaults
     $|  f($b = 1)                 call with a named argument
     $|  f $ x                     apply to the rest: f(x); f(a) $ b is f(a, b)
-    $|  { -> body }               lambda with no parameters
-    $|  { $x, $y -> body }        lambda with parameters
+    $|  { -> body }               lambda: an env whose call field is the function
+    $|  { $x, $y -> body }        lambda: sugar for { call($x, $y) = body }
     $|  f(args) {..} {..}         trailing blocks become lambdas
     $|  $x, $y <- f(args); rest   the rest of the block is f's last argument
     $|  <- f(args); rest          the same, with no parameters to hand it
@@ -55,11 +55,13 @@ fn usage() -> String {
     $|  ?{expr, ...}                labelled: "{expr = value, ...}", text taken from source
     $|
     $|Values are dynamically typed and immutable; a bare name is a call, `$x` is
-    $|a value and `&f` a function, and the two sigils never share a slot. A call
-    $|is always a name, so a function is given one before it is called, and a
-    $|zero-argument call is written without parentheses. Functions are
-    $|dynamically scoped, so free names resolve in the caller's environment,
-    $|except that a dot reaches a builtin before any binding of that name. There
+    $|a value and `&f` a callable name, and the two sigils never share a slot. A
+    $|call is always a name, so a function is given one before it is called, and a
+    $|zero-argument call is written without parentheses. A lambda desugars to an
+    $|env whose `call` field holds the function; calling a name whose value is an
+    $|env calls that field. Functions are dynamically scoped, so free names resolve
+    $|in the caller's environment, except that a dot reaches a builtin before any
+    $|binding of that name. There
     $|is no assignment and no mutable variable: `$e.$x = v` is
     $|`$e = $e.{ $x = v }`, a block that writes the name in the frame the
     $|receiver opens and answers the env it built. Bindings use `$x = value;`, or

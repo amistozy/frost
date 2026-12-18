@@ -46,7 +46,10 @@ priv enum CoreExpr {
   CPrepared(Int32)
   CVectorLit(Array[CoreNode])
   CMapLit(Array[(CoreNode, CoreNode)])
+  /// A function literal: a definition's function, or the `call` field of a
+  /// lambda environment.
   CFnLit(Array[CoreParam], CoreNode)
+  /// A call of the named value; an env callee dispatches to its `&call` field.
   CCall(String, Array[Arg[CoreNode]])
   CWith(CoreNode, Array[CoreNode], CoreNode)
   CIf(CoreNode, CoreNode, CoreNode?)

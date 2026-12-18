@@ -185,8 +185,9 @@ fn Parser::parse_continuation(
 /// `$a = 1, &f = ref, g($x) = $x`, or `> expr`, which prints the expression the
 /// way `println $ expr` does and answers what `println` answers. A name says what
 /// it binds: `$a` holds a
-/// value, `&f` holds a function, and the bare `g($x) = $x` form is sugar for
-/// `&g = { $x -> $x }`. `self = value` binds no name and switches the subject, and
+/// value, `&f` names a callable or any value, and the bare `g($x) = $x` form binds
+/// a function to `&g`. A lambda literal `{ $x -> $x }` is sugar for the env block
+/// `{ call($x) = $x }`. `self = value` binds no name and switches the subject, and
 /// a leading `.` is sugar for it: `.e` means `self = e`. `[i] = value` is that same
 /// statement with `set(i, value)` as its value.
 /// `$a += 1` is parsed as `$a = $a + 1`, and `$a .= rev` as `$a = $a.rev`. A path
@@ -330,8 +331,8 @@ fn Parser::parse_binding_value(
 
 ///|
 /// Parse the value of `&f = value`, whose name the caller has already matched,
-/// starting at the `=`. The value is checked to be a function when the binding
-/// runs, so a `&` name never holds anything else.
+/// starting at the `=`. The value may be any value; calling a name that holds
+/// an env dispatches to its `call` field.
 fn Parser::parse_function_name_binding(
   self : Parser,
   name : String,
@@ -823,15 +824,25 @@ fn Parser::parse_block_body(
 
 ///|
 /// A block is either an ordinary block expression or, when it starts with a
-/// lambda parameter list followed by `->`, a function value.
+/// lambda parameter list followed by `->`, a lambda literal. A lambda literal
+/// desugars to the block `{ call(params) = body }`, an environment whose
+/// `&call` field is the function.
 fn Parser::parse_block(self : Parser) -> Node raise FrostError {
+  let (node, _) = self.parse_block_form()
+  node
+}
+
+///|
+/// Parse a block and say whether it was written as a lambda literal, which the
+/// callers that treat the two spellings differently need to know.
+fn Parser::parse_block_form(self : Parser) -> (Node, Bool) raise FrostError {
   let start = self.expect_token(LBrace, "`{`")
   if self.looks_like_lambda() {
     let params = self.parse_lambda_params()
     let body = self.parse_block_body(start)
-    return { expr: FnLit(params, body), pos: start.position(), }
+    return (lambda_env(params, body, start.position()), true)
   }
-  self.parse_block_body(start)
+  (self.parse_block_body(start), false)
 }
 
 ///|
@@ -982,16 +993,6 @@ fn Parser::parse_unary(self : Parser) -> Node raise FrostError {
 }
 
 ///|
-/// Turn a block into a lambda. A plain block gets zero parameters; a block
-/// already parsed as a parameterized lambda is returned as-is.
-fn lambda_from_block(node : Node) -> Node {
-  match node.expr {
-    Block(_) => { expr: FnLit([], node), pos: node.pos, }
-    _ => node
-  }
-}
-
-///|
 /// Parse the postfix operations of an expression in one loop: dot forms and
 /// trailing lambdas. A call itself is only ever built from a name, so an
 /// argument list here means an expression is being called and is an error.
@@ -1049,7 +1050,12 @@ fn Parser::parse_trailing_lambda(
 ///|
 /// The lambda a trailing block becomes: a plain block is a zero-argument one.
 fn Parser::parse_trailing_block(self : Parser) -> Node raise FrostError {
-  lambda_from_block(self.parse_block())
+  let (node, is_lambda) = self.parse_block_form()
+  if is_lambda {
+    node
+  } else {
+    lambda_env([], node, node.pos)
+  }
 }
 
 ///|
@@ -1087,8 +1093,8 @@ fn Parser::parse_dot_tail(
       { expr: Index(value), pos: bracket.position(), }
     }
     LBrace => {
-      let body = self.parse_block()
-      if body.expr is FnLit(_, _) {
+      let (body, is_lambda) = self.parse_block_form()
+      if is_lambda {
         raise syntax_at(
           token.position(),
           "a `.{ }` body is a block, not a lambda; drop the `->`",
@@ -1195,8 +1201,8 @@ fn definition_callee(expression : Node) -> (String, Array[Arg[Node]])? {
 ///|
 /// Parse what follows the `=` of a definition: the parameters already parsed as
 /// call arguments, then the body. `f = expr` wraps the body in a zero-parameter
-/// function, so `f = { $x -> ... }` is a function that returns a lambda; the
-/// lambda itself is bound with `&f = { ... }`.
+/// function, so `f = { $x -> ... }` is a function that returns a lambda
+/// environment; the lambda itself is bound with `&f = { ... }`.
 fn Parser::parse_definition_value(
   self : Parser,
   arguments : Array[Arg[Node]],

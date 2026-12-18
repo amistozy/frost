@@ -70,7 +70,7 @@ the function bound by the definition.
 `//` starts a comment. Statements are separated by `;`, which may be omitted only
 before the closing `}` of a block and at the end of the program. A newline is not
 a separator: when the next token can continue the expression, it does. Names are
-`$x` for a value and `&f` for a function; a bare `f` calls the function.
+`$x` for a value and `&f` for a callable; a bare `f` calls it.
 
 Numbers are decimal (`42`, `3.5`, `1e3`) and always IEEE-754 doubles. Strings are
 double-quoted, with `\n`, `\t`, `\r`, `\\`, `\"` and `\'`; a `(expression)` after
@@ -85,8 +85,8 @@ the quotes interpolates. `@{...}` is a vector literal, `#{...}` a map literal an
 | `string` | `"hello"` | Unicode text; `length` counts code points. |
 | `vector` | `@{1, 2, 3}` | Persistent indexed sequence. |
 | `map` | `#{"a": 1}` | Persistent map with string keys. |
-| `env` | `{ $x = 1 }`, `{}` | A first-class scope; prints as `<env>`. |
-| `function` | `{ $x -> $x + 1 }`, `&f` | A function value; a bare `f` calls it. |
+| `env` | `{ $x = 1 }`, `{}` | A first-class scope; prints as `<env>`. A lambda literal desugars to an env with a `call` field. |
+| `function` | `&f` | A function value from a definition or a builtin; prints as `<function>` or `<builtin name>`. |
 
 A value's text is for a reader: strings are unquoted and collections use their
 notation, so `@{1, "2"}` and `@{1, 2}` both print `@{1, 2}` but are not equal.
@@ -108,10 +108,10 @@ $e = {};
 A binding is a statement, not an expression: it extends the environment for the
 rest of the block and has no value. (A block ending in one answers the environment
 it built; a host evaluating a program that ends in one gets `nil` because there is
-no final expression.) `$x = value` binds a value, `&f = value` binds a function
-and rejects a non-function. Several names may be bound in one statement; every
-value is read in the environment the statement started in, then applied left to
-right.
+no final expression.) `$x = value` binds a value, while `&f = value` binds a name a call
+uses; the value may be a function or an env whose `call` field is invoked when
+`f(...)` runs. Several names may be bound in one statement; every value is read
+in the environment the statement started in, then applied left to right.
 
 ```frost
 $count = 1;
@@ -178,7 +178,10 @@ $t = 0;
 
 `f($x) = expr` binds a function; a bare `f(...)` calls it and `&f` is the
 function value. A definition with no parameters drops the parentheses, so
-`f = expr` binds a zero-parameter function. A lambda is `{ $x, $y -> body }`.
+`f = expr` binds a zero-parameter function. A lambda literal `{ $x, $y -> body }`
+desugars to the env block `{ call($x, $y) = body }`: its `call` field holds the
+function, and a call of a name holding that env invokes the field. A lambda
+value therefore has type `env` and prints as `<env>`.
 A parameter written `_` consumes its positional argument without binding a name:
 `first(_, _, $x) = $x` answers its third argument, and multiple `_` placeholders
 are allowed (they cannot take a default).
@@ -232,7 +235,9 @@ apply1($x, &f) = f($x);
 
 Frost is dynamically scoped: a function stores no definition environment, so a
 call extends the caller's frame with the parameters and free names resolve at
-the call site. A call in tail position does not grow the host stack.
+the call site. A lambda literal is an env, but the function in its `call` field
+is still called in the caller's frame. A call in tail position does not grow
+the host stack.
 
 ```frost
 $x = "global";
@@ -244,7 +249,9 @@ sum($n, $acc = 0) = if ($n == 0) $acc else sum($n - 1, $acc + $n);
 
 ### Calls and the dot
 
-A call's callee is always a name:
+A call's callee is always a name. If the value under `&f` is a function it runs
+directly; if it is an env carrying a `call` field, that field's function runs
+with the same arguments:
 
 | Spelling | Meaning |
 | --- | --- |
@@ -330,7 +337,8 @@ sum_to($n, $acc = 0) = if ($n == 0) $acc else sum_to($n - 1, $acc + $n);
 A block that ends in a name binding is the environment it built: a first-class
 scope. An env prints as `<env>` unless it binds its own `str`, and takes part in
 `==` and ordering through `key`. A method is a function binding in the env; the
-receiver is not passed as an argument.
+receiver is not passed as an argument. An env that binds `call` is callable:
+`&f = $e` then `f(...)` invokes `$e`'s `call` field.
 
 ```frost
 $point = {
@@ -499,7 +507,9 @@ Statements become expressions: `$x = e; rest` is a `CLet`, a binding list become
 a `CPrepare` that evaluates all right-hand sides in the outer frame into slots
 the frame carries, followed by sequential `CLet`/`CWith` applications (a
 one-element list covers `[i] = e; rest` too), and an expression statement
-sequences as a nameless `CLet`. A block that ends in a binding answers
+sequences as a nameless `CLet`. A lambda literal lowers as the block it
+desugars to, binding `&call` and answering the env it built; the evaluator
+dispatches a call of an env to its `call` field. A block that ends in a binding answers
 `CEnvValue`, while a tail `self = e` lowers to a `CWith` around its body
 (`CSelfRef` for the block's answer). A whole program lowers the same way; its final answer is wrapped in a
 one-slot `CPrepare` around `CEnvValue`, so the prepare slot carries the answer

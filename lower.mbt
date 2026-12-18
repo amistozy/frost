@@ -679,6 +679,6 @@ fn continuation_call(
   call : Node,
   body : Node,
 ) -> CoreNode {
-  let lambda = { expr: FnLit(params, body), pos: body.pos, }
+  let lambda = lambda_env(params, body, body.pos)
   lower_node(append_argument(call, { name: None, value: lambda, }))
 }

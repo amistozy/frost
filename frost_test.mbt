@@ -31,7 +31,7 @@ test "strings and output" {
   assert_eq(run("println; 1"), "\n=> 1")
   assert_eq(
     run("@{nil.type, 1.type, \"\".type, @{}.type, #{}.type, { -> 1 }.type}"),
-    "=> @{nil, number, string, vector, map, function}",
+    "=> @{nil, number, string, vector, map, env}",
   )
 }
 
@@ -875,13 +875,24 @@ test "a dot block on a value has it as its subject" {
 
 ///|
 test "a function name holds the reference" {
-  // `&f = reference` binds a function: `f` calls it and `&f` is the function.
-  // A reference has no name: `&f` reads the function, and its text says only
-  // that it is one. A builtin is the exception, and prints its own name.
-  assert_eq(run("&g = { $x -> $x }; @{&g, g(1)}"), "=> @{<function>, 1}")
+  // `&f = reference` binds a callable: `f` calls it and `&f` is the value.
+  // A lambda literal desugars to an env whose `call` field holds the function,
+  // while a definition binds the function itself. A builtin prints its name.
+  assert_eq(run("&g = { $x -> $x }; @{&g, g(1)}"), "=> @{<env>, 1}")
   assert_eq(run("f($x) = $x; @{&f, f(1)}"), "=> @{<function>, 1}")
+  // An `&` name holds any value; calling a non-callable one reports its type.
+  assert_eq(run("&g = 5; &g"), "=> 5")
   assert_true(
-    runtime_error_of("&g = 5").contains("`&g` needs a function, got number"),
+    runtime_error_of("&g = 5; g(1)").contains(
+      "cannot call a value of type number",
+    ),
+  )
+  // An env carrying a `call` field is callable, and that call may itself be
+  // another callable env.
+  assert_eq(run("$e = { call($x) = $x * 3 }; &f = $e; f(4)"), "=> 12")
+  assert_eq(
+    run("$e = { call($x) = $x * 3 }; $g = { &call = $e }; &h = $g; h(4)"),
+    "=> 12",
   )
   // Aliasing keeps the function, and calls still work; a function has no
   // equality to compare and no label to show.
@@ -895,7 +906,7 @@ test "a function name holds the reference" {
   )
   // A bare name is always a call, so a value is handed over as `&f`.
   assert_eq(run("&t = { -> 2 }; t"), "=> 2")
-  assert_eq(run("&t = { -> 2 }; &t"), "=> <function>")
+  assert_eq(run("&t = { -> 2 }; &t"), "=> <env>")
   assert_eq(
     run("twice(&thunk) = thunk + thunk; &t = { -> 2 }; twice(&t)"),
     "=> 4",
@@ -1004,10 +1015,10 @@ test "a dot binding is sugar, not mutation" {
 
 ///|
 test "a zero-parameter definition wraps its body" {
-  // `f = expr` is `&f = { -> expr }`, so a lambda body comes back as a value:
-  // `f` is the lambda, and `f(1)` drops the argument.
-  assert_eq(run("f = { $x -> $x }; f(1).type"), "=> function")
-  assert_eq(run("f = { -> 2 }; f.type"), "=> function")
+  // `f = expr` binds a zero-parameter function whose body is `expr`. A lambda
+  // literal is an env with a call field, so returning one gives env.
+  assert_eq(run("f = { $x -> $x }; f(1).type"), "=> env")
+  assert_eq(run("f = { -> 2 }; f.type"), "=> env")
   // Binding the lambda itself names it, and the name calls it.
   assert_eq(run("&f = { $x -> $x }; f(1)"), "=> 1")
   assert_eq(run("f($x) = $x; f(1)"), "=> 1")
@@ -1039,8 +1050,10 @@ test "equality covers every pair of data values" {
 ///|
 test "type names every value the language has" {
   assert_eq(
-    run("@{true.type, nil.type, { -> 1 }.type, {}.type, 1.type}"),
-    "=> @{bool, nil, function, env, number}",
+    run(
+      "f($x) = $x; @{true.type, nil.type, { -> 1 }.type, {}.type, 1.type, &f.type}",
+    ),
+    "=> @{bool, nil, env, env, number, function}",
   )
 }
 
@@ -1069,8 +1082,15 @@ test "an operator names the types it cannot take" {
   assert_true(
     runtime_error_of("1 < { $x = 1 }").contains("`<` needs an env with a `key`"),
   )
+  // A lambda literal is an env and answers the env rule; a defined function
+  // is still a function value with no place in the order.
   assert_true(
     runtime_error_of("1 < { $x -> $x }").contains(
+      "`<` needs an env with a `key` to compare by",
+    ),
+  )
+  assert_true(
+    runtime_error_of("f($x) = $x; 1 < &f").contains(
       "`<` cannot compare a function",
     ),
   )
@@ -1234,7 +1254,7 @@ test "an interpolation writes a value the way str does" {
   assert_eq(run("\"x = \"(@{1, 2})"), "=> x = @{1, 2}")
   assert_eq(run("\"[\"(nil)\",\"(true)\"]\""), "=> [nil,true]")
   assert_eq(run("\"e = \"({})"), "=> e = <env>")
-  assert_eq(run("\"f = \"({ -> 1 })"), "=> f = <function>")
+  assert_eq(run("\"f = \"({ -> 1 })"), "=> f = <env>")
   // Which is the same text `str` gives for the same value.
   assert_eq(run("m($x) = \"<\"($x)\">\"; m(1)"), "=> <1>")
 }
@@ -1609,15 +1629,13 @@ test "a path writes vectors, maps and function fields" {
   // A new key is an insert, the way `set` works on a map.
   assert_eq(run("$m = #{}; $m.[\"a\"] = 1; $m"), "=> #{a: 1}")
   assert_eq(run("$xs = @{1}; $xs.[0] = @{2}; $xs"), "=> @{@{2}}")
-  // A function field holds a function, the rule a `&f` name follows, and the
-  // dot form of a definition writes one.
+  // A function field holds any value; the dot form of a definition writes a
+  // function, while a lambda literal writes an env with a call field.
   assert_eq(run("$e = {}; $e.f = 1; $e.f"), "=> 1")
   assert_eq(run("$e = {}; $e.f($x) = $x * 2; $e.f(3)"), "=> 6")
   assert_eq(run("$e = {}; $e.f = 42; $e.f"), "=> 42")
-  assert_eq(run("$e = {}; $e.$f = { -> 2 }; $e.$f.type"), "=> function")
-  assert_true(
-    runtime_error_of("$e = {}; $e.&f = 1").contains("needs a function"),
-  )
+  assert_eq(run("$e = {}; $e.$f = { -> 2 }; $e.$f.type"), "=> env")
+  assert_eq(run("$e = {}; $e.&f = 1; $e.&f"), "=> 1")
   // `op=` and `.=` have no function to combine.
   assert_true(
     syntax_error_of("$e = {}; $e.&f += 1").contains(

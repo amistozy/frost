@@ -293,23 +293,11 @@ pub fn Interpreter::eval(
 }
 
 ///|
-/// Bind a value or function name into the frame's own table. A function name must
-/// hold a function. A binding does not label the value it holds: a name belongs to a
-/// builtin, not to a reference.
-fn bind_name(
-  env : Env,
-  name : String,
-  value_node : CoreNode,
-  value : Value,
-) -> Env raise FrostError {
-  if name.has_prefix("&") {
-    guard value is VRef(_) else {
-      raise eval_error(
-        value_node.pos,
-        "`\{name}` needs a function, got \{value.type_name()}",
-      )
-    }
-  }
+/// Bind a value or function name into the frame's own table. A binding does not
+/// label the value it holds: a name belongs to a builtin, not to a reference.
+/// An `&` name may hold any value an environment can carry; calling one that is
+/// not a function dispatches to its `call` field.
+fn bind_name(env : Env, name : String, value : Value) -> Env {
   env.bind(name, value)
 }
 
@@ -352,7 +340,7 @@ fn eval_core(
     CLet(name, value_node, body) => {
       let value = eval_core(interp, env, value_node)
       let next_env = if name is Some(name) {
-        bind_name(env, name, value_node, value)
+        bind_name(env, name, value)
       } else {
         env
       }
@@ -564,7 +552,7 @@ fn eval_core_tail(
     CLet(name, value_node, body) => {
       let value = eval_core(interp, env, value_node)
       let next_env = if name is Some(name) {
-        bind_name(env, name, value_node, value)
+        bind_name(env, name, value)
       } else {
         env
       }
@@ -627,6 +615,11 @@ fn eval_core_tail(
 /// go into the frame's own table and the caller's table is not copied, then the
 /// body runs there. No definition environment is stored, so free names are
 /// resolved where the function is called: dynamic scope.
+///
+/// A call whose callee is an env asks for its `&call` field and continues with
+/// that callee, so any environment carrying a `call` function can be called.
+/// A lambda literal is such an environment: `{ params -> body }` is sugar for
+/// `{ call(params) = body }`.
 ///
 /// A call in tail position does not recurse: `eval_core_tail` fills the record
 /// and answers `None`, and this loop performs that call, so tail recursion runs
@@ -691,6 +684,16 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
               pos: current_position,
             })
           }
+        }
+      VEnv(table) =>
+        if table.get("&call") is Some(call) {
+          current_callee = call
+          continue
+        } else {
+          raise eval_error(
+            current_position,
+            "cannot call a value of type \{current_callee.type_name()}",
+          )
         }
       _ =>
         raise eval_error(

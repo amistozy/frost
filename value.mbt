@@ -24,7 +24,7 @@ enum Value {
   VVector(@vector.Vector[Value])
   VMap(EnvTable)
   VEnv(EnvTable)
-  /// A function value: a lambda literal, a definition or a builtin.
+  /// A function value: a definition or a builtin.
   VRef(FuncKind)
 }
 
@@ -108,18 +108,20 @@ fn Value::map(value : EnvTable) -> Value {
 /// An environment is a value, but not data: it holds names to look up, not
 /// entries to read. It prints as `<env>`, has an order and an equality only
 /// through the `key` it answers, and is a map key only through the `&str` it
-/// answers. The value is the names the scope bound; the link a dot block opens to
-/// its call site belongs to the frame the body runs in, not to the value.
+/// answers. An env carrying a `call` field is callable: a name call dispatches
+/// to that field. The value is the names the scope bound; the link a dot block
+/// opens to its call site belongs to the frame the body runs in, not to the
+/// value.
 #inline
 fn Value::env(value : EnvTable) -> Value {
   VEnv(value)
 }
 
 ///|
-/// A **function value**: what a lambda literal, a definition and a builtin
-/// produce. Reading a name that holds one yields the function itself, so it can
-/// be passed, returned and stored; calling it is the job of a call, which only a
-/// name spelling can make.
+/// A **function value**: what a definition and a builtin produce. Reading a name
+/// that holds one yields the function itself, so it can be passed, returned and
+/// stored; calling it is the job of a call, which only a name spelling can make.
+/// A lambda literal is instead an env whose `call` field holds a function.
 #inline
 fn Value::function(value : FuncKind) -> Value {
   VRef(value)
@@ -277,6 +279,17 @@ pub impl Eq for Value with fn equal(self, other) {
     (VString(a), VString(b)) => a == b
     (VVector(a), VVector(b)) => a == b
     (VMap(a), VMap(b)) => a == b
+    _ => false
+  }
+}
+
+///|
+/// Whether this value can be called: a function value, or an environment that
+/// carries a `&call` field. Calling any other value is a runtime error.
+fn is_callable(value : Value) -> Bool {
+  match value {
+    VRef(_) => true
+    VEnv(table) => table.get("&call") is Some(_)
     _ => false
   }
 }
