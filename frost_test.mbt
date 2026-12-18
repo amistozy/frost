@@ -599,16 +599,6 @@ test "wildcard parameters consume arguments without binding" {
 }
 
 ///|
-test "wildcard binding discards its value" {
-  assert_eq(run("_ = 1; 2"), "=> 2")
-  assert_eq(run("_ = { println(\"hi\"); 1 }; 2"), "hi\n=> 2")
-  assert_eq(run("$x = 1; { _ = $x; 2 }"), "=> 2")
-  assert_eq(run("$a = 1, _ = { println(\"side\"); 2 }; $a"), "side\n=> 1")
-  assert_eq(run("_ = 1"), "=> nil")
-  assert_eq(run("$x = 1; { $x = 2; _ = $x; $x }"), "=> 2")
-}
-
-///|
 test "named arguments bind first, then positionals fill the rest" {
   assert_eq(run("foo = $a + $b; foo($a = 1, $b = 2, $c = 3)"), "=> 3")
   assert_eq(run("f($a) = $a; f(1, 2)"), "=> 1")

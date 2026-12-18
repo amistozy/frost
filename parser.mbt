@@ -197,17 +197,6 @@ fn Parser::parse_continuation(
 /// goes into the global environment or a block-local environment.
 fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   let token = self.current()
-  // `_ = e` evaluates `e` for its effects and binds nothing; it can share a
-  // statement with other bindings like any name binding.
-  if token.kind is Ident(name) &&
-    name == wildcard_param &&
-    self.next_kind().is_same(Eq) {
-    self.advance()
-    self.advance()
-    return self.parse_binding_tail(
-      BindName(wildcard_param, self.parse_expression()),
-    )
-  }
   // `.e` is the explicit way to thread an expression as the subject: it is
   // sugar for `self = e`, and the whole expression after the dot is the value.
   if token.kind is Dot {
@@ -411,14 +400,6 @@ fn Parser::parse_binding_element(self : Parser) -> Binding raise FrostError {
         self.parse_function_name_binding("&" + name)
       } else {
         raise self.error("a function name is bound with `&f = expr`")
-      }
-    Ident(name) =>
-      if name == wildcard_param && self.next_kind().is_same(Eq) {
-        self.advance()
-        self.advance()
-        BindName(wildcard_param, self.parse_expression())
-      } else {
-        self.parse_list_element(token)
       }
     _ => self.parse_list_element(token)
   }

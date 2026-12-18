@@ -109,11 +109,9 @@ A binding is a statement, not an expression: it extends the environment for the
 rest of the block and has no value. (A block ending in one answers the environment
 it built; a host evaluating a program that ends in one gets `nil` because there is
 no final expression.) `$x = value` binds a value, `&f = value` binds a function
-and rejects a non-function. `_ = value` evaluates `value` for its effects and
-binds nothing; it can appear in a binding list like any other element. Several
-names may be bound in one statement; every value is read in the environment the
-statement started in, then applied left to right. An expression statement
-`e1; e2` discards `e1` the same way as `_ = e1; e2`.
+and rejects a non-function. Several names may be bound in one statement; every
+value is read in the environment the statement started in, then applied left to
+right.
 
 ```frost
 $count = 1;
@@ -121,7 +119,6 @@ $count += 1;
 > $count; // 2
 $a = 1, $b = 2;
 > $a + $b; // 3
-_ = $count + 1; // evaluated and discarded
 ```
 
 `self = value` and `[i] = value` bind the **subject** instead of a name: they open
