@@ -179,6 +179,9 @@ $t = 0;
 `f($x) = expr` binds a function; a bare `f(...)` calls it and `&f` is the
 function value. A definition with no parameters drops the parentheses, so
 `f = expr` binds a zero-parameter function. A lambda is `{ $x, $y -> body }`.
+A parameter written `_` consumes its positional argument without binding a name:
+`first(_, _, $x) = $x` answers its third argument, and multiple `_` placeholders
+are allowed (they cannot take a default).
 
 ```frost
 double($x) = $x * 2;
@@ -188,6 +191,8 @@ greet($name, $greeting = "Hello") = $greeting + ", " + $name;
 > greet("Frost");                       // Hello, Frost
 > greet($greeting = "Hi", $name = "F"); // Hi, F
 > @{1, 2, 3}.map(&double);              // @{2, 4, 6}
+third(_, _, $x) = $x;
+> third(1, 2, 3); // 3
 ```
 
 `f($i = 10) => body` is that definition written with `=>` instead of `=`, and it
@@ -205,6 +210,7 @@ $i = 2;
 | Spelling | Meaning |
 | --- | --- |
 | `f($x) = body` | define; `$x` is required |
+| `f(_, $x) = body` | define; the first positional argument is ignored |
 | `f($x = 1) = body` | define; `1` is the default of every call that leaves `$x` out |
 | `f($x) => body` | define and call; `$x` starts from the value it has there |
 | `f($x = 1) => body` | define and call; `$x` starts from `1` |

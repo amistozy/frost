@@ -754,6 +754,9 @@ fn bind_positional_arguments(
   let mut own = caller.own
   let count = values.length()
   for index, param in params {
+    if param.name == wildcard_param {
+      continue
+    }
     if index < count {
       own = own.insert(param.name, values[index])
     } else if param.default is Some(default_node) {
@@ -810,7 +813,10 @@ fn bind_named_arguments(
       }
       named.push(parameter)
       call_env = call_env.bind(parameter, value)
-      if params.search_by(param => param.name == parameter) is Some(at) {
+      if params.search_by(param => {
+          param.name != wildcard_param && param.name == parameter
+        })
+        is Some(at) {
         bound[at] = true
       }
     } else {
@@ -822,7 +828,11 @@ fn bind_named_arguments(
     if bound[index] {
       continue
     }
-    if pending.next() is Some(value) {
+    let supplied = pending.next()
+    if param.name == wildcard_param {
+      continue
+    }
+    if supplied is Some(value) {
       call_env = call_env.bind(param.name, value)
     } else if param.default is Some(default_node) {
       let value = eval_core(interp, call_env, default_node)

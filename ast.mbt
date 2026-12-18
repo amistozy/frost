@@ -191,8 +191,14 @@ priv enum PathValue {
 }
 
 ///|
+/// The parameter name that consumes an argument without binding it: `_`.
+let wildcard_param : String = "_"
+
+///|
 /// One parameter of a function or lambda. A default expression is evaluated at
 /// call time in the environment built so far, so `f($a, $b = $a + 1)` works.
+/// A parameter named `_` is a placeholder: it consumes its argument without
+/// binding a name and never has a default.
 priv struct Param {
   name : String
   default : Node?

@@ -577,6 +577,28 @@ test "parameters take defaults and can be named" {
 }
 
 ///|
+test "wildcard parameters consume arguments without binding" {
+  assert_eq(run("f(_, _, $x) = $x; f(1, 2, 3)"), "=> 3")
+  assert_eq(run("f(_, $x = 5) = $x; @{f(1, 2), f(1), f}"), "=> @{2, 5, 5}")
+  assert_eq(run("f(_, $x) = $x; f(1)"), "=> nil")
+  assert_eq(run("f(_, $x) = $x; f($x = 7)"), "=> 7")
+  assert_eq(run("f(_, $x) = $x; f(1, $x = 7)"), "=> 7")
+  assert_eq(run("f($x, _) = $x; f(1)"), "=> 1")
+  assert_eq(run("&g = { _, _, $x -> $x }; g(1, 2, 3)"), "=> 3")
+  assert_eq(run("$e = { f(_, $x) = $x }; $e.f(1, 2)"), "=> 2")
+  assert_true(
+    syntax_error_of("f(_ = 1) = 1").contains(
+      "`_` is a placeholder and cannot take a default",
+    ),
+  )
+  assert_true(
+    syntax_error_of("{ _ = 1 -> 1 }").contains(
+      "`_` is a placeholder and cannot take a default",
+    ),
+  )
+}
+
+///|
 test "named arguments bind first, then positionals fill the rest" {
   assert_eq(run("foo = $a + $b; foo($a = 1, $b = 2, $c = 3)"), "=> 3")
   assert_eq(run("f($a) = $a; f(1, 2)"), "=> 1")

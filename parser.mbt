@@ -667,7 +667,8 @@ fn Parser::parse_function_binding(
 ///|
 /// Turn the arguments of a parsed `f(...)` into parameters. `$x` is a value
 /// parameter and `&g` a function parameter; a named argument gives that parameter
-/// a default, and the definition form `f($x) = ...` gives `&f` one too.
+/// a default, and the definition form `f($x) = ...` gives `&f` one too. A bare
+/// `_` is a placeholder parameter that consumes an argument without binding it.
 fn Parser::parse_parameters(
   self : Parser,
   arguments : Array[Arg[Node]],
@@ -679,9 +680,17 @@ fn Parser::parse_parameters(
     } else {
       match argument.value.expr {
         VarRef(name) => (name, None)
+        Call(name, arguments) =>
+          if name == "&_" && arguments.is_empty() {
+            (wildcard_param, None)
+          } else {
+            raise self.error(
+              "function parameters are names: `$x`, `&g`, or `_` to ignore an argument",
+            )
+          }
         _ =>
           raise self.error(
-            "function parameters are names: `$x`, or `&g` for a function",
+            "function parameters are names: `$x`, `&g`, or `_` to ignore an argument",
           )
       }
     }
@@ -694,13 +703,14 @@ fn Parser::parse_parameters(
 /// Append one parameter, rejecting a name that already appears. Defaults may
 /// appear anywhere in the list; a positional argument still fills parameters
 /// from the left, and a default only applies to a parameter nobody supplied.
+/// Multiple `_` placeholders are allowed.
 fn Parser::add_parameter(
   self : Parser,
   params : Array[Param],
   name : String,
   default : Node?,
 ) -> Unit raise FrostError {
-  if params.any(param => param.name == name) {
+  if name != wildcard_param && params.any(param => param.name == name) {
     raise self.error("duplicate parameter `\{name}`")
   }
   params.push({ name, default, })
@@ -732,7 +742,8 @@ fn Parser::looks_like_lambda(self : Parser) -> Bool {
 
 ///|
 /// Parse a lambda parameter list: `$x (= default)? (, ...)* ->`. A parameter is a
-/// value name `$x` or a function name `&g`; a default follows an `=`.
+/// value name `$x`, a function name `&g`, or `_` to ignore the argument; a
+/// default follows an `=` and is not allowed for `_`.
 fn Parser::parse_lambda_params(self : Parser) -> Array[Param] raise FrostError {
   let params : Array[Param] = []
   if self.check(Arrow) {
@@ -744,12 +755,23 @@ fn Parser::parse_lambda_params(self : Parser) -> Array[Param] raise FrostError {
     let name = match token.kind {
       DollarName(name) => "$" + name
       AmpName(name) => "&" + name
+      Ident(name) =>
+        if name == wildcard_param {
+          wildcard_param
+        } else {
+          raise self.error(
+            "expected a lambda parameter like `$x` or `&g`, found \{token.kind.describe()}",
+          )
+        }
       _ =>
         raise self.error(
           "expected a lambda parameter like `$x` or `&g`, found \{token.kind.describe()}",
         )
     }
     self.advance()
+    if name == wildcard_param && self.check(Eq) {
+      raise self.error("`_` is a placeholder and cannot take a default")
+    }
     let default = if self.check(Eq) {
       self.advance()
       Some(self.parse_expression())
@@ -1122,6 +1144,9 @@ fn Parser::parse_method_call(
 /// trailing block becomes a zero-argument lambda.
 fn Parser::parse_argument(self : Parser) -> Arg[Node] raise FrostError {
   let token = self.current()
+  if token.kind is Ident("_") && self.next_kind().is_same(Eq) {
+    raise self.error("`_` is a placeholder and cannot take a default")
+  }
   if self.next_kind().is_same(Eq) {
     // A name followed by `=` is a named argument; the sigil says which kind.
     if token.kind is DollarName(name) {

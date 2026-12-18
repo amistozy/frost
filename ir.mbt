@@ -80,7 +80,8 @@ priv enum CorePiece {
 }
 
 ///|
-/// One parameter of a function or lambda, with an optional default.
+/// One parameter of a function or lambda, with an optional default. The name
+/// `_` marks a placeholder that consumes an argument without binding it.
 priv struct CoreParam {
   name : String
   default : CoreNode?
