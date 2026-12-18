@@ -180,8 +180,9 @@ $t = 0;
 function value. A definition with no parameters drops the parentheses, so
 `f = expr` binds a zero-parameter function. A lambda literal `{ $x, $y -> body }`
 desugars to the env block `{ call($x, $y) = body }`: its `call` field holds the
-function, and a call of a name holding that env invokes the field. A lambda
-value therefore has type `env` and prints as `<env>`.
+function, and a call of a name holding that env invokes the field in that env,
+so free names and `self` come from the scope where the lambda was written. A
+lambda value therefore has type `env` and prints as `<env>`.
 A parameter written `_` consumes its positional argument without binding a name:
 `first(_, _, $x) = $x` answers its third argument, and multiple `_` placeholders
 are allowed (they cannot take a default).
@@ -233,16 +234,27 @@ apply1($x, &f) = f($x);
 > { $acc, $x <- @{1, 2, 3}.fold(0); $acc + $x }; // 6
 ```
 
-Frost is dynamically scoped: a function stores no definition environment, so a
-call extends the caller's frame with the parameters and free names resolve at
-the call site. A lambda literal is an env, but the function in its `call` field
-is still called in the caller's frame. A call in tail position does not grow
-the host stack.
+A function definition (`f(...) = ...` or `f = ...`) is dynamically scoped: it
+stores no definition environment, so a call extends the caller's frame with the
+parameters and free names resolve at the call site.
+
+A lambda literal is a closure instead: `{ params -> body }` desugars to the env
+block `{ call(params) = body }`, and the env carries the scope where it was
+written. Calling it runs `call` in that captured env, so free names and `self`
+resolve in the definition environment rather than the call site or a dot
+receiver. In `$xs.map { $x -> self }`, `self` is the outer environment, not
+`$xs`, and an outer `$y` is not shadowed by a field of the receiver. A call in
+tail position does not grow the host stack.
 
 ```frost
 $x = "global";
 who = $x;
 > { $x = "local"; who }; // local
+$xs = @{1, 2};
+|> $xs.map { $x -> self.type }; // @{env, env}
+$outer = "outer";
+$e = { $outer = "inner"; $xs = @{1} };
+|> $e.$xs.map { $x -> $outer }; // @{outer}
 sum($n, $acc = 0) = if ($n == 0) $acc else sum($n - 1, $acc + $n);
 > sum(100000); // 5000050000
 ```
@@ -250,8 +262,8 @@ sum($n, $acc = 0) = if ($n == 0) $acc else sum($n - 1, $acc + $n);
 ### Calls and the dot
 
 A call's callee is always a name. If the value under `&f` is a function it runs
-directly; if it is an env carrying a `call` field, that field's function runs
-with the same arguments:
+directly; if it is an env carrying a `call` field, the call opens that env and
+runs the field there with the same arguments:
 
 | Spelling | Meaning |
 | --- | --- |
@@ -338,7 +350,8 @@ A block that ends in a name binding is the environment it built: a first-class
 scope. An env prints as `<env>` unless it binds its own `str`, and takes part in
 `==` and ordering through `key`. A method is a function binding in the env; the
 receiver is not passed as an argument. An env that binds `call` is callable:
-`&f = $e` then `f(...)` invokes `$e`'s `call` field.
+`&f = $e` then `f(...)` opens `$e` and invokes its `call` field, so the env is a
+closure over the names it carries.
 
 ```frost
 $point = {
@@ -509,7 +522,8 @@ the frame carries, followed by sequential `CLet`/`CWith` applications (a
 one-element list covers `[i] = e; rest` too), and an expression statement
 sequences as a nameless `CLet`. A lambda literal lowers as the block it
 desugars to, binding `&call` and answering the env it built; the evaluator
-dispatches a call of an env to its `call` field. A block that ends in a binding answers
+opens a callable env and runs its `call` field there, so the captured env is the
+closure's scope. A block that ends in a binding answers
 `CEnvValue`, while a tail `self = e` lowers to a `CWith` around its body
 (`CSelfRef` for the block's answer). A whole program lowers the same way; its final answer is wrapped in a
 one-slot `CPrepare` around `CEnvValue`, so the prepare slot carries the answer
@@ -563,9 +577,10 @@ Runtime notes:
 
 - An `Env` is three sorted maps and a subject; a lookup tries own names, then
   the subject's table, then the ambient, at most three searches deep.
-- A call extends the caller's frame with the parameters. A default expression is
-  the only part that needs a frame of its own. The trampoline keeps tail calls
-  in constant stack space.
+- A plain function call extends the caller's frame with the parameters; a
+  callable env first opens the env it captured, then binds the parameters. A
+  default expression is the only part that needs a frame of its own. The
+  trampoline keeps tail calls in constant stack space.
 - Values are immutable and share structure: vector `push`/`concat` and map
   `set`/`remove` copy only the affected path.
 - A dot call whose body is one call resolves the callee once. A `Pure` builtin

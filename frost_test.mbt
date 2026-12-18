@@ -299,10 +299,19 @@ test "function values and rebinding" {
 }
 
 ///|
-test "dynamic scope follows the caller" {
-  assert_eq(run("make = { $x = 1; { -> $x } }; &f = make; $x = 2; f"), "=> 2")
+test "lambdas close over their environment while definitions stay dynamic" {
+  assert_eq(run("make = { $x = 1; { -> $x } }; &f = make; $x = 2; f"), "=> 1")
   assert_eq(run("f = $x; g = { $x = 42; f }; g"), "=> 42")
   assert_eq(run("$x = \"outer\"; f = $x; { $x = \"inner\"; f }"), "=> inner")
+  // A lambda's subject is the environment it closed over, not a later dot
+  // receiver or a field of that receiver with the same name.
+  assert_eq(run("$xs = @{1, 2}; $xs.map { $x -> self.type }"), "=> @{env, env}")
+  assert_eq(
+    run(
+      "$y = \"outer\"; $e = { $y = \"inner\"; $xs = @{1} }; $e.$xs.map { $x -> $y }",
+    ),
+    "=> @{outer}",
+  )
 }
 
 ///|
@@ -364,13 +373,15 @@ test "map operations" {
 }
 
 ///|
-test "dynamic scope has no captured environment" {
-  assert_true(
-    runtime_error_of("&f = { $x -> { $y -> $x + $y } }; &g = f(2); g(3)").contains(
-      "undefined name `$x`",
-    ),
-  )
+test "a lambda is a closure over its environment" {
+  assert_eq(run("&f = { $x -> { $y -> $x + $y } }; &g = f(2); g(3)"), "=> 5")
   assert_eq(run("&f = { $x -> &g = { $y -> $x + $y }; g(3) }; f(2)"), "=> 5")
+  // A lambda stored in an env field closes over that env, and its subject is
+  // the captured environment.
+  assert_eq(
+    run("$e = { $x = 10; &f = { $y -> self.$x + $y } }; $e.f(5)"),
+    "=> 15",
+  )
 }
 
 ///|

@@ -616,10 +616,12 @@ fn eval_core_tail(
 /// body runs there. No definition environment is stored, so free names are
 /// resolved where the function is called: dynamic scope.
 ///
-/// A call whose callee is an env asks for its `&call` field and continues with
-/// that callee, so any environment carrying a `call` function can be called.
-/// A lambda literal is such an environment: `{ params -> body }` is sugar for
-/// `{ call(params) = body }`.
+/// A call whose callee is an env opens a frame on that env and continues with
+/// its `&call` field, so the function runs in the environment the env captured
+/// and the env is its subject. A lambda literal is such an environment:
+/// `{ params -> body }` is sugar for `{ call(params) = body }`, so a callback
+/// passed to a dot call closes over the frame it was written in rather than
+/// inheriting the dot receiver.
 ///
 /// A call in tail position does not recurse: `eval_core_tail` fills the record
 /// and answers `None`, and this loop performs that call, so tail recursion runs
@@ -687,6 +689,9 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
         }
       VEnv(table) =>
         if table.get("&call") is Some(call) {
+          let closure_env = current_callee
+          current_caller = with_env(interp, current_caller, closure_env)
+          current_self = None
           current_callee = call
           continue
         } else {

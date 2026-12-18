@@ -108,10 +108,10 @@ fn Value::map(value : EnvTable) -> Value {
 /// An environment is a value, but not data: it holds names to look up, not
 /// entries to read. It prints as `<env>`, has an order and an equality only
 /// through the `key` it answers, and is a map key only through the `&str` it
-/// answers. An env carrying a `call` field is callable: a name call dispatches
-/// to that field. The value is the names the scope bound; the link a dot block
-/// opens to its call site belongs to the frame the body runs in, not to the
-/// value.
+/// answers. An env carrying a `call` field is callable: a call opens a frame on
+/// the env and invokes that field there, so the env is the closure's captured
+/// scope. The value is the names the scope bound; the link a dot block opens to
+/// its call site belongs to the frame the body runs in, not to the value.
 #inline
 fn Value::env(value : EnvTable) -> Value {
   VEnv(value)

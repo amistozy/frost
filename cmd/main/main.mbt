@@ -59,9 +59,10 @@ fn usage() -> String {
     $|call is always a name, so a function is given one before it is called, and a
     $|zero-argument call is written without parentheses. A lambda desugars to an
     $|env whose `call` field holds the function; calling a name whose value is an
-    $|env calls that field. Functions are dynamically scoped, so free names resolve
-    $|in the caller's environment, except that a dot reaches a builtin before any
-    $|binding of that name. There
+    $|env opens that env and calls `call` there, so a lambda closes over the scope
+    $|it was written in. A function definition is dynamically scoped, so free names
+    $|resolve in the caller's environment, except that a dot reaches a builtin
+    $|before any binding of that name. There
     $|is no assignment and no mutable variable: `$e.$x = v` is
     $|`$e = $e.{ $x = v }`, a block that writes the name in the frame the
     $|receiver opens and answers the env it built. Bindings use `$x = value;`, or

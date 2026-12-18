@@ -261,9 +261,9 @@ fn prepared_node(index : Int32, pos : Position) -> Node {
 
 ///|
 /// The block a lambda literal stands for: `{ params -> body }` is sugar for
-/// `{ call(params) = body }`, an environment whose `&call` field holds the
-/// function. `FnLit` stays internal to definitions and to the `call` field this
-/// block binds.
+/// `{ call(params) = body }`, an environment carrying the frame it was written
+/// in and whose `&call` field holds the function. `FnLit` stays internal to
+/// definitions and to the `call` field this block binds.
 fn lambda_env(params : Array[Param], body : Node, pos : Position) -> Node {
   let function = { expr: FnLit(params, body), pos, }
   { expr: Block([Stmt::Bind(BindName("&call", function))]), pos, }
