@@ -1312,66 +1312,17 @@ fn compare_numbers(
 /// it is written in, which is what makes `{ ...; self = $e; ... }` and
 /// `$e.{ ... }` one form.
 ///
-/// A receiver with a table of its own rebuilds the frame around that table, and
-/// an env receiver always does. An env receiver empties `own` into the ambient;
-/// a value receiver from an env keeps the frame's own names and the env's
-/// unclaimed names in `own`, letting only the names the builtin table claims sink
-/// into the ambient. Switching between two ordinary values rebuilds the frame
-/// too: `own` sinks into the ambient and only the builtin table and the ambient
-/// remain, so earlier bindings stay readable in the block but no longer join the
-/// environment it answers. A dot whose body is one name read, or one call of a
-/// pure builtin, does not build one at all; see `dot_name` and `dot_call`.
+/// A receiver brings its own table: an env receiver its own table, an ordinary
+/// value the builtin table. Every switch rebuilds the frame around that table:
+/// `own` sinks into the ambient and the previous subject's table is forgotten,
+/// so earlier names stay readable in the block but no longer shadow the
+/// receiver's table or join the environment the block answers. A dot whose body
+/// is one name read, or one call of a pure builtin, does not build one at all;
+/// see `dot_name` and `dot_call`.
 fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
-  let bindings = subject_environment(interp, receiver)
-  if env.subject is VEnv(old) && !(receiver is VEnv(_)) {
-    // Switching from an env subject to a value: the new table is the builtin
-    // table, so only names it claims have to sink under it; the frame's own
-    // names and the env's other names stay in `own`.
-    let same_table = physical_equal(old, bindings)
-    if same_table {
-      // The old env brings the same table as the receiver (the common
-      // top-level case): unless an own name shadows a builtin, the frame's
-      // tables stay as they are and only the subject changes. Every builtin
-      // name starts with `&`, so only those own names can be claimed.
-      let mut claimed = false
-      for (key, _) in env.own {
-        if key.has_prefix("&") && bindings.get(key) is Some(_) {
-          claimed = true
-          break
-        }
-      }
-      if !claimed {
-        return env.with_subject(receiver)
-      }
-    }
-    let mut own = @sorted_map.SortedMap::empty()
-    let mut demoted = @sorted_map.SortedMap::empty()
-    for (key, value) in env.own {
-      if key.has_prefix("&") && bindings.get(key) is Some(_) {
-        demoted = demoted.insert(key, value)
-      } else {
-        own = own.insert(key, value)
-      }
-    }
-    if !same_table {
-      for (key, value) in old {
-        if !(key.has_prefix("&") && bindings.get(key) is Some(_)) &&
-          own.get(key) is None {
-          own = own.insert(key, value)
-        }
-      }
-    }
-    return {
-      own,
-      bindings,
-      ambient: env.ambient.merge(demoted),
-      subject: receiver,
-      prepare: env.prepare,
-    }
-  }
   {
     own: @sorted_map.SortedMap::empty(),
-    bindings,
+    bindings: subject_environment(interp, receiver),
     ambient: env.bound_table(),
     subject: receiver,
     prepare: env.prepare,
@@ -1380,38 +1331,14 @@ fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
 
 ///|
 /// The value a dot body reads, resolved without opening the frame the dot would
-/// build. The lookup mirrors `with_env`: a value receiver from an env checks the
-/// kept own names, then the builtin table, then the old env's unclaimed names,
-/// then the ambient; every other frame rebuild checks the receiver's table before
-/// the names beside it.
+/// build. The lookup mirrors `with_env`: the receiver's table wins, then the
+/// names beside the frame (earlier own names over the ambient).
 fn lookup_in_frame(
   interp : Interpreter,
   env : Env,
   receiver : Value,
   name : String,
 ) -> Value? {
-  if !(receiver is VEnv(_)) {
-    if env.subject is VEnv(old) {
-      // Builtins live under `&` names in the initial table.
-      let builtin = if name.has_prefix("&") {
-        interp.initial.get(name)
-      } else {
-        None
-      }
-      if env.own.get(name) is Some(value) && builtin is None {
-        return Some(value)
-      }
-      if builtin is Some(value) {
-        return Some(value)
-      }
-      if !physical_equal(old, interp.initial) {
-        if old.get(name) is Some(value) {
-          return Some(value)
-        }
-      }
-      return env.ambient.get(name)
-    }
-  }
   if subject_environment(interp, receiver).get(name) is Some(value) {
     Some(value)
   } else {

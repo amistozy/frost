@@ -21,21 +21,16 @@
 /// environment — the builtin table for an ordinary value, its own table for an
 /// env — and whose `subject` is the receiver.
 ///
-/// A receiver whose table differs from the frame's rebuilds it around that table:
-/// an env receiver empties `own` into the `ambient` and forgets the previous
-/// subject's table, so the frame's earlier names stay visible but no longer
-/// shadow the receiver's. A value receiver brings the builtin table: when the
-/// frame's subject was an env, only names the builtin table claims sink into the
-/// ambient, while the frame's own names and the env's unclaimed names stay in
-/// `own`, so environment modifications survive a value result. Switching between
-/// two ordinary values rebuilds the frame too: `own` sinks into the ambient and
-/// the builtin table is the frame's table again, so earlier names stay readable
-/// in the block but no longer join the environment it answers.
+/// A receiver brings its table — its own table for an env, the builtin table for
+/// an ordinary value — and every switch rebuilds the frame around it: `own`
+/// empties into the `ambient` and the previous subject's table is forgotten, so
+/// the frame's earlier names stay visible but no longer shadow the receiver's
+/// table or join the environment the block answers.
 ///
 /// `self = value` builds that same frame over the frame it is written in, which is
-/// what makes `{ ...; self = $e; ... }` and `$e.{ ... }` one form. A value assigned
-/// to another value rebuilds the frame the same way, so its earlier own names
-/// sink into the ambient.
+/// what makes `{ ...; self = $e; ... }` and `$e.{ ... }` one form. A switch to
+/// another value rebuilds the frame the same way, so its earlier own names sink
+/// into the ambient.
 ///
 /// An expression statement evaluates for its value and effects without changing
 /// the frame. The explicit `.e` sugar (or `self = e`) is what threads the value as
@@ -106,9 +101,8 @@ fn Env::with_own(self : Env, own : EnvTable) -> Env {
 
 ///|
 /// The frame with another subject and its tables untouched: what a call whose
-/// receiver changes the subject without changing its table uses, such as an
-/// env-to-value switch where nothing has to sink under the builtin table. A
-/// switch that rebuilds the frame goes through `with_env` instead.
+/// receiver supplies a subject the frame already carries uses. A switch that
+/// rebuilds the frame goes through `with_env` instead.
 #inline
 fn Env::with_subject(self : Env, subject : Value) -> Env {
   {

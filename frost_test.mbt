@@ -2323,6 +2323,32 @@ test "a value-to-value subject switch rebuilds the frame" {
 }
 
 ///|
+test "an env-to-value subject switch rebuilds the frame" {
+  // Switching from an env subject to a value brings the builtin table and
+  // forgets the env's table; earlier own names sink into the ambient.
+  assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2; self = 0; $y }"), "=> 2")
+  assert_eq(run("$e = { $x = 1 }; $e.{ $x = 2; self = 0; $x }"), "=> 2")
+  assert_true(
+    runtime_error_of("$e = { $x = 1 }; $e.{ self = 0; $x }").contains(
+      "undefined name `$x`",
+    ),
+  )
+  assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2; self = 0; $z = 3 }.$z"), "=> 3")
+  assert_true(
+    runtime_error_of("$e = { $x = 1 }; $e.{ $y = 2; self = 0; $z = 3 }.$y").contains(
+      "undefined name `$y`",
+    ),
+  )
+  // The same switch spelled as a dot on a value inside the env block.
+  assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2; 0.{ $y } }"), "=> 2")
+  assert_true(
+    runtime_error_of("$e = { $x = 1 }; $e.{ 0.{ $x } }").contains(
+      "undefined name `$x`",
+    ),
+  )
+}
+
+///|
 test "explicit .e threads values as the subject" {
   // An expression statement only evaluates for its value and effects; it does
   // not change the subject. A leading `.e` is sugar for `self = e` and threads
