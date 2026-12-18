@@ -51,15 +51,15 @@ frost> @{1, 2, 3}.map(&double)
 
 ```frost
 $numbers = @{1, 2, 3, 4, 5};
-|> $numbers.map { $x -> $x * 2 };          // @{2, 4, 6, 8, 10}
-|> $numbers.filter { $x -> $x % 2 == 1 };  // @{1, 3, 5}
+> $numbers.map { $x -> $x * 2 };          // @{2, 4, 6, 8, 10}
+> $numbers.filter { $x -> $x % 2 == 1 };  // @{1, 3, 5}
 
 $counts = #{"one": 1, "two": 2};
 $with_three = $counts.set("three", 3);
-|> @{$counts.["three"], $with_three.["three"]}; // @{nil, 3}
+> @{$counts.["three"], $with_three.["three"]}; // @{nil, 3}
 
 fact($n) = if ($n <= 1) 1 else $n * fact($n - 1);
-|> fact(6); // 720
+> fact(6); // 720
 ```
 
 `$numbers = ...` extends the environment. The builtins return new values, so
@@ -110,12 +110,12 @@ answers through its own `str`, and every other value uses its display text (a
 nested env inside a collection is `<env>`). So `1` and `"1"` name one entry.
 
 ```frost
-|> #{"b": 2, "a": 1, 1: "one", true: "yes"}; // #{1: one, a: 1, b: 2, true: yes}
-|> #{"a": 1, "1": "text", 1: "one"}; // #{1: one, a: 1}: the later key wins
+> #{"b": 2, "a": 1, 1: "one", true: "yes"}; // #{1: one, a: 1, b: 2, true: yes}
+> #{"a": 1, "1": "text", 1: "one"}; // #{1: one, a: 1}: the later key wins
 $k = { str = "k" };
-|> #{$k: 1, "k": 2}; // #{k: 2}: the env answered "k"
+> #{$k: 1, "k": 2}; // #{k: 2}: the env answered "k"
 $e = {};
-|> #{ $e: 1 }.keys; // @{<env>}: no str, so <env>
+> #{ $e: 1 }.keys; // @{<env>}: no str, so <env>
 ```
 
 ### Bindings
@@ -133,9 +133,9 @@ started in, then applied left to right.
 ```frost
 $count = 1;
 $count += 1;
-|> $count; // 2
+> $count; // 2
 $a = 1, &b = 2;
-|> @{$a, &b}; // @{1, 2}
+> @{$a, &b}; // @{1, 2}
 ```
 
 `$x op= v` is `$x = $x op v` for `+`, `-`, `*`, `/` and `%`; `$x .= tail` is
@@ -147,7 +147,7 @@ path and leaves the old one untouched.
 $p = { $x = 1, $xs = @{1, 2} };
 $p.$x = 2;
 $p.$xs.[0] += 10;
-|> @{$p.$x, $p.$xs.[0]}; // @{2, 11}
+> @{$p.$x, $p.$xs.[0]}; // @{2, 11}
 ```
 
 `self = value` and `[i] = value` bind the **subject** instead of a name: they open
@@ -166,10 +166,10 @@ reads the old subject.
 
 ```frost
 $xs = @{1, 2};
-|> $xs.{[0] = 9};              // @{9, 2}
-|> $xs.{[0] = 9, [1] = 8};     // @{9, 8}
-|> $xs.{[0] = [1], [1] = [0]}; // @{2, 1}: both values read the old subject
-|> 1.{ .2; self };             // 2: `.e` is sugar for `self = e`
+> $xs.{[0] = 9};              // @{9, 2}
+> $xs.{[0] = 9, [1] = 8};     // @{9, 8}
+> $xs.{[0] = [1], [1] = [0]}; // @{2, 1}: both values read the old subject
+> 1.{ .2; self };             // 2: `.e` is sugar for `self = e`
 ```
 
 `> expr` prints `expr` and answers `self`, like `println`. It is a statement
@@ -194,11 +194,11 @@ ends in one answers the subject.
 
 ```frost
 $x = 1;
-|> { $x = 2; $x }; // 2: the block's own $x
-|> $x;             // 1: the block's scope stayed in the block
+> { $x = 2; $x }; // 2: the block's own $x
+> $x;             // 1: the block's scope stayed in the block
 $t = 0;
 .{ $t += 1; if (false) { $y += 1 } };
-|> $t; // 1: the explicit .e threads the update out as a side effect
+> $t; // 1: the explicit .e threads the update out as a side effect
 ```
 
 ### Functions and closures
@@ -212,14 +212,14 @@ wildcards are allowed and cannot take defaults).
 
 ```frost
 double($x) = $x * 2;
-|> double(21); // 42
-|> &double;    // <function>
+> double(21); // 42
+> &double;    // <function>
 greet($name, $greeting = "Hello") = $greeting + ", " + $name;
-|> greet("Frost");                       // Hello, Frost
-|> greet($greeting = "Hi", $name = "F"); // Hi, F
-|> @{1, 2, 3}.map(&double);              // @{2, 4, 6}
+> greet("Frost");                       // Hello, Frost
+> greet($greeting = "Hi", $name = "F"); // Hi, F
+> @{1, 2, 3}.map(&double);              // @{2, 4, 6}
 third(_, _, $x) = $x;
-|> third(1, 2, 3); // 3
+> third(1, 2, 3); // 3
 ```
 
 A `=>` form defines a function and calls it at once: the parameters start from the
@@ -228,9 +228,9 @@ Every parameter defaults to the name it shadows, and that name exists only insid
 the body.
 
 ```frost
-|> f($i = 3, $acc = 0) => { if ($i == 0) $acc else { $acc += $i; f($i - 1) } }; // 6
+> f($i = 3, $acc = 0) => { if ($i == 0) $acc else { $acc += $i; f($i - 1) } }; // 6
 $i = 2;
-|> @{f($i) => $i * 10, f => 7}; // @{20, 7}
+> @{f($i) => $i * 10, f => 7}; // @{20, 7}
 ```
 
 | Spelling | Meaning |
@@ -258,15 +258,15 @@ closes over the frame on `$e`.
 ```frost
 $x = "global";
 who = $x;
-|> { $x = "local"; who }; // local: a definition reads the caller's $x
+> { $x = "local"; who }; // local: a definition reads the caller's $x
 $xs = @{1, 2};
-|> $xs.map { $x -> self.type }; // @{env, env}: the closure's subject is its env
+> $xs.map { $x -> self.type }; // @{env, env}: the closure's subject is its env
 $outer = "outer";
 $e = { $outer = "inner"; $xs = @{1} };
-|> $e.$xs.map { $x -> $outer }; // @{outer}: the closure kept the outer name
+> $e.$xs.map { $x -> $outer }; // @{outer}: the closure kept the outer name
 $e = { $x = 10 };
 &g = $e.{ $y -> $x + $y };
-|> g(5); // 15: the dot lambda closed over $e
+> g(5); // 15: the dot lambda closed over $e
 ```
 
 A trailing block after a call is a zero-argument lambda appended to the
@@ -277,9 +277,9 @@ runs when the call runs it.
 ```frost
 apply0(&thunk) = thunk;
 apply1($x, &f) = f($x);
-|> apply0 { 41 + 1 };              // 42
-|> { $x <- apply1(41); $x + 1 };   // 42
-|> { $acc, $x <- @{1, 2, 3}.fold(0); $acc + $x }; // 6
+> apply0 { 41 + 1 };              // 42
+> { $x <- apply1(41); $x + 1 };   // 42
+> { $acc, $x <- @{1, 2, 3}.fold(0); $acc + $x }; // 6
 ```
 
 A call in tail position does not grow the host stack, using either a definition
@@ -287,7 +287,7 @@ or a callable env.
 
 ```frost
 sum($n, $acc = 0) = if ($n == 0) $acc else sum($n - 1, $acc + $n);
-|> sum(100000); // 5000050000
+> sum(100000); // 5000050000
 ```
 
 ### Calls and the dot
@@ -324,15 +324,15 @@ block `{ call($y) = body }` evaluated in the frame on `$e`, so the closure sees
 `$e`'s names and `self`.
 
 ```frost
-|> @{1, 2, 3}.map { $x -> $x * 2 }; // @{2, 4, 6}
-|> @{1, 2}.length; // 2
+> @{1, 2, 3}.map { $x -> $x * 2 }; // @{2, 4, 6}
+> @{1, 2}.length; // 2
 add($b) = self + $b;
-|> 1.add(2); // 3
+> 1.add(2); // 3
 length($xs) = 99;
-|> @{1, 2}.length;  // 2: the frame brings the builtin
-|> length(@{1, 2}); // 99: a plain call reads the binding
+> @{1, 2}.length;  // 2: the frame brings the builtin
+> length(@{1, 2}); // 99: a plain call reads the binding
 $e = {}; $later = 3;
-|> $e.$later; // 3: the frame reads the caller's name
+> $e.$later; // 3: the frame reads the caller's name
 ```
 
 ### Operators
@@ -354,11 +354,11 @@ right associative.
   unary `-` negates a number. `[i]` is `get(i)`.
 
 ```frost
-|> @{1 + 2, 2 * 3, 10 / 4, 10 % 4}; // @{3, 6, 2.5, 2}
-|> @{nil || 5, 0 && 5};             // @{5, 5}
-|> @{"z" < "aa", @{2} < @{1, 9}};   // @{true, true}
+> @{1 + 2, 2 * 3, 10 / 4, 10 % 4}; // @{3, 6, 2.5, 2}
+> @{nil || 5, 0 && 5};             // @{5, 5}
+> @{"z" < "aa", @{2} < @{1, 9}};   // @{true, true}
 $p = { $k = 2; key = $k };
-|> @{$p == 2, $p < 3};              // @{true, true}
+> @{$p == 2, $p < 3};              // @{true, true}
 ```
 
 ### Control flow
@@ -370,14 +370,14 @@ tail position.
 
 ```frost
 classify($n) = if ($n < 0) "negative" else if ($n == 0) "zero" else "positive";
-|> @{classify(-1), classify(0), classify(1)};
+> @{classify(-1), classify(0), classify(1)};
 // @{negative, zero, positive}
-|> if (false) "yes"; // <env>: a missing else answers self
+> if (false) "yes"; // <env>: a missing else answers self
 $flag = 0;
 .if (true) { $flag = 1 };
-|> $flag; // 1: the explicit .e threads the branch's environment out
+> $flag; // 1: the explicit .e threads the branch's environment out
 sum_to($n, $acc = 0) = if ($n == 0) $acc else sum_to($n - 1, $acc + $n);
-|> sum_to(10); // 55
+> sum_to(10); // 55
 ```
 
 ### Envs
@@ -396,9 +396,9 @@ $point = {
   $y = 2;
   shifted($dx, $dy) = { $x = $x + $dx; $y = $y + $dy }
 };
-|> @{$point.$x, $point.{ $x + $y }}; // @{1, 3}
+> @{$point.$x, $point.{ $x + $y }}; // @{1, 3}
 $moved = $point.shifted(10, 20);
-|> @{$moved.$x, $moved.$y}; // @{11, 22}
+> @{$moved.$x, $moved.$y}; // @{11, 22}
 ```
 
 An env can answer its own text, arithmetic and comparison: `str` is its
@@ -408,7 +408,7 @@ through its own `key`. A map key is the env's text, never its `key`.
 
 ```frost
 $p = { $x = 1; str = "p("($x)")"; add($o) = $x + $o; key = $x };
-|> @{$p, $p + 1, $p == 1, $p < 2}; // @{p(1), 2, true, true}
+> @{$p, $p + 1, $p == 1, $p < 2}; // @{p(1), 2, true, true}
 ```
 
 A dot block on an env derives a new env, and a method can be overridden:
@@ -416,7 +416,7 @@ A dot block on an env derives a new env, and a method can be overridden:
 ```frost
 $base = { process = "start -> "(step)" -> end"; step = "base" };
 $child = $base.{ step = "child" };
-|> @{$base.process, $child.process};
+> @{$base.process, $child.process};
 // @{start -> base -> end, start -> child -> end}
 ```
 
@@ -426,14 +426,14 @@ $child = $base.{ step = "child" };
 `substring` check their bounds; `take` and `drop` clip to the vector.
 
 ```frost
-|> @{"你好".length, "a,b,c".split(",").join("-")}; // @{2, a-b-c}
+> @{"你好".length, "a,b,c".split(",").join("-")}; // @{2, a-b-c}
 $xs = @{1, 2, 3};
-|> @{$xs.[1], $xs.rev, $xs.contains(2)}; // @{2, @{3, 2, 1}, true}
-|> @{3, 1, 2}.sort;                       // @{1, 2, 3}
+> @{$xs.[1], $xs.rev, $xs.contains(2)}; // @{2, @{3, 2, 1}, true}
+> @{3, 1, 2}.sort;                       // @{1, 2, 3}
 $m = #{"a": 1};
 $n = $m.set("b", 2);
-|> @{$m.["b"], $n.["b"]}; // @{nil, 2}
-|> $n.keys;               // @{a, b}
+> @{$m.["b"], $n.["b"]}; // @{nil, 2}
+> $n.keys;               // @{a, b}
 ```
 
 ### Interpolation
@@ -443,9 +443,9 @@ hole continues the same literal.
 
 ```frost
 $name = "Frost";
-|> "hello "($name)"!";             // hello Frost!
-|> "n = "(1 + 1);                 // n = 2
-|> "a"(1)"b"(2);                  // a1b2
+> "hello "($name)"!";             // hello Frost!
+> "n = "(1 + 1);                 // n = 2
+> "a"(1)"b"(2);                  // a1b2
 ```
 
 ### Errors
