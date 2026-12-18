@@ -18,12 +18,12 @@ fn usage() -> String {
     $|
     $|Language:
     $|  $x = expr;                immutable value binding (global at top level)
-    $|  &f = value;               bind a callable name: `f` calls it, `&f` is it
+    $|  &x = value;               bind an `&` name: `x` calls it, `&x` reads it
     $|  f($x) = expr;             bind a function under &f
     $|  f = expr;                 zero-parameter function: f calls expr
-    $|  $a = 1, $b = 2;           bind several names at once
-    $|  $x += 1;                  sugar for $x = $x + 1
-    $|  $x .= rev;                sugar for $x = $x.rev; any dot tail works
+    $|  $a = 1, &b = 2;           bind several names at once
+    $|  $x += 1; &x += 1;         sugar for name = name + 1, either sigil
+    $|  $x .= rev; &x .= rev;     sugar for name = name.rev; any dot tail works
     $|  > expr;                   print it: println $ expr, the whole expression
     $|  { stmt; stmt; expr }      block: new scope, value is last expression
     $|  { stmt; $x = v }          the block's environment, an `env` value

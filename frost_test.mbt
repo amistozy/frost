@@ -936,9 +936,7 @@ test "a function name holds the reference" {
   // root environment, so a builtin that wants a vector reports the argument.
   assert_true(runtime_error_of("map").contains("expects 1 argument(s)"))
   // `&` starts a name and nothing else.
-  assert_true(
-    syntax_error_of("&(1 + 2)").contains("must start a function name"),
-  )
+  assert_true(syntax_error_of("&(1 + 2)").contains("must start a name"))
   // A value and a function of the same name do not interfere.
   assert_eq(run("$x = 1; &x = { -> 2 }; @{x, $x}"), "=> @{2, 1}")
   // A function field is read with `&`; a bare name after a dot is a call.
@@ -983,7 +981,7 @@ test "augmented assignment is sugar, not mutation" {
   assert_eq(run("$x = 5; $x = 0, $x += 1; $x"), "=> 6")
   // A field is written as a path, and every value is immutable.
   assert_eq(run("$point = { $x = 1 }; $point.$x += 1; $point.$x"), "=> 2")
-  assert_true(syntax_error_of("1 += 2").contains("takes a value name"))
+  assert_true(syntax_error_of("1 += 2").contains("takes a name"))
 }
 
 ///|
@@ -1019,8 +1017,8 @@ test "a dot binding is sugar, not mutation" {
   assert_eq(run("$x = @{1}; $x = 0, $x .= rev; $x"), "=> @{1}")
   // A dot binding starts at a value name, `self` or a path, and `.=` needs a dot
   // tail after it.
-  assert_true(syntax_error_of("1 .= rev").contains("takes a value name"))
-  assert_true(syntax_error_of("&f .= rev").contains("takes a value name"))
+  assert_true(syntax_error_of("1 .= rev").contains("takes a name"))
+  assert_eq(run("&xs = @{1}; &xs .= push(2); &xs"), "=> @{1, 2}")
   assert_true(syntax_error_of("$x .= 1").contains("expected a name after `.=`"))
 }
 
@@ -1220,6 +1218,16 @@ test "an env receiver reports the name it lacks" {
   )
   // A value receiver falls back to the call site, so the same name is found.
   assert_eq(run("$e = {}; &nope = { -> 7 }; $e.nope"), "=> 7")
+}
+
+///|
+test "an `&` name takes the same binding forms as `$`" {
+  assert_eq(run("&x = 42; &x += 1; &x"), "=> 43")
+  assert_eq(run("&x = @{1}; &x .= push(2); &x"), "=> @{1, 2}")
+  assert_eq(run("&x = 1; &x .= str; &x"), "=> 1")
+  assert_eq(run("&e = {}; &e.f($x) = $x * 2; &e.f(3)"), "=> 6")
+  assert_eq(run("&e = { &f = 1 }; &e.&f += 2; &e.&f"), "=> 3")
+  assert_eq(run("&b = 5; $a = 2, &b += 1; @{$a, &b}"), "=> @{2, 6}")
 }
 
 ///|
@@ -1580,9 +1588,10 @@ test "a path writes a field under a value" {
     "=> @{@{9, 2}, 2}",
   )
   assert_eq(run("$e = { $a = { $b = 1 } }; $e.$a.$b = 2; $e.$a.$b"), "=> 2")
-  // A path starts at a value name, `self` or a leading index; `&f` and a call
-  // are not bases.
-  assert_true(syntax_error_of("f = 1; &f.$x = 1").contains("a definition is"))
+  // A path starts at a name (`$e` or `&e`), `self` or a leading index; a call
+  // is not a base.
+  assert_eq(run("&e = {}; &e.$x = 1; &e.$x"), "=> 1")
+  assert_eq(run("&e = { $x = 1 }; &e.$x += 1; &e.$x"), "=> 2")
   assert_true(syntax_error_of("f(1).$x = 1").contains("a definition is"))
   // A write under a dot builds the environment the block answers whatever the
   // receiver is, and a level the sugar reads has to be there.
@@ -1647,12 +1656,9 @@ test "a path writes vectors, maps and function fields" {
   assert_eq(run("$e = {}; $e.f = 42; $e.f"), "=> 42")
   assert_eq(run("$e = {}; $e.$f = { -> 2 }; $e.$f.type"), "=> env")
   assert_eq(run("$e = {}; $e.&f = 1; $e.&f"), "=> 1")
-  // `op=` and `.=` have no function to combine.
-  assert_true(
-    syntax_error_of("$e = {}; $e.&f += 1").contains(
-      "cannot combine a function field",
-    ),
-  )
+  // `&` fields take the same sugar forms as `$` fields.
+  assert_eq(run("$e = { &f = 1 }; $e.&f += 1; $e.&f"), "=> 2")
+  assert_eq(run("$e = { &f = @{1} }; $e.&f .= push(2); $e.&f"), "=> @{1, 2}")
   assert_true(
     syntax_error_of("$e = {}; $e.f($x) += 1").contains(
       "cannot write a definition",

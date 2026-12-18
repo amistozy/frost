@@ -10,7 +10,7 @@ priv enum TokenKind {
   Ident(String)
   /// A value name: `$x`.
   DollarName(String)
-  /// A function name: `&f`.
+  /// An `&` name: `&f`.
   AmpName(String)
   If
   Else
@@ -90,7 +90,7 @@ fn TokenKind::describe(self : TokenKind) -> String {
     Str(_) => "a string"
     Ident(name) => "identifier `\{name}`"
     DollarName(name) => "value name `$\{name}`"
-    AmpName(name) => "function name `&\{name}`"
+    AmpName(name) => "`&` name `&\{name}`"
     If => "`if`"
     Else => "`else`"
     True => "`true`"
@@ -136,9 +136,9 @@ fn TokenKind::describe(self : TokenKind) -> String {
 }
 
 ///|
-/// Whether this token is a name: a value name `$x` or a function name `&f`. The
-/// two sigils are the only names the language has, so this is what a parameter
-/// list is made of.
+/// Whether this token is a name: a value name `$x` or an `&` name `&f`. The two
+/// sigils are the only names the language has, so this is what a parameter list
+/// is made of.
 fn TokenKind::is_name(self : TokenKind) -> Bool {
   match self {
     DollarName(_) | AmpName(_) => true
@@ -522,7 +522,7 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
       } else {
         raise syntax_at(
           Position::new(line, col),
-          "`&` must start a function name, like `&f`",
+          "`&` must start a name, like `&x`",
         )
       }
     }

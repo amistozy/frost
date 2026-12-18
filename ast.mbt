@@ -130,9 +130,10 @@ priv enum Stmt {
 ///|
 /// One element of a binding statement.
 ///
-/// `$name = value` binds a value and `&name = reference` binds a callable name,
-/// which the bare name calls and `&name` reads; the value may be a function or an
-/// env carrying a `call` field. `self = value` binds no name: it opens a
+/// `$name = value` and `&name = value` bind names in their two slots; the bare
+/// form of an `&` name calls it while `&name` reads it. Either sigil takes every
+/// binding form and any value — a function, data, or an env carrying a `call`
+/// field. `self = value` binds no name: it opens a
 /// frame on the value the way a dot does, so the value's table answers first and
 /// the names the frame had bound become its ambient. `[i] = value` is that same
 /// binding one step further, `self = set(i, value)`, but it is applied when
@@ -142,7 +143,8 @@ priv enum Stmt {
 /// The sugar forms all belong to a name: `f($a) = expr` binds a function to `&f`,
 /// a lambda literal `{ $a -> expr }` is sugar for the block `{ call($a) = expr }`,
 /// `$name op= value` is `$name = $name op value`, and `$name .= f` is
-/// `$name = $name.f`. Both reach an index entry as well: `[i] op= v` is
+/// `$name = $name.f`; `&name` takes the same two forms. Both reach an index
+/// entry as well: `[i] op= v` is
 /// `[i] = [i] op v` and `[i] .= f` is `[i] = [i].f`, where the `[i]` on the right
 /// reads the element from the entry's own index, so the index is written once and
 /// evaluated once.
@@ -161,8 +163,9 @@ priv enum Binding {
   BindName(String, Node)
   BindSelf(Node)
   BindIndex(Node, Node)
-  /// One write under a dot: the base — a value name, `self`, or one element of the
-  /// subject — the steps written under it, and what goes at the end of the path.
+  /// One write under a dot: the base — a name (`$e` or `&e`), `self`, or one
+  /// element of the subject — the steps written under it, and what goes at the end
+  /// of the path.
   BindPath(Node, Array[PathStep], PathValue)
 }
 

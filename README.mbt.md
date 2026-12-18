@@ -108,10 +108,12 @@ $e = {};
 A binding is a statement, not an expression: it extends the environment for the
 rest of the block and has no value. (A block ending in one answers the environment
 it built; a host evaluating a program that ends in one gets `nil` because there is
-no final expression.) `$x = value` binds a value, while `&f = value` binds a name a call
-uses; the value may be a function or an env whose `call` field is invoked when
-`f(...)` runs. Several names may be bound in one statement; every value is read
-in the environment the statement started in, then applied left to right.
+no final expression.) `$x = value` and `&f = value` bind the two kinds of name:
+`$x` reads the `$` slot, while `&f` reads the `&` slot and the bare `f` calls it.
+Either holds any value — data, a function, or an env whose `call` field is invoked
+when called — and both sigils take the same binding forms (`=`, `op=`, `.=` and
+write paths). Several names may be bound in one statement; every value is read in
+the environment the statement started in, then applied left to right.
 
 ```frost
 $count = 1;
@@ -140,8 +142,9 @@ $xs = @{1, 2};
 ```
 
 `$x op= v` is `$x = $x op v` for `+`, `-`, `*`, `/` and `%`; `$x .= tail` is
-`$x = $x.tail`. A write path (`$p.$x`, `$p.$xs.[0] += 10`) rebuilds the value
-along the path and leaves the old one untouched.
+`$x = $x.tail`. The same forms work on `&` names (`&x += 1`, `&x .= tail`). A
+write path (`$p.$x`, `&p.$x`, `$p.$xs.[0] += 10`) rebuilds the value along the
+path and leaves the old one untouched.
 
 ```frost
 $p = { $x = 1, $xs = @{1, 2} };

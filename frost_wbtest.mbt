@@ -1026,8 +1026,9 @@ test "a dot binding parses as the name rebound by one dot form" {
     BindMany(_) | Eval(_) | Continuation(_, _, _) | Print(_, _) =>
       fail("expected a binding")
   }
-  // A dot binding is a statement form: the name has to be a value name.
-  assert_true(syntax_message("x .= rev").contains("takes a value name"))
+  // A dot binding is a statement form: the left side has to be a name, `self`
+  // or a path.
+  assert_true(syntax_message("x .= rev").contains("takes a name"))
   assert_true(syntax_message("$x .= 1").contains("expected a name after `.=`"))
 }
 
@@ -1048,6 +1049,7 @@ fn augmented_op(source : String) -> String raise {
 
 ///|
 test "an augmented binding desugars to `$x = $x op value`" {
+  assert_eq(augmented_op("&x += 1"), "+")
   assert_eq(augmented_op("$x += 1"), "+")
   assert_eq(augmented_op("$x -= 1"), "-")
   assert_eq(augmented_op("$x *= 1"), "*")
@@ -1077,11 +1079,9 @@ test "an augmented binding desugars to `$x = $x op value`" {
     BindMany(_) | Eval(_) | Continuation(_, _, _) | Print(_, _) =>
       fail("expected a binding")
   }
-  assert_true(syntax_message("1.$x += 1").contains("takes a value name"))
-  assert_true(syntax_message("1 += 2").contains("takes a value name"))
-  assert_true(
-    syntax_message("f($a) = $a; f(1) += 1").contains("takes a value name"),
-  )
+  assert_true(syntax_message("1.$x += 1").contains("takes a name"))
+  assert_true(syntax_message("1 += 2").contains("takes a name"))
+  assert_true(syntax_message("f($a) = $a; f(1) += 1").contains("takes a name"))
   // `+=` is one token: a spaced `+ =` stays the old error.
   assert_true(syntax_message("$x + = 1").contains("expected an expression"))
 }
@@ -1193,7 +1193,7 @@ test "the parser says what it expected and what it found" {
     ("1 { 2 }", "expected `;` between statements"),
     ("1 = 2", "a definition is `f(params) = expr` with a simple name"),
     ("$a = 1, $b 2", "a value name is bound with `$x = expr`"),
-    ("$a = 1, &f 2", "a function name is bound with `&f = expr`"),
+    ("$a = 1, &f 2", "an `&` name is bound with `&x = expr`"),
     (
       "{ 1 -> 2 }", "expected a lambda parameter like `$x` or `&g`, found a number",
     ),
@@ -1268,7 +1268,7 @@ test "every kind of token can be the one an error found" {
     ("$x.-", "expected a name after `.`, found `-`"),
     ("$x.<=", "expected a name after `.`, found `<=`"),
     ("$x.>", "expected a name after `.`, found `>`"),
-    ("(1 &g)", "expected `)`, found function name `&g`"),
+    ("(1 &g)", "expected `)`, found `&` name `&g`"),
   ]
   for case in cases {
     let (source, message) = case
@@ -1624,11 +1624,21 @@ test "a write under a dot takes the sugar forms and the definition sugar" {
     }
     _ => fail("expected a definition")
   }
-  // `op=` has no function to combine, and a call in the middle of a path is not
-  // a path at all.
-  assert_true(
-    syntax_message("$e.&f += 1").contains("cannot combine a function field"),
-  )
+  // An `&` field takes the augmented form like any other field, while a call
+  // in the middle of a path is not a path at all.
+  let amp_field = parse_program("$e.&f += 1") catch {
+    error => fail(error.message())
+  }
+  match amp_field[0] {
+    Bind(BindPath(_, steps, PathUpdate(op, _, _))) => {
+      guard steps[0] is PathField(field, _) else {
+        fail("expected one field step")
+      }
+      assert_eq(field, "&f")
+      assert_true(op is BinOp::Add)
+    }
+    _ => fail("expected an `&` field update")
+  }
   assert_true(
     syntax_message("$e.f($x) .= rev").contains("cannot write a definition"),
   )

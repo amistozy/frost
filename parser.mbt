@@ -183,15 +183,17 @@ fn Parser::parse_continuation(
 ///|
 /// A statement is a binding, a definition, an expression, a binding list such as
 /// `$a = 1, &f = ref, g($x) = $x`, or `> expr`, which prints the expression the
-/// way `println $ expr` does and answers what `println` answers. A name says what
-/// it binds: `$a` holds a
-/// value, `&f` names a callable or any value, and the bare `g($x) = $x` form binds
-/// a function to `&g`. A lambda literal `{ $x -> $x }` is sugar for the env block
-/// `{ call($x) = $x }`. `self = value` binds no name and switches the subject, and
+/// way `println $ expr` does and answers what `println` answers. Both sigils name
+/// slots that hold values — `$a` is read as `$a`, while `&f` is read as `&f` and
+/// called as the bare `f` — and both take the same binding forms. The bare
+/// `g($x) = $x` form binds a function to `&g`, and a lambda literal
+/// `{ $x -> $x }` is sugar for the env block `{ call($x) = $x }`.
+/// `self = value` binds no name and switches the subject, and
 /// a leading `.` is sugar for it: `.e` means `self = e`. `[i] = value` is that same
 /// statement with `set(i, value)` as its value.
-/// `$a += 1` is parsed as `$a = $a + 1`, and `$a .= rev` as `$a = $a.rev`. A path
-/// under a value name, `self`, or a leading `[i]` takes the same forms —
+/// `$a += 1` is parsed as `$a = $a + 1`, and `$a .= rev` as `$a = $a.rev`;
+/// `&a` takes the same forms. A path under a name, `self`, or a leading `[i]`
+/// takes the same forms —
 /// `$e.$x = v`, `$e.[i] += v`, `$e.$x .= f` — and the definition sugar too:
 /// `$e.f($x) = body` binds a lambda under `&f`. The same statement parser is
 /// used at the top level and inside blocks; evaluation decides whether a binding
@@ -218,6 +220,13 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
       let value = self.parse_binding_value(target, op)
       return self.parse_binding_tail(BindName("$" + name, value))
     }
+  } else if token.kind is AmpName(name) {
+    if binding_operator(self.next_kind()) is Some(op) {
+      self.advance()
+      let target = { expr: VarRef("&" + name), pos: token.position(), }
+      let value = self.parse_binding_value(target, op)
+      return self.parse_binding_tail(BindName("&" + name, value))
+    }
   } else if token.kind is Self {
     if binding_operator(self.next_kind()) is Some(op) {
       self.advance()
@@ -225,10 +234,6 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
       let value = self.parse_binding_value(target, op)
       return self.parse_binding_tail(BindSelf(value))
     }
-  } else if token.kind is AmpName(name) && self.next_kind().is_same(Eq) {
-    self.advance()
-    let first = self.parse_function_name_binding("&" + name)
-    return self.parse_binding_tail(first)
   }
   // A write under a dot starts like the expression it writes into, so it is read
   // as a path first. Anything else rewinds and takes the ordinary route.
@@ -246,15 +251,15 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
     }
   }
   if self.current().kind is AugOp(op) {
-    // Only a value name, `self`, an index or a path holds something to add to,
-    // and every value is immutable, so a call result has nowhere to go.
+    // Only a name, `self`, an index or a path holds something to add to, and
+    // every value is immutable, so a call result has nowhere to go.
     raise self.error(
-      "`\{op.symbol()}=` takes a value name, a field or an index on the left, like `$x \{op.symbol()}= 1`",
+      "`\{op.symbol()}=` takes a name, a field or an index on the left, like `$x \{op.symbol()}= 1`",
     )
   }
   if self.current().kind is DotEq {
     raise self.error(
-      "`.=` takes a value name, a field or an index on the left, like `$x .= rev`",
+      "`.=` takes a name, a field or an index on the left, like `$x .= rev`",
     )
   }
   if !self.check(Eq) {
@@ -301,7 +306,7 @@ fn BindingOperator::spelling(self : BindingOperator) -> String {
 ///|
 /// Parse the value of a binding whose target the caller has already matched:
 /// `= value`, `op= value` or `.= dot form`, with the operator it read from the
-/// look-ahead. The target is the node the binding reads back — `$x` for a value
+/// look-ahead. The target is the node the binding reads back — `$x` or `&x` for a
 /// name, `self` for the subject — so the augmented form rebuilds as
 /// `target = target op value` with one expression on the right, which keeps the
 /// operator's precedence and points the binary node at the `op=`; the dotted form
@@ -330,22 +335,10 @@ fn Parser::parse_binding_value(
 }
 
 ///|
-/// Parse the value of `&f = value`, whose name the caller has already matched,
-/// starting at the `=`. The value may be any value; calling a name that holds
-/// an env dispatches to its `call` field.
-fn Parser::parse_function_name_binding(
-  self : Parser,
-  name : String,
-) -> Binding raise FrostError {
-  self.advance()
-  BindName(name, self.parse_expression())
-}
-
-///|
 /// Continue a binding statement after its first element. Each `,` starts another
-/// `$name = value`, `&name = reference`, `$name op= value`, `$name .= dot`,
-/// `f(a) = expr`, `self = value` or `[i] = value` element, and a statement with
-/// more than one becomes `BindMany`.
+/// `$name` or `&name` element (`= value`, `op= value` or `.= dot`), an
+/// `f(a) = expr` definition, a `self = value` or an `[i] = value` element, and a
+/// statement with more than one becomes `BindMany`.
 ///
 /// The elements mix freely and a name may appear more than once: every value is
 /// evaluated in the frame the statement started in, and the elements are then
@@ -368,9 +361,9 @@ fn Parser::parse_binding_tail(
 }
 
 ///|
-/// Parse one element of a binding list, after its `,` has been consumed. A `$name`
-/// or `self` followed by a dot is a path write, which starts like an expression,
-/// so it is handed to the expression form below.
+/// Parse one element of a binding list, after its `,` has been consumed. A name
+/// (`$x` or `&x`) or `self` followed by a dot is a path write, which starts like
+/// an expression, so it is handed to the expression form below.
 fn Parser::parse_binding_element(self : Parser) -> Binding raise FrostError {
   let token = self.current()
   match token.kind {
@@ -396,11 +389,14 @@ fn Parser::parse_binding_element(self : Parser) -> Binding raise FrostError {
         raise self.error("a value name is bound with `$x = expr`")
       }
     AmpName(name) =>
-      if self.next_kind().is_same(Eq) {
+      if binding_operator(self.next_kind()) is Some(op) {
         self.advance()
-        self.parse_function_name_binding("&" + name)
+        let target = { expr: VarRef("&" + name), pos: token.position(), }
+        BindName("&" + name, self.parse_binding_value(target, op))
+      } else if self.next_kind().is_same(Dot) {
+        self.parse_list_element(token)
       } else {
-        raise self.error("a function name is bound with `&f = expr`")
+        raise self.error("an `&` name is bound with `&x = expr`")
       }
     _ => self.parse_list_element(token)
   }
@@ -433,7 +429,7 @@ fn Parser::parse_list_element(
   }
   if self.check(DotEq) {
     raise self.error(
-      "`.=` takes a value name, a field or an index on the left, like `$x .= rev`",
+      "`.=` takes a name, a field or an index on the left, like `$x .= rev`",
     )
   }
   raise syntax_at(start.position(), "expected a binding after `,`")
@@ -441,10 +437,10 @@ fn Parser::parse_list_element(
 
 ///|
 /// A left-hand side that writes under a dot, read before its operator: the base
-/// the statement rebinds — a value name, the subject, or one element of the subject
-/// — and the steps written under it, in the order they are written. The base is the
-/// node as written, so `$e.$x` has base `$e` and one step, and `[0].$x` has base
-/// `[0]`; lowering reads that as one element of the subject.
+/// the statement rebinds — a name (`$e` or `&e`), the subject, or one element of
+/// the subject — and the steps written under it, in the order they are written.
+/// The base is the node as written, so `$e.$x` has base `$e` and one step, and
+/// `[0].$x` has base `[0]`; lowering reads that as one element of the subject.
 priv struct PathLhs {
   base : Node
   steps : Array[PathStep]
@@ -483,15 +479,7 @@ fn Parser::parse_path_binding(
       }
       PathDefine(self.parse_definition_value(arguments, name_pos))
     }
-    PathField(name, name_pos) => {
-      if name.has_prefix("&") && !(op is Assign) {
-        raise syntax_at(
-          name_pos,
-          "`\{op.spelling()}` cannot combine a function field; `\{name}` is defined with `=`",
-        )
-      }
-      self.parse_path_value(op)
-    }
+    PathField(_, _) => self.parse_path_value(op)
     PathIndex(_) => self.parse_path_value(op)
   }
   BindPath(lhs.base, steps, value)
@@ -524,11 +512,11 @@ fn Parser::parse_path_value(
 }
 
 ///|
-/// Whether a statement starts like a write under a dot: a value name or `self`
-/// followed by a dot, a leading `[i]`, or a parenthesized base.
+/// Whether a statement starts like a write under a dot: a name (`$x` or `&x`) or
+/// `self` followed by a dot, a leading `[i]`, or a parenthesized base.
 fn Parser::starts_path_lhs(self : Parser) -> Bool {
   match self.current().kind {
-    DollarName(_) | Self => self.next_kind().is_same(Dot)
+    DollarName(_) | AmpName(_) | Self => self.next_kind().is_same(Dot)
     LBracket | LParen => true
     _ => false
   }
@@ -554,16 +542,20 @@ fn Parser::parse_path_element(self : Parser) -> Binding? raise FrostError {
 ///|
 /// Read the left-hand side of a write under a dot: the base, then the steps after
 /// it. A leading `[i]` is one element of the subject, so it is the base itself; the
-/// base of every other path is a value name or `self`. A shape that is not a path —
-/// a block after the dot, a call with steps above it, a base that is none of those
-/// — answers `None` and leaves the caller to read an expression.
+/// base of every other path is a name (`$x` or `&x`) or `self`. A shape that is
+/// not a path — a block after the dot, a call with steps above it, a base that is
+/// none of those — answers `None` and leaves the caller to read an expression.
 fn Parser::parse_path_lhs(self : Parser) -> PathLhs? raise FrostError {
   let base = match self.current().kind {
-    DollarName(_) | Self | LBracket | LParen => self.parse_primary()
+    DollarName(_) | AmpName(_) | Self | LBracket | LParen =>
+      self.parse_primary()
     _ => return None
   }
   match base.expr {
-    VarRef(found) => if !found.has_prefix("$") { return None }
+    VarRef(found) =>
+      if !(found.has_prefix("$") || found.has_prefix("&")) {
+        return None
+      }
     SelfRef | Index(_) => ()
     _ => return None
   }
@@ -666,8 +658,8 @@ fn Parser::parse_function_binding(
 }
 
 ///|
-/// Turn the arguments of a parsed `f(...)` into parameters. `$x` is a value
-/// parameter and `&g` a function parameter; a named argument gives that parameter
+/// Turn the arguments of a parsed `f(...)` into parameters. `$x` is a `$`
+/// parameter and `&g` an `&` parameter; a named argument gives that parameter
 /// a default, and the definition form `f($x) = ...` gives `&f` one too. A bare
 /// `_` is a placeholder parameter that consumes an argument without binding it.
 fn Parser::parse_parameters(
@@ -743,8 +735,8 @@ fn Parser::looks_like_lambda(self : Parser) -> Bool {
 
 ///|
 /// Parse a lambda parameter list: `$x (= default)? (, ...)* ->`. A parameter is a
-/// value name `$x`, a function name `&g`, or `_` to ignore the argument; a
-/// default follows an `=` and is not allowed for `_`.
+/// `$` name `$x`, an `&` name `&g`, or `_` to ignore the argument; a default
+/// follows an `=` and is not allowed for `_`.
 fn Parser::parse_lambda_params(self : Parser) -> Array[Param] raise FrostError {
   let params : Array[Param] = []
   if self.check(Arrow) {
@@ -1071,9 +1063,9 @@ fn Parser::parse_trailing_block(self : Parser) -> Node raise FrostError {
 ///   which is what makes `xs.map { $x -> $x * 2 }` work.
 /// * `receiver.name` without parentheses is the same call with no arguments,
 ///   which is how `xs.rev` and `"a".upper` are written.
-/// * `receiver.$x` reads the value name `$x` in that frame and `receiver.&f` the
-///   function name `&f`; a name the receiver does not bring falls back to the
-///   names beside the frame, and a name nowhere is `undefined name`.
+/// * `receiver.$x` reads the `$` name `$x` in that frame and `receiver.&f` the
+///   `&` name `&f`; a name the receiver does not bring falls back to the names
+///   beside the frame, and a name nowhere is `undefined name`.
 /// * `receiver.[expr]` reads one element: `receiver.{ [value] }`, the plain `get`
 ///   of the frame's subject.
 /// * `receiver.{ statements }` is the body itself.
@@ -1144,7 +1136,7 @@ fn Parser::parse_method_call(
 
 ///|
 /// One call argument. A binding stands where an argument goes: `$x = 1` is a
-/// named value argument, `&f = expr` a named function one, and the definition
+/// named `$` argument, `&f = expr` a named `&` argument, and the definition
 /// form `f($x) = $x` passes `&f` with the meaning it has as a statement. A block
 /// argument is an ordinary value — `f({ 41 + 1 })` passes `42` — because only a
 /// trailing block becomes a zero-argument lambda.

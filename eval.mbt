@@ -293,10 +293,10 @@ pub fn Interpreter::eval(
 }
 
 ///|
-/// Bind a value or function name into the frame's own table. A binding does not
-/// label the value it holds: a name belongs to a builtin, not to a reference.
-/// An `&` name may hold any value an environment can carry; calling one that is
-/// not a function dispatches to its `call` field.
+/// Bind a `$` or `&` name into the frame's own table. A binding does not label
+/// the value it holds: a name belongs to a builtin, not to a reference. An `&`
+/// name may hold any value an environment can carry; calling one that is not a
+/// function dispatches to its `call` field.
 fn bind_name(env : Env, name : String, value : Value) -> Env {
   env.bind(name, value)
 }

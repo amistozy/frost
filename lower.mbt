@@ -68,8 +68,8 @@ fn program_answer(node : CoreNode, pos : Position) -> CoreNode {
 
 ///|
 /// Whether one binding element writes the subject: `self = value`, an index
-/// entry, or a write path whose base is not a plain value name. A name element
-/// binds a name instead, the way a `$name = value` does.
+/// entry, or a write path whose base is not a plain name. A name element binds a
+/// name instead, the way a `$name = value` or `&name = value` does.
 fn binding_writes_subject(binding : Binding) -> Bool {
   match binding {
     BindName(_, _) => false
