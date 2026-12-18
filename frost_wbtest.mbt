@@ -685,10 +685,13 @@ fn core_program(source : String) -> CoreNode raise {
 ///|
 /// Lower `source` and return its final expression.
 fn core_expression(source : String) -> CoreNode raise {
-  match core_program(source).core {
-    CProgram(node) => node
-    _ => fail("expected an expression statement in \{source}")
+  guard core_program(source).core is CPrepare(inputs, { core: CEnvValue, .. }) else {
+    fail("expected an expression statement in \{source}")
   }
+  guard inputs.length() == 1 else {
+    fail("expected one program answer in \{source}")
+  }
+  inputs[0]
 }
 
 ///|
@@ -786,18 +789,17 @@ test "a binding list lowers into one core statement" {
   }
   assert_eq(first, "$a")
   assert_true(first_read.core is CPrepared(-2))
-  guard rest.core is CLet(second, second_read, marked) else {
+  guard rest.core is CLet(second, second_read, answer) else {
     fail("expected the second binding")
   }
   assert_eq(second, "&f")
   assert_true(second_read.core is CPrepared(-1))
-  guard marked.core is CPrepareBody(answer) else {
-    fail("expected the prepared body")
+  guard answer.core is CPrepare(answer_inputs, marked) else {
+    fail("expected the program answer")
   }
-  guard answer.core is CProgram(tail) else {
-    fail("expected the program marker")
-  }
-  assert_true(tail.core is CNilLit)
+  assert_eq(answer_inputs.length(), 1)
+  assert_true(answer_inputs[0].core is CNilLit)
+  assert_true(marked.core is CEnvValue)
 }
 
 ///|
@@ -842,6 +844,7 @@ test "a dot block switches the subject" {
     bindings: inner.bindings,
     ambient: outer.bound_table(),
     subject: inner.subject,
+    prepare: inner.prepare,
   }
   // The subject wins, the ambient fills in what it does not bring.
   assert_eq(frame.lookup("x").unwrap().display(), "1")
@@ -1335,16 +1338,16 @@ test "a bracket parses as an index, which lowers to a get call" {
     Bind(_) | BindMany(_) | Continuation(_, _, _) | Print(_, _) =>
       fail("expected an expression statement")
   }
-  match lower_program(bare).core {
-    CProgram(node) =>
-      match node.core {
-        CCall(name, arguments) => {
-          assert_eq(name, "&get")
-          assert_eq(arguments.length(), 1)
-        }
-        _ => fail("expected a call")
-      }
-    _ => fail("expected an expression statement")
+  guard lower_program(bare).core is CPrepare(inputs, { core: CEnvValue, .. }) else {
+    fail("expected an expression statement")
+  }
+  assert_eq(inputs.length(), 1)
+  match inputs[0].core {
+    CCall(name, arguments) => {
+      assert_eq(name, "&get")
+      assert_eq(arguments.length(), 1)
+    }
+    _ => fail("expected a call")
   }
   let dotted = parse_program("$xs.[1]") catch { error => fail(error.message()) }
   match dotted[0] {
@@ -1668,9 +1671,12 @@ test "a write under a dot lowers to one form per level" {
     fail("expected the base to be rebound")
   }
   assert_eq(base, "$e")
-  guard marked.core is CProgram({ core: CNilLit, .. }) else {
-    fail("expected nil as the program answer")
+  guard marked.core is CPrepare(inputs, answer) else {
+    fail("expected the program answer")
   }
+  assert_eq(inputs.length(), 1)
+  assert_true(inputs[0].core is CNilLit)
+  assert_true(answer.core is CEnvValue)
   guard form.core is CWith(receiver, values, body) else {
     fail("expected the outermost form")
   }
@@ -1709,7 +1715,7 @@ test "a write under a dot lowers to one form per level" {
   }
   assert_eq(inputs.length(), 2)
   assert_true(inputs[0].core is CPrepared(0))
-  guard applied.core is CWith(set, [], marked) else {
+  guard applied.core is CWith(set, [], answer) else {
     fail("expected the element update")
   }
   guard set.core is CCall(set_name, set_arguments) else {
@@ -1718,9 +1724,6 @@ test "a write under a dot lowers to one form per level" {
   assert_eq(set_name, "&set")
   assert_true(set_arguments[0].value.core is CPrepared(-2))
   assert_true(set_arguments[1].value.core is CPrepared(-1))
-  guard marked.core is CPrepareBody(answer) else {
-    fail("expected the body after the prepared values")
-  }
   assert_true(answer.core is CSelfRef)
   guard inputs[1].core is CWith(receiver, _, body) else {
     fail("expected the level of the element")
@@ -1782,9 +1785,11 @@ test "a dot tail and a leading element lower to forms too" {
   }
   guard set.core is CCall(set_name, _) else { fail("expected a set call") }
   assert_eq(set_name, "&set")
-  guard marked.core is CPrepareBody(_) else {
-    fail("expected the prepared body")
+  guard marked.core is CPrepare(answers, { core: CEnvValue, .. }) else {
+    fail("expected the program answer")
   }
+  assert_eq(answers.length(), 1)
+  assert_true(answers[0].core is CSelfRef)
   guard inputs[1].core is CWith(receiver, values, _) else {
     fail("expected the element's form")
   }
@@ -1808,7 +1813,11 @@ test "a `>` statement keeps the arrow apart and lowers to a call of println" {
   assert_true(node.expr is Binary(BinOp::Add, _, _))
   // Lowering is where the call appears, beside the `&get` a bracket stands for.
   let lowered = lower_program(program)
-  guard lowered.core is CProgram({ core: CCall(name, arguments), pos, }) else {
+  guard lowered.core is CPrepare(inputs, { core: CEnvValue, .. }) else {
+    fail("expected the program answer")
+  }
+  assert_eq(inputs.length(), 1)
+  guard inputs[0] is { core: CCall(name, arguments), pos, } else {
     fail("expected a call")
   }
   assert_eq(name, "&println")
@@ -1854,7 +1863,11 @@ test "lowering a continuation appends the rest as the last argument" {
     error => fail(error.message())
   }
   let lowered = lower_program(program)
-  guard lowered.core is CProgram({ core: CCall(name, arguments), .. }) else {
+  guard lowered.core is CPrepare(inputs, { core: CEnvValue, .. }) else {
+    fail("expected the program answer")
+  }
+  assert_eq(inputs.length(), 1)
+  guard inputs[0].core is CCall(name, arguments) else {
     fail("expected the call")
   }
   assert_eq(name, "&f")
@@ -1904,10 +1917,11 @@ test "a `=>` loop parses as one form and lowers to a definition and a call" {
     _ => fail("expected the written value")
   }
   // Lowering is where the definition and the call appear.
-  guard lower_program(program).core is CProgram(body) else {
+  guard lower_program(program).core is CPrepare(inputs, { core: CEnvValue, .. }) else {
     fail("expected the program answer")
   }
-  guard body.core is CLet(callee, function, answer) else {
+  assert_eq(inputs.length(), 1)
+  guard inputs[0].core is CLet(callee, function, answer) else {
     fail("expected a definition and a call")
   }
   assert_eq(callee, "&f")

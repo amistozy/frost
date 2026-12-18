@@ -490,14 +490,14 @@ stay separate. Lowering turns every call into one `CCall`, every index read into
 `get`, every write under a dot into the forms that rebuild the value, and a
 `f(...) => body` loop into a `let` that defines the function and calls it.
 Statements become expressions: `$x = e; rest` is a `CLet`, a binding list becomes
-a `CPrepare` that evaluates all right-hand sides in the outer frame into prepared
-slots followed by sequential `CLet`/`CWith` applications and a `CPrepareBody`
-marker that restores the enclosing slots before the block body runs (a
+a `CPrepare` that evaluates all right-hand sides in the outer frame into slots
+the frame carries, followed by sequential `CLet`/`CWith` applications (a
 one-element list covers `[i] = e; rest` too), and an expression statement
 sequences with `CSeq`. A block that ends in a binding answers `CEnvValue`, while
 a tail `self = e` lowers to a `CWith` around its body (`CSelfRef` for the block's
-answer). A whole program lowers the same way with a `CProgram` marker around its
-final answer, so the interpreter keeps the frame it built while a top-level
+answer). A whole program lowers the same way; its final answer is wrapped in a
+one-slot `CPrepare` around `CEnvValue`, so the prepare slot carries the answer
+while the `CEnvValue` records the frame the program ended in, and a top-level
 binding that writes no subject still answers nil. It also places argument values
 beside the dot form that reads them, in one array the frame carries. The
 evaluator therefore has one call case, and the trampoline only applies a value to
@@ -509,10 +509,10 @@ already-evaluated arguments.
 | `ast.mbt` | Syntax tree: calls, bindings, subject, indexes, dot forms, loop forms. |
 | `parser.mbt` | Recursive-descent parser for the precedence ladder. |
 | `lower.mbt` | Lowers syntax to core IR: `CCall`, dot writes, let/seq forms, prepared values, a loop's definition and call. |
-| `ir.mbt` | Core IR: an expression tree with `CWith`, `CLet`, `CPrepare`, `CPrepareBody`, `CProgram`, `CSeq`, `CEnvValue`, `CPrepared`, `CSelfRef`. |
+| `ir.mbt` | Core IR: an expression tree with `CWith`, `CLet`, `CPrepare`, `CSeq`, `CEnvValue`, `CPrepared`, `CSelfRef`. |
 | `position.mbt` | Line and column of a diagnostic. |
 | `value.mbt` | Runtime values, display, map keys, host `Eq`/`Show`. |
-| `env.mbt` | Immutable frame: own names, subject table, ambient, subject. |
+| `env.mbt` | Immutable frame: own names, subject table, ambient, subject, prepared slots. |
 | `eval.mbt` | Evaluator, application, operators, dot frames, trampoline. |
 | `builtins.mbt` | Builtin functions and their initial table. |
 | `error.mbt` | `FrostError`, messages and source snippets. |

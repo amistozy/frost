@@ -10,14 +10,14 @@
 /// expression forms: a name binding becomes `CLet`, a binding list `CPrepare` plus
 /// sequential applications, and a sequence `CSeq`, and a block answers its last
 /// expression, an environment (`CEnvValue`), or the subject after a write
-/// (`CSelfRef`). A whole top-level program lowers to the same chain with a
-/// `CProgram` marker around its final answer, so the interpreter keeps the frame
-/// the program built.
+/// (`CSelfRef`). A whole top-level program lowers to the same chain; its final
+/// answer is wrapped in a one-slot `CPrepare` around `CEnvValue`, so the answer
+/// rides in the prepare slot and the frame the program built is recorded.
 fn lower_program(statements : Array[Stmt]) -> CoreNode {
   let pos = Position::new(1, 1)
   let count = statements.length()
   if count == 0 {
-    return { core: CProgram(nil_node(pos)), pos, }
+    return program_answer(nil_node(pos), pos)
   }
   let mut body = lower_program_tail(statements[count - 1], pos)
   let mut at = count - 1
@@ -55,6 +55,14 @@ fn self_ref_node(pos : Position) -> CoreNode {
 /// block's environment value.
 fn nil_node(pos : Position) -> CoreNode {
   { core: CNilLit, pos, }
+}
+
+///|
+/// Wrap a top-level program's final answer in a one-slot `CPrepare` whose body is
+/// `CEnvValue`: the prepare slot carries the value `eval` answers with, and the
+/// `CEnvValue` records the frame the program ended in.
+fn program_answer(node : CoreNode, pos : Position) -> CoreNode {
+  { core: CPrepare([node], { core: CEnvValue, pos, }), pos, }
 }
 
 ///|
@@ -108,18 +116,16 @@ fn wrap_index_binding(
     ]),
     pos: index.pos,
   }
-  let applied = {
-    core: CWith(set, [], { core: CPrepareBody(body), pos: body.pos, }),
-    pos: index.pos,
-  }
+  let applied = { core: CWith(set, [], body), pos: index.pos, }
   { core: CPrepare([index, value], applied), pos, }
 }
 
 ///|
 /// Lower a binding list followed by `body`: evaluate every right-hand side in
 /// the current frame through `CPrepare`, then apply the bindings in order with
-/// `CPrepared` slots, and restore the enclosing slots with `CPrepareBody` before
-/// `body` runs. A single name or subject binding needs no preparation list.
+/// `CPrepared` slots. The slots live in the frame the body runs in, so a nested
+/// binding list prepares its own frame without disturbing its caller. A single
+/// name or subject binding needs no preparation list.
 fn wrap_bindings(
   bindings : Array[Binding],
   body : CoreNode,
@@ -130,7 +136,7 @@ fn wrap_bindings(
     return wrap_binding(bindings[0], body, pos)
   }
   let reversed : Array[CoreNode] = []
-  let mut result = { core: CPrepareBody(body), pos: body.pos, }
+  let mut result = body
   let mut after = 0
   let mut at = count - 1
   while at >= 0 {
@@ -314,15 +320,15 @@ fn lower_program_tail(statement : Stmt, pos : Position) -> CoreNode {
   match statement {
     Eval(node) => {
       let node = lower_node(node)
-      { core: CProgram(node), pos: node.pos, }
+      program_answer(node, node.pos)
     }
     Print(position, node) => {
       let call = println_call(position, node)
-      { core: CProgram(call), pos: call.pos, }
+      program_answer(call, call.pos)
     }
     Continuation(params, call, body) => {
       let node = continuation_call(params, call, body)
-      { core: CProgram(node), pos: node.pos, }
+      program_answer(node, node.pos)
     }
     Bind(binding) => {
       let tail = if binding_writes_subject(binding) {
@@ -330,7 +336,7 @@ fn lower_program_tail(statement : Stmt, pos : Position) -> CoreNode {
       } else {
         nil_node(pos)
       }
-      wrap_binding(binding, { core: CProgram(tail), pos, }, pos)
+      wrap_binding(binding, program_answer(tail, pos), pos)
     }
     BindMany(bindings) => {
       let tail = if bindings.any(binding => binding_writes_subject(binding)) {
@@ -338,7 +344,7 @@ fn lower_program_tail(statement : Stmt, pos : Position) -> CoreNode {
       } else {
         nil_node(pos)
       }
-      wrap_bindings(bindings, { core: CProgram(tail), pos, }, pos)
+      wrap_bindings(bindings, program_answer(tail, pos), pos)
     }
   }
 }

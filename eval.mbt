@@ -26,18 +26,10 @@ struct Interpreter {
   /// nothing, which is what lets a block that wrote no value of its own — the
   /// inner levels of a path write — read the array the form around it installed.
   mut prepared : Array[Value]
-  /// The values a `CPrepare` has evaluated for its binding list. Negative
-  /// `CPrepared` indexes read this array from the end; each prepare saves the
-  /// array it replaced on `prepare_stack`, and the `CPrepareBody` marker after
-  /// its applications restores it before the block body runs. The dot form's
-  /// `prepared` array stays separate for non-negative indexes.
-  mut prepare_slots : Array[Value]
-  /// The slot arrays enclosing `CPrepare`s saved when they began, so a nested
-  /// binding list that finishes puts its caller's slots back.
-  mut prepare_stack : Array[Array[Value]]
-  /// The frame the top-level `CProgram` marker recorded, read by `eval` and
-  /// cleared before each program so an error cannot leave an older one behind.
-  mut program_env : Env?
+  /// The frame the last `CEnvValue` recorded. A top-level program ends in a
+  /// one-slot `CPrepare` around `CEnvValue`, so its final `CEnvValue` runs last
+  /// and leaves the program's frame with its answer in the prepare slot.
+  mut captured_env : Env?
   /// How many env renderings are open. An env's `&str` is Frost code, so a
   /// `&str` that renders the env it belongs to would call itself forever; this
   /// counter bounds the nesting.
@@ -54,9 +46,7 @@ pub fn Interpreter::new() -> Interpreter {
     output: StringBuilder(),
     call: CallRecord::new(),
     prepared: [],
-    prepare_slots: [],
-    prepare_stack: [],
-    program_env: None,
+    captured_env: None,
     render_depth: 0,
   }
 }
@@ -285,17 +275,20 @@ pub fn Interpreter::eval(
   self : Interpreter,
   source : String,
 ) -> Value raise FrostError {
-  // An error can unwind past a `CPrepareBody` marker, so each evaluation starts
-  // from clean prepare state.
-  self.prepare_slots = []
-  self.prepare_stack = []
-  self.program_env = None
+  self.captured_env = None
+  defer {
+    self.captured_env = None
+  }
   let program = lower_program(parse_program(source))
-  let value = eval_core(self, self.global, program)
-  guard self.program_env is Some(global) else {
+  ignore(eval_core(self, self.global, program))
+  guard self.captured_env is Some(captured) else {
     abort("a program did not record its final frame")
   }
-  self.global = global
+  guard captured.prepare.length() == 1 else {
+    abort("a program did not record its answer")
+  }
+  let value = captured.prepare[0]
+  self.global = captured.with_prepare([])
   value
 }
 
@@ -363,24 +356,12 @@ fn eval_core(
     }
     CPrepare(inputs, body) => {
       let slots : Array[Value] = Array(capacity=inputs.length())
-      interp.prepare_stack.push(interp.prepare_slots)
-      interp.prepare_slots = slots
+      let prepared_env = env.with_prepare(slots)
       for node in inputs {
-        let value = eval_core(interp, env, node)
+        let value = eval_core(interp, prepared_env, node)
         slots.push(value)
       }
-      eval_core(interp, env, body)
-    }
-    CPrepareBody(body) => {
-      match interp.prepare_stack.pop() {
-        Some(saved) => interp.prepare_slots = saved
-        None => abort("a prepared body was reached outside its binding list")
-      }
-      eval_core(interp, env, body)
-    }
-    CProgram(body) => {
-      interp.program_env = Some(env)
-      eval_core(interp, env, body)
+      eval_core(interp, prepared_env, body)
     }
     CSeq(first, second) => {
       ignore(eval_core(interp, env, first))
@@ -405,8 +386,11 @@ fn eval_core(
     }
     CVarRef(name) => value_of(env, name, node.pos)
     CSelfRef => env.subject_value()
-    CPrepared(index) => prepared_value(interp, index)
-    CEnvValue => Value::env(env.snapshot())
+    CPrepared(index) => prepared_value(interp, env, index)
+    CEnvValue => {
+      interp.captured_env = Some(env)
+      Value::env(env.snapshot())
+    }
     CVectorLit(items) =>
       Value::vector(
         @vector.from_array(items.map(item => eval_core(interp, env, item))),
@@ -498,7 +482,7 @@ fn eval_operand(
     CNumberLit(value) => value
     CVarRef(name) => value_of(env, name, node.pos)
     CSelfRef => env.subject_value()
-    CPrepared(index) => prepared_value(interp, index)
+    CPrepared(index) => prepared_value(interp, env, index)
     _ => eval_core(interp, env, node)
   }
 }
@@ -584,24 +568,12 @@ fn eval_core_tail(
     }
     CPrepare(inputs, body) => {
       let slots : Array[Value] = Array(capacity=inputs.length())
-      interp.prepare_stack.push(interp.prepare_slots)
-      interp.prepare_slots = slots
+      let prepared_env = env.with_prepare(slots)
       for node in inputs {
-        let value = eval_core(interp, env, node)
+        let value = eval_core(interp, prepared_env, node)
         slots.push(value)
       }
-      eval_core_tail(interp, env, body)
-    }
-    CPrepareBody(body) => {
-      match interp.prepare_stack.pop() {
-        Some(saved) => interp.prepare_slots = saved
-        None => abort("a prepared body was reached outside its binding list")
-      }
-      eval_core_tail(interp, env, body)
-    }
-    CProgram(body) => {
-      interp.program_env = Some(env)
-      eval_core_tail(interp, env, body)
+      eval_core_tail(interp, prepared_env, body)
     }
     CSeq(first, second) => {
       ignore(eval_core(interp, env, first))
@@ -639,7 +611,10 @@ fn eval_core_tail(
       eval_with_tail(interp, env, receiver_node, value_nodes, body)
     CVarRef(name) => Some(value_of(env, name, node.pos))
     CSelfRef => Some(env.subject_value())
-    CEnvValue => Some(Value::env(env.snapshot()))
+    CEnvValue => {
+      interp.captured_env = Some(env)
+      Some(Value::env(env.snapshot()))
+    }
     _ => Some(eval_core(interp, env, node))
   }
 }
@@ -1376,6 +1351,7 @@ fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
       bindings,
       ambient: env.ambient.merge(demoted),
       subject: receiver,
+      prepare: env.prepare,
     }
   }
   {
@@ -1383,6 +1359,7 @@ fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
     bindings,
     ambient: env.bound_table(),
     subject: receiver,
+    prepare: env.prepare,
   }
 }
 
@@ -1445,11 +1422,11 @@ fn subject_environment(interp : Interpreter, receiver : Value) -> EnvTable {
 
 ///|
 /// One prepared value. Non-negative indexes read the enclosing dot form's slots;
-/// negative indexes count from the end of the current `CPrepare` slots, which is
+/// negative indexes count from the end of the frame's `CPrepare` slots, which is
 /// how a binding list body reads the values just prepared. A read outside either
 /// range is a bug in the lowering.
-fn prepared_value(interp : Interpreter, index : Int32) -> Value {
-  let values = if index < 0 { interp.prepare_slots } else { interp.prepared }
+fn prepared_value(interp : Interpreter, env : Env, index : Int32) -> Value {
+  let values = if index < 0 { env.prepare } else { interp.prepared }
   let length = values.length()
   let at = if index < 0 { length + index } else { index }
   guard at >= 0 && at < length else {

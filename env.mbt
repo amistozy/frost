@@ -45,6 +45,11 @@
 /// old one intact, so a block threads an extended environment through its
 /// statements and leaving the block is returning to the previous value.
 ///
+/// A frame also carries the values a binding list prepared in `CPrepare`, which
+/// its body reads by negative `CPrepared` index. The values live in the frame
+/// rather than beside the interpreter, so a nested prepare builds another frame
+/// without disturbing the slots its caller is still reading.
+///
 /// Frost is dynamically scoped: a function stores no definition environment, so
 /// a call extends the *caller's* frame with the parameters, in its own table.
 priv struct Env {
@@ -55,6 +60,9 @@ priv struct Env {
   /// bound. `self` reads `subject_value`, which answers this value for anything
   /// but an env.
   subject : Value
+  /// The values the binding list around this block prepared: negative
+  /// `CPrepared` indexes count from the end of this array.
+  prepare : Array[Value]
 }
 
 ///|
@@ -68,6 +76,7 @@ fn Env::new(bindings : EnvTable, subject : Value) -> Env {
     bindings,
     ambient: @sorted_map.SortedMap::empty(),
     subject,
+    prepare: [],
   }
 }
 
@@ -91,6 +100,7 @@ fn Env::with_own(self : Env, own : EnvTable) -> Env {
     bindings: self.bindings,
     ambient: self.ambient,
     subject: self.subject,
+    prepare: self.prepare,
   }
 }
 
@@ -101,7 +111,28 @@ fn Env::with_own(self : Env, own : EnvTable) -> Env {
 /// instead, which rebuilds the frame over the receiver's table.
 #inline
 fn Env::with_subject(self : Env, subject : Value) -> Env {
-  { own: self.own, bindings: self.bindings, ambient: self.ambient, subject, }
+  {
+    own: self.own,
+    bindings: self.bindings,
+    ambient: self.ambient,
+    subject,
+    prepare: self.prepare,
+  }
+}
+
+///|
+/// The frame with the values a `CPrepare` just evaluated attached to it, so the
+/// bindings that follow read their slots from this frame and a nested prepare
+/// builds another frame instead of replacing this one's slots.
+#inline
+fn Env::with_prepare(self : Env, prepare : Array[Value]) -> Env {
+  {
+    own: self.own,
+    bindings: self.bindings,
+    ambient: self.ambient,
+    subject: self.subject,
+    prepare,
+  }
 }
 
 ///|
@@ -115,7 +146,13 @@ fn Env::with_own_and_subject(
   own : EnvTable,
   subject : Value,
 ) -> Env {
-  { own, bindings: self.bindings, ambient: self.ambient, subject, }
+  {
+    own,
+    bindings: self.bindings,
+    ambient: self.ambient,
+    subject,
+    prepare: self.prepare,
+  }
 }
 
 ///|

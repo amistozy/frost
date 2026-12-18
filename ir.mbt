@@ -18,14 +18,14 @@ priv struct CoreNode {
 /// `CSelfRef` reads the frame's subject, which is not a name at all.
 ///
 /// Statements are expressions here: `CLet` binds one name for its body, `CPrepare`
-/// evaluates a flat list of right-hand sides in the current frame and exposes
-/// them through `CPrepared` before running its body (so binding lists can be
-/// lowered to sequential `CLet`/`CWith` applications), `CPrepareBody` restores
-/// the enclosing slots before the block body runs, and `CSeq` sequences a
-/// discarded expression before the next one. A block that answers its environment
-/// ends in `CEnvValue`; a tail `self = value` write is a `CWith` around its body.
-/// A whole top-level program lowers to the same chain with a `CProgram` marker
-/// around its final answer to record the frame the program ends in.
+/// evaluates a flat list of right-hand sides in the current frame and stores them
+/// in the frame's prepare slots, which its body reads through negative `CPrepared`
+/// indexes (so binding lists can be lowered to sequential `CLet`/`CWith`
+/// applications), and `CSeq` sequences a discarded expression before the next one.
+/// A block that answers its environment ends in `CEnvValue`; a tail `self = value`
+/// write is a `CWith` around its body. A whole top-level program lowers to the
+/// same chain, with its final answer wrapped in a one-slot `CPrepare` whose body
+/// is `CEnvValue` so the answer rides in the slot and the frame is recorded.
 priv enum CoreExpr {
   CNilLit
   CBoolLit(Bool)
@@ -40,8 +40,8 @@ priv enum CoreExpr {
   CSelfRef
   /// One previously evaluated value. A non-negative index reads the enclosing
   /// `CWith`'s value array (a dot argument, an index, or a value a write under
-  /// the dot carries). A negative index reads the current `CPrepare` slots from
-  /// the end (`-1` is the value just prepared).
+  /// the dot carries). A negative index reads the frame's prepare slots from the
+  /// end (`-1` is the value just prepared).
   CPrepared(Int32)
   CVectorLit(Array[CoreNode])
   CMapLit(Array[(CoreNode, CoreNode)])
@@ -51,24 +51,18 @@ priv enum CoreExpr {
   CIf(CoreNode, CoreNode, CoreNode?)
   /// `$x = value; body`.
   CLet(String, CoreNode, CoreNode)
-  /// Evaluate `values` left to right in the current frame into the prepared
-  /// slots, then run `body` in the same scope. Body reads them through negative
-  /// `CPrepared` indexes (`-1` is the last value just appended); non-negative
-  /// indexes keep reading the enclosing dot form's prepared values.
+  /// Evaluate `values` left to right in the current frame into prepare slots
+  /// attached to the frame that body runs in, then run `body` in that frame.
+  /// Body reads them through negative `CPrepared` indexes (`-1` is the last value
+  /// just appended); non-negative indexes keep reading the enclosing dot form's
+  /// prepared values.
   CPrepare(Array[CoreNode], CoreNode)
-  /// Marks the end of a binding list's sequential applications: restores the
-  /// slots of an enclosing `CPrepare` before `body` runs, so a nested binding
-  /// list cannot take its caller's slots away. Lowering puts it between the
-  /// wrappers and the block body.
-  CPrepareBody(CoreNode)
-  /// The final answer of a top-level program: records this frame as the
-  /// program's resulting environment, then answers the value of `body`.
-  CProgram(CoreNode)
   /// `first; second`: `first` evaluates for its value and effects, then `second`
   /// runs in the same frame.
   CSeq(CoreNode, CoreNode)
   /// The current frame as an environment value: what an empty block, or a block
-  /// ending in name bindings, answers.
+  /// ending in name bindings, answers. The evaluator also records this frame so
+  /// the top-level answer wrapper can read it back.
   CEnvValue
   CUnary(UnOp, CoreNode)
   CBin(BinOp, CoreNode, CoreNode)
