@@ -493,9 +493,9 @@ Statements become expressions: `$x = e; rest` is a `CLet`, a binding list become
 a `CPrepare` that evaluates all right-hand sides in the outer frame into slots
 the frame carries, followed by sequential `CLet`/`CWith` applications (a
 one-element list covers `[i] = e; rest` too), and an expression statement
-sequences with `CSeq`. A block that ends in a binding answers `CEnvValue`, while
-a tail `self = e` lowers to a `CWith` around its body (`CSelfRef` for the block's
-answer). A whole program lowers the same way; its final answer is wrapped in a
+sequences as a nameless `CLet`. A block that ends in a binding answers
+`CEnvValue`, while a tail `self = e` lowers to a `CWith` around its body
+(`CSelfRef` for the block's answer). A whole program lowers the same way; its final answer is wrapped in a
 one-slot `CPrepare` around `CEnvValue`, so the prepare slot carries the answer
 while the `CEnvValue` records the frame the program ended in, and a top-level
 binding that writes no subject still answers nil. It also places argument values
@@ -508,8 +508,8 @@ already-evaluated arguments.
 | `token.mbt` | Lexer: tokens, positions, escapes, comments. |
 | `ast.mbt` | Syntax tree: calls, bindings, subject, indexes, dot forms, loop forms. |
 | `parser.mbt` | Recursive-descent parser for the precedence ladder. |
-| `lower.mbt` | Lowers syntax to core IR: `CCall`, dot writes, let/seq forms, prepared values, a loop's definition and call. |
-| `ir.mbt` | Core IR: an expression tree with `CWith`, `CLet`, `CPrepare`, `CSeq`, `CEnvValue`, `CPrepared`, `CSelfRef`. |
+| `lower.mbt` | Lowers syntax to core IR: `CCall`, dot writes, let forms, prepared values, a loop's definition and call. |
+| `ir.mbt` | Core IR: an expression tree with `CWith`, `CLet`, `CPrepare`, `CEnvValue`, `CPrepared`, `CSelfRef`. |
 | `position.mbt` | Line and column of a diagnostic. |
 | `value.mbt` | Runtime values, display, map keys, host `Eq`/`Show`. |
 | `env.mbt` | Immutable frame: own names, subject table, ambient, subject, prepared slots. |

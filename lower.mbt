@@ -8,11 +8,12 @@
 /// A write under a dot is one `Binding`, kept as it is written, and becomes the
 /// forms the language gives it: see `lower_path_form`. Statements become
 /// expression forms: a name binding becomes `CLet`, a binding list `CPrepare` plus
-/// sequential applications, and a sequence `CSeq`, and a block answers its last
-/// expression, an environment (`CEnvValue`), or the subject after a write
-/// (`CSelfRef`). A whole top-level program lowers to the same chain; its final
-/// answer is wrapped in a one-slot `CPrepare` around `CEnvValue`, so the answer
-/// rides in the prepare slot and the frame the program built is recorded.
+/// sequential applications, and a discarded expression a nameless `CLet`, and a
+/// block answers its last expression, an environment (`CEnvValue`), or the
+/// subject after a write (`CSelfRef`). A whole top-level program lowers to the
+/// same chain; its final answer is wrapped in a one-slot `CPrepare` around
+/// `CEnvValue`, so the answer rides in the prepare slot and the frame the program
+/// built is recorded.
 fn lower_program(statements : Array[Stmt]) -> CoreNode {
   let pos = Position::new(1, 1)
   let count = statements.length()
@@ -146,7 +147,7 @@ fn wrap_bindings(
         let value = lower_node(value_node)
         reversed.push(value)
         let slot = { core: CPrepared(-(after + 1)), pos: value.pos, }
-        result = { core: CLet(name, slot, result), pos, }
+        result = { core: CLet(Some(name), slot, result), pos, }
       }
       BindSelf(value_node) => {
         let value = lower_node(value_node)
@@ -192,7 +193,7 @@ fn wrap_bindings(
             let form = lower_path_form(base, steps, path_value, None)
             reversed.push(form)
             let slot = { core: CPrepared(-(after + 1)), pos: form.pos, }
-            result = { core: CLet(name, slot, result), pos, }
+            result = { core: CLet(Some(name), slot, result), pos, }
           }
           _ => {
             let form = lower_path_form(base, steps, path_value, None)
@@ -214,7 +215,7 @@ fn wrap_binding(binding : Binding, body : CoreNode, pos : Position) -> CoreNode 
   match binding {
     BindName(name, value_node) => {
       let value = lower_node(value_node)
-      { core: CLet(name, value, body), pos, }
+      { core: CLet(Some(name), value, body), pos, }
     }
     BindSelf(value_node) => {
       let value = lower_node(value_node)
@@ -234,7 +235,7 @@ fn wrap_binding(binding : Binding, body : CoreNode, pos : Position) -> CoreNode 
         }
         VarRef(name) => {
           let form = lower_path_form(base, steps, path_value, None)
-          { core: CLet(name, form, body), pos, }
+          { core: CLet(Some(name), form, body), pos, }
         }
         _ => {
           let form = lower_path_form(base, steps, path_value, None)
@@ -285,12 +286,12 @@ fn lower_statement_before(
   match statement {
     Bind(binding) => wrap_binding(binding, body, pos)
     BindMany(bindings) => wrap_bindings(bindings, body, pos)
-    Eval(node) => { core: CSeq(lower_node(node), body), pos: node.pos, }
+    Eval(node) => { core: CLet(None, lower_node(node), body), pos: node.pos, }
     Print(position, node) =>
-      { core: CSeq(println_call(position, node), body), pos: position, }
+      { core: CLet(None, println_call(position, node), body), pos: position, }
     Continuation(params, call, rest) => {
       let call = continuation_call(params, call, rest)
-      { core: CSeq(call, body), pos: call.pos, }
+      { core: CLet(None, call, body), pos: call.pos, }
     }
   }
 }
@@ -380,7 +381,7 @@ fn lower_loop(
   })
   let call = { core: CCall(name, arguments), pos, }
   let answer = { core: CWith(call, [], self_ref_node(pos)), pos, }
-  { core: CLet(name, function, answer), pos, }
+  { core: CLet(Some(name), function, answer), pos, }
 }
 
 ///|
@@ -519,7 +520,7 @@ fn lower_path_form(
         PathCall(name, _) => {
           let definition = lower_node(function)
           {
-            core: CLet(name, definition, env_value_node(tail_pos)),
+            core: CLet(Some(name), definition, env_value_node(tail_pos)),
             pos: tail_pos,
           }
         }
@@ -593,7 +594,8 @@ fn path_step_tail(
   pos : Position,
 ) -> CoreNode {
   match step {
-    PathField(name, _) => { core: CLet(name, value, env_value_node(pos)), pos, }
+    PathField(name, _) =>
+      { core: CLet(Some(name), value, env_value_node(pos)), pos, }
     PathIndex(index) => {
       let index_node = { core: CPrepared(prepared), pos: index.pos, }
       wrap_index_binding(index_node, value, self_ref_node(pos), pos)

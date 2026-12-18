@@ -351,7 +351,11 @@ fn eval_core(
   match node.core {
     CLet(name, value_node, body) => {
       let value = eval_core(interp, env, value_node)
-      let next_env = bind_name(env, name, value_node, value)
+      let next_env = if name is Some(name) {
+        bind_name(env, name, value_node, value)
+      } else {
+        env
+      }
       eval_core(interp, next_env, body)
     }
     CPrepare(inputs, body) => {
@@ -362,10 +366,6 @@ fn eval_core(
         slots.push(value)
       }
       eval_core(interp, prepared_env, body)
-    }
-    CSeq(first, second) => {
-      ignore(eval_core(interp, env, first))
-      eval_core(interp, env, second)
     }
     CNilLit => Value::nil()
     CBoolLit(value) => Value::boolean(value)
@@ -563,7 +563,11 @@ fn eval_core_tail(
   match node.core {
     CLet(name, value_node, body) => {
       let value = eval_core(interp, env, value_node)
-      let next_env = bind_name(env, name, value_node, value)
+      let next_env = if name is Some(name) {
+        bind_name(env, name, value_node, value)
+      } else {
+        env
+      }
       eval_core_tail(interp, next_env, body)
     }
     CPrepare(inputs, body) => {
@@ -574,10 +578,6 @@ fn eval_core_tail(
         slots.push(value)
       }
       eval_core_tail(interp, prepared_env, body)
-    }
-    CSeq(first, second) => {
-      ignore(eval_core(interp, env, first))
-      eval_core_tail(interp, env, second)
     }
     CCall(name, argument_nodes) => {
       eval_call(interp, env, name, argument_nodes, node.pos)

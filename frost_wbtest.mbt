@@ -784,12 +784,12 @@ test "a binding list lowers into one core statement" {
     CFnLit(params, _) => assert_eq(params.map(param => param.name), ["$x"])
     _ => fail("expected a function literal")
   }
-  guard applied.core is CLet(first, first_read, rest) else {
+  guard applied.core is CLet(Some(first), first_read, rest) else {
     fail("expected the first binding")
   }
   assert_eq(first, "$a")
   assert_true(first_read.core is CPrepared(-2))
-  guard rest.core is CLet(second, second_read, answer) else {
+  guard rest.core is CLet(Some(second), second_read, answer) else {
     fail("expected the second binding")
   }
   assert_eq(second, "&f")
@@ -800,6 +800,20 @@ test "a binding list lowers into one core statement" {
   assert_eq(answer_inputs.length(), 1)
   assert_true(answer_inputs[0].core is CNilLit)
   assert_true(marked.core is CEnvValue)
+}
+
+///|
+test "an expression statement lowers to a nameless let" {
+  let program = parse_program("1; 2") catch { error => fail(error.message()) }
+  guard lower_program(program).core is CLet(None, first, answer) else {
+    fail("expected a discarded expression before the answer")
+  }
+  assert_true(first.core is CNumberLit(_))
+  guard answer.core is CPrepare(inputs, { core: CEnvValue, .. }) else {
+    fail("expected the program answer")
+  }
+  assert_eq(inputs.length(), 1)
+  assert_true(inputs[0].core is CNumberLit(_))
 }
 
 ///|
@@ -1667,7 +1681,7 @@ test "a write under a dot lowers to one form per level" {
   // The outermost form carries the values the statement writes; its block writes
   // the field with the value it read.
   let core = core_program("$e.$x = 1")
-  guard core.core is CLet(base, form, marked) else {
+  guard core.core is CLet(Some(base), form, marked) else {
     fail("expected the base to be rebound")
   }
   assert_eq(base, "$e")
@@ -1686,7 +1700,7 @@ test "a write under a dot lowers to one form per level" {
     CNumberLit(number) => assert_true(number == Value::number(1.0))
     _ => fail("expected the written value")
   }
-  guard body.core is CLet(field, read, answer) else {
+  guard body.core is CLet(Some(field), read, answer) else {
     fail("expected the field to be written")
   }
   assert_eq(field, "$x")
@@ -1695,14 +1709,14 @@ test "a write under a dot lowers to one form per level" {
   // The index is a value of the statement too, and every level below the first
   // reads the one above it inside its own binding.
   let nested = core_program("$e.$a.[0].$b = 1")
-  guard nested.core is CLet(_, form, _) else {
+  guard nested.core is CLet(Some(_), form, _) else {
     fail("expected the base to be rebound")
   }
   guard form.core is CWith(_, values, body) else {
     fail("expected the outermost form")
   }
   assert_eq(values.length(), 2)
-  guard body.core is CLet(field, inner, _) else {
+  guard body.core is CLet(Some(field), inner, _) else {
     fail("expected the first field to be written")
   }
   assert_eq(field, "$a")
@@ -1733,7 +1747,7 @@ test "a write under a dot lowers to one form per level" {
   }
   assert_eq(name, "&get")
   assert_true(arguments[0].value.core is CPrepared(0))
-  guard body.core is CLet(field, read, answer) else {
+  guard body.core is CLet(Some(field), read, answer) else {
     fail("expected the last field to be written")
   }
   assert_eq(field, "$b")
@@ -1746,14 +1760,14 @@ test "a dot tail and a leading element lower to forms too" {
   // The tail's own value moves beside the statement, and the tail's form reads it
   // from the array that form installed.
   let core = core_program("$e.$x .= take(f)")
-  guard core.core is CLet(_, form, _) else {
+  guard core.core is CLet(Some(_), form, _) else {
     fail("expected the base to be rebound")
   }
   guard form.core is CWith(_, values, body) else {
     fail("expected the outermost form")
   }
   assert_eq(values.length(), 1)
-  guard body.core is CLet(field, tail, _) else {
+  guard body.core is CLet(Some(field), tail, _) else {
     fail("expected the field to be written")
   }
   assert_eq(field, "$x")
@@ -1921,7 +1935,7 @@ test "a `=>` loop parses as one form and lowers to a definition and a call" {
     fail("expected the program answer")
   }
   assert_eq(inputs.length(), 1)
-  guard inputs[0].core is CLet(callee, function, answer) else {
+  guard inputs[0].core is CLet(Some(callee), function, answer) else {
     fail("expected a definition and a call")
   }
   assert_eq(callee, "&f")
