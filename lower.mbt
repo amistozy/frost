@@ -74,11 +74,7 @@ fn binding_writes_subject(binding : Binding) -> Bool {
   match binding {
     BindName(_, _) => false
     BindSelf(_) | BindIndex(_, _) => true
-    BindPath(base, _, _) =>
-      match base.expr {
-        VarRef(_) => false
-        _ => true
-      }
+    BindPath(base, _, _) => !(base.expr is VarRef(_))
   }
 }
 

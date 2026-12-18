@@ -140,7 +140,15 @@ async fn display_result(
   value : @frost.Value,
 ) -> String? {
   let text = interpreter.display(value) catch {
-    error => {
+    @frost.RuntimeError(_, _) as error => {
+      write_stderr("frost: \{error.message()}\n")
+      return None
+    }
+    @frost.SyntaxError(_, _) as error => {
+      write_stderr("frost: \{error.message()}\n")
+      return None
+    }
+    @frost.IncompleteInput(_) as error => {
       write_stderr("frost: \{error.message()}\n")
       return None
     }
