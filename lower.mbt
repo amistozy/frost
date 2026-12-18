@@ -146,8 +146,10 @@ fn wrap_bindings(
       BindName(name, value_node) => {
         let value = lower_node(value_node)
         reversed.push(value)
-        let slot = { core: CPrepared(-(after + 1)), pos: value.pos, }
-        result = { core: CLet(Some(name), slot, result), pos, }
+        if name != wildcard_param {
+          let slot = { core: CPrepared(-(after + 1)), pos: value.pos, }
+          result = { core: CLet(Some(name), slot, result), pos, }
+        }
       }
       BindSelf(value_node) => {
         let value = lower_node(value_node)
@@ -215,7 +217,11 @@ fn wrap_binding(binding : Binding, body : CoreNode, pos : Position) -> CoreNode 
   match binding {
     BindName(name, value_node) => {
       let value = lower_node(value_node)
-      { core: CLet(Some(name), value, body), pos, }
+      if name == wildcard_param {
+        { core: CLet(None, value, body), pos, }
+      } else {
+        { core: CLet(Some(name), value, body), pos, }
+      }
     }
     BindSelf(value_node) => {
       let value = lower_node(value_node)
