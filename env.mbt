@@ -27,15 +27,15 @@
 /// shadow the receiver's. A value receiver brings the builtin table: when the
 /// frame's subject was an env, only names the builtin table claims sink into the
 /// ambient, while the frame's own names and the env's unclaimed names stay in
-/// `own`, so environment modifications survive a value result. When both the
-/// subject and the receiver are ordinary values the table does not change at all:
-/// the frame keeps its `own`, `bindings` and `ambient` and only `subject` changes,
-/// so a value dot nested in a value frame keeps the names bound so far.
+/// `own`, so environment modifications survive a value result. Switching between
+/// two ordinary values rebuilds the frame too: `own` sinks into the ambient and
+/// the builtin table is the frame's table again, so earlier names stay readable
+/// in the block but no longer join the environment it answers.
 ///
 /// `self = value` builds that same frame over the frame it is written in, which is
 /// what makes `{ ...; self = $e; ... }` and `$e.{ ... }` one form. A value assigned
-/// to a value keeps the frame's own names: the table did not change, so
-/// `self = self` leaves the frame alone.
+/// to another value rebuilds the frame the same way, so its earlier own names
+/// sink into the ambient.
 ///
 /// An expression statement evaluates for its value and effects without changing
 /// the frame. The explicit `.e` sugar (or `self = e`) is what threads the value as
@@ -105,10 +105,10 @@ fn Env::with_own(self : Env, own : EnvTable) -> Env {
 }
 
 ///|
-/// The frame with another subject and its tables untouched: what a value-to-value
-/// switch uses, because both subjects bring the same builtin table and nothing
-/// has to sink under it. A switch that involves an env goes through `with_env`
-/// instead, which rebuilds the frame over the receiver's table.
+/// The frame with another subject and its tables untouched: what a call whose
+/// receiver changes the subject without changing its table uses, such as an
+/// env-to-value switch where nothing has to sink under the builtin table. A
+/// switch that rebuilds the frame goes through `with_env` instead.
 #inline
 fn Env::with_subject(self : Env, subject : Value) -> Env {
   {

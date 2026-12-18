@@ -125,13 +125,14 @@ $a = 1, $b = 2;
 
 `self = value` and `[i] = value` bind the **subject** instead of a name: they open
 a frame on the value, the way a dot does. A leading `.` is sugar for `self =`, so
-`.value` is the same statement. Switching between two values changes
-only the subject, because both bring the builtin table; a value assigned from an
-env keeps the env's names the builtin table does not claim in the frame, letting
-only the builtin names sink under it; an env receiver starts a frame on its own
-table and moves the earlier names into the ambient. `self = self` is therefore a
-no-op. Index entries are applied in order, so they compose, and every right-hand
-side reads the old subject.
+`.value` is the same statement. Switching between two values rebuilds the frame
+around the builtin table: names bound before it sink into the ambient and stay
+readable in the block, but no longer join the environment a block answers, and a
+closure made after the switch does not capture them. A value assigned from an env
+keeps the env's names the builtin table does not claim in the frame, letting only
+the builtin names sink under it; an env receiver starts a frame on its own table
+and moves the earlier names into the ambient. Index entries are applied in order,
+so they compose, and every right-hand side reads the old subject.
 
 ```frost
 $xs = @{1, 2};
@@ -283,10 +284,10 @@ runs the field there with the same arguments:
 A dot opens a frame on its receiver: the receiver's table (the builtins for an
 ordinary value, its own names for an env), the receiver as `self`, and the
 caller's names as ambient. Names the receiver's table claims win over earlier
-names; a value dot inside a value frame keeps the whole frame because both bring
-the builtin table, a value dot inside an env frame keeps the env's names the
-builtin table does not claim, and an env receiver starts a fresh frame over its
-table with the earlier names in the ambient. A block after a dot may be a lambda
+names; a value dot inside a value frame rebuilds over the builtin table and sinks
+the frame's earlier own names into the ambient, a value dot inside an env frame
+keeps the env's names the builtin table does not claim, and an env receiver
+starts a fresh frame over its table with the earlier names in the ambient. A block after a dot may be a lambda
 literal: `$e.{ $y -> body }` is the env block `{ call($y) = body }` evaluated in
 the frame on `$e`, so the closure sees `$e`'s names and `self`. The receiver is
 not an argument. A

@@ -1479,11 +1479,13 @@ test "an index entry updates the subject" {
     "=> @{2, 2}",
   )
   // A binding list inside an entry or its `&set` prepares its own slots, so it
-  // does not replace the slots the entry list is still reading.
+  // does not replace the slots the entry list is still reading. The first entry
+  // calls the local `set`; after its value subject switch the next entry sees
+  // the builtin `set` through the rebuilt frame.
   assert_eq(run("@{1, 2}.{[{ $a = 0, $b = 0; 0 }] += 1}"), "=> @{2, 2}")
   assert_eq(
     run("@{0}.{set($i, $v) = { $a = 1, $b = 2; @{$v, $i} }, [0] = 9, [1] = 8}"),
-    "=> @{8, 1}",
+    "=> @{9, 8}",
   )
   assert_true(runtime_error_of("@{1}.{[0] += \"x\"}").contains("`+` expects"))
   assert_true(runtime_error_of("@{1}.{[0] /= 0}").contains("division by zero"))
@@ -2226,50 +2228,87 @@ test "a binding can shadow a builtin in its frame" {
 }
 
 ///|
-test "self = self leaves the frame unchanged" {
-  // With no builtin shadowed there is nothing an env binding would lose, so
-  // rebinding the subject to itself changes no lookup in any frame.
+test "self = self keeps readings but rebuilds the frame" {
+  // Switching the subject to the same value rebuilds the frame: names bound
+  // before it stay readable through the ambient inside the block, but do not
+  // join the environment a block answers.
   assert_eq(
     run("@{1, 2}.{ $y = 5; self = self; @{self.length, $y} }"),
     "=> @{2, 5}",
   )
   assert_eq(run("$x = 1; self = self; $x"), "=> 1")
-  // In a value frame the subject stays the value and the frame's names stay in
-  // reach; in an env frame a shadowing definition survives as well.
+  // In a value frame the subject stays the value; in an env frame a shadowing
+  // definition survives as well.
   assert_eq(run("@{1, 2}.{ [0] = 9; self = self }"), "=> @{9, 2}")
   assert_eq(run("@{1, 2}.{ [0] = 9; self = self; [1] }"), "=> 2")
   assert_eq(
     run("$e = {}; $e.{ length($z) = 99; self = self; length(@{3}) }"),
     "=> 99",
   )
-  // The names before it stay part of the environment a later block answers.
-  assert_eq(run("@{1, 2}.{ $y = 1; self = self; $z = 2 }.$y"), "=> 1")
-  assert_eq(run("@{1, 2}.{ $y = 1; self = self; {} }.$y"), "=> 1")
-  assert_eq(
-    run("$e = @{1, 2}.{ $y = 1; self = self; $z = 2 }; @{$e.$y, $e.$z}"),
-    "=> @{1, 2}",
+  assert_eq(run("@{1, 2}.{ $y = 1; self = self; $z = 2 }.$z"), "=> 2")
+  assert_true(
+    runtime_error_of("@{1, 2}.{ $y = 1; self = self; $z = 2 }.$y").contains(
+      "undefined name `$y`",
+    ),
+  )
+  assert_true(
+    runtime_error_of("@{1, 2}.{ $y = 1; self = self; {} }.$y").contains(
+      "undefined name `$y`",
+    ),
+  )
+  assert_true(
+    runtime_error_of(
+      "$e = @{1, 2}.{ $y = 1; self = self; $z = 2 }; @{$e.$y, $e.$z}",
+    ).contains("undefined name `$y`"),
   )
 }
 
 ///|
-test "a value-to-value subject switch keeps the frame" {
-  // Both subjects bring the builtin table, so only the subject changes: the
-  // names bound so far stay in `own` and appear in the environment a block
-  // answers.
-  assert_eq(run("@{1, 2}.{ $y = 1; self = @{3}; $z = 2 }.$y"), "=> 1")
+test "a value-to-value subject switch rebuilds the frame" {
+  // A switch to another value sinks the names bound so far into the ambient:
+  // they stay readable in the block but no longer appear in the environment the
+  // block answers.
+  assert_eq(run("@{1, 2}.{ $y = 1; self = @{3}; $y }"), "=> 1")
   assert_eq(run("@{1, 2}.{ $y = 1; self = @{3}; $z = 2 }.$z"), "=> 2")
-  assert_eq(run("@{1, 2}.{ $y = 1; [0] = 9; $z = 2 }.$y"), "=> 1")
-  // A nested dot on a value keeps them too when it is threaded explicitly, so
-  // `self = xxx` and `.xxx.{ ... }` remain one form.
-  assert_eq(run("@{1, 2}.{ $y = 1; .@{3}.{ $z = 2 } }.$y"), "=> 1")
+  assert_true(
+    runtime_error_of("@{1, 2}.{ $y = 1; self = @{3}; $z = 2 }.$y").contains(
+      "undefined name `$y`",
+    ),
+  )
+  assert_eq(run("@{1, 2}.{ $y = 1; [0] = 9; $y }"), "=> 1")
+  assert_eq(run("@{1, 2}.{ $y = 1; [0] = 9; $z = 2 }.$z"), "=> 2")
+  assert_true(
+    runtime_error_of("@{1, 2}.{ $y = 1; [0] = 9; $z = 2 }.$y").contains(
+      "undefined name `$y`",
+    ),
+  )
+  // A nested dot on a value is the same switch as `self =`.
+  assert_eq(run("@{1, 2}.{ $y = 1; .@{3}.{ $y } }"), "=> 1")
   assert_eq(run("@{1, 2}.{ $y = 1; .@{3}.{ $z = 2 } }.$z"), "=> 2")
+  assert_true(
+    runtime_error_of("@{1, 2}.{ $y = 1; .@{3}.{ $z = 2 } }.$y").contains(
+      "undefined name `$y`",
+    ),
+  )
   assert_eq(
     run(
-      "$e = @{1, 2}.{ $y = 1; self = @{3}; $z = 2 }; $f = @{1, 2}.{ $y = 1; .@{3}.{ $z = 2 } }; @{$e.$y, $e.$z, $f.$y, $f.$z}",
+      "$e = @{1, 2}.{ $y = 1; self = @{3}; $z = 2 }; $f = @{1, 2}.{ $y = 1; .@{3}.{ $z = 2 } }; @{$e.$z, $f.$z}",
     ),
-    "=> @{1, 2, 1, 2}",
+    "=> @{2, 2}",
   )
-  // A switch that involves an env still rebuilds the frame: the old names sink
+  // The rebuild also restores the builtin table ahead of earlier own names, and
+  // a closure made inside the new value frame does not capture names that sank
+  // into the ambient.
+  assert_eq(
+    run("1.{ &map = { $f -> \"user\" }; @{1, 2}.map { $x -> $x * 2 } }"),
+    "=> @{2, 4}",
+  )
+  assert_true(
+    runtime_error_of("&f = 1.{ $y = 10; 2.{ -> $y } }; f").contains(
+      "undefined name `$y`",
+    ),
+  )
+  // A switch that involves an env rebuilds the frame too: the old names sink
   // into the ambient and do not join the environment a binding block answers.
   assert_true(
     runtime_error_of("$e = { $x = 1 }; { $y = 2; self = $e; $z = 3 }.$y").contains(

@@ -1313,18 +1313,15 @@ fn compare_numbers(
 /// `$e.{ ... }` one form.
 ///
 /// A receiver with a table of its own rebuilds the frame around that table, and
-/// an env receiver always does. When both subjects are values the table does not
-/// change: the frame keeps its names and only `subject` changes, so a value dot
-/// nested in a frame on a value keeps the outer names and `self = self` is a
-/// no-op. An env receiver empties `own` into the ambient; a value receiver from
-/// an env keeps the frame's own names and the env's unclaimed names in `own`,
-/// letting only the names the builtin table claims sink into the ambient. A dot
-/// whose body is one name read, or one call of a pure builtin, does not build one
-/// at all; see `dot_name` and `dot_call`.
+/// an env receiver always does. An env receiver empties `own` into the ambient;
+/// a value receiver from an env keeps the frame's own names and the env's
+/// unclaimed names in `own`, letting only the names the builtin table claims sink
+/// into the ambient. Switching between two ordinary values rebuilds the frame
+/// too: `own` sinks into the ambient and only the builtin table and the ambient
+/// remain, so earlier bindings stay readable in the block but no longer join the
+/// environment it answers. A dot whose body is one name read, or one call of a
+/// pure builtin, does not build one at all; see `dot_name` and `dot_call`.
 fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
-  if !(env.subject is VEnv(_)) && !(receiver is VEnv(_)) {
-    return env.with_subject(receiver)
-  }
   let bindings = subject_environment(interp, receiver)
   if env.subject is VEnv(old) && !(receiver is VEnv(_)) {
     // Switching from an env subject to a value: the new table is the builtin
@@ -1383,20 +1380,16 @@ fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
 
 ///|
 /// The value a dot body reads, resolved without opening the frame the dot would
-/// build. The lookup mirrors `with_env`: a value on both sides leaves the frame
-/// unchanged, so `env.lookup` is the answer; an env receiver checks the receiver's
-/// table before the names beside it; a value receiver from an env checks the kept
-/// own names, then the builtin table, then the old env's unclaimed names, then
-/// the ambient.
+/// build. The lookup mirrors `with_env`: a value receiver from an env checks the
+/// kept own names, then the builtin table, then the old env's unclaimed names,
+/// then the ambient; every other frame rebuild checks the receiver's table before
+/// the names beside it.
 fn lookup_in_frame(
   interp : Interpreter,
   env : Env,
   receiver : Value,
   name : String,
 ) -> Value? {
-  if !(env.subject is VEnv(_)) && !(receiver is VEnv(_)) {
-    return env.lookup(name)
-  }
   if !(receiver is VEnv(_)) {
     if env.subject is VEnv(old) {
       // Builtins live under `&` names in the initial table.
