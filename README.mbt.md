@@ -262,8 +262,11 @@ who = $x;
 $xs = @{1, 2};
 > $xs.map { $x -> self.type }; // @{env, env}: the closure's subject is its env
 $outer = "outer";
-$e = { $outer = "inner"; $xs = @{1} };
-> $e.$xs.map { $x -> $outer }; // @{outer}: the closure kept the outer name
+$e = {
+  $outer = "inner";
+  run(&f) = f(0);
+};
+> $e.run { $x -> $outer }; // outer: not $e's "inner" field
 $e = { $x = 10 };
 &g = $e.{ $y -> $x + $y };
 > g(5); // 15: the dot lambda closed over $e
