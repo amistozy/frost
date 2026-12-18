@@ -20,11 +20,6 @@ struct Interpreter {
   /// The call a `CCall` hands to `apply`: one record per interpreter, rewritten
   /// by every call instead of allocated per call — see `CallRecord`.
   call : CallRecord
-  /// The index of the entry whose value is being read. `[i] op= v` reads the
-  /// element through it, so the index expression is evaluated once for the read
-  /// and the `set` that follows; `IndexRef` reads it. A value is saved and restored
-  /// around that read, so a nested entry cannot disturb it.
-  mut index_ref : Value?
   /// The values the dot form being evaluated wrote beside its receiver: installed
   /// before its block runs and restored after, so a dot inside that block cannot
   /// disturb the values the form is still reading. An empty array installs
@@ -40,6 +35,9 @@ struct Interpreter {
   /// The slot arrays enclosing `CPrepare`s saved when they began, so a nested
   /// binding list that finishes puts its caller's slots back.
   mut prepare_stack : Array[Array[Value]]
+  /// The frame the top-level `CProgram` marker recorded, read by `eval` and
+  /// cleared before each program so an error cannot leave an older one behind.
+  mut program_env : Env?
   /// How many env renderings are open. An env's `&str` is Frost code, so a
   /// `&str` that renders the env it belongs to would call itself forever; this
   /// counter bounds the nesting.
@@ -55,10 +53,10 @@ pub fn Interpreter::new() -> Interpreter {
     initial,
     output: StringBuilder(),
     call: CallRecord::new(),
-    index_ref: None,
     prepared: [],
     prepare_slots: [],
     prepare_stack: [],
+    program_env: None,
     render_depth: 0,
   }
 }
@@ -291,108 +289,14 @@ pub fn Interpreter::eval(
   // from clean prepare state.
   self.prepare_slots = []
   self.prepare_stack = []
-  let items = lower_program(parse_program(source))
-  let (global, value) = run_program(self, self.global, items)
+  self.program_env = None
+  let program = lower_program(parse_program(source))
+  let value = eval_core(self, self.global, program)
+  guard self.program_env is Some(global) else {
+    abort("a program did not record its final frame")
+  }
   self.global = global
   value
-}
-
-///|
-/// The value or values one element of a binding statement evaluates to: one for a
-/// name or for the subject, two for an index entry. Kept apart from `Value` so the
-/// apply pass knows what it is holding without re-reading the binding.
-priv enum PreparedBinding {
-  PValue(Value)
-  PIndex(Value, Value)
-}
-
-///|
-/// Evaluate a binding statement in `env` and return the extended environment.
-///
-/// Every value is evaluated before any element is applied, so `x = 1, y = x` reads
-/// the `x` that was in scope before the statement. The elements are then applied in
-/// the order they were written: a name extends the frame, `self = value` opens one
-/// on the value, and an index entry is `self = set(i, value)` performed at that
-/// point — which is what lets the entries of one statement compose instead of
-/// replacing each other.
-fn bind_all(
-  interp : Interpreter,
-  env : Env,
-  bindings : Array[CoreBinding],
-) -> Env raise FrostError {
-  let prepared = bindings.map(binding => eval_binding(interp, env, binding))
-  let mut extended = env
-  for index, binding in bindings {
-    extended = apply_binding(interp, extended, binding, prepared[index])
-  }
-  extended
-}
-
-///|
-/// Bind one statement's value.
-///
-/// A statement that binds one element — which is what `$x = value;` and
-/// `self = value;` are — evaluates and applies it directly: the `PreparedBinding`
-/// the multi-element pass needs would be one allocation per binding. Only an
-/// index entry, which carries two values, goes through that pass.
-fn bind_binding(
-  interp : Interpreter,
-  env : Env,
-  binding : CoreBinding,
-) -> Env raise FrostError {
-  match binding {
-    CBNamed(name, value_node) =>
-      bind_name(env, name, value_node, eval_core(interp, env, value_node))
-    CBSelf(value_node) =>
-      with_env(interp, env, eval_core(interp, env, value_node))
-    CBIndex(index, value) => bind_index_now(interp, env, index, value)
-  }
-}
-
-///|
-/// Evaluate the values an element writes, in the frame the statement started in.
-fn eval_binding(
-  interp : Interpreter,
-  env : Env,
-  binding : CoreBinding,
-) -> PreparedBinding raise FrostError {
-  match binding {
-    CBNamed(_, value) | CBSelf(value) => PValue(eval_core(interp, env, value))
-    CBIndex(index, value) => {
-      // The sugar forms read the element through this index, so it is evaluated
-      // once and handed to the value expression as `IndexRef`. Restoring the
-      // previous value keeps a nested entry from changing what an outer one reads;
-      // a value evaluation that raises leaves it set, which is harmless because
-      // nothing reads it without setting it first.
-      let index_value = eval_core(interp, env, index)
-      let saved = interp.index_ref
-      interp.index_ref = Some(index_value)
-      let element = eval_core(interp, env, value)
-      interp.index_ref = saved
-      PIndex(index_value, element)
-    }
-  }
-}
-
-///|
-/// Apply one element to the frame the earlier elements built.
-fn apply_binding(
-  interp : Interpreter,
-  env : Env,
-  binding : CoreBinding,
-  prepared : PreparedBinding,
-) -> Env raise FrostError {
-  match (binding, prepared) {
-    (CBNamed(name, value_node), PValue(value)) =>
-      bind_name(env, name, value_node, value)
-    (CBSelf(_), PValue(value)) =>
-      // The value's table becomes the frame's, and the names the frame had bound
-      // become its ambient: still visible, but under the subject's names.
-      with_env(interp, env, value)
-    (CBIndex(index_node, _), PIndex(index, value)) =>
-      apply_index(interp, env, index, value, index_node.pos)
-    _ => abort("a binding's prepared value does not match its element")
-  }
 }
 
 ///|
@@ -414,98 +318,6 @@ fn bind_name(
     }
   }
   env.bind(name, value)
-}
-
-///|
-/// Apply one index entry: `self = set(i, value)`, read and called now, so the
-/// entries of one statement compose. `set` is an ordinary name, resolved in the
-/// frame the entry is applied in, and the call takes the subject that frame has at
-/// this point; the result becomes the subject of the frame, the way a `self =`
-/// binding leaves it.
-fn apply_index(
-  interp : Interpreter,
-  env : Env,
-  index : Value,
-  value : Value,
-  pos : Position,
-) -> Env raise FrostError {
-  with_env(interp, env, set_entry(interp, env, env.subject, index, value, pos))
-}
-
-///|
-/// Write one element of the subject the way an index entry does: `set(i, value)`,
-/// a name read in `env` and called on `receiver`, the value it writes. The call
-/// answers a new collection, which the caller binds.
-fn set_entry(
-  interp : Interpreter,
-  env : Env,
-  receiver : Value,
-  index : Value,
-  value : Value,
-  pos : Position,
-) -> Value raise FrostError {
-  let set = value_of(env, "&set", pos)
-  let record = interp.call
-  record.env = env
-  record.receiver = Some(receiver)
-  record.callee = set
-  record.arguments = [index, value]
-  record.names = None
-  record.position = pos
-  apply(interp)
-}
-
-///|
-/// Evaluate one standalone `[i] = value` entry in `env`: the index is evaluated
-/// once, handed to the value expression through `IndexRef`, and the entry then
-/// becomes the frame's subject.
-fn bind_index_now(
-  interp : Interpreter,
-  env : Env,
-  index_node : CoreNode,
-  value_node : CoreNode,
-) -> Env raise FrostError {
-  let index_value = eval_core(interp, env, index_node)
-  let saved = interp.index_ref
-  interp.index_ref = Some(index_value)
-  let element = eval_core(interp, env, value_node)
-  interp.index_ref = saved
-  apply_index(interp, env, index_value, element, index_node.pos)
-}
-
-///|
-/// Evaluate top-level items in order and return the final frame and last value.
-/// Top-level bindings extend the interpreter's persistent environment; every
-/// other item runs for its value and effects.
-fn run_program(
-  interp : Interpreter,
-  env : Env,
-  items : Array[CoreItem],
-) -> (Env, Value) raise FrostError {
-  let mut current = env
-  let mut result = Value::nil()
-  for item in items {
-    match item {
-      ItemExpr(node) => result = eval_core(interp, current, node)
-      ItemBind(binding) => {
-        current = bind_binding(interp, current, binding)
-        if binding_writes_subject(binding) {
-          result = current.subject_value()
-        } else {
-          result = Value::nil()
-        }
-      }
-      ItemBindMany(bindings) => {
-        current = bind_all(interp, current, bindings)
-        if bindings.any(binding => binding_writes_subject(binding)) {
-          result = current.subject_value()
-        } else {
-          result = Value::nil()
-        }
-      }
-    }
-  }
-  (current, result)
 }
 
 ///|
@@ -566,6 +378,10 @@ fn eval_core(
       }
       eval_core(interp, env, body)
     }
+    CProgram(body) => {
+      interp.program_env = Some(env)
+      eval_core(interp, env, body)
+    }
     CSeq(first, second) => {
       ignore(eval_core(interp, env, first))
       eval_core(interp, env, second)
@@ -589,7 +405,6 @@ fn eval_core(
     }
     CVarRef(name) => value_of(env, name, node.pos)
     CSelfRef => env.subject_value()
-    CIndexRef => index_ref_of(interp)
     CPrepared(index) => prepared_value(interp, index)
     CEnvValue => Value::env(env.snapshot())
     CVectorLit(items) =>
@@ -782,6 +597,10 @@ fn eval_core_tail(
         Some(saved) => interp.prepare_slots = saved
         None => abort("a prepared body was reached outside its binding list")
       }
+      eval_core_tail(interp, env, body)
+    }
+    CProgram(body) => {
+      interp.program_env = Some(env)
       eval_core_tail(interp, env, body)
     }
     CSeq(first, second) => {
@@ -1622,28 +1441,6 @@ fn subject_environment(interp : Interpreter, receiver : Value) -> EnvTable {
     VEnv(table) => table
     _ => interp.initial
   }
-}
-
-///|
-/// Whether one element writes the subject: `self = value` or an index entry. A
-/// name element binds a name instead, the way a `$name = value` does.
-#inline
-fn binding_writes_subject(binding : CoreBinding) -> Bool {
-  match binding {
-    CBSelf(_) | CBIndex(_, _) => true
-    CBNamed(_, _) => false
-  }
-}
-
-///|
-/// The index of the entry whose value is being read. The parser only writes
-/// `IndexRef` inside such a value, so a read outside one is a bug here and not
-/// something a program can cause.
-fn index_ref_of(interp : Interpreter) -> Value {
-  guard interp.index_ref is Some(index) else {
-    abort("an index reference was read outside its entry")
-  }
-  index
 }
 
 ///|

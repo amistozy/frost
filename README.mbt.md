@@ -496,9 +496,12 @@ marker that restores the enclosing slots before the block body runs (a
 one-element list covers `[i] = e; rest` too), and an expression statement
 sequences with `CSeq`. A block that ends in a binding answers `CEnvValue`, while
 a tail `self = e` lowers to a `CWith` around its body (`CSelfRef` for the block's
-answer). It also places argument values beside the dot form that reads them, in
-one array the frame carries. The evaluator therefore has one call case, and the
-trampoline only applies a value to already-evaluated arguments.
+answer). A whole program lowers the same way with a `CProgram` marker around its
+final answer, so the interpreter keeps the frame it built while a top-level
+binding that writes no subject still answers nil. It also places argument values
+beside the dot form that reads them, in one array the frame carries. The
+evaluator therefore has one call case, and the trampoline only applies a value to
+already-evaluated arguments.
 
 | File | Purpose |
 | --- | --- |
@@ -506,7 +509,7 @@ trampoline only applies a value to already-evaluated arguments.
 | `ast.mbt` | Syntax tree: calls, bindings, subject, indexes, dot forms, loop forms. |
 | `parser.mbt` | Recursive-descent parser for the precedence ladder. |
 | `lower.mbt` | Lowers syntax to core IR: `CCall`, dot writes, let/seq forms, prepared values, a loop's definition and call. |
-| `ir.mbt` | Core IR: an expression tree with `CWith`, `CLet`, `CPrepare`, `CPrepareBody`, `CSeq`, `CEnvValue`, `CPrepared`, `CSelfRef`, `CIndexRef`. |
+| `ir.mbt` | Core IR: an expression tree with `CWith`, `CLet`, `CPrepare`, `CPrepareBody`, `CProgram`, `CSeq`, `CEnvValue`, `CPrepared`, `CSelfRef`. |
 | `position.mbt` | Line and column of a diagnostic. |
 | `value.mbt` | Runtime values, display, map keys, host `Eq`/`Show`. |
 | `env.mbt` | Immutable frame: own names, subject table, ambient, subject. |

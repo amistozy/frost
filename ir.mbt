@@ -24,6 +24,8 @@ priv struct CoreNode {
 /// the enclosing slots before the block body runs, and `CSeq` sequences a
 /// discarded expression before the next one. A block that answers its environment
 /// ends in `CEnvValue`; a tail `self = value` write is a `CWith` around its body.
+/// A whole top-level program lowers to the same chain with a `CProgram` marker
+/// around its final answer to record the frame the program ends in.
 priv enum CoreExpr {
   CNilLit
   CBoolLit(Bool)
@@ -36,8 +38,6 @@ priv enum CoreExpr {
   CVarRef(String)
   /// The subject of the frame the code runs in.
   CSelfRef
-  /// The index of the entry whose value is being read.
-  CIndexRef
   /// One previously evaluated value. A non-negative index reads the enclosing
   /// `CWith`'s value array (a dot argument, an index, or a value a write under
   /// the dot carries). A negative index reads the current `CPrepare` slots from
@@ -61,6 +61,9 @@ priv enum CoreExpr {
   /// list cannot take its caller's slots away. Lowering puts it between the
   /// wrappers and the block body.
   CPrepareBody(CoreNode)
+  /// The final answer of a top-level program: records this frame as the
+  /// program's resulting environment, then answers the value of `body`.
+  CProgram(CoreNode)
   /// `first; second`: `first` evaluates for its value and effects, then `second`
   /// runs in the same frame.
   CSeq(CoreNode, CoreNode)
@@ -91,23 +94,3 @@ priv struct CoreParam {
 }
 
 ///|
-/// One binding of a top-level program item. Every value is evaluated before any
-/// element is applied; the elements are then applied in the order they were
-/// written.
-priv enum CoreBinding {
-  /// A name: a value name or a function name.
-  CBNamed(String, CoreNode)
-  /// The subject: `self = value`, which opens a frame on the value.
-  CBSelf(CoreNode)
-  /// One index entry: `[i] = value`, which is `self = set(i, value)` applied now.
-  CBIndex(CoreNode, CoreNode)
-}
-
-///|
-/// One item of a top-level program. Top-level bindings extend the interpreter's
-/// persistent frame; expressions run for their value and effects.
-priv enum CoreItem {
-  ItemExpr(CoreNode)
-  ItemBind(CoreBinding)
-  ItemBindMany(Array[CoreBinding])
-}

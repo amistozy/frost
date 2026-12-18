@@ -30,24 +30,6 @@ fn bound_value(binding : Binding) -> Node raise {
 }
 
 ///|
-/// The value node of a core element that writes one.
-fn core_bound_value(binding : CoreBinding) -> CoreNode raise {
-  match binding {
-    CBNamed(_, value) | CBSelf(value) => value
-    CBIndex(_, _) => fail("an index entry writes an index and a value")
-  }
-}
-
-///|
-/// The name a core element writes, empty for the subject and index forms.
-fn core_bound_name(binding : CoreBinding) -> String {
-  match binding {
-    CBNamed(name, _) => name
-    CBSelf(_) | CBIndex(_, _) => ""
-  }
-}
-
-///|
 /// The three parts of a dot form, which is what every dot spelling that reads or
 /// calls parses to.
 fn form_parts(node : Node) -> (Node, Array[Node], Node) raise {
@@ -694,17 +676,17 @@ test "the dollar operator desugars to a call" {
 }
 
 ///|
-/// Lower the first statement of `source`.
-fn core_item(source : String) -> CoreItem raise {
+/// Lower `source` as a whole program.
+fn core_program(source : String) -> CoreNode raise {
   let program = parse_program(source) catch { error => fail(error.message()) }
-  lower_program(program)[0]
+  lower_program(program)
 }
 
 ///|
-/// Lower the first statement of `source` and return its expression.
+/// Lower `source` and return its final expression.
 fn core_expression(source : String) -> CoreNode raise {
-  match core_item(source) {
-    ItemExpr(node) => node
+  match core_program(source).core {
+    CProgram(node) => node
     _ => fail("expected an expression statement in \{source}")
   }
 }
@@ -787,20 +769,35 @@ test "a binding list lowers into one core statement" {
   let program = parse_program("$a = 1, f($x) = $x + 1") catch {
     error => fail(error.message())
   }
-  match lower_program(program) {
-    [ItemBindMany(bindings)] => {
-      assert_eq(bindings.map(binding => core_bound_name(binding)), ["$a", "&f"])
-      match core_bound_value(bindings[0]).core {
-        CNumberLit(VNumber(number)) => assert_eq(number, 1.0)
-        _ => fail("expected a number")
-      }
-      match core_bound_value(bindings[1]).core {
-        CFnLit(params, _) => assert_eq(params.map(param => param.name), ["$x"])
-        _ => fail("expected a function literal")
-      }
-    }
-    _ => fail("expected one lowered binding list")
+  guard lower_program(program).core is CPrepare(inputs, applied) else {
+    fail("expected one lowered binding list")
   }
+  assert_eq(inputs.length(), 2)
+  match inputs[0].core {
+    CNumberLit(VNumber(number)) => assert_eq(number, 1.0)
+    _ => fail("expected a number")
+  }
+  match inputs[1].core {
+    CFnLit(params, _) => assert_eq(params.map(param => param.name), ["$x"])
+    _ => fail("expected a function literal")
+  }
+  guard applied.core is CLet(first, first_read, rest) else {
+    fail("expected the first binding")
+  }
+  assert_eq(first, "$a")
+  assert_true(first_read.core is CPrepared(-2))
+  guard rest.core is CLet(second, second_read, marked) else {
+    fail("expected the second binding")
+  }
+  assert_eq(second, "&f")
+  assert_true(second_read.core is CPrepared(-1))
+  guard marked.core is CPrepareBody(answer) else {
+    fail("expected the prepared body")
+  }
+  guard answer.core is CProgram(tail) else {
+    fail("expected the program marker")
+  }
+  assert_true(tail.core is CNilLit)
 }
 
 ///|
@@ -1338,8 +1335,8 @@ test "a bracket parses as an index, which lowers to a get call" {
     Bind(_) | BindMany(_) | Continuation(_, _, _) | Print(_, _) =>
       fail("expected an expression statement")
   }
-  match lower_program(bare)[0] {
-    ItemExpr(node) =>
+  match lower_program(bare).core {
+    CProgram(node) =>
       match node.core {
         CCall(name, arguments) => {
           assert_eq(name, "&get")
@@ -1666,11 +1663,14 @@ test "a leading index is the base of a write, not a step of it" {
 test "a write under a dot lowers to one form per level" {
   // The outermost form carries the values the statement writes; its block writes
   // the field with the value it read.
-  let core = core_item("$e.$x = 1")
-  guard core is ItemBind(CBNamed(base, form)) else {
+  let core = core_program("$e.$x = 1")
+  guard core.core is CLet(base, form, marked) else {
     fail("expected the base to be rebound")
   }
   assert_eq(base, "$e")
+  guard marked.core is CProgram({ core: CNilLit, .. }) else {
+    fail("expected nil as the program answer")
+  }
   guard form.core is CWith(receiver, values, body) else {
     fail("expected the outermost form")
   }
@@ -1688,8 +1688,8 @@ test "a write under a dot lowers to one form per level" {
   assert_true(answer.core is CEnvValue)
   // The index is a value of the statement too, and every level below the first
   // reads the one above it inside its own binding.
-  let nested = core_item("$e.$a.[0].$b = 1")
-  guard nested is ItemBind(CBNamed(_, form)) else {
+  let nested = core_program("$e.$a.[0].$b = 1")
+  guard nested.core is CLet(_, form, _) else {
     fail("expected the base to be rebound")
   }
   guard form.core is CWith(_, values, body) else {
@@ -1742,8 +1742,8 @@ test "a write under a dot lowers to one form per level" {
 test "a dot tail and a leading element lower to forms too" {
   // The tail's own value moves beside the statement, and the tail's form reads it
   // from the array that form installed.
-  let core = core_item("$e.$x .= take(f)")
-  guard core is ItemBind(CBNamed(_, form)) else {
+  let core = core_program("$e.$x .= take(f)")
+  guard core.core is CLet(_, form, _) else {
     fail("expected the base to be rebound")
   }
   guard form.core is CWith(_, values, body) else {
@@ -1768,22 +1768,31 @@ test "a dot tail and a leading element lower to forms too" {
   assert_eq(name, "&take")
   // A leading `[i]` is written the way an index entry is: the statement evaluates
   // the index, and the form below reads the element through it.
-  let entry = core_item("[0].$x = 1")
-  guard entry is ItemBind(CBIndex(index, form)) else {
+  let entry = core_program("[0].$x = 1")
+  guard entry.core is CPrepare(inputs, applied) else {
     fail("expected an index entry")
   }
-  match index.core {
+  assert_eq(inputs.length(), 2)
+  match inputs[0].core {
     CNumberLit(number) => assert_true(number == Value::number(0.0))
     _ => fail("expected the index")
   }
-  guard form.core is CWith(receiver, values, _) else {
+  guard applied.core is CWith(set, [], marked) else {
+    fail("expected the element update")
+  }
+  guard set.core is CCall(set_name, _) else { fail("expected a set call") }
+  assert_eq(set_name, "&set")
+  guard marked.core is CPrepareBody(_) else {
+    fail("expected the prepared body")
+  }
+  guard inputs[1].core is CWith(receiver, values, _) else {
     fail("expected the element's form")
   }
   guard receiver.core is CCall(name, arguments) else {
     fail("expected the element to be read")
   }
   assert_eq(name, "&get")
-  assert_true(arguments[0].value.core is CIndexRef)
+  assert_true(arguments[0].value.core is CPrepared(-1))
   assert_eq(values.length(), 1)
 }
 
@@ -1799,7 +1808,7 @@ test "a `>` statement keeps the arrow apart and lowers to a call of println" {
   assert_true(node.expr is Binary(BinOp::Add, _, _))
   // Lowering is where the call appears, beside the `&get` a bracket stands for.
   let lowered = lower_program(program)
-  guard lowered is [ItemExpr({ core: CCall(name, arguments), pos, }), ..] else {
+  guard lowered.core is CProgram({ core: CCall(name, arguments), pos, }) else {
     fail("expected a call")
   }
   assert_eq(name, "&println")
@@ -1845,7 +1854,7 @@ test "lowering a continuation appends the rest as the last argument" {
     error => fail(error.message())
   }
   let lowered = lower_program(program)
-  guard lowered is [ItemExpr({ core: CCall(name, arguments), .. }), ..] else {
+  guard lowered.core is CProgram({ core: CCall(name, arguments), .. }) else {
     fail("expected the call")
   }
   assert_eq(name, "&f")
@@ -1895,8 +1904,10 @@ test "a `=>` loop parses as one form and lowers to a definition and a call" {
     _ => fail("expected the written value")
   }
   // Lowering is where the definition and the call appear.
-  guard lower_program(program)
-    is [ItemExpr({ core: CLet(callee, function, answer), .. }), ..] else {
+  guard lower_program(program).core is CProgram(body) else {
+    fail("expected the program answer")
+  }
+  guard body.core is CLet(callee, function, answer) else {
     fail("expected a definition and a call")
   }
   assert_eq(callee, "&f")
