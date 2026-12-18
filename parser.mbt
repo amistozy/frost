@@ -1068,7 +1068,8 @@ fn Parser::parse_trailing_block(self : Parser) -> Node raise FrostError {
 ///   beside the frame, and a name nowhere is `undefined name`.
 /// * `receiver.[expr]` reads one element: `receiver.{ [value] }`, the plain `get`
 ///   of the frame's subject.
-/// * `receiver.{ statements }` is the body itself.
+/// * `receiver.{ statements }` is the body itself, and `receiver.{ params -> body }`
+///   is a lambda literal evaluated in the frame the receiver opens.
 fn Parser::parse_dot_tail(
   self : Parser,
   receiver : Node,
@@ -1084,16 +1085,7 @@ fn Parser::parse_dot_tail(
       let value = take_value(values, index)
       { expr: Index(value), pos: bracket.position(), }
     }
-    LBrace => {
-      let (body, is_lambda) = self.parse_block_form()
-      if is_lambda {
-        raise syntax_at(
-          token.position(),
-          "a `.{ }` body is a block, not a lambda; drop the `->`",
-        )
-      }
-      body
-    }
+    LBrace => self.parse_block()
     DollarName(name) => {
       self.advance()
       { expr: VarRef("$" + name), pos: token.position(), }

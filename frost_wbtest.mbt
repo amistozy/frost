@@ -954,7 +954,19 @@ test "every dot spelling parses as the same form" {
     Bind(_) | BindMany(_) | Continuation(_, _, _) | Print(_, _) =>
       fail("expected an expression statement")
   }
-  assert_true(syntax_message("$e.{ $x -> $x }").contains("not a lambda"))
+  let dot_lambda = parse_program("$e.{ $x -> $x }") catch {
+    error => fail(error.message())
+  }
+  match dot_lambda[0] {
+    Eval(node) => {
+      let (receiver, values, body) = form_parts(node)
+      assert_eq(values.length(), 0)
+      assert_true(receiver.expr is VarRef("$e"))
+      assert_eq(lambda_params(body).map(param => param.name), ["$x"])
+    }
+    Bind(_) | BindMany(_) | Continuation(_, _, _) | Print(_, _) =>
+      fail("expected an expression statement")
+  }
 }
 
 ///|

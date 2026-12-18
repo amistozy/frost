@@ -985,6 +985,20 @@ test "augmented assignment is sugar, not mutation" {
 }
 
 ///|
+test "a dot block can be a lambda" {
+  assert_eq(run("$e = { $x = 10 }; &g = $e.{ $y -> $x + $y }; g(5)"), "=> 15")
+  assert_eq(
+    run("$e = { $x = 10 }; &g = $e.{ $y -> self.$x + $y }; g(5)"),
+    "=> 15",
+  )
+  assert_eq(
+    run("$e = { $x = 10 }; $f = $e.{ $y -> $x + $y }; @{$f.$x, $f.type}"),
+    "=> @{10, env}",
+  )
+  assert_eq(run("&g = 1.{ $x -> $x + 1 }; g(2)"), "=> 3")
+}
+
+///|
 test "a dot binding rebinds a name" {
   assert_eq(run("$xs = @{1}; $xs .= push(2); $xs"), "=> @{1, 2}")
   assert_eq(run("$xs = @{1, 2, 3}; $xs .= rev; $xs"), "=> @{3, 2, 1}")

@@ -276,6 +276,7 @@ runs the field there with the same arguments:
 | `$xs.f($x)` | call `&f` in a frame on `$xs` |
 | `$xs.f` | the same call with no arguments |
 | `$xs.{ ... }` | run a block in a frame on `$xs` |
+| `$e.{ $x -> body }` | a lambda literal closing over the frame on `$e` |
 | `$e.$x`, `$e.&f` | read a name in the frame on `$e` |
 | `$xs.[i]` | `get(i)` in that frame |
 
@@ -285,7 +286,10 @@ caller's names as ambient. Names the receiver's table claims win over earlier
 names; a value dot inside a value frame keeps the whole frame because both bring
 the builtin table, a value dot inside an env frame keeps the env's names the
 builtin table does not claim, and an env receiver starts a fresh frame over its
-table with the earlier names in the ambient. The receiver is not an argument. A
+table with the earlier names in the ambient. A block after a dot may be a lambda
+literal: `$e.{ $y -> body }` is the env block `{ call($y) = body }` evaluated in
+the frame on `$e`, so the closure sees `$e`'s names and `self`. The receiver is
+not an argument. A
 name no builtin claims is read from the code that wrote the dot. `self` is a
 keyword: it reads the frame's subject, or the environment an env subject has
 built, and no binding can shadow it.
