@@ -1,0 +1,15 @@
+// Closures: a lambda desugars to an env whose `call` field closes over the
+// scope where it was written, while a named function stays dynamically scoped.
+// `add3` captured `$x = 3`, so adding 1 to that field derives `add4`; `addX`
+// still reads the caller's `$x`.
+// Run with: moon run cmd/main -- examples/closures.frost
+
+addX($y) = $x + $y;
+mkAdder($x) = { $y -> $x + $y };
+&add3 = mkAdder(3);
+
+$x = 42;
+> ?{addX(4), add3(4)};
+
+&add4 = &add3.{ $x += 1 };
+> ?{add4(4)};
