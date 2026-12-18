@@ -1,7 +1,9 @@
 // Closures: a lambda desugars to an env whose `call` field closes over the
 // scope where it was written, while a named function stays dynamically scoped.
 // `add3` captured `$x = 3`, so adding 1 to that field derives `add4`; `addX`
-// still reads the caller's `$x`.
+// still reads the caller's `$x`. In the second part `func` reads the current
+// `$x`, `func1` keeps the top-level `$x` from where it was written, and `func2`
+// closes over the env `$e`, whose earlier `$x` wins in the dot frame.
 // Run with: moon run cmd/main -- examples/closures.frost
 
 addX($y) = $x + $y;
@@ -13,3 +15,16 @@ $x = 42;
 
 &add4 = &add3.{ $x += 1 };
 > ?{add4(4)};
+
+$x = 3;
+$e = {};
+$x += 1;
+
+func($y) = $x + $y;
+&func1 = { $y -> $x + $y };
+&func2 = $e.{ $y -> $x + $y };
+
+$x += 1;
+> ?{func(10)};
+> ?{func1(10)};
+> ?{func2(10)};
