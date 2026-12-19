@@ -70,9 +70,6 @@ let empty_arguments : Array[Value] = []
 /// because evaluating a body or a default reenters and rewrites the same record.
 priv struct CallRecord {
   mut env : Env
-  /// The owning table when the callee is a plain function called by name, so
-  /// `apply` builds the call frame and its parameters in one step.
-  mut owner : EnvTable?
   mut receiver : Value?
   mut callee : Value
   mut arguments : Array[Value]
@@ -84,7 +81,6 @@ priv struct CallRecord {
 fn CallRecord::new() -> CallRecord {
   {
     env: Env::new(@sorted_map.SortedMap::empty(), Value::nil()),
-    owner: None,
     receiver: None,
     callee: Value::nil(),
     arguments: [],
@@ -225,7 +221,6 @@ fn Interpreter::call_env_function(
   }
   let record = self.call
   record.env = call_env
-  record.owner = None
   record.receiver = Some(env_value)
   record.callee = function
   record.arguments = arguments
@@ -314,7 +309,7 @@ fn bind_name(env : Env, name : String, value : Value) -> Env {
 ///|
 /// Read a normal name from the frame's own names or its subject table, or report
 /// the position of the expression that needed it. A function read as a value
-/// escapes as a callable env over the table that owns it.
+/// escapes as a callable env over the current frame's snapshot.
 #inline
 fn value_of(env : Env, name : String, pos : Position) -> Value raise FrostError {
   if env.own.get(name) is Some(value) {
@@ -324,7 +319,7 @@ fn value_of(env : Env, name : String, pos : Position) -> Value raise FrostError 
     }
   } else if env.bindings.get(name) is Some(value) {
     match value {
-      VRef(Closure(_, _)) => escape_function(env.bindings, value)
+      VRef(Closure(_, _)) => escape_function(env.snapshot(), value)
       _ => value
     }
   } else {
@@ -552,22 +547,6 @@ fn eval_arguments(
 }
 
 ///|
-/// The frame a plain function call runs in: the function's owning environment
-/// table becomes its `bindings`, its parameters and local bindings its `own`,
-/// the caller's own names its ambient, and the subject the caller carried. A
-/// function does not store an environment; the call site supplies the table that
-/// owns it.
-fn function_frame(caller : Env, owner : EnvTable, subject : Value) -> Env {
-  {
-    own: @sorted_map.SortedMap::empty(),
-    bindings: owner,
-    ambient: caller.bound_table(),
-    subject,
-    prepare: caller.prepare,
-  }
-}
-
-///|
 /// Find a call's callee and evaluate its arguments, left to right, leaving the
 /// call in the record.
 ///
@@ -585,13 +564,12 @@ fn eval_call(
   argument_nodes : Array[Arg[CoreNode]],
   position : Position,
 ) -> Unit raise FrostError {
-  guard env.lookup_with_owner(name) is Some((value, owner)) else {
+  guard env.lookup(name) is Some(value) else {
     raise undefined_name_error(name, position)
   }
   eval_arguments(interp, env, argument_nodes)
   let record = interp.call
   record.env = env
-  record.owner = if value is VRef(Closure(_, _)) { Some(owner) } else { None }
   record.receiver = None
   record.callee = value
   record.position = position
@@ -614,7 +592,6 @@ fn eval_ambient_call(
   eval_arguments(interp, env, argument_nodes)
   let record = interp.call
   record.env = env
-  record.owner = None
   record.receiver = None
   record.callee = value
   record.position = position
@@ -708,10 +685,12 @@ fn cannot_call_error(value : Value, pos : Position) -> FrostError {
 /// Apply the call the record holds, and every call that follows it in tail
 /// position.
 ///
-/// A plain function runs in the frame its call site built: its owning environment
-/// table is `bindings`, the parameters go into `own`, and the caller's names are
-/// ambient. The function carries no environment of its own; a function that
-/// escaped as a value became a callable env carrying its owning table with it.
+/// For a plain function the call extends the caller's frame with the parameters
+/// in its `own` table: no definition environment is stored, so free names are
+/// resolved where the function is called (dynamic scope). Reading a plain
+/// function as a value escapes it into a callable env over the frame's snapshot;
+/// calling that env opens the captured table as a frame and runs its `&call`
+/// field there.
 ///
 /// A call whose callee is an env opens a frame on that env and continues with
 /// its `&call` field, so the function runs in the environment the env captured
@@ -726,7 +705,6 @@ fn cannot_call_error(value : Value, pos : Position) -> FrostError {
 fn apply(interp : Interpreter) -> Value raise FrostError {
   let record = interp.call
   let mut current_caller = record.env
-  let mut current_owner = record.owner
   let mut current_self = record.receiver
   let mut current_callee = record.callee
   let mut current_arguments = record.arguments
@@ -737,43 +715,14 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
       VRef(kind) =>
         match kind {
           Closure(params, body) => {
-            // The call site has already put the function's owning table in
-            // `bindings` (a dot through `with_env`, or a callable env through the
-            // branch below). Binding the parameters extends only the frame's own
-            // names. A direct call carries the owning table in the record, so the
-            // frame and its parameters are built together.
+            // Dynamic scope: a plain function call extends the caller's frame
+            // with the parameters in its own table; a receiver a dot supplied
+            // becomes the frame's subject. The named path keeps named arguments
+            // under their own names.
             let call_env = if current_names is Some(names) {
-              if current_owner is Some(owner) {
-                let frame = function_frame(
-                  current_caller,
-                  owner,
-                  current_caller.subject,
-                )
-                bind_named_arguments(
-                  interp,
-                  frame,
-                  None,
-                  params,
-                  current_arguments,
-                  names,
-                  current_position,
-                )
-              } else {
-                bind_named_arguments(
-                  interp, current_caller, current_self, params, current_arguments,
-                  names, current_position,
-                )
-              }
-            } else if current_owner is Some(owner) {
-              bind_positional_in_frame(
-                interp,
-                current_caller,
-                @sorted_map.SortedMap::empty(),
-                owner,
-                current_caller.bound_table(),
-                current_caller.subject,
-                params,
-                current_arguments,
+              bind_named_arguments(
+                interp, current_caller, current_self, params, current_arguments,
+                names, current_position,
               )
             } else {
               bind_positional_arguments(
@@ -784,7 +733,6 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
               return value
             } else {
               current_caller = record.env
-              current_owner = record.owner
               current_self = record.receiver
               current_callee = record.callee
               current_arguments = record.arguments
@@ -836,7 +784,6 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
                 return value
               }
               current_caller = record.env
-              current_owner = record.owner
               current_self = record.receiver
               current_callee = record.callee
               current_arguments = record.arguments
@@ -848,7 +795,6 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
           }
           let closure_env = current_callee
           current_caller = with_env(interp, current_caller, closure_env)
-          current_owner = None
           current_self = None
           current_callee = call_value
           continue
@@ -875,7 +821,6 @@ fn call_function(
 ) -> Value raise FrostError {
   let record = interp.call
   record.env = caller
-  record.owner = None
   record.receiver = None
   record.callee = function
   record.arguments = arguments
@@ -1717,7 +1662,6 @@ fn dot_call(
   }
   let record = interp.call
   record.env = call_env
-  record.owner = None
   record.receiver = call_receiver
   record.callee = callee
   record.arguments = call_arguments

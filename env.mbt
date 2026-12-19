@@ -46,29 +46,29 @@
 /// without disturbing the slots its caller is still reading.
 ///
 /// A plain function stored in an environment table has no environment of its
-/// own. When it escapes as a value it becomes a callable env capturing the table
-/// that owns it, with the plain function as its `&call` field. A builtin has no
-/// free names to bind, so it stays a function value.
+/// own. When it escapes as a value it becomes a callable env capturing the
+/// current environment, with the plain function as its `&call` field. A builtin
+/// has no free names to bind, so it stays a function value.
 #inline
-fn escape_function(owner : EnvTable, value : Value) -> Value {
+fn escape_function(captured : EnvTable, value : Value) -> Value {
   match value {
-    VRef(Closure(_, _)) => Value::env(owner.insert("&call", value))
+    VRef(Closure(_, _)) => Value::env(captured.insert("&call", value))
     _ => value
   }
 }
 
 ///|
 /// The ambient table: names bound by the code that opened a frame, with any bare
-/// function among them already wrapped into a callable env over its owning
-/// environment.
+/// function among them already wrapped into a callable env over that frame's
+/// snapshot.
 type AmbientTable = EnvTable
 
 ///|
-/// A function stores no environment: it is a plain member of the env table that
-/// owns it. A call builds a frame with that table as `bindings` (see
-/// `function_frame`), the parameters in `own`, and the caller's own names as
-/// `ambient`. Reading the function as a value wraps it in a callable env over the
-/// owning table, so an escaped function still resolves its names there.
+/// Frost is dynamically scoped for plain functions: a function carries no
+/// environment, and a call extends the *caller's* frame with the parameters in
+/// its own table. A callable env instead opens the env it captured and invokes
+/// its `&call` field there. Reading a plain function as a value wraps it in a
+/// callable env over the current frame's snapshot (its `own` over `bindings`).
 priv struct Env {
   own : EnvTable
   bindings : EnvTable
@@ -152,16 +152,14 @@ fn Env::with_prepare(self : Env, prepare : Array[Value]) -> Env {
 }
 
 ///|
-/// Look a normal name up together with the environment table that owns it. A
-/// name bound in `own` belongs to this frame's snapshot (its subject table over
-/// its own names); a name the subject table brings belongs to that table itself.
-fn Env::lookup_with_owner(self : Env, name : String) -> (Value, EnvTable)? {
+/// A normal name read tries the names this frame bound, then the subject's table,
+/// and stops there. The ambient is only reached with `^`.
+#inline
+fn Env::lookup(self : Env, name : String) -> Value? {
   if self.own.get(name) is Some(value) {
-    Some((value, self.snapshot()))
-  } else if self.bindings.get(name) is Some(value) {
-    Some((value, self.bindings))
+    Some(value)
   } else {
-    None
+    self.bindings.get(name)
   }
 }
 
@@ -206,7 +204,7 @@ fn Env::subject_value(self : Env) -> Value {
 /// What this frame hands to a frame opened inside it as its `ambient`: the names
 /// bound here, over the ambient this frame was opened over. A bare function in
 /// `own` enters the ambient as a callable env over this frame's snapshot, so
-/// `^&f` and `^f(...)` use the environment that owns it.
+/// `^&f` and `^f(...)` keep this frame's scope.
 fn Env::bound_table(self : Env) -> AmbientTable {
   // Nothing of this frame's own is in the way, so the ambient it was opened
   // over is handed on as it is.
@@ -228,15 +226,15 @@ fn Env::bound_table(self : Env) -> AmbientTable {
     }
   }
   let mut entries : AmbientTable = @sorted_map.SortedMap::empty()
-  let mut owner : EnvTable? = None
+  let mut captured : EnvTable? = None
   for (name, value) in self.own {
     let entry = match value {
       VRef(Closure(_, _)) => {
-        let table = if owner is Some(table) {
+        let table = if captured is Some(table) {
           table
         } else {
           let table = self.snapshot()
-          owner = Some(table)
+          captured = Some(table)
           table
         }
         escape_function(table, value)

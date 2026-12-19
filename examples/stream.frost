@@ -1,7 +1,7 @@
-// Lazy streams as envs: `head`/`tail` are zero-argument functions owned by the
-// stream env they were defined in, and a dot call runs a function in the env
-// that owns it, so they read that env's `$n` and `$x`. `take` counts with `$k`
-// so it does not shadow `$n`.
+// Lazy streams as envs: `head`/`tail` are zero-argument functions stored in the
+// stream env they were defined in, and a dot call runs a plain function in the
+// frame on that env, so they read that env's `$n` and `$x`. `take` counts with
+// `$k` so it does not shadow `$n`.
 // Run with: moon run cmd/main -- examples/stream.frost
 
 $stream = {

@@ -480,37 +480,37 @@ test "map keys are strings" {
 test "environment is an immutable persistent map" {
   let empty = Env::new(@sorted_map.SortedMap::empty(), Value::nil())
   let one = empty.bind("x", Value::number(1.0))
-  if empty.lookup_with_owner("x") is Some(_) {
+  if empty.lookup("x") is Some(_) {
     fail("binding into a new environment must not change the old one")
   }
-  if one.lookup_with_owner("x") is Some((value, _)) {
+  if one.lookup("x") is Some(value) {
     assert_eq(value.display(), "1")
   } else {
     fail("expected x in the extended environment")
   }
   let two = one.bind("x", Value::number(2.0))
-  if one.lookup_with_owner("x") is Some((value, _)) {
+  if one.lookup("x") is Some(value) {
     assert_eq(value.display(), "1")
   } else {
     fail("shadowing must leave the previous environment intact")
   }
-  if two.lookup_with_owner("x") is Some((value, _)) {
+  if two.lookup("x") is Some(value) {
     assert_eq(value.display(), "2")
   } else {
     fail("expected the shadowing binding")
   }
   let both = two.bind("y", Value::number(3.0))
-  if both.lookup_with_owner("x") is Some((value, _)) {
+  if both.lookup("x") is Some(value) {
     assert_eq(value.display(), "2")
   } else {
     fail("expected x to remain")
   }
-  if both.lookup_with_owner("y") is Some((value, _)) {
+  if both.lookup("y") is Some(value) {
     assert_eq(value.display(), "3")
   } else {
     fail("expected y")
   }
-  if empty.lookup_with_owner("missing") is Some(_) {
+  if empty.lookup("missing") is Some(_) {
     fail("unexpected binding")
   }
   // `root` takes a whole table, which one build turns into an environment.
@@ -520,12 +520,12 @@ test "environment is an immutable persistent map" {
     ),
     Value::nil(),
   )
-  if built.lookup_with_owner("a") is Some((value, _)) {
+  if built.lookup("a") is Some(value) {
     assert_eq(value.display(), "1")
   } else {
     fail("expected a")
   }
-  if built.lookup_with_owner("b") is Some((value, _)) {
+  if built.lookup("b") is Some(value) {
     assert_eq(value.display(), "2")
   } else {
     fail("expected b")
@@ -856,14 +856,14 @@ test "a dot block switches the subject" {
     prepare: inner.prepare,
   }
   // The subject wins; the ambient is only reached explicitly.
-  assert_eq(frame.lookup_with_owner("x").unwrap().0.display(), "1")
-  assert_true(frame.lookup_with_owner("y") is None)
+  assert_eq(frame.lookup("x").unwrap().display(), "1")
+  assert_true(frame.lookup("y") is None)
   assert_eq(frame.lookup_ambient("y").unwrap().display(), "3")
   // Binding keeps the ambient out of normal lookup too.
   let extended = frame.bind("z", Value::number(4.0))
-  assert_true(extended.lookup_with_owner("y") is None)
+  assert_true(extended.lookup("y") is None)
   assert_eq(extended.lookup_ambient("y").unwrap().display(), "3")
-  assert_eq(extended.lookup_with_owner("z").unwrap().0.display(), "4")
+  assert_eq(extended.lookup("z").unwrap().display(), "4")
   assert_eq(extended.own.get("z").unwrap().display(), "4")
   // The value form keeps the contents out of sight.
   let value = Value::env(frame.bindings)
@@ -1950,7 +1950,7 @@ test "a `=>` loop parses as one form and lowers to a definition and a call" {
   assert_eq(params.map(param => param.name), ["$i", "$acc"])
   // A parameter carries the name it shadows, and the value written beside it is
   // what the loop starts with.
-  assert_true(params[0].default is Some({ expr: AmbientRef("$i"), .. }))
+  assert_true(params[0].default is Some({ expr: VarRef("$i"), .. }))
   assert_eq(values.length(), 2)
   match values[1].expr {
     NumberLit(number) => assert_true(number == 0.0)

@@ -60,9 +60,9 @@ fn usage() -> String {
     $|zero-argument call is written without parentheses. A lambda desugars to an
     $|env whose `call` field holds the function; calling a name whose value is an
     $|env opens that env and calls `call` there, so a lambda closes over the scope
-    $|it was written in. A function definition is a plain member of the environment
-    $|that owns it: a call uses that environment for free names, and reading a
-    $|function as a value wraps it in a callable env over that environment. A dot
+    $|it was written in. A plain function carries no environment: a direct call
+    $|extends the caller's frame with the parameters (dynamic scope), and reading
+    $|it as a value wraps it in a callable env over the current environment. A dot
     $|reaches a builtin before any binding of that name. A dot frame sees only the
     $|receiver's names; `^$x`, `^&f` and `^f(...)` read a caller name explicitly. There
     $|is no assignment and no mutable variable: `$e.$x = v` is

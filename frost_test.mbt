@@ -62,20 +62,29 @@ test "maps are persistent and ordered" {
 }
 
 ///|
-test "functions resolve names in the environment that owns them" {
-  // A function is a member of the environment where it is defined; the
-  // caller's own names are ambient and are reached only with `^`.
-  assert_eq(run("$x = 1; f = $x; g = { $x = 2; f }; g"), "=> 1")
+test "plain functions are dynamically scoped" {
+  // A plain function carries no environment; a call extends the caller's frame
+  // with its parameters, so free names resolve where it is called.
+  assert_eq(run("$x = 1; f = $x; g = { $x = 2; f }; g"), "=> 2")
   assert_eq(run("$x = 1; f = $x; $x = 2; f"), "=> 2")
+  assert_eq(run("$x = 2; foo = $x; bar = { $x = 42; foo }; bar"), "=> 42")
+  // Reading a function as a value escapes it into a callable env over the
+  // current environment, so passing it keeps the caller's snapshot.
   assert_eq(
     run("$x = 1; foo($y) = $x + $y; bar(&f) = { $x = 100; f(2) }; bar(&foo)"),
     "=> 3",
   )
+  // Calling foo directly inside bar extends bar's frame and sees bar's $x.
   assert_eq(
     run("$x = 1; foo($y) = $x + $y; bar($n) = { $x = 100; foo($n) }; bar(2)"),
-    "=> 3",
+    "=> 102",
   )
-  // Caller names stay reachable explicitly through `^`.
+  // Escaping &foo captures the current frame's own names too.
+  assert_eq(
+    run("$x = 1; foo($y) = $x + $y; bar($x) = &foo; &g = bar(100); g(2)"),
+    "=> 102",
+  )
+  // Caller names stay reachable explicitly through `^` in a captured callable.
   assert_eq(
     run("$x = 1; foo($y) = ^$x + $y; bar(&f) = { $x = 100; f(2) }; bar(&foo)"),
     "=> 102",
@@ -320,9 +329,11 @@ test "function values and rebinding" {
 }
 
 ///|
-test "functions and lambdas resolve in their captured environment" {
+test "plain functions are dynamic and escaping captures the environment" {
   assert_eq(run("make = { $x = 1; { -> $x } }; &f = make; $x = 2; f"), "=> 1")
-  assert_eq(run("$x = 1; f = $x; g = { $x = 42; f }; g"), "=> 1")
+  // A direct plain call is dynamic: f sees g's $x.
+  assert_eq(run("$x = 1; f = $x; g = { $x = 42; f }; g"), "=> 42")
+  // Escaping &f captures the frame it was read in, so passing it keeps $x = 1.
   assert_eq(run("$x = 1; f = $x; bar(&g) = { $x = 42; g }; bar(&f)"), "=> 1")
   // A lambda's subject is the environment it closed over, not a later dot
   // receiver or a field of that receiver with the same name.
@@ -336,7 +347,7 @@ test "functions and lambdas resolve in their captured environment" {
 }
 
 ///|
-test "an escaping function becomes a callable env over its environment" {
+test "an escaping function becomes a callable env over the current environment" {
   assert_eq(
     run("f($x) = $x * 2; &g = &f; @{&f.type, &g.type, g(3)}"),
     "=> @{env, env, 6}",
@@ -830,8 +841,8 @@ test "an env reads its own names before the caller's" {
       "undefined name `$q`",
     ),
   )
-  // A method body reaches an outer helper with `^`, and that helper runs in the
-  // environment that owns it.
+  // A method body reaches an outer helper with `^`, and that helper keeps the
+  // caller's environment captured when it entered the ambient.
   assert_eq(run("$x = 7; $e = { m = ^helper }; helper = $x; $e.m"), "=> 7")
   assert_eq(
     run("$e = { $n = 3; f($k) = if ($k == 0) $n else f($k - 1) }; $e.f(5000)"),
@@ -944,7 +955,8 @@ test "a dot block on a value has it as its subject" {
 test "a function name holds the reference" {
   // `&f = reference` binds a callable: `f` calls it and `&f` is the value. A
   // definition stores a plain function in the env; reading it as a value wraps
-  // it into a callable env over that env. A builtin prints its name.
+  // it into a callable env over the current environment. A builtin prints its
+  // name.
   assert_eq(run("&g = { $x -> $x }; @{&g, g(1)}"), "=> @{<env>, 1}")
   assert_eq(run("f($x) = $x; @{&f, f(1)}"), "=> @{<env>, 1}")
   // An `&` name holds any value; calling a non-callable one reports its type.
@@ -2517,7 +2529,7 @@ test "the caret prefix needs a name and cannot be written" {
 }
 
 ///|
-test "an ambient function runs in the environment that owns it" {
+test "an ambient function keeps the caller's environment" {
   assert_eq(run("$e = { $x = 7 }; $e.{ f($y) = $x + $y; 0.{ ^f(2) } }"), "=> 9")
   assert_eq(
     run("$e = { $x = 7 }; $e.{ f($y) = $x + $y; &g = 0.{ ^&f }; g(2) }"),

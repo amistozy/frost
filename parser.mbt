@@ -1444,11 +1444,10 @@ fn Parser::parse_loop(
       }
       name
     }
-    // The parameter reads the name it shadows from the caller's ambient, so a
-    // call that leaves it out carries the caller's current value rather than
-    // falling back to the first one; the value written is what the loop starts
-    // with.
-    let read = { expr: AmbientRef(name), pos: position, }
+    // The parameter reads the name it shadows, so a call that leaves it out
+    // carries the caller's current value rather than falling back to the first
+    // one; the value that was written is what the loop starts with.
+    let read = { expr: VarRef(name), pos: position, }
     self.add_parameter(params, name, Some(read))
     values.push(argument.value)
   }

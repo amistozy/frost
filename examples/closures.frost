@@ -1,10 +1,11 @@
 // Closures: a lambda desugars to an env whose `call` field closes over the
-// scope where it was written. Named functions are plain members of the env
-// that owns them; reading `&f` as a value wraps it in a callable env over that
-// env. `add3` captured `$x = 3`, so adding 1 to that field derives `add4`;
-// `addX` reads the top-level `$x`. In the second part `func` reads the current
-// top-level `$x`, `func1` keeps the top-level `$x` from where it was written,
-// and `func2` closes over the env `$e`, whose earlier `$x` wins in the dot frame.
+// scope where it was written. Named functions are plain functions called
+// dynamically in the caller's frame; reading `&f` as a value wraps it in a
+// callable env over the current environment. `add3` captured `$x = 3`, so adding
+// 1 to that field derives `add4`; `addX` reads the caller's `$x`. In the second
+// part `func` reads the current top-level `$x`, `func1` keeps the top-level `$x`
+// from where it was written, and `func2` closes over the env `$e`, whose earlier
+// `$x` wins in the dot frame.
 // Run with: moon run cmd/main -- examples/closures.frost
 
 addX($y) = $x + $y;

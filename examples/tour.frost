@@ -76,8 +76,8 @@ greet($name, $greeting = "Hello") = $greeting + ", " + $name;
 > @{3, 1, 2}.rev;
 > "frost".upper;
 
-// A function belongs to the environment that owns it: `f` reads the top-level
-// `$x`, not the local `$x` bound inside `g`'s body.
+// A plain function call is dynamic: `f` reads `$x` from the caller's frame, so
+// it sees the local `$x` bound inside `g`'s body.
 f = $x;
 g = {
   $x = "local";
