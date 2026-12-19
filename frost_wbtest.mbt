@@ -2036,3 +2036,264 @@ test "the caret prefix parses as an ambient read or call" {
   }
   assert_true(inputs[0].core is CAmbientRef("$x"))
 }
+
+///|
+test "parser errors describe remaining tokens" {
+  let cases : Array[(String, String)] = [
+    ("$x.if", "expected a name after `.`, found `if`"),
+    ("$x.false", "expected a name after `.`, found `false`"),
+    ("$x.(", "expected a name after `.`, found `(`"),
+    ("^{", "expected a name after `^`, found `{`"),
+    ("$x.#{", "expected a name after `.`, found `#{`"),
+    ("f(.=)", "expected an expression, found `.=`"),
+    ("f(>=)", "expected an expression, found `>=`"),
+    ("~", "unexpected character `~`"),
+    ("$a = 1, self 2", "`self` is bound with `self = expr`"),
+    (
+      "$a = 1, @{1} .= rev", "`.=` takes a name, a field or an index on the left, like `$x .= rev`",
+    ),
+    (
+      "$e = {}; $e.$x $ 2", "`$` applies a name call, like `f $ x`; give the function a name first",
+    ),
+  ]
+  for case in cases {
+    let (source, message) = case
+    assert_eq(syntax_message(source), message)
+  }
+  let incomplete_cases : Array[(String, String)] = [
+    ("?{1", "unclosed labelled list; expected `}`"),
+    ("\"abc", "unterminated string literal"),
+  ]
+  for case in incomplete_cases {
+    let (source, message) = case
+    let text = incomplete_message(source)
+    assert_true(text.has_prefix("line 1, column "))
+    assert_true(text.has_suffix(message))
+  }
+}
+
+///|
+test "every token kind describes itself" {
+  let cases : Array[(TokenKind, String)] = [
+    (TokenKind::Number(1.0), "a number"),
+    (TokenKind::Str("x"), "a string"),
+    (TokenKind::Ident("x"), "identifier `x`"),
+    (TokenKind::DollarName("x"), "value name `$x`"),
+    (TokenKind::AmpName("x"), "`&` name `&x`"),
+    (TokenKind::If, "`if`"),
+    (TokenKind::Else, "`else`"),
+    (TokenKind::True, "`true`"),
+    (TokenKind::False, "`false`"),
+    (TokenKind::Nil, "`nil`"),
+    (TokenKind::Self, "`self`"),
+    (TokenKind::LParen, "`(`"),
+    (TokenKind::RParen, "`)`"),
+    (TokenKind::LBrace, "`{`"),
+    (TokenKind::RBrace, "`}`"),
+    (TokenKind::LBracket, "`[`"),
+    (TokenKind::RBracket, "`]`"),
+    (TokenKind::HashBrace, "`#{`"),
+    (TokenKind::AtBrace, "`@{`"),
+    (TokenKind::Comma, "`,`"),
+    (TokenKind::Semicolon, "`;`"),
+    (TokenKind::Colon, "`:`"),
+    (TokenKind::Dot, "`.`"),
+    (TokenKind::DotEq, "`.=`"),
+    (TokenKind::Plus, "`+`"),
+    (TokenKind::Minus, "`-`"),
+    (TokenKind::Star, "`*`"),
+    (TokenKind::Slash, "`/`"),
+    (TokenKind::Percent, "`%`"),
+    (TokenKind::AugOp(Add), "`+=`"),
+    (TokenKind::Eq, "`=`"),
+    (TokenKind::EqEq, "`==`"),
+    (TokenKind::NotEq, "`!=`"),
+    (TokenKind::Lt, "`<`"),
+    (TokenKind::Le, "`<=`"),
+    (TokenKind::Gt, "`>`"),
+    (TokenKind::Ge, "`>=`"),
+    (TokenKind::AndAnd, "`&&`"),
+    (TokenKind::OrOr, "`||`"),
+    (TokenKind::Bang, "`!`"),
+    (TokenKind::Arrow, "`->`"),
+    (TokenKind::FatArrow, "`=>`"),
+    (TokenKind::LeftArrow, "`<-`"),
+    (TokenKind::Dollar, "`$`"),
+    (TokenKind::Caret, "`^`"),
+    (TokenKind::Question, "`?`"),
+    (TokenKind::Eof, "end of input"),
+  ]
+  for case in cases {
+    let (kind, text) = case
+    assert_eq(kind.describe(), text)
+  }
+}
+
+///|
+test "prepared_in_order rejects a shifted prepared argument" {
+  let shifted : Arg[CoreNode] = {
+    name: None,
+    value: { core: CPrepared(1), pos: Position::new(1, 1), },
+  }
+  assert_false(prepared_in_order([shifted], 1))
+  let ordered : Arg[CoreNode] = {
+    name: None,
+    value: { core: CPrepared(0), pos: Position::new(1, 1), },
+  }
+  assert_true(prepared_in_order([ordered], 1))
+}
+
+///|
+test "host value methods cover every payload" {
+  let nil = Value::nil()
+  let truth = Value::boolean(true)
+  let lie = Value::boolean(false)
+  let number = Value::number(2.0)
+  let text = Value::string("hi")
+  let vector = Value::vector(
+    @vector.from_array([nil, truth, lie, text, number]),
+  )
+  assert_eq(vector.display(), "@{nil, true, false, hi, 2}")
+  let entries = @sorted_map.from_iter([("a", nil), ("b", lie)].iter())
+  assert_eq(Value::map(entries).display(), "#{a: nil, b: false}")
+  assert_eq(Value::env(entries).display(), "<env>")
+  let builtin = builtin_table.get("&map").unwrap()
+  assert_eq(builtin.type_name(), "function")
+  assert_eq(builtin.display(), "<builtin map>")
+  assert_true(Value::nil() == Value::nil())
+  assert_true(Value::string("a") == Value::string("a"))
+  assert_false(Value::nil() == Value::string("a"))
+  assert_false(Value::boolean(true) == Value::boolean(false))
+}
+
+///|
+test "rendering handles scoped functions and pure builtin hooks" {
+  let interpreter = Interpreter::new()
+  let env = Env::new(empty_env_table, Value::nil())
+  let pos = Position::new(1, 1)
+  let plain_scope = @sorted_map.from_iter([("x", Value::number(1.0))].iter())
+  let raw = builtin_table.get("&map").unwrap().with_scope(plain_scope)
+  assert_eq(interpreter.display_in(env, raw, pos), "<builtin map>")
+  let hook_scope = @sorted_map.from_iter(
+    [("&str", builtin_table.get("&type").unwrap())].iter(),
+  )
+  let value = Value::number(1.0).with_scope(hook_scope)
+  assert_eq(interpreter.display_in(env, value, pos), "number")
+}
+
+///|
+test "binding helpers carry a supplied subject" {
+  let interpreter = Interpreter::new()
+  let caller = Env::new(empty_env_table, Value::nil())
+  let receiver = Value::string("recv")
+  let empty = bind_small_arguments(
+    interpreter,
+    caller,
+    Some(receiver),
+    [],
+    Value::nil(),
+    Value::nil(),
+    0,
+  )
+  assert_eq(empty.subject.display(), "recv")
+  let params : Array[CoreParam] = [{ name: "$x", default: None, }]
+  let one = bind_small_arguments(
+    interpreter,
+    caller,
+    Some(receiver),
+    params,
+    Value::number(7.0),
+    Value::nil(),
+    1,
+  )
+  assert_eq(one.subject.display(), "recv")
+  assert_eq(one.lookup("$x").unwrap().display(), "7")
+  let named = bind_named_arguments(
+    interpreter,
+    caller,
+    Some(receiver),
+    [],
+    [],
+    [],
+    Position::new(1, 1),
+  )
+  assert_eq(named.subject.display(), "recv")
+}
+
+///|
+test "comparison rejects a function key" {
+  let interpreter = Interpreter::new()
+  let env = Env::new(empty_env_table, Value::nil())
+  let function = builtin_table.get("&map").unwrap()
+  let mut message = ""
+  ignore(
+    compare_values(
+      interpreter,
+      env,
+      function,
+      Value::number(1.0),
+      "<",
+      Position::new(1, 1),
+      0,
+    ) catch {
+      error => {
+        message = error.message()
+        0
+      }
+    },
+  )
+  assert_true(message.contains("cannot compare a function"))
+}
+
+///|
+test "compare_values handles boolean payloads directly" {
+  let interp = Interpreter::new()
+  let env = Env::new(empty_env_table, Value::nil())
+  let pos = Position::new(1, 1)
+  assert_eq(
+    compare_values(
+      interp,
+      env,
+      Value::boolean(false),
+      Value::boolean(true),
+      "<",
+      pos,
+      0,
+    ),
+    -1,
+  )
+  assert_eq(
+    compare_values(
+      interp,
+      env,
+      Value::boolean(true),
+      Value::boolean(false),
+      "<",
+      pos,
+      0,
+    ),
+    1,
+  )
+  assert_eq(
+    compare_values(
+      interp,
+      env,
+      Value::boolean(true),
+      Value::boolean(true),
+      "<",
+      pos,
+      0,
+    ),
+    0,
+  )
+}
+
+///|
+test "lower_prepared keeps a node that was not prepared" {
+  let node : Node = { expr: NumberLit(1.0), pos: Position::new(1, 1), }
+  let lowered = lower_prepared(node, 3)
+  guard lowered.core is CNumberLit(value) else {
+    fail("expected a lowered number")
+  }
+  assert_eq(value.display(), "1")
+}

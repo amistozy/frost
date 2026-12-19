@@ -2674,3 +2674,122 @@ test "data payload semantics win over scope protocol hooks" {
   // value.
   assert_eq(run("$a = 1.{ str = \"one\" }; \"v = \"($a)"), "=> v = one")
 }
+
+///|
+test "expression statements evaluate for effects" {
+  assert_eq(run("bump = { println(\"bump\"); 1 }; bump; 2"), "bump\n=> 2")
+  assert_eq(
+    run("note = { println(\"note\"); 2 }; f = { note; 1 }; f"),
+    "note\n=> 1",
+  )
+  assert_eq(run("f = { 1; 2 }; f"), "=> 2")
+  assert_eq(run("1; 2"), "=> 2")
+  assert_eq(run(""), "=> nil")
+}
+
+///|
+test "comparisons cover nil and env keys" {
+  assert_eq(
+    run("@{nil < nil, nil <= nil, nil > nil, nil >= nil}"),
+    "=> @{false, true, false, true}",
+  )
+  assert_eq(run("if (1 != 2) 1 else 2"), "=> 1")
+  assert_eq(run("if (2 >= 2) 1 else 2"), "=> 1")
+  assert_eq(run("@{nil} == @{nil}"), "=> true")
+  assert_eq(run("@{nil} < @{nil}"), "=> false")
+  assert_eq(
+    run("@{true > false, false < true, true <= true}"),
+    "=> @{true, true, true}",
+  )
+  assert_eq(run("if (1 + 1) 2 else 3"), "=> 2")
+  assert_eq(run("@{true} == @{true}"), "=> true")
+  assert_eq(run("@{false} == @{true}"), "=> false")
+  assert_eq(run("@{false} < @{true}"), "=> true")
+  assert_eq(
+    run(
+      "$p = { key = true }; $q = { key = false }; @{$p == $q, $p > $q, $p <= $q}",
+    ),
+    "=> @{false, true, false}",
+  )
+  assert_eq(
+    run("$p = { key = true }; $q = { key = true }; @{$p == $q, $p <= $q}"),
+    "=> @{true, true}",
+  )
+  assert_eq(run("$p = { key = 1 }; $p == {}"), "=> false")
+  assert_eq(
+    run(
+      "$p = { key = nil }; $q = { key = nil }; @{$p == $q, $p <= $q, $p < $q}",
+    ),
+    "=> @{true, true, false}",
+  )
+  assert_eq(
+    run("$p = { key = \"a\" }; @{$p == \"a\", $p == \"b\"}"),
+    "=> @{true, false}",
+  )
+}
+
+///|
+test "comparison depth bounds nested collections" {
+  let prelude = "wrap($n) = if ($n == 0) 0 else @{wrap($n - 1)}; $a = wrap(101); $b = wrap(101); "
+  assert_true(
+    runtime_error_of(prelude + "$a == $b").contains(
+      "comparison is nested too deeply",
+    ),
+  )
+  assert_true(
+    runtime_error_of(prelude + "$a < $b").contains(
+      "comparison is nested too deeply",
+    ),
+  )
+}
+
+///|
+test "path and dot forms cover nested shapes" {
+  assert_eq(
+    run(
+      "$xs = @{{ $x = 1 }}; $r = $xs.{ [0].$x = 2, $y = 3 }; @{$r.length, $r.[0].$x}",
+    ),
+    "=> @{1, 2}",
+  )
+  assert_eq(
+    run("$e = { $x = 1 }; $r = $e.{ self.$x = 2, $y = 3 }; @{$r.$x, $r.$y}"),
+    "=> @{2, 3}",
+  )
+  assert_eq(run("&e = {}; $a = 1, &e.$x = 2; &e.$x"), "=> 2")
+  assert_eq(run("self = 2, $a = 1"), "=> 2")
+  assert_eq(run("$e = { $x = @{7, 8} }; $e.$x .= [1]; $e.$x"), "=> 8")
+  assert_eq(run("$e = { $x = { $y = 5 } }; $e.$x .= $y; $e.$x"), "=> 5")
+  assert_eq(
+    run("$xs = @{{ $x = @{1} }}; $xs.[0].$x .= concat(@{2}); $xs.[0].$x"),
+    "=> @{1, 2}",
+  )
+  assert_eq(run("$e = { m($x) = $x + 1 }; $e.m $ 2"), "=> 3")
+  assert_true(
+    syntax_error_of("$e = {}; $e.$x $ 2").contains("applies a name call"),
+  )
+  assert_eq(run("$e = { m = 7 }; f($e) = $e.m; f($e)"), "=> 7")
+  assert_eq(
+    run("inc($xs) = $xs.map { $x -> $x + 1 }; inc(@{1, 2})"),
+    "=> @{2, 3}",
+  )
+  assert_eq(run("first($xs) = $xs.get(0); first(@{7})"), "=> 7")
+  assert_eq(
+    run("apply1($x, &f) = f($x); { $y <- apply1(41); $y + 1 }"),
+    "=> 42",
+  )
+  assert_eq(
+    run(
+      "call_both($v, &f) = f($v, { $x -> $x * 2 }); $y, &g <- call_both(3); $y + g(4)",
+    ),
+    "=> 11",
+  )
+}
+
+///|
+test "a dot method rejects a named argument for a builtin" {
+  assert_true(
+    runtime_error_of("@{1}.get($i = 0)").contains(
+      "builtin `get` does not take the named argument `$i`",
+    ),
+  )
+}

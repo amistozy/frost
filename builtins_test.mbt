@@ -444,3 +444,17 @@ test "sort reports a value with no place in the order" {
     ),
   )
 }
+
+///|
+test "sort_by reports the first comparison failure" {
+  assert_true(
+    runtime_error_of("@{3, 2, 1}.sort_by { $x -> error(\"boom\") }").contains(
+      "boom",
+    ),
+  )
+  assert_true(
+    runtime_error_of("@{1, 2, {}, 4, 5}.sort").contains(
+      "needs an env with a `key`",
+    ),
+  )
+}
