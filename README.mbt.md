@@ -253,6 +253,17 @@ $i = 2;
 > @{f($i) => $i * 10, f => 7}; // @{20, 7}
 ```
 
+A flattened named let moves the arrow to the left and mirrors it as `<=`: the
+label names the loop and its starting parameters, and the rest of the block is
+its body. `<= f($x = 1); rest` is `f($x = 1) => { rest }`. Like `<-`, the label
+must start a statement; in an expression `<=` is still the comparison operator.
+
+```frost
+<= sum_to($n = 10, $acc = 0);
+$acc += $n;
+if ($n == 0) $acc else sum_to($n - 1) // 55
+```
+
 | Spelling | Meaning |
 | --- | --- |
 | `f($x) = body` | define; `$x` is required |

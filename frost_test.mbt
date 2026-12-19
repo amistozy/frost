@@ -2235,6 +2235,31 @@ test "an env answers a map key with its &str" {
 }
 
 ///|
+test "a `<=` label takes the rest of the block as a loop body" {
+  // `<= f(...); rest` is `f(...) => { rest }`.
+  assert_eq(run("<= f($x = 1); $x + 1"), "=> 2")
+  assert_eq(run("$x = 5; <= f($x); $x * 2"), "=> 10")
+  assert_eq(run("<= f; 41 + 1"), "=> 42")
+  assert_eq(run("<= f($x = (1 + 2)); $x"), "=> 3")
+  assert_eq(
+    run("<= f($i = 3, $acc = 0); $acc += $i; if ($i == 0) $acc else f($i - 1)"),
+    "=> 6",
+  )
+  assert_eq(run("<= f($x = 2); $y = $x * 2; $y + 1"), "=> 5")
+  // The rest of a block is the loop body, and an empty rest is an empty body.
+  assert_eq(run("{ $base = 1; <= f($x = $base); $x + 1 }"), "=> 2")
+  assert_eq(run("{ <= f($x = 1); }"), "=> <env>")
+  assert_eq(run("<= f($x = 1); <= g($y = 2); $x + $y"), "=> 3")
+  // `<=` still compares in expressions, and the label keeps the loop's errors.
+  assert_eq(run("1 <= 2"), "=> true")
+  assert_true(syntax_error_of("1 + <= f($x = 1); 2").contains("`<=`"))
+  assert_true(syntax_error_of("<= f(10); 1").contains("names its parameters"))
+  assert_true(
+    syntax_error_of("<= 1; 2").contains("expected a loop name after `<=`"),
+  )
+}
+
+///|
 test "a `=>` loop defines and calls at once" {
   // The parameters start from the values they were written with.
   assert_eq(run("f($x = 1) => $x + 1"), "=> 2")

@@ -78,7 +78,9 @@ priv enum Expr {
   /// `f($i = 10) => body`: the definition form with `=>` for `=`, which calls
   /// what it defines at once. The parameters already default to the names they
   /// shadow, and `values` holds the arguments of that call, so lowering is where
-  /// the block that binds the function and calls it appears.
+  /// the block that binds the function and calls it appears. The flattened label
+  /// `<= f($i = 10); rest` parses to the same node with the rest of the enclosing
+  /// block as `body`.
   Loop(String, Array[Param], Array[Node], Node)
   With(Node, Array[Node], Node)
   /// The i-th value the enclosing form wrote beside its dot: evaluated in the

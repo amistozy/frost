@@ -95,8 +95,8 @@ fn Parser::expect(
 
 ///|
 /// The statements from the current token to the end of the program. A `<-`
-/// statement takes the rest of what it is written in, so the program ends where
-/// one appears.
+/// statement or a `<=` loop label takes the rest of what it is written in, so
+/// the program ends where one appears.
 fn Parser::parse_program_body(self : Parser) -> Array[Stmt] raise FrostError {
   let statements = []
   while !self.check(Eof) {
@@ -105,6 +105,15 @@ fn Parser::parse_program_body(self : Parser) -> Array[Stmt] raise FrostError {
       let at = self.current()
       let rest = { expr: Block(self.parse_program_body()), pos: at.position(), }
       statements.push(Stmt::Continuation(params, call, rest))
+      return statements
+    }
+    if self.check(Le) {
+      let (callee, params, values, pos) = self.parse_loop_label_head()
+      let at = self.current()
+      let body = { expr: Block(self.parse_program_body()), pos: at.position(), }
+      statements.push(
+        Stmt::Eval({ expr: Loop(callee, params, values, body), pos, }),
+      )
       return statements
     }
     statements.push(self.parse_statement())
@@ -786,6 +795,15 @@ fn Parser::parse_block_body(
       statements.push(Stmt::Continuation(params, call, rest))
       return { expr: Block(statements), pos: start.position(), }
     }
+    if self.check(Le) {
+      // The rest of the block is the body of the loop the label names.
+      let (callee, params, values, pos) = self.parse_loop_label_head()
+      let body = self.parse_block_body(self.current())
+      statements.push(
+        Stmt::Eval({ expr: Loop(callee, params, values, body), pos, }),
+      )
+      return { expr: Block(statements), pos: start.position(), }
+    }
     statements.push(self.parse_statement())
     if self.check(Semicolon) {
       self.advance()
@@ -1425,12 +1443,28 @@ fn Parser::parse_if(self : Parser) -> Node raise FrostError {
 /// of `=`, which calls what it defines at once. The parameters are read here — a
 /// bare name starts the loop from the value that name has — and lowering is where
 /// the block that binds the function and calls it appears; see `lower_loop`.
+/// Its flattened statement form `<= f($i = 10); rest` is parsed by the block and
+/// program loops as the same node with the rest of the block as its body.
 fn Parser::parse_loop(
   self : Parser,
   callee : String,
   arguments : Array[Arg[Node]],
   position : Position,
 ) -> Node raise FrostError {
+  let (params, values) = self.parse_loop_parameters(arguments, position)
+  self.advance()
+  let body = self.parse_expression()
+  { expr: Loop(callee, params, values, body), pos: position, }
+}
+
+///|
+/// The parameters of a `=>` loop: each parameter reads the name it shadows when
+/// the loop starts or carries the named starting value written beside it.
+fn Parser::parse_loop_parameters(
+  self : Parser,
+  arguments : Array[Arg[Node]],
+  position : Position,
+) -> (Array[Param], Array[Node]) raise FrostError {
   let params : Array[Param] = []
   let values : Array[Node] = []
   for argument in arguments {
@@ -1439,7 +1473,7 @@ fn Parser::parse_loop(
     } else {
       guard argument.value.expr is VarRef(name) else {
         raise self.error(
-          "a `=>` loop names its parameters: `f($i = 10) => { ... }` or `f($i) => { ... }`",
+          "a named let names its parameters: `f($i = 10) => { ... }` or `<= f($i); ...`",
         )
       }
       name
@@ -1451,9 +1485,33 @@ fn Parser::parse_loop(
     self.add_parameter(params, name, Some(read))
     values.push(argument.value)
   }
-  self.advance()
-  let body = self.parse_expression()
-  { expr: Loop(callee, params, values, body), pos: position, }
+  (params, values)
+}
+
+///|
+/// The head of a flattened named let: `<= f($i = 0); rest`. The label names the
+/// loop, its optional arguments supply the parameters and starting values, and
+/// the rest of the block becomes the body.
+fn Parser::parse_loop_label_head(
+  self : Parser,
+) -> (String, Array[Param], Array[Node], Position) raise FrostError {
+  self.expect(Le, "`<=`")
+  let token = self.current()
+  let name = match token.kind {
+    Ident(name) => name
+    _ =>
+      raise syntax_at(
+        token.position(),
+        "expected a loop name after `<=`, like `<= loop($i = 0);`",
+      )
+  }
+  let call = self.parse_identifier_call("&\{name}", token.position())
+  guard call.expr is Call(callee, arguments) else {
+    abort("a call the parser built is a call")
+  }
+  let (params, values) = self.parse_loop_parameters(arguments, token.position())
+  self.expect(Semicolon, "`;` after a `<=` loop header")
+  (callee, params, values, token.position())
 }
 
 ///|
