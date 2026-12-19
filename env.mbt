@@ -45,6 +45,12 @@
 /// rather than beside the interpreter, so a nested prepare builds another frame
 /// without disturbing the slots its caller is still reading.
 ///
+/// A table of ambient names, each paired with the environment table that owns it.
+/// Keeping the owner beside the value lets a plain function found with `^` get
+/// its lexical environment without storing one in the function value.
+type AmbientTable = @sorted_map.SortedMap[String, (Value, EnvTable)]
+
+///|
 /// A function stores no environment: it is a plain member of the env table that
 /// owns it. A call builds a frame with that table as `bindings` (see
 /// `function_frame`), the parameters in `own`, and the caller's own names as
@@ -53,7 +59,7 @@
 priv struct Env {
   own : EnvTable
   bindings : EnvTable
-  ambient : EnvTable
+  ambient : AmbientTable
   /// The subject: the value a dot handed this frame, or the one `self = value`
   /// bound. `self` reads `subject_value`, which answers this value for anything
   /// but an env.
@@ -154,7 +160,8 @@ fn Env::with_own_and_subject(
 
 ///|
 /// A normal name read tries the names this frame bound, then the subject's table,
-/// and stops there. The ambient is only reached with `^`; see `lookup_ambient`.
+/// and stops there. The ambient is only reached with `^`; see
+/// `lookup_ambient_with_owner`.
 #inline
 fn Env::lookup(self : Env, name : String) -> Value? {
   if self.own.get(name) is Some(value) {
@@ -181,24 +188,14 @@ fn Env::lookup_with_owner(self : Env, name : String) -> (Value, EnvTable)? {
 }
 
 ///|
-/// A read of an ambient name: only the names the code that opened this frame
-/// bound, as written with `^` in the source.
-#inline
-fn Env::lookup_ambient(self : Env, name : String) -> Value? {
-  self.ambient.get(name)
-}
-
-///|
-/// Look an ambient name up together with the table that owns it.
+/// Look an ambient name up together with the table that owns it. Only the names
+/// the code that opened this frame bound are ambient, as written with `^` in the
+/// source.
 fn Env::lookup_ambient_with_owner(
   self : Env,
   name : String,
 ) -> (Value, EnvTable)? {
-  if self.lookup_ambient(name) is Some(value) {
-    Some((value, self.ambient))
-  } else {
-    None
-  }
+  self.ambient.get(name)
 }
 
 ///|
@@ -231,17 +228,29 @@ fn Env::subject_value(self : Env) -> Value {
 
 ///|
 /// What this frame hands to a frame opened inside it as its `ambient`: the names
-/// bound here, over the ambient this frame was opened over.
-fn Env::bound_table(self : Env) -> EnvTable {
+/// bound here, over the ambient this frame was opened over. Each own name is
+/// paired with this frame's snapshot, which owns it.
+fn Env::bound_table(self : Env) -> AmbientTable {
   if self.own.is_empty() {
     // Nothing of this frame's own is in the way, so the ambient it was opened
     // over is handed on as it is.
     self.ambient
-  } else if self.ambient.is_empty() {
-    // Nothing to lay the frame's names over: they are the whole table, and an
-    // immutable map can be shared instead of copied.
-    self.own
   } else {
-    self.ambient.merge(self.own)
+    let owner = self.snapshot()
+    let entries : AmbientTable = @sorted_map.from_iter(
+      self.own
+      .iter()
+      .map(pair => {
+        let (name, value) = pair
+        (name, (value, owner))
+      }),
+    )
+    if self.ambient.is_empty() {
+      // Nothing to lay the frame's names over: they are the whole table, and an
+      // immutable map can be shared instead of copied.
+      entries
+    } else {
+      self.ambient.merge(entries)
+    }
   }
 }

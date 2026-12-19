@@ -661,8 +661,9 @@ Runtime notes:
 
 - An `Env` is three sorted maps, a subject and prepared slots; a normal lookup
   tries own names and then the subject's table (the frame's `bindings`), and `^`
-  reads the ambient table directly. A function found through `^` gets the
-  builtins under its ambient names as its owning environment.
+  reads the ambient table directly. An ambient entry pairs its value with the
+  environment table that owns it, so a function found through `^` runs in that
+  owning environment.
 - Every subject switch rebuilds the frame around the receiver's table; earlier own
   names sink into the ambient and the old subject's table is forgotten.
 - A callable env opens the env it captured and invokes its `&call` field there.

@@ -2519,3 +2519,13 @@ test "the caret prefix needs a name and cannot be written" {
   ignore(syntax_error_of("^$x .= @{}"))
   ignore(syntax_error_of("$e.^$x = 1"))
 }
+
+///|
+test "an ambient function runs in the environment that owns it" {
+  assert_eq(run("$e = { $x = 7 }; $e.{ f($y) = $x + $y; 0.{ ^f(2) } }"), "=> 9")
+  assert_eq(
+    run("$e = { $x = 7 }; $e.{ f($y) = $x + $y; &g = 0.{ ^&f }; g(2) }"),
+    "=> 9",
+  )
+  assert_eq(run("$x = 1; foo($y) = $x + $y; $e = {}; $e.{ ^foo(2) }"), "=> 3")
+}

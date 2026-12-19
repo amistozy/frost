@@ -314,14 +314,6 @@ fn escape_function(owner : EnvTable, value : Value) -> Value {
 }
 
 ///|
-/// The environment table an ambient name belongs to: the builtin table under
-/// the caller's own names, since the ambient table records the code's own names
-/// while a function defined there also sees the builtins every frame brings.
-fn ambient_owner(interp : Interpreter, env : Env) -> EnvTable {
-  interp.initial.merge(env.ambient)
-}
-
-///|
 /// Read a normal name from the frame's own names or its subject table, or report
 /// the position of the expression that needed it. A function read as a value
 /// escapes as a callable env over the table that owns it.
@@ -346,18 +338,12 @@ fn value_of(env : Env, name : String, pos : Position) -> Value raise FrostError 
 /// Read an ambient name (`^$x` / `^&f`), or report the expression that needed it.
 #inline
 fn ambient_value_of(
-  interp : Interpreter,
   env : Env,
   name : String,
   pos : Position,
 ) -> Value raise FrostError {
   match env.lookup_ambient_with_owner(name) {
-    Some((value, _)) =>
-      match value {
-        VRef(Closure(_, _)) =>
-          escape_function(ambient_owner(interp, env), value)
-        _ => value
-      }
+    Some((value, owner)) => escape_function(owner, value)
     None => raise eval_error(pos, "undefined name `\{name}`")
   }
 }
@@ -455,7 +441,7 @@ fn eval_core(
       Value::map(@sorted_map.SortedMap(pairs))
     }
     CFnLit(params, body) => Value::function(Closure(params, body))
-    CAmbientRef(name) => ambient_value_of(interp, env, name, node.pos)
+    CAmbientRef(name) => ambient_value_of(env, name, node.pos)
     CCall(name, argument_nodes) => {
       eval_call(interp, env, name, argument_nodes, node.pos)
       apply(interp)
@@ -530,7 +516,7 @@ fn eval_operand(
     CVarRef(name) => value_of(env, name, node.pos)
     CSelfRef => env.subject_value()
     CPrepared(index) => prepared_value(interp, env, index)
-    CAmbientRef(name) => ambient_value_of(interp, env, name, node.pos)
+    CAmbientRef(name) => ambient_value_of(env, name, node.pos)
     _ => eval_core(interp, env, node)
   }
 }
@@ -627,13 +613,13 @@ fn eval_ambient_call(
   argument_nodes : Array[Arg[CoreNode]],
   position : Position,
 ) -> Unit raise FrostError {
-  guard env.lookup_ambient_with_owner(name) is Some((value, _)) else {
+  guard env.lookup_ambient_with_owner(name) is Some((value, owner)) else {
     raise eval_error(position, "undefined name `\{name}`")
   }
   eval_arguments(interp, env, argument_nodes)
   let record = interp.call
   record.env = if value is VRef(Closure(_, _)) {
-    function_frame(env, ambient_owner(interp, env), env.subject)
+    function_frame(env, owner, env.subject)
   } else {
     env
   }
