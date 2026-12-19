@@ -9,9 +9,17 @@ priv struct Parser {
   tokens : Array[Token]
   /// The source the tokens came from, so a label like `?(x + 1)` can quote the
   /// expression it holds.
-  src : String
+  src : StringView
   mut pos : Int32
 }
+
+///|
+/// The diagnostic for a `_` placeholder that tries to take a default value.
+let wildcard_default_message : String = "`_` is a placeholder and cannot take a default"
+
+///|
+/// The diagnostic for `.=` applied to something that is not a binding target.
+let dot_eq_message : String = "`.=` takes a name, a field or an index on the left, like `$x .= rev`"
 
 ///|
 fn Parser::current(self : Parser) -> Token {
@@ -113,7 +121,7 @@ fn Parser::parse_program_body(self : Parser) -> Array[Stmt] raise FrostError {
 /// Parse a whole program into top level statements. Top level bindings and
 /// function definitions extend the interpreter's global environment for later
 /// items and later `eval` calls.
-fn parse_program(source : String) -> Array[Stmt] raise FrostError {
+fn parse_program(source : StringView) -> Array[Stmt] raise FrostError {
   let tokens = tokenize(source)
   let parser = { tokens, src: source, pos: 0, }
   parser.parse_program_body()
@@ -153,8 +161,8 @@ fn Parser::parse_continuation(
   while !self.check(LeftArrow) {
     let token = self.advance_token()
     let name = match token.kind {
-      DollarName(name) => "$" + name
-      AmpName(name) => "&" + name
+      DollarName(name) => "$\{name}"
+      AmpName(name) => "&\{name}"
       _ =>
         raise syntax_at(
           token.position(),
@@ -216,16 +224,16 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   if token.kind is DollarName(name) {
     if binding_operator(self.next_kind()) is Some(op) {
       self.advance()
-      let target = { expr: VarRef("$" + name), pos: token.position(), }
+      let target = { expr: VarRef("$\{name}"), pos: token.position(), }
       let value = self.parse_binding_value(target, op)
-      return self.parse_binding_tail(BindName("$" + name, value))
+      return self.parse_binding_tail(BindName("$\{name}", value))
     }
   } else if token.kind is AmpName(name) {
     if binding_operator(self.next_kind()) is Some(op) {
       self.advance()
-      let target = { expr: VarRef("&" + name), pos: token.position(), }
+      let target = { expr: VarRef("&\{name}"), pos: token.position(), }
       let value = self.parse_binding_value(target, op)
-      return self.parse_binding_tail(BindName("&" + name, value))
+      return self.parse_binding_tail(BindName("&\{name}", value))
     }
   } else if token.kind is Self {
     if binding_operator(self.next_kind()) is Some(op) {
@@ -258,9 +266,7 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
     )
   }
   if self.current().kind is DotEq {
-    raise self.error(
-      "`.=` takes a name, a field or an index on the left, like `$x .= rev`",
-    )
+    raise self.error(dot_eq_message)
   }
   if !self.check(Eq) {
     return Stmt::Eval(expression)
@@ -298,7 +304,7 @@ fn binding_operator(kind : TokenKind) -> BindingOperator? {
 fn BindingOperator::spelling(self : BindingOperator) -> String {
   match self {
     Assign => "="
-    Augmented(operator) => operator.symbol() + "="
+    Augmented(operator) => "\{operator.symbol()}="
     Dotted => ".="
   }
 }
@@ -381,8 +387,8 @@ fn Parser::parse_binding_element(self : Parser) -> Binding raise FrostError {
     DollarName(name) =>
       if binding_operator(self.next_kind()) is Some(op) {
         self.advance()
-        let target = { expr: VarRef("$" + name), pos: token.position(), }
-        BindName("$" + name, self.parse_binding_value(target, op))
+        let target = { expr: VarRef("$\{name}"), pos: token.position(), }
+        BindName("$\{name}", self.parse_binding_value(target, op))
       } else if self.next_kind().is_same(Dot) {
         self.parse_list_element(token)
       } else {
@@ -391,8 +397,8 @@ fn Parser::parse_binding_element(self : Parser) -> Binding raise FrostError {
     AmpName(name) =>
       if binding_operator(self.next_kind()) is Some(op) {
         self.advance()
-        let target = { expr: VarRef("&" + name), pos: token.position(), }
-        BindName("&" + name, self.parse_binding_value(target, op))
+        let target = { expr: VarRef("&\{name}"), pos: token.position(), }
+        BindName("&\{name}", self.parse_binding_value(target, op))
       } else if self.next_kind().is_same(Dot) {
         self.parse_list_element(token)
       } else {
@@ -428,9 +434,7 @@ fn Parser::parse_list_element(
     return self.parse_function_binding(expression)
   }
   if self.check(DotEq) {
-    raise self.error(
-      "`.=` takes a name, a field or an index on the left, like `$x .= rev`",
-    )
+    raise self.error(dot_eq_message)
   }
   raise syntax_at(start.position(), "expected a binding after `,`")
 }
@@ -468,7 +472,7 @@ fn Parser::parse_path_binding(
   let steps = lhs.steps
   let value = match steps[steps.length() - 1] {
     PathCall(_, name_pos) => {
-      if !(op is Assign) {
+      guard op is Assign else {
         raise syntax_at(
           op_pos,
           "`\{op.spelling()}` cannot write a definition; a function field is defined with `=`",
@@ -552,10 +556,7 @@ fn Parser::parse_path_lhs(self : Parser) -> PathLhs? raise FrostError {
     _ => return None
   }
   match base.expr {
-    VarRef(found) =>
-      if !(found.has_prefix("$") || found.has_prefix("&")) {
-        return None
-      }
+    VarRef(found) if found.has_prefix("$") || found.has_prefix("&") => ()
     SelfRef | Index(_) => ()
     _ => return None
   }
@@ -571,30 +572,27 @@ fn Parser::parse_path_lhs(self : Parser) -> PathLhs? raise FrostError {
     match step.kind {
       DollarName(found) => {
         self.advance()
-        steps.push(PathField("$" + found, step.position()))
+        steps.push(PathField("$\{found}", step.position()))
       }
       AmpName(found) => {
         self.advance()
-        steps.push(PathField("&" + found, step.position()))
+        steps.push(PathField("&\{found}", step.position()))
       }
-      LBracket => steps.push(PathIndex(self.parse_bracket_index()))
+      LBracket => {
+        let (_, index) = self.parse_bracket_index()
+        steps.push(PathIndex(index))
+      }
       Ident(found) => {
         self.advance()
-        let written = if self.check(LParen) {
-          self.parse_arguments()
-        } else {
-          []
-        }
+        let written = self.parse_optional_arguments()
         arguments = Some(written)
-        steps.push(PathCall("&" + found, step.position()))
+        steps.push(PathCall("&\{found}", step.position()))
         break
       }
       _ => return None
     }
   }
-  if steps.is_empty() {
-    return None
-  }
+  guard !steps.is_empty() else { return None }
   Some({ base, steps, arguments, })
 }
 
@@ -673,14 +671,8 @@ fn Parser::parse_parameters(
     } else {
       match argument.value.expr {
         VarRef(name) => (name, None)
-        Call(name, arguments) =>
-          if name == "&_" && arguments.is_empty() {
-            (wildcard_param, None)
-          } else {
-            raise self.error(
-              "function parameters are names: `$x`, `&g`, or `_` to ignore an argument",
-            )
-          }
+        Call(name, arguments) if name == "&_" && arguments.is_empty() =>
+          (wildcard_param, None)
         _ =>
           raise self.error(
             "function parameters are names: `$x`, `&g`, or `_` to ignore an argument",
@@ -746,16 +738,9 @@ fn Parser::parse_lambda_params(self : Parser) -> Array[Param] raise FrostError {
   while true {
     let token = self.current()
     let name = match token.kind {
-      DollarName(name) => "$" + name
-      AmpName(name) => "&" + name
-      Ident(name) =>
-        if name == wildcard_param {
-          wildcard_param
-        } else {
-          raise self.error(
-            "expected a lambda parameter like `$x` or `&g`, found \{token.kind.describe()}",
-          )
-        }
+      DollarName(name) => "$\{name}"
+      AmpName(name) => "&\{name}"
+      Ident(name) if name == wildcard_param => wildcard_param
       _ =>
         raise self.error(
           "expected a lambda parameter like `$x` or `&g`, found \{token.kind.describe()}",
@@ -763,7 +748,7 @@ fn Parser::parse_lambda_params(self : Parser) -> Array[Param] raise FrostError {
     }
     self.advance()
     if name == wildcard_param && self.check(Eq) {
-      raise self.error("`_` is a placeholder and cannot take a default")
+      raise self.error(wildcard_default_message)
     }
     let default = if self.check(Eq) {
       self.advance()
@@ -788,9 +773,10 @@ fn Parser::parse_block_body(
   start : Token,
 ) -> Node raise FrostError {
   let statements = []
+  let unclosed = "unclosed block; expected `}`"
   while !self.check(RBrace) {
     if self.check(Eof) {
-      raise self.incomplete("unclosed block; expected `}`")
+      raise self.incomplete(unclosed)
     }
     if self.looks_like_continuation() {
       // The rest of the block is the call's last argument, so it is read here,
@@ -805,7 +791,7 @@ fn Parser::parse_block_body(
       self.advance()
     } else if !self.check(RBrace) {
       if self.check(Eof) {
-        raise self.incomplete("unclosed block; expected `}`")
+        raise self.incomplete(unclosed)
       }
       raise self.error("expected `;` or `}` after statement")
     }
@@ -853,6 +839,7 @@ fn Parser::parse_dollar(self : Parser) -> Node raise FrostError {
     let token = self.advance_token()
     let right = self.parse_dollar()
     let argument : Arg[Node] = { name: None, value: right, }
+    let message = "`$` applies a name call, like `f $ x`; give the function a name first"
     match left.expr {
       Call(name, arguments) => {
         arguments.push(argument)
@@ -875,17 +862,9 @@ fn Parser::parse_dollar(self : Parser) -> Node raise FrostError {
               pos: left.pos,
             }
           }
-          _ =>
-            raise syntax_at(
-              token.position(),
-              "`$` applies a name call, like `f $ x`; give the function a name first",
-            )
+          _ => raise syntax_at(token.position(), message)
         }
-      _ =>
-        raise syntax_at(
-          token.position(),
-          "`$` applies a name call, like `f $ x`; give the function a name first",
-        )
+      _ => raise syntax_at(token.position(), message)
     }
   }
   left
@@ -1036,9 +1015,7 @@ fn Parser::parse_trailing_lambda(
   self : Parser,
   expression : Node,
 ) -> Node? raise FrostError {
-  if !takes_argument(expression) {
-    return None
-  }
+  guard takes_argument(expression) else { return None }
   let block = self.parse_trailing_block()
   Some(append_argument(expression, { name: None, value: block, }))
 }
@@ -1082,33 +1059,27 @@ fn Parser::parse_dot_tail(
   let values : Array[Node] = []
   let body = match token.kind {
     LBracket => {
-      let bracket = self.expect_token(LBracket, "`[`")
-      let index = self.parse_expression()
-      self.expect(RBracket, "`]` after an index")
+      let (bracket, index) = self.parse_bracket_index()
       let value = take_value(values, index)
-      { expr: Index(value), pos: bracket.position(), }
+      { expr: Index(value), pos: bracket, }
     }
     LBrace => self.parse_block()
     DollarName(name) => {
       self.advance()
-      { expr: VarRef("$" + name), pos: token.position(), }
+      { expr: VarRef("$\{name}"), pos: token.position(), }
     }
     AmpName(name) => {
       self.advance()
-      { expr: VarRef("&" + name), pos: token.position(), }
+      { expr: VarRef("&\{name}"), pos: token.position(), }
     }
     Ident(name) => {
       self.advance()
-      let arguments = if self.check(LParen) {
-        self.parse_arguments()
-      } else {
-        []
-      }
+      let arguments = self.parse_optional_arguments()
       let prepared = arguments.map(argument => {
         let value = take_value(values, argument.value)
         { name: argument.name, value, }
       })
-      { expr: Call("&" + name, prepared), pos: token.position(), }
+      { expr: Call("&\{name}", prepared), pos: token.position(), }
     }
     Eof => raise self.incomplete("expected a name after \{what}")
     _ =>
@@ -1138,17 +1109,17 @@ fn Parser::parse_method_call(
 fn Parser::parse_argument(self : Parser) -> Arg[Node] raise FrostError {
   let token = self.current()
   if token.kind is Ident("_") && self.next_kind().is_same(Eq) {
-    raise self.error("`_` is a placeholder and cannot take a default")
+    raise self.error(wildcard_default_message)
   }
   if self.next_kind().is_same(Eq) {
     // A name followed by `=` is a named argument; the sigil says which kind.
     if token.kind is DollarName(name) {
       self.advance()
-      return self.parse_named_argument("$" + name)
+      return self.parse_named_argument("$\{name}")
     }
     if token.kind is AmpName(name) {
       self.advance()
-      return self.parse_named_argument("&" + name)
+      return self.parse_named_argument("&\{name}")
     }
   }
   let value = self.parse_expression()
@@ -1228,6 +1199,19 @@ fn Parser::parse_arguments(self : Parser) -> Array[Arg[Node]] raise FrostError {
 }
 
 ///|
+/// The argument list after a name. A zero-argument call writes nothing, so the
+/// parentheses are optional.
+fn Parser::parse_optional_arguments(
+  self : Parser,
+) -> Array[Arg[Node]] raise FrostError {
+  if self.check(LParen) {
+    self.parse_arguments()
+  } else {
+    []
+  }
+}
+
+///|
 fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
   let token = self.current()
   match token.kind {
@@ -1253,7 +1237,7 @@ fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
       { expr: SelfRef, pos: token.position(), }
     }
     Ident(name) => {
-      let call = self.parse_identifier_call("&" + name, token.position())
+      let call = self.parse_identifier_call("&\{name}", token.position())
       guard call.expr is Call(callee, arguments) else {
         abort("a call the parser built is a call")
       }
@@ -1265,11 +1249,11 @@ fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
     }
     DollarName(name) => {
       self.advance()
-      { expr: VarRef("$" + name), pos: token.position(), }
+      { expr: VarRef("$\{name}"), pos: token.position(), }
     }
     AmpName(name) => {
       self.advance()
-      { expr: VarRef("&" + name), pos: token.position(), }
+      { expr: VarRef("&\{name}"), pos: token.position(), }
     }
     Caret => {
       self.advance()
@@ -1277,20 +1261,16 @@ fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
       match name_token.kind {
         DollarName(name) => {
           self.advance()
-          { expr: AmbientRef("$" + name), pos: token.position(), }
+          { expr: AmbientRef("$\{name}"), pos: token.position(), }
         }
         AmpName(name) => {
           self.advance()
-          { expr: AmbientRef("&" + name), pos: token.position(), }
+          { expr: AmbientRef("&\{name}"), pos: token.position(), }
         }
         Ident(name) => {
           self.advance()
-          let arguments : Array[Arg[Node]] = if self.check(LParen) {
-            self.parse_arguments()
-          } else {
-            []
-          }
-          { expr: AmbientCall("&" + name, arguments), pos: token.position(), }
+          let arguments = self.parse_optional_arguments()
+          { expr: AmbientCall("&\{name}", arguments), pos: token.position(), }
         }
         Eof => raise self.incomplete("expected a name after `^`")
         _ =>
@@ -1362,20 +1342,22 @@ fn Parser::parse_string(
 /// node as an index entry — `[i] = value` assigns a new subject — which is why this
 /// is a node of its own rather than the call it lowers to.
 fn Parser::parse_index(self : Parser) -> Node raise FrostError {
-  let start = self.current()
-  let index = self.parse_bracket_index()
-  { expr: Index(index), pos: start.position(), }
+  let (bracket, index) = self.parse_bracket_index()
+  { expr: Index(index), pos: bracket, }
 }
 
 ///|
-/// The expression of one `[expr]`, with both brackets consumed. A dot form and a
-/// statement read the same brackets, so the brackets are parsed here rather than
-/// twice.
-fn Parser::parse_bracket_index(self : Parser) -> Node raise FrostError {
-  self.expect(LBracket, "`[`")
+/// The expression of one `[expr]`, with both brackets consumed, beside the
+/// bracket's position: an index expression and a dot form both point at it. A
+/// dot form and a statement read the same brackets, so the brackets are parsed
+/// here rather than twice.
+fn Parser::parse_bracket_index(
+  self : Parser,
+) -> (Position, Node) raise FrostError {
+  let bracket = self.expect_token(LBracket, "`[`")
   let index = self.parse_expression()
   self.expect(RBracket, "`]` after an index")
-  index
+  (bracket.position(), index)
 }
 
 ///|
@@ -1485,11 +1467,7 @@ fn Parser::parse_identifier_call(
   pos : Position,
 ) -> Node raise FrostError {
   self.advance()
-  let arguments : Array[Arg[Node]] = if self.check(LParen) {
-    self.parse_arguments()
-  } else {
-    []
-  }
+  let arguments = self.parse_optional_arguments()
   { expr: Call(name, arguments), pos, }
 }
 
@@ -1536,7 +1514,7 @@ fn Parser::parse_labelled(self : Parser) -> Node raise FrostError {
 /// The text a source span holds, with its surrounding whitespace dropped and every
 /// run of whitespace inside it written as one space, so an expression spread over
 /// several lines still reads as one label.
-fn label_text(src : String, start : Int32, end : Int32) -> String {
+fn label_text(src : StringView, start : Int32, end : Int32) -> String {
   let builder = StringBuilder()
   let mut wrote = false
   let mut pending = false

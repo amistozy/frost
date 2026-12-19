@@ -3,7 +3,7 @@
 /// one file at a time, so the CI job uses this runner instead of listing them:
 /// a new example is picked up as soon as it is added.
 async fn run_one(name : String) -> Bool {
-  let path = "examples/" + name
+  let path = "examples/\{name}"
   if !@fs.exists(path) {
     @stdio.stderr.write(@utf8.encode("examples: cannot read \{path}\n"))
     return false

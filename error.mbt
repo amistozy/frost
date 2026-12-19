@@ -57,8 +57,8 @@ fn eval_error(position : Position, message : String) -> FrostError {
 /// the column:
 ///
 /// ```text
-/// runtime error: line 2: undefined variable `nope`
-///   2 | nope + 1
+/// runtime error: line 1: undefined name `$nope`
+///   1 | $nope + 1
 ///     | ^
 /// ```
 ///
@@ -81,7 +81,7 @@ pub fn FrostError::render(self : FrostError, source : String) -> String {
 /// One source line and a caret line under it. Tabs are copied into the caret
 /// line so that both lines advance alike in a terminal; every other character
 /// before the column becomes a space.
-fn snippet(source : String, position : Position) -> String? {
+fn snippet(source : StringView, position : Position) -> String? {
   // A position is one based and only the lexer makes one, so its line is an
   // index once one is subtracted; a source that does not reach that line has
   // nothing to quote.

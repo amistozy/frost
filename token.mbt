@@ -202,14 +202,14 @@ fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
 
 ///|
 priv struct Lexer {
-  src : String
+  src : StringView
   mut pos : Int32
   mut line : Int32
   mut col : Int32
 }
 
 ///|
-fn Lexer::new(src : String) -> Lexer {
+fn Lexer::new(src : StringView) -> Lexer {
   { src, pos: 0, line: 1, col: 1, }
 }
 
@@ -324,6 +324,13 @@ fn Lexer::scan_number(self : Lexer) -> TokenKind raise FrostError {
 }
 
 ///|
+/// The incomplete-input diagnostic for a string literal that ends before its
+/// closing quote.
+fn unterminated_string_error(line : Int32, column : Int32) -> FrostError {
+  IncompleteInput("line \{line}, column \{column}: unterminated string literal")
+}
+
+///|
 fn Lexer::scan_string(self : Lexer) -> TokenKind raise FrostError {
   let start_line = self.line
   let start_col = self.col
@@ -333,19 +340,17 @@ fn Lexer::scan_string(self : Lexer) -> TokenKind raise FrostError {
   while self.pos < self.src.length() {
     let c = self.peek()
     if c == '"' {
-      buffer.write_substring(self.src, chunk_start, self.pos - chunk_start)
+      buffer.write_stringview(self.src[chunk_start:self.pos])
       self.advance()
       return Str(buffer.to_string())
     } else if c == '\\' {
-      buffer.write_substring(self.src, chunk_start, self.pos - chunk_start)
+      buffer.write_stringview(self.src[chunk_start:self.pos])
       let escape_line = self.line
       let escape_col = self.col
       self.advance()
       let escaped = self.peek()
       if escaped == '\n' || escaped == 0 {
-        raise IncompleteInput(
-          "line \{start_line}, column \{start_col}: unterminated string literal",
-        )
+        raise unterminated_string_error(start_line, start_col)
       }
       match escaped {
         'n' => buffer.write_char('\n')
@@ -373,9 +378,7 @@ fn Lexer::scan_string(self : Lexer) -> TokenKind raise FrostError {
       self.advance()
     }
   }
-  raise IncompleteInput(
-    "line \{start_line}, column \{start_col}: unterminated string literal",
-  )
+  raise unterminated_string_error(start_line, start_col)
 }
 
 ///|
@@ -555,7 +558,7 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
 
 ///|
 /// Turn Frost source into tokens. The returned array always ends with `Eof`.
-fn tokenize(src : String) -> Array[Token] raise FrostError {
+fn tokenize(src : StringView) -> Array[Token] raise FrostError {
   let lexer = Lexer::new(src)
   let tokens = []
   for ;; {

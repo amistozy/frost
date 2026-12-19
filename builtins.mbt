@@ -111,7 +111,7 @@ fn builtin_environment() -> EnvTable {
     .concat(plain_builtins().iter())
     .map(entry => {
       let (name, shape, body) = entry
-      ("&" + name, Value::function(Builtin(name, shape, body)))
+      ("&\{name}", Value::function(Builtin(name, shape, body)))
     }),
   )
 }
@@ -135,6 +135,18 @@ fn arity_error(
   pos : Position,
 ) -> Unit raise FrostError {
   raise eval_error(pos, "`\{name}` expects \{expected} argument(s), got \{got}")
+}
+
+///|
+/// Report a value whose type a builtin cannot use, naming the builtin and the
+/// type it expected.
+fn type_error(
+  name : StringView,
+  expected : StringView,
+  value : Value,
+  pos : Position,
+) -> FrostError {
+  eval_error(pos, "`\{name}` expects \{expected}, got \{value.type_name()}")
 }
 
 ///|
@@ -187,10 +199,7 @@ fn expect_vector(
   pos : Position,
 ) -> @vector.Vector[Value] raise FrostError {
   guard value is VVector(items) else {
-    raise eval_error(
-      pos,
-      "`\{name}` expects a vector, got \{value.type_name()}",
-    )
+    raise type_error(name, "a vector", value, pos)
   }
   items
 }
@@ -202,10 +211,7 @@ fn expect_string(
   pos : Position,
 ) -> String raise FrostError {
   guard value is VString(text) else {
-    raise eval_error(
-      pos,
-      "`\{name}` expects a string, got \{value.type_name()}",
-    )
+    raise type_error(name, "a string", value, pos)
   }
   text
 }
@@ -217,7 +223,7 @@ fn expect_map(
   pos : Position,
 ) -> EnvTable raise FrostError {
   guard value is VMap(entries) else {
-    raise eval_error(pos, "`\{name}` expects a map, got \{value.type_name()}")
+    raise type_error(name, "a map", value, pos)
   }
   entries
 }
@@ -229,10 +235,7 @@ fn expect_number(
   pos : Position,
 ) -> Double raise FrostError {
   guard value is VNumber(number) else {
-    raise eval_error(
-      pos,
-      "`\{name}` expects a number, got \{value.type_name()}",
-    )
+    raise type_error(name, "a number", value, pos)
   }
   number
 }
@@ -244,10 +247,7 @@ fn expect_function(
   pos : Position,
 ) -> Unit raise FrostError {
   guard is_callable(value) else {
-    raise eval_error(
-      pos,
-      "`\{name}` expects a function, got \{value.type_name()}",
-    )
+    raise type_error(name, "a function", value, pos)
   }
 }
 
@@ -287,7 +287,7 @@ fn expect_index(
 }
 
 ///|
-fn try_parse_number(text : String) -> Double? {
+fn try_parse_number(text : StringView) -> Double? {
   let value : Double = @string.parse_double(text.trim()) catch {
     _ => return None
   }
@@ -343,11 +343,7 @@ fn builtin_length(call : BuiltinCall) -> Value raise FrostError {
     VString(text) => Value::number(text.char_length().to_double())
     VVector(items) => Value::number(items.length().to_double())
     VMap(entries) => Value::number(entries.length().to_double())
-    _ =>
-      raise eval_error(
-        pos,
-        "`length` expects a string, vector or map, got \{receiver.type_name()}",
-      )
+    _ => raise type_error("length", "a string, vector or map", receiver, pos)
   }
 }
 
@@ -367,11 +363,7 @@ fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
       let key = map_key_of(interp, caller, arguments[0], pos)
       entries.get(key).unwrap_or(Value::nil())
     }
-    _ =>
-      raise eval_error(
-        pos,
-        "`get` expects a vector or map, got \{receiver.type_name()}",
-      )
+    _ => raise type_error("get", "a vector or map", receiver, pos)
   }
 }
 
@@ -466,11 +458,7 @@ fn builtin_is_empty(call : BuiltinCall) -> Value raise FrostError {
     VString(text) => Value::boolean(text.is_empty())
     VVector(items) => Value::boolean(items.is_empty())
     VMap(entries) => Value::boolean(entries.is_empty())
-    _ =>
-      raise eval_error(
-        pos,
-        "`is_empty` expects a string, vector or map, got \{receiver.type_name()}",
-      )
+    _ => raise type_error("is_empty", "a string, vector or map", receiver, pos)
   }
 }
 
@@ -587,11 +575,7 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
         call_function(interp, caller, function, call_arguments, pos)
       })
     }
-    _ =>
-      raise eval_error(
-        pos,
-        "`fold` expects a vector or map, got \{receiver.type_name()}",
-      )
+    _ => raise type_error("fold", "a vector or map", receiver, pos)
   }
 }
 
@@ -623,11 +607,7 @@ fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
         ignore(call_function(interp, caller, function, call_arguments, pos))
       })
     }
-    _ =>
-      raise eval_error(
-        pos,
-        "`each` expects a vector or map, got \{receiver.type_name()}",
-      )
+    _ => raise type_error("each", "a vector or map", receiver, pos)
   }
   receiver
 }
@@ -797,9 +777,8 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
       Value::boolean(text.contains(needle.to_string_view()))
     }
     _ =>
-      raise eval_error(
-        pos,
-        "`contains` expects a vector, map or string as its first argument, got \{receiver.type_name()}",
+      raise type_error(
+        "contains", "a vector, map or string as its first argument", receiver, pos,
       )
   }
 }
@@ -826,11 +805,7 @@ fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
       let key = map_key_of(interp, caller, arguments[0], pos)
       Value::map(entries.insert(key, arguments[1]))
     }
-    _ =>
-      raise eval_error(
-        pos,
-        "`set` expects a vector or map, got \{receiver.type_name()}",
-      )
+    _ => raise type_error("set", "a vector or map", receiver, pos)
   }
 }
 
@@ -1013,12 +988,11 @@ fn builtin_max(call : BuiltinCall) -> Value raise FrostError {
 fn builtin_assert(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let arguments = expect_arguments(call, "assert", 2)
-  if arguments[0].is_truthy() {
-    receiver_of(call)
-  } else {
+  guard arguments[0].is_truthy() else {
     let text = interp.display_in(caller, arguments[1], pos)
     raise eval_error(pos, "assertion failed: \{text}")
   }
+  receiver_of(call)
 }
 
 ///|

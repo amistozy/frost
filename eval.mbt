@@ -318,7 +318,7 @@ fn value_of(env : Env, name : String, pos : Position) -> Value raise FrostError 
       _ => value
     }
   } else {
-    raise eval_error(pos, "undefined name `\{name}`")
+    raise undefined_name_error(name, pos)
   }
 }
 
@@ -334,18 +334,21 @@ fn ambient_value_of(
 }
 
 ///|
+/// The diagnostic for a name that has no value in the frame that read it.
+fn undefined_name_error(name : String, pos : Position) -> FrostError {
+  eval_error(pos, "undefined name `\{name}`")
+}
+
+///|
 /// The answer to a lookup already made: the value when there is one, and the
-/// `undefined name` message when there is not — the one copy of it that both a
-/// frame and the dot fast paths report.
+/// `undefined name` diagnostic when there is not.
 #inline
 fn name_or_error(
   found : Value?,
   name : String,
   pos : Position,
 ) -> Value raise FrostError {
-  guard found is Some(value) else {
-    raise eval_error(pos, "undefined name `\{name}`")
-  }
+  guard found is Some(value) else { raise undefined_name_error(name, pos) }
   value
 }
 
@@ -573,7 +576,7 @@ fn eval_call(
   position : Position,
 ) -> Unit raise FrostError {
   guard env.lookup_with_owner(name) is Some((value, owner)) else {
-    raise eval_error(position, "undefined name `\{name}`")
+    raise undefined_name_error(name, position)
   }
   eval_arguments(interp, env, argument_nodes)
   let record = interp.call
@@ -599,7 +602,7 @@ fn eval_ambient_call(
   position : Position,
 ) -> Unit raise FrostError {
   guard env.lookup_ambient(name) is Some(value) else {
-    raise eval_error(position, "undefined name `\{name}`")
+    raise undefined_name_error(name, position)
   }
   eval_arguments(interp, env, argument_nodes)
   let record = interp.call
@@ -684,6 +687,13 @@ fn eval_core_tail(
     }
     _ => Some(eval_core(interp, env, node))
   }
+}
+
+///|
+/// The diagnostic for a call whose callee is neither a function nor a callable
+/// env.
+fn cannot_call_error(value : Value, pos : Position) -> FrostError {
+  eval_error(pos, "cannot call a value of type \{value.type_name()}")
 }
 
 ///|
@@ -774,16 +784,9 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
           current_callee = call
           continue
         } else {
-          raise eval_error(
-            current_position,
-            "cannot call a value of type \{current_callee.type_name()}",
-          )
+          raise cannot_call_error(current_callee, current_position)
         }
-      _ =>
-        raise eval_error(
-          current_position,
-          "cannot call a value of type \{current_callee.type_name()}",
-        )
+      _ => raise cannot_call_error(current_callee, current_position)
     }
   } nobreak {
     abort("`apply` returns from every arm: the loop never breaks")
@@ -1154,6 +1157,13 @@ fn values_equal(
 }
 
 ///|
+/// The diagnostic for a comparison that recurses past `MAX_COMPARE_DEPTH`,
+/// which a cyclic `key` or collection would otherwise make endless.
+fn comparison_depth_error(pos : Position) -> FrostError {
+  eval_error(pos, "comparison is nested too deeply; a `key` may return itself")
+}
+
+///|
 /// `values_equal` with the depth the nested collections have reached.
 fn values_equal_at(
   interp : Interpreter,
@@ -1164,9 +1174,7 @@ fn values_equal_at(
   depth : Int32,
 ) -> Bool raise FrostError {
   if depth > MAX_COMPARE_DEPTH {
-    raise eval_error(
-      position, "comparison is nested too deeply; a `key` may return itself",
-    )
+    raise comparison_depth_error(position)
   }
   guard comparison_key(interp, caller, left, position) is Some(left_key) else {
     return false
@@ -1280,9 +1288,7 @@ fn compare_values(
   depth : Int32,
 ) -> Int32 raise FrostError {
   if depth > MAX_COMPARE_DEPTH {
-    raise eval_error(
-      position, "comparison is nested too deeply; a `key` may return itself",
-    )
+    raise comparison_depth_error(position)
   }
   let left_key = ordered_key(interp, caller, left, label, position)
   let right_key = ordered_key(interp, caller, right, label, position)

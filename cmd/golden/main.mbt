@@ -70,12 +70,10 @@ fn run_case(source : String) -> (String, String) {
   let value = interpreter.eval(source) catch {
     error => return (interpreter.take_output(), error.message())
   }
-  let mut output = interpreter.take_output()
-  if !value.is_nil() {
-    let text = interpreter.display(value) catch {
-      error => return (output, error.message())
-    }
-    output = "\{output}\{text}\n"
+  let output = interpreter.take_output()
+  guard !value.is_nil() else { return (output, "") }
+  let text = interpreter.display(value) catch {
+    error => return (output, error.message())
   }
-  (output, "")
+  ("\{output}\{text}\n", "")
 }

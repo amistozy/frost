@@ -307,21 +307,17 @@ fn append_argument(expression : Node, argument : Arg[Node]) -> Node {
       { expr: Call(name, [..arguments, argument]), pos: expression.pos, }
     AmbientCall(name, arguments) =>
       { expr: AmbientCall(name, [..arguments, argument]), pos: expression.pos, }
-    With(receiver, values, body) =>
-      match body.expr {
-        Call(name, arguments) => {
-          let value = take_value(values, argument.value)
-          let arguments = [..arguments, { name: argument.name, value, }]
-          {
-            expr: With(receiver, values, {
-              expr: Call(name, arguments),
-              pos: body.pos,
-            }),
-            pos: expression.pos,
-          }
-        }
-        _ => abort("only a call takes an argument")
+    With(receiver, values, { expr: Call(name, arguments), pos: body_pos, }) => {
+      let value = take_value(values, argument.value)
+      let arguments = [..arguments, { name: argument.name, value, }]
+      {
+        expr: With(receiver, values, {
+          expr: Call(name, arguments),
+          pos: body_pos,
+        }),
+        pos: expression.pos,
       }
+    }
     _ => abort("only a call takes an argument")
   }
 }

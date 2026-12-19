@@ -52,7 +52,7 @@ fn usage() -> String {
     $|  $e.f($x) = body           define a function field; $e.f = body takes none
     $|  #{"a": 1}                 immutable map
     $|  "n = "(1 + 1)             string interpolation: "n = 2"
-    $|  ?{expr, ...}                labelled: "{expr = value, ...}", text taken from source
+    $|  ?{expr, ...}              labelled: "{expr = value, ...}", text taken from source
     $|
     $|Values are dynamically typed and immutable; a bare name is a call, `$x` is
     $|a value and `&f` a callable name, and the two sigils never share a slot. A
@@ -86,7 +86,7 @@ fn repl_help() -> String {
     $|Enter an expression to evaluate it. Multi-line input continues until the
     $|program is complete. Top level `name = value;` bindings persist between
     $|inputs.
-  text + "\n"
+  "\{text}\n"
 }
 
 ///|
@@ -97,6 +97,12 @@ async fn write_stdout(text : String) -> Unit {
 ///|
 async fn write_stderr(text : String) -> Unit {
   @stdio.stderr.write(@utf8.encode(text))
+}
+
+///|
+/// Report a Frost error on standard error, prefixed with the command name.
+async fn report_error(message : String) -> Unit {
+  write_stderr("frost: \{message}\n")
 }
 
 ///|
@@ -143,16 +149,8 @@ async fn display_result(
   value : @frost.Value,
 ) -> String? {
   let text = interpreter.display(value) catch {
-    @frost.RuntimeError(_, _) as error => {
-      write_stderr("frost: \{error.message()}\n")
-      return None
-    }
-    @frost.SyntaxError(_, _) as error => {
-      write_stderr("frost: \{error.message()}\n")
-      return None
-    }
-    @frost.IncompleteInput(_) as error => {
-      write_stderr("frost: \{error.message()}\n")
+    error => {
+      report_error(error.message())
       return None
     }
   }
@@ -175,9 +173,7 @@ async fn show_value(
   interpreter : @frost.Interpreter,
   value : @frost.Value,
 ) -> Bool {
-  if value.is_nil() {
-    return true
-  }
+  guard !value.is_nil() else { return true }
   if display_result(interpreter, value) is Some(text) {
     write_stdout("\{text}\n")
     true
@@ -192,7 +188,7 @@ async fn run_source(source : String, show_result : Bool) -> Unit {
   let (value, error_message, _) = eval_capture(interpreter, source)
   flush_output(interpreter)
   if !error_message.is_empty() {
-    write_stderr("frost: \{error_message}\n")
+    report_error(error_message)
     @env.exit(1)
   }
   if show_result && value is Some(result) && !show_value(interpreter, result) {
@@ -218,21 +214,22 @@ async fn run_repl() -> Unit {
     let line = read_line(prompt)
     if line is Some(text) {
       let trimmed = text.trim()
-      if !pending && (trimmed == ":quit" || trimmed == ":q") {
-        break
-      }
-      if !pending && trimmed == ":help" {
-        write_stdout(repl_help())
-        continue
-      }
-      if !pending && (trimmed == ":clear" || trimmed == ":cls") {
-        // ANSI: erase the screen, then park the cursor in its top left
-        // corner so the next prompt starts there.
-        write_stdout("\u{1b}[2J\u{1b}[H")
-        continue
-      }
-      if !pending && trimmed.is_empty() {
-        continue
+      if !pending {
+        match trimmed {
+          ":quit" | ":q" => break
+          ":help" => {
+            write_stdout(repl_help())
+            continue
+          }
+          ":clear" | ":cls" => {
+            // ANSI: erase the screen, then park the cursor in its top left
+            // corner so the next prompt starts there.
+            write_stdout("\u{1b}[2J\u{1b}[H")
+            continue
+          }
+          "" => continue
+          _ => ()
+        }
       }
       if pending {
         buffer.write_char('\n')
@@ -250,7 +247,7 @@ async fn run_repl() -> Unit {
       buffer.reset()
       flush_output(interpreter)
       if !error_message.is_empty() {
-        write_stderr("frost: \{error_message}\n")
+        report_error(error_message)
       } else if value is Some(result) {
         ignore(show_value(interpreter, result))
       }
@@ -296,7 +293,7 @@ fn main {
   )
   let matches = command.parse(argv=args) catch {
     error => {
-      write_stderr("frost: \{error}\n")
+      report_error("\{error}")
       @env.exit(1)
     }
   }
@@ -304,7 +301,7 @@ fn main {
   let input = matches.values.get("input")
   if source is Some([text, ..]) {
     if input is Some(_) {
-      write_stderr("frost: -e does not take a file argument\n")
+      report_error("-e does not take a file argument")
       @env.exit(1)
     }
     run_source(text, true)
