@@ -22,6 +22,21 @@ type BuiltinFn = (BuiltinCall) -> Value raise FrostError
 type BuiltinEntry = (String, BuiltinShape, BuiltinFn)
 
 ///|
+/// Run one builtin with the call it received. A direct call, a dot fast path and
+/// the trampoline all hand their call through here so a builtin sees one shape.
+#inline
+fn call_builtin(
+  builtin : BuiltinFn,
+  interp : Interpreter,
+  caller : Env,
+  receiver : Value?,
+  arguments : Array[Value],
+  pos : Position,
+) -> Value raise FrostError {
+  builtin({ interp, caller, receiver, arguments, pos, })
+}
+
+///|
 /// The most items a builtin will build in one call. A program asks for the
 /// length, so the interpreter has to refuse one that would exhaust memory.
 const MAX_ITEMS : Int32 = 1_000_000

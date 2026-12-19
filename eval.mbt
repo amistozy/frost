@@ -39,10 +39,9 @@ struct Interpreter {
 ///|
 /// An interpreter with the builtins installed and an empty global frame.
 pub fn Interpreter::new() -> Interpreter {
-  let initial = builtin_table
   {
     global: Env::new(empty_env_table, Value::env(empty_env_table)),
-    initial,
+    initial: builtin_table,
     output: StringBuilder(),
     call: CallRecord::new(),
     prepared: [],
@@ -80,7 +79,7 @@ priv struct CallRecord {
 ///|
 fn CallRecord::new() -> CallRecord {
   {
-    env: Env::new(@sorted_map.SortedMap::empty(), Value::nil()),
+    env: Env::new(empty_env_table, Value::nil()),
     receiver: None,
     callee: Value::nil(),
     arguments: [],
@@ -118,9 +117,9 @@ fn Interpreter::print_value(
 const MAX_RENDER_DEPTH : Int32 = 64
 
 ///|
-/// The `&str` hook a value answers rendering with: its own, unless that is the
-/// builtin which renders it in the first place. A scope built on the builtins
-/// carries that one in its table, so taking it would call itself.
+/// The `&str` hook a scope table carries, unless it is the builtin which renders
+/// a value in the first place. A scope table may carry that one, and taking it
+/// would call itself.
 #inline
 fn custom_str(table : EnvTable) -> Value? {
   table
@@ -305,10 +304,8 @@ fn bind_name(env : Env, name : String, value : Value) -> Env {
 }
 
 ///|
-/// Read a normal name from the frame's own names, its subject scope, or the
-/// shared builtin table, or report the position of the expression that needed
-/// it. A raw function read as a value becomes a callable value: the current
-/// subject's payload with the frame's snapshot plus `&call = function`.
+/// Look up a normal name in the frame's own names, its subject scope overlay,
+/// or the shared builtin table.
 #inline
 fn lookup_name(interp : Interpreter, env : Env, name : String) -> Value? {
   if env.lookup(name) is Some(value) {
@@ -319,6 +316,9 @@ fn lookup_name(interp : Interpreter, env : Env, name : String) -> Value? {
 }
 
 ///|
+/// Read a normal name from the frame, or report the position of the expression
+/// that needed it. A raw function read as a value becomes a callable value: the
+/// current subject's payload with the frame's snapshot plus `&call = function`.
 #inline
 fn value_of(
   interp : Interpreter,
@@ -501,8 +501,8 @@ fn eval_core(
 }
 
 ///|
-/// Evaluate one operand of an expression: the two forms that need no
-/// sub-evaluation are read here, and everything else goes back through
+/// Evaluate one operand of an expression. Literals, names, `self`, prepared
+/// slots and ambient reads are answered here; anything else goes back through
 /// `eval_core`.
 ///
 /// An operand — the left and right of an operator, an argument of a call, the
@@ -591,15 +591,7 @@ fn eval_call(
   record.position = position
   match value.payload {
     PFunction(Builtin(_, Pure, builtin)) if record.names is None =>
-      Some(
-        builtin({
-          interp,
-          caller: env,
-          receiver: None,
-          arguments: record.arguments,
-          pos: position,
-        }),
-      )
+      Some(call_builtin(builtin, interp, env, None, record.arguments, position))
     _ => None
   }
 }
@@ -783,13 +775,9 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
             }
           }
         }
-        return builtin({
-          interp,
-          caller: current_caller,
-          receiver: current_self,
-          arguments: current_arguments,
-          pos: current_position,
-        })
+        return call_builtin(
+          builtin, interp, current_caller, current_self, current_arguments, current_position,
+        )
       }
       _ => {
         let table = subject_environment(current_callee)
@@ -802,7 +790,7 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
               let call_env = bind_positional_in_frame(
                 interp,
                 current_caller,
-                @sorted_map.SortedMap::empty(),
+                empty_env_table,
                 table,
                 current_caller.bound_table(),
                 current_callee,
@@ -1485,7 +1473,7 @@ fn compare_numbers(
 /// of a pure builtin, does not build one at all; see `dot_name` and `dot_call`.
 fn with_env(env : Env, receiver : Value) -> Env {
   {
-    own: @sorted_map.SortedMap::empty(),
+    own: empty_env_table,
     bindings: subject_environment(receiver),
     ambient: env.bound_table(),
     subject: receiver,
@@ -1689,11 +1677,14 @@ fn dot_call(
   guard lookup_in_frame(interp, receiver, name) is Some(callee) else {
     return DotNotCall
   }
-  let pure = callee.payload is PFunction(Builtin(_, Pure, _))
+  let builtin = match callee.payload {
+    PFunction(Builtin(_, Pure, builtin)) => Some(builtin)
+    _ => None
+  }
   // A non-pure callee runs the body, which may install the form's values for a
   // `Prepared` read; leave that form to the general path. A pure builtin never
   // looks at the frame or the block, so its values are already its arguments.
-  if !pure && !values.is_empty() {
+  if builtin is None && !values.is_empty() {
     return DotNotCall
   }
   // A form that wrote no value of its own reads the array the form around it
@@ -1712,29 +1703,25 @@ fn dot_call(
     }
     collected
   }
-  let mut names : Array[String?]? = None
-  for argument in arguments {
-    if argument.name is Some(_) {
-      names = Some(arguments.map(argument => argument.name))
-      break
-    }
+  let any_named = arguments.iter().any(argument => argument.name is Some(_))
+  let names : Array[String?]? = if any_named {
+    Some(arguments.map(argument => argument.name))
+  } else {
+    None
   }
-  if pure && names is None {
-    match callee.payload {
-      PFunction(Builtin(_, Pure, builtin)) =>
-        return DotDone(
-          builtin({
-            interp,
-            caller: env,
-            receiver: Some(receiver),
-            arguments: call_arguments,
-            pos: body.pos,
-          }),
-        )
-      _ => abort("a pure callee is a pure builtin")
-    }
+  if builtin is Some(builtin) && names is None {
+    return DotDone(
+      call_builtin(
+        builtin,
+        interp,
+        env,
+        Some(receiver),
+        call_arguments,
+        body.pos,
+      ),
+    )
   }
-  let (call_env, call_receiver) = if pure {
+  let (call_env, call_receiver) = if builtin is Some(_) {
     (env, Some(receiver))
   } else {
     (with_env(env, receiver), None)

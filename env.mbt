@@ -79,9 +79,9 @@ priv struct Env {
 /// Nothing is bound beside it and the ambient is empty.
 fn Env::new(bindings : EnvTable, subject : Value) -> Env {
   {
-    own: @sorted_map.SortedMap::empty(),
+    own: empty_env_table,
     bindings,
-    ambient: @sorted_map.SortedMap::empty(),
+    ambient: empty_env_table,
     subject,
     prepare: [],
   }
@@ -212,7 +212,7 @@ fn Env::bound_table(self : Env) -> AmbientTable {
     }
   }
   let captured = self.snapshot()
-  let mut entries : AmbientTable = @sorted_map.SortedMap::empty()
+  let mut entries : AmbientTable = empty_env_table
   for (name, value) in self.own {
     let entry = if value.is_function() {
       self.subject.with_call(captured, value)
