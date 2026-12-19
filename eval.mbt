@@ -302,18 +302,6 @@ fn bind_name(env : Env, name : String, value : Value) -> Env {
 }
 
 ///|
-/// A plain function stored in an environment table has no environment of its
-/// own. When it escapes as a value it becomes a callable env capturing the table
-/// that owns it, with the plain function as its `&call` field. A builtin has no
-/// free names to bind, so it stays a function value.
-fn escape_function(owner : EnvTable, value : Value) -> Value {
-  match value {
-    VRef(Closure(_, _)) => Value::env(owner.insert("&call", value))
-    _ => value
-  }
-}
-
-///|
 /// Read a normal name from the frame's own names or its subject table, or report
 /// the position of the expression that needed it. A function read as a value
 /// escapes as a callable env over the table that owns it.
@@ -342,10 +330,7 @@ fn ambient_value_of(
   name : String,
   pos : Position,
 ) -> Value raise FrostError {
-  match env.lookup_ambient_with_owner(name) {
-    Some((value, owner)) => escape_function(owner, value)
-    None => raise eval_error(pos, "undefined name `\{name}`")
-  }
+  name_or_error(env.lookup_ambient(name), name, pos)
 }
 
 ///|
@@ -613,16 +598,12 @@ fn eval_ambient_call(
   argument_nodes : Array[Arg[CoreNode]],
   position : Position,
 ) -> Unit raise FrostError {
-  guard env.lookup_ambient_with_owner(name) is Some((value, owner)) else {
+  guard env.lookup_ambient(name) is Some(value) else {
     raise eval_error(position, "undefined name `\{name}`")
   }
   eval_arguments(interp, env, argument_nodes)
   let record = interp.call
-  record.env = if value is VRef(Closure(_, _)) {
-    function_frame(env, owner, env.subject)
-  } else {
-    env
-  }
+  record.env = env
   record.receiver = None
   record.callee = value
   record.position = position

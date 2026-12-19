@@ -578,19 +578,19 @@ test "a dot makes the receiver the subject" {
   assert_eq(run("@{1, 2}.length"), "=> 2")
   assert_eq(run("#{\"a\": 1}.get(\"a\")"), "=> 1")
   assert_eq(run("@{1, 2}.concat(@{3}).rev"), "=> @{3, 2, 1}")
-  // A method written by the user reads its receiver as `self`; the receiver is
-  // never an argument. Outer methods are ambient and are called with `^`.
-  assert_eq(run("add($b) = self + $b; 1.^add(2)"), "=> 3")
-  assert_eq(run("twice = self * 2; 1 + 2.^twice"), "=> 5")
+  // A function defined in a dot block is a local method: it reads its receiver
+  // as `self`, and the receiver is never an argument.
+  assert_eq(run("1.{ add($b) = self + $b; add(2) }"), "=> 3")
+  assert_eq(run("2.{ twice = self * 2; 1 + twice }"), "=> 5")
   assert_eq(
-    run("pick($a, $b) = @{self, $a, $b}; \"s\".^pick(1, 2)"),
+    run("\"s\".{ pick($a, $b) = @{self, $a, $b}; pick(1, 2) }"),
     "=> @{s, 1, 2}",
   )
   assert_true(runtime_error_of("1.nope").contains("undefined name `&nope`"))
   // A plain call inherits the caller's subject, and `self = value` sets it, so a
   // method body can call a method without repeating the dot.
   assert_eq(run("self = @{1, 2}; map { $x -> $x * 3 }"), "=> @{3, 6}")
-  assert_eq(run("m = self.length; @{1, 2}.^m"), "=> 2")
+  assert_eq(run("@{1, 2}.{ m = self.length; m }"), "=> 2")
   assert_eq(run("self = 3; add($b) = self + $b; add(1)"), "=> 4")
   // A dot resolves the builtin before any binding of the same name, for every
   // builtin and not only for the ones that take a subject.
@@ -686,7 +686,7 @@ test "the dollar operator applies to the rest of the expression" {
   assert_true(syntax_error_of("1 $ 2").contains("applies a name call"))
   assert_eq(run("add($a, $b) = $a + $b; add(1) $ 2"), "=> 3")
   assert_eq(run("f($a, $b) = @{$a, $b}; f(1) $ 2 + 3"), "=> @{1, 5}")
-  assert_eq(run("f($b) = self + $b; 1.^f $ 2"), "=> 3")
+  assert_eq(run("f($x) = $x * 2; $e = {}; $e.^f $ 21"), "=> 42")
 }
 
 ///|
@@ -711,7 +711,10 @@ test "tail calls do not grow the stack" {
     run("loop($n) = { $m = $n; if ($m == 0) 0 else loop($m - 1) }; loop(50000)"),
     "=> 0",
   )
-  assert_eq(run("f = if (self == 0) 0 else (self - 1).^f; 50000.^f"), "=> 0")
+  assert_eq(
+    run("$e = { f($n) = if ($n == 0) 0 else f($n - 1) }; $e.f(50000)"),
+    "=> 0",
+  )
   assert_eq(run("g($x) = if ($x == 0) 0 else g $ $x - 1; g(50000)"), "=> 0")
   assert_eq(
     run("fib($n) = if ($n <= 1) $n else fib($n - 1) + fib($n - 2); fib(15)"),
@@ -902,7 +905,7 @@ test "a dot reads a builtin method before a binding" {
   // The two spellings stay apart: a plain call reads `&name` at the call site.
   assert_eq(run("abs = \"hello\"; abs(-3)"), "=> hello")
   assert_eq(run("$length = 5; $length"), "=> 5")
-  assert_eq(run("add($b) = self + $b; 1.^add(2)"), "=> 3")
+  assert_eq(run("self = 1; add($b) = self + $b; add(2)"), "=> 3")
   assert_true(runtime_error_of("1.nope").contains("undefined name `&nope`"))
   // An env receiver answers from its own names, and a plain call inside its
   // block still reaches them.
@@ -1220,7 +1223,10 @@ test "a named argument takes the function form too" {
 
 ///|
 test "a method call binds the receiver beside named arguments" {
-  assert_eq(run("f($a) = @{self, $a}; 7.^f($a = 2)"), "=> @{7, 2}")
+  assert_eq(
+    run("$e = { f($a) = @{self.type, $a} }; $e.f($a = 2)"),
+    "=> @{env, 2}",
+  )
 }
 
 ///|
@@ -1432,7 +1438,7 @@ test "self is the subject a dot set" {
   // wherever a value belongs.
   assert_eq(run("2.{ self }"), "=> 2")
   assert_eq(run("@{\"a\"}.{ self }"), "=> @{a}")
-  assert_eq(run("add($b) = self + $b; 1.^add(2)"), "=> 3")
+  assert_eq(run("1.{ add($b) = self + $b; add(2) }"), "=> 3")
   // `self` is a keyword: no name, parameter or argument can take it.
   assert_true(
     syntax_error_of("$self").contains("`$self` is not a name any more"),

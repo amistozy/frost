@@ -858,11 +858,11 @@ test "a dot block switches the subject" {
   // The subject wins; the ambient is only reached explicitly.
   assert_eq(frame.lookup("x").unwrap().display(), "1")
   assert_true(frame.lookup("y") is None)
-  assert_eq(frame.lookup_ambient_with_owner("y").unwrap().0.display(), "3")
+  assert_eq(frame.lookup_ambient("y").unwrap().display(), "3")
   // Binding keeps the ambient out of normal lookup too.
   let extended = frame.bind("z", Value::number(4.0))
   assert_true(extended.lookup("y") is None)
-  assert_eq(extended.lookup_ambient_with_owner("y").unwrap().0.display(), "3")
+  assert_eq(extended.lookup_ambient("y").unwrap().display(), "3")
   assert_eq(extended.lookup("z").unwrap().display(), "4")
   assert_eq(extended.own.get("z").unwrap().display(), "4")
   // The value form keeps the contents out of sight.

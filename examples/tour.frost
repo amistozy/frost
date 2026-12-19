@@ -62,9 +62,8 @@ $total *= 2;
 > $total;
 
 // A dot makes the receiver the subject, which `self` reads; the receiver is
-// never an argument. Names beside the dot frame are reached with `^`.
-add($b) = self + $b;
-> 1.^add(2);
+// never an argument. A function defined in the dot block is a local method.
+> 1.{ add($b) = self + $b; add(2) };
 > @{1, 2}.concat(@{3}).rev;
 
 // Parameters can carry defaults and be passed by name.

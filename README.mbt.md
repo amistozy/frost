@@ -361,8 +361,7 @@ a dot may be a lambda literal: `$e.{ $y -> body }` is the env block `{ call($y)
 ```frost
 > @{1, 2, 3}.map { $x -> $x * 2 }; // @{2, 4, 6}
 > @{1, 2}.length; // 2
-add($b) = self + $b;
-> 1.^add(2); // 3: `^` reaches the function beside the dot
+> 1.{ add($b) = self + $b; add(2) }; // 3: a local method reads the receiver
 length($xs) = 99;
 > @{1, 2}.length;  // 2: the frame brings the builtin
 > length(@{1, 2}); // 99: a plain call reads the binding
@@ -661,8 +660,9 @@ Runtime notes:
 
 - An `Env` is three sorted maps, a subject and prepared slots; a normal lookup
   tries own names and then the subject's table (the frame's `bindings`), and `^`
-  reads the ambient table directly. An ambient entry pairs its value with the
-  environment table that owns it, so a function found through `^` runs in that
+  reads the ambient table directly. When a frame contributes its own names to a
+  child frame's ambient, a bare function among them is wrapped into a callable
+  env over that frame's snapshot, so a function found through `^` runs in its
   owning environment.
 - Every subject switch rebuilds the frame around the receiver's table; earlier own
   names sink into the ambient and the old subject's table is forgotten.
