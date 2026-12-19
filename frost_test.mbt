@@ -2258,9 +2258,21 @@ test "flat `if?` and `if!` take the rest of the block as one branch" {
   assert_true(syntax_error_of("$x = 1 + if? (true) 1; 2").contains("`(`"))
   assert_true(
     syntax_error_of("if? (true) { 1 } 2").contains(
-      "`;` after the `if?` or `if!` branch",
+      "`;` after the `if?` or `if!` condition or branch",
     ),
   )
+  // Omitting the inline branch answers self, like a missing else branch.
+  assert_eq(run("if? (true); 2"), "=> <env>")
+  assert_eq(run("if? (false); 2"), "=> 2")
+  assert_eq(run("if! (true); 2"), "=> 2")
+  assert_eq(run("if! (false); 2"), "=> <env>")
+  assert_eq(run("1.{ if? (true); 2 }"), "=> 1")
+  assert_eq(run("1.{ if? (false); 2 }"), "=> 2")
+  assert_eq(run("1.{ if! (true); 2 }"), "=> 2")
+  assert_eq(run("1.{ if! (false); 2 }"), "=> 1")
+  assert_eq(run("if? (true); error(\"boom\")"), "=> <env>")
+  assert_eq(run("if! (true); $x = 2; $x + 1"), "=> 3")
+  assert_eq(run("if? (false); $x = 2; $x + 1"), "=> 3")
   assert_true(
     syntax_error_of("if? true { 1 }; 2").contains("`(` after `if?` or `if!`"),
   )

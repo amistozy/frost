@@ -92,7 +92,8 @@ priv enum Expr {
   /// with the read of the last step.
   PathRef
   /// `if (cond) then else else`. A flat `if?`/`if!` statement produces the same
-  /// node, with the rest of the block as the branch its marker names.
+  /// node, with the rest of the block as the branch its marker names; an omitted
+  /// inline branch answers `self`, like a missing `else`.
   If(Node, Node, Node?)
   Block(Array[Stmt])
   Unary(UnOp, Node)

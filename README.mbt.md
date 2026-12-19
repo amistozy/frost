@@ -428,7 +428,10 @@ A flat conditional puts one branch in the `if` header and leaves the other as th
 rest of the block. `if?` keeps the `then` branch inline and makes the rest the
 `else` branch; `if!` is its reverse and keeps the `else` branch inline. The inline
 branch is an ordinary expression, usually a `{ ... }` block when it holds several
-statements, and it ends with `;` before the rest.
+statements, and it ends with `;` before the rest. It may be omitted altogether:
+`if? ($cond); rest` answers `self` when the condition is true and otherwise runs
+`rest`; `if! ($cond); rest` runs `rest` when the condition is true and otherwise
+answers `self`, like an `if` without an `else` branch.
 
 ```frost
 describe($n) = {
@@ -442,6 +445,8 @@ sign($n) = {
   "negative"
 };
 > @{sign(-1), sign(1)}; // @{negative, non-negative}
+> 1.{ if? (true); 2 }; // 1
+> 1.{ if! (false); 2 }; // 1
 ```
 
 ### Envs and hooks

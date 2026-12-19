@@ -120,11 +120,7 @@ fn Parser::parse_program_body(self : Parser) -> Array[Stmt] raise FrostError {
       let (rest_is_then, condition, inline, pos) = self.parse_flat_if_head()
       let at = self.current()
       let rest = { expr: Block(self.parse_program_body()), pos: at.position(), }
-      let expr : Expr = if rest_is_then {
-        If(condition, rest, Some(inline))
-      } else {
-        If(condition, inline, Some(rest))
-      }
+      let expr = flat_if_expr(rest_is_then, condition, inline, rest, pos)
       statements.push(Stmt::Eval({ expr, pos, }))
       return statements
     }
@@ -819,11 +815,7 @@ fn Parser::parse_block_body(
     if self.looks_like_flat_if() {
       let (rest_is_then, condition, inline, pos) = self.parse_flat_if_head()
       let rest = self.parse_block_body(self.current())
-      let expr : Expr = if rest_is_then {
-        If(condition, rest, Some(inline))
-      } else {
-        If(condition, inline, Some(rest))
-      }
+      let expr = flat_if_expr(rest_is_then, condition, inline, rest, pos)
       statements.push(Stmt::Eval({ expr, pos, }))
       return { expr: Block(statements), pos: start.position(), }
     }
@@ -1474,14 +1466,14 @@ fn Parser::looks_like_flat_if(self : Parser) -> Bool {
 }
 
 ///|
-/// The head of a flat `if` statement: `if? ($cond) then_expr; rest` or
-/// `if! ($cond) else_expr; rest`. It reads the condition and the inline branch,
-/// consumes the `;`, and leaves the rest of the block to the caller. The flag
-/// says whether the rest is the `then` branch (`if!`) or the `else` branch
-/// (`if?`).
+/// The head of a flat `if` statement: `if? ($cond) then_expr; rest`,
+/// `if! ($cond) else_expr; rest`, or the same forms with the inline branch
+/// omitted. It reads the condition and the optional inline branch, consumes the
+/// `;`, and leaves the rest of the block to the caller. The flag says whether
+/// the rest is the `then` branch (`if!`) or the `else` branch (`if?`).
 fn Parser::parse_flat_if_head(
   self : Parser,
-) -> (Bool, Node, Node, Position) raise FrostError {
+) -> (Bool, Node, Node?, Position) raise FrostError {
   let token = self.current()
   self.advance()
   let rest_is_then = if self.check(Question) {
@@ -1496,9 +1488,36 @@ fn Parser::parse_flat_if_head(
   self.expect(LParen, "`(` after `if?` or `if!`")
   let condition = self.parse_expression()
   self.expect(RParen, "`)` after `if?` or `if!` condition")
-  let inline = self.parse_expression()
-  self.expect(Semicolon, "`;` after the `if?` or `if!` branch")
+  let inline : Node? = if self.check(Semicolon) {
+    None
+  } else {
+    Some(self.parse_expression())
+  }
+  self.expect(Semicolon, "`;` after the `if?` or `if!` condition or branch")
   (rest_is_then, condition, inline, token.position())
+}
+
+///|
+/// Build the `if` expression a flat branch statement stands for. When the inline
+/// branch is omitted, the branch it names answers `self`, just like an ordinary
+/// `if` whose `else` branch is left out.
+fn flat_if_expr(
+  rest_is_then : Bool,
+  condition : Node,
+  inline : Node?,
+  rest : Node,
+  pos : Position,
+) -> Expr {
+  if rest_is_then {
+    Expr::If(condition, rest, inline)
+  } else {
+    let then_branch = if inline is Some(branch) {
+      branch
+    } else {
+      { expr: SelfRef, pos, }
+    }
+    Expr::If(condition, then_branch, Some(rest))
+  }
 }
 
 ///|
