@@ -1,0 +1,9 @@
+// A dot block sees the receiver's names normally; the caller's names around it
+// are ambient and are reached explicitly with `^`.
+// Run with: moon run cmd/main -- examples/ambient.frost
+
+$e = { $x = 3, $y = 4 };
+$x = 42;
+
+> $e.{ $x + $y };
+> $e.{ ^$x + $y };
