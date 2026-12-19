@@ -2473,6 +2473,7 @@ test "ambient names are read with the caret prefix" {
     ),
   )
   assert_true(runtime_error_of("$x = 1; ^$x").contains("undefined name `$x`"))
+  assert_true(runtime_error_of("^&map").contains("undefined name `&map`"))
   assert_true(
     runtime_error_of("$e = {}; $e.{ ^&nope }").contains(
       "undefined name `&nope`",

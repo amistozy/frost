@@ -13,8 +13,7 @@
 /// over.
 ///
 /// The program's frame is the first dot block and never ends: `bindings` holds
-/// the builtins, `own` starts empty, `ambient` holds the builtin table as well so
-/// every frame opened under it carries the builtins beside the caller's names,
+/// the builtins, `own` starts empty, `ambient` stays empty for the whole program,
 /// and `subject` is the builtin environment as a value.
 ///
 /// A dot form switches the subject. `receiver.{ ... }`, `receiver.name(...)` and
@@ -114,21 +113,6 @@ fn Env::with_subject(self : Env, subject : Value) -> Env {
     bindings: self.bindings,
     ambient: self.ambient,
     subject,
-    prepare: self.prepare,
-  }
-}
-
-///|
-/// The frame with its ambient replaced. The program's root frame starts with
-/// the builtin table as its ambient, so every frame it opens carries the
-/// builtins beside the caller's own names without merging them again.
-#inline
-fn Env::with_ambient(self : Env, ambient : EnvTable) -> Env {
-  {
-    own: self.own,
-    bindings: self.bindings,
-    ambient,
-    subject: self.subject,
     prepare: self.prepare,
   }
 }
