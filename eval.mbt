@@ -153,17 +153,16 @@ fn Interpreter::write_text(
     defer {
       self.render_depth -= 1
     }
-    let text = self.call_env_function(
+    let rendered = self.call_env_function(
       caller, value, function, empty_arguments, pos,
     )
-    match text.payload {
-      PString(text) => builder.write_string(text)
-      _ =>
-        raise eval_error(
-          pos,
-          "`&str` must answer a string, got \{text.type_name()}",
-        )
+    guard rendered.payload is PString(text) else {
+      raise eval_error(
+        pos,
+        "`&str` must answer a string, got \{rendered.type_name()}",
+      )
     }
+    builder.write_string(text)
     return
   }
   match value.payload {
@@ -405,8 +404,7 @@ fn eval_core(
     }
     CNilLit => Value::nil()
     CBoolLit(value) => Value::boolean(value)
-    CNumberLit(value) => value
-    CStringLit(value) => value
+    CNumberLit(value) | CStringLit(value) => value
     CInterpolated(pieces) => {
       let builder = StringBuilder()
       for piece in pieces {
@@ -524,8 +522,7 @@ fn eval_operand(
   match node.core {
     CNilLit => Value::nil()
     CBoolLit(value) => Value::boolean(value)
-    CNumberLit(value) => value
-    CStringLit(value) => value
+    CNumberLit(value) | CStringLit(value) => value
     CVarRef(name) => value_of(interp, env, name, node.pos)
     CSelfRef => env.subject_value()
     CPrepared(index) => prepared_value(interp, env, index)
@@ -758,7 +755,7 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
   let mut current_arguments = record.arguments
   let mut current_names = record.names
   let mut current_position = record.position
-  while true {
+  for ;; {
     match current_callee.payload {
       PFunction(Plain(params, body)) => {
         // Dynamic scope: a plain function call extends the caller's frame
@@ -806,47 +803,44 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
       }
       _ => {
         let table = subject_environment(current_callee)
-        if table.get("&call") is Some(call_value) {
-          // A callable value whose `call` is a plain function with positional
-          // parameters opens its frame and binds the parameters in one step,
-          // instead of opening an empty frame and then replacing it.
-          match call_value.payload {
-            PFunction(Plain(params, body)) if current_names is None => {
-              let call_env = bind_positional_in_frame(
-                interp,
-                current_caller,
-                empty_env_table,
-                table,
-                current_caller.bound_table(),
-                current_callee,
-                params,
-                current_arguments,
-              )
-              if eval_core_tail(interp, call_env, body) is Some(value) {
-                return value
-              }
-              current_caller = record.env
-              current_self = record.receiver
-              current_callee = record.callee
-              current_arguments = record.arguments
-              current_names = record.names
-              current_position = record.position
-              continue
-            }
-            _ => ()
-          }
-          let callable = current_callee
-          current_caller = with_env(current_caller, callable)
-          current_self = None
-          current_callee = call_value
-          continue
-        } else {
+        guard table.get("&call") is Some(call_value) else {
           raise cannot_call_error(current_callee, current_position)
         }
+        // A callable value whose `call` is a plain function with positional
+        // parameters opens its frame and binds the parameters in one step,
+        // instead of opening an empty frame and then replacing it.
+        match call_value.payload {
+          PFunction(Plain(params, body)) if current_names is None => {
+            let call_env = bind_positional_in_frame(
+              interp,
+              current_caller,
+              empty_env_table,
+              table,
+              current_caller.bound_table(),
+              current_callee,
+              params,
+              current_arguments,
+            )
+            if eval_core_tail(interp, call_env, body) is Some(value) {
+              return value
+            }
+            current_caller = record.env
+            current_self = record.receiver
+            current_callee = record.callee
+            current_arguments = record.arguments
+            current_names = record.names
+            current_position = record.position
+            continue
+          }
+          _ => ()
+        }
+        let callable = current_callee
+        current_caller = with_env(current_caller, callable)
+        current_self = None
+        current_callee = call_value
+        continue
       }
     }
-  } nobreak {
-    abort("`apply` returns from every arm: the loop never breaks")
   }
 }
 
@@ -1044,28 +1038,12 @@ fn eval_binary(
     Sub =>
       match (left.payload, right.payload) {
         (PNumber(a), PNumber(b)) => Value::number(a - b)
-        _ => {
-          let fallback = eval_env_operator(
-            interp, caller, "&sub", left, right, position,
-          )
-          guard fallback is Some(value) else {
-            raise number_operand_error("-", left, right, position)
-          }
-          value
-        }
+        _ => number_fallback(interp, caller, "&sub", "-", left, right, position)
       }
     Mul =>
       match (left.payload, right.payload) {
         (PNumber(a), PNumber(b)) => Value::number(a * b)
-        _ => {
-          let fallback = eval_env_operator(
-            interp, caller, "&mul", left, right, position,
-          )
-          guard fallback is Some(value) else {
-            raise number_operand_error("*", left, right, position)
-          }
-          value
-        }
+        _ => number_fallback(interp, caller, "&mul", "*", left, right, position)
       }
     Div =>
       match (left.payload, right.payload) {
@@ -1075,15 +1053,7 @@ fn eval_binary(
           } else {
             Value::number(a / b)
           }
-        _ => {
-          let fallback = eval_env_operator(
-            interp, caller, "&div", left, right, position,
-          )
-          guard fallback is Some(value) else {
-            raise number_operand_error("/", left, right, position)
-          }
-          value
-        }
+        _ => number_fallback(interp, caller, "&div", "/", left, right, position)
       }
     Mod =>
       match (left.payload, right.payload) {
@@ -1093,15 +1063,7 @@ fn eval_binary(
           } else {
             Value::number(a % b)
           }
-        _ => {
-          let fallback = eval_env_operator(
-            interp, caller, "&mod", left, right, position,
-          )
-          guard fallback is Some(value) else {
-            raise number_operand_error("%", left, right, position)
-          }
-          value
-        }
+        _ => number_fallback(interp, caller, "&mod", "%", left, right, position)
       }
     Eq | Ne => {
       let same = eval_equality(interp, caller, left, right, position)
@@ -1237,6 +1199,25 @@ fn number_operand_error(
     position,
     "`\{op}` expects two numbers, got \{left.type_name()} and \{right.type_name()}",
   )
+}
+
+///|
+/// A numeric operator's fallback on the left value's hook, or the error for a
+/// pair that is not numeric.
+fn number_fallback(
+  interp : Interpreter,
+  caller : Env,
+  hook : String,
+  op : String,
+  left : Value,
+  right : Value,
+  position : Position,
+) -> Value raise FrostError {
+  guard eval_env_operator(interp, caller, hook, left, right, position)
+    is Some(value) else {
+    raise number_operand_error(op, left, right, position)
+  }
+  value
 }
 
 ///|

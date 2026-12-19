@@ -203,7 +203,7 @@ fn Env::bound_table(self : Env) -> AmbientTable {
   // Nothing of this frame's own is in the way, so the ambient it was opened
   // over is handed on as it is.
   guard !self.own.is_empty() else { return self.ambient }
-  if !self.own.iter().any(entry => entry.1.is_function()) {
+  if !self.own.values().any(value => value.is_function()) {
     // No name needs wrapping, so the frame's own table can be laid over the
     // ambient directly instead of copying every entry first.
     return if self.ambient.is_empty() {

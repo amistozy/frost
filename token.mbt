@@ -217,21 +217,12 @@ fn Lexer::new(src : StringView) -> Lexer {
 /// Current code unit, or `0` at end of input. Frost's syntax is ASCII, so
 /// code-unit level scanning is enough outside string literals.
 fn Lexer::peek(self : Lexer) -> UInt16 {
-  if self.pos < self.src.length() {
-    self.src[self.pos]
-  } else {
-    0
-  }
+  self.src.get(self.pos).unwrap_or(0)
 }
 
 ///|
 fn Lexer::peek_at(self : Lexer, offset : Int32) -> UInt16 {
-  let index = self.pos + offset
-  if index < self.src.length() {
-    self.src[index]
-  } else {
-    0
-  }
+  self.src.get(self.pos + offset).unwrap_or(0)
 }
 
 ///|
@@ -298,11 +289,10 @@ fn Lexer::scan_number(self : Lexer) -> TokenKind raise FrostError {
   }
   if self.peek() == 'e' || self.peek() == 'E' {
     let mut next = self.pos + 1
-    if next < self.src.length() &&
-      (self.src[next] == '+' || self.src[next] == '-') {
+    if self.src.get(next) is Some(c) && (c == '+' || c == '-') {
       next += 1
     }
-    if next < self.src.length() && is_digit(self.src[next]) {
+    if self.src.get(next) is Some(c) && is_digit(c) {
       self.advance()
       if self.peek() == '+' || self.peek() == '-' {
         self.advance()

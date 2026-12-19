@@ -500,8 +500,7 @@ fn Parser::parse_path_binding(
       }
       PathDefine(self.parse_definition_value(arguments, name_pos))
     }
-    PathField(_, _) => self.parse_path_value(op)
-    PathIndex(_) => self.parse_path_value(op)
+    PathField(_, _) | PathIndex(_) => self.parse_path_value(op)
   }
   BindPath(lhs.base, steps, value)
 }
@@ -752,7 +751,7 @@ fn Parser::parse_lambda_params(self : Parser) -> Array[Param] raise FrostError {
     self.advance()
     return params
   }
-  while true {
+  for ;; {
     let token = self.current()
     let name = match token.kind {
       DollarName(name) => "$\{name}"
@@ -774,11 +773,10 @@ fn Parser::parse_lambda_params(self : Parser) -> Array[Param] raise FrostError {
       None
     }
     self.add_parameter(params, name, default)
-    if self.check(Comma) {
-      self.advance()
-    } else {
+    if !self.check(Comma) {
       break
     }
+    self.advance()
   }
   self.expect(Arrow, "`->` after lambda parameters")
   params
@@ -1009,19 +1007,16 @@ fn Parser::parse_postfix(
   expression : Node,
 ) -> Node raise FrostError {
   let mut expression = expression
-  while true {
+  for ;; {
     if self.check(LParen) {
       raise self.error(
         "cannot call an expression; give it a name, like `&h = ...`, and call `h`",
       )
     } else if self.check(Dot) {
       expression = self.parse_method_call(expression)
-    } else if self.check(LBrace) {
-      if self.parse_trailing_lambda(expression) is Some(next) {
-        expression = next
-      } else {
-        break
-      }
+    } else if self.check(LBrace) &&
+      self.parse_trailing_lambda(expression) is Some(next) {
+      expression = next
     } else {
       break
     }
@@ -1440,12 +1435,11 @@ fn Parser::parse_if(self : Parser) -> Node raise FrostError {
 /// Whether this statement is a flat `if?` or `if!` branch form: an `if`
 /// keyword followed by one of those markers.
 fn Parser::looks_like_flat_if(self : Parser) -> Bool {
-  if self.pos + 1 < self.tokens.length() && self.tokens[self.pos].kind is If {
-    self.tokens[self.pos + 1].kind is Question ||
-    self.tokens[self.pos + 1].kind is Bang
-  } else {
-    false
+  guard self.pos + 1 < self.tokens.length() && self.tokens[self.pos].kind is If else {
+    return false
   }
+  self.tokens[self.pos + 1].kind is Question ||
+  self.tokens[self.pos + 1].kind is Bang
 }
 
 ///|

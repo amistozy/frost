@@ -339,10 +339,7 @@ pub impl Eq for Value with fn equal(self, other) {
 /// Whether this value can be called: a raw function entry, or any value whose
 /// scope carries `&call`. Calling any other value is a runtime error.
 fn is_callable(value : Value) -> Bool {
-  match value.payload {
-    PFunction(_) => true
-    _ => value.hook("&call") is Some(_)
-  }
+  value.is_function() || value.hook("&call") is Some(_)
 }
 
 ///|

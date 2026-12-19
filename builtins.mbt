@@ -43,6 +43,21 @@ fn call_builtin(
 const MAX_ITEMS : Int32 = 1_000_000
 
 ///|
+/// Refuse a count that would build more values than the interpreter allows.
+fn check_item_limit(
+  name : StringView,
+  count : Int64,
+  pos : Position,
+) -> Unit raise FrostError {
+  if count > MAX_ITEMS.to_int64() {
+    raise eval_error(
+      pos,
+      "`\{name}` would create \{count} items; the limit is \{MAX_ITEMS}",
+    )
+  }
+}
+
+///|
 /// The builtin methods, in the order they are installed. Each entry names the
 /// method, says what it reads, and holds its implementation, so installing a
 /// builtin and writing it cannot drift apart.
@@ -188,8 +203,9 @@ fn expect_arguments(
   name : StringView,
   expected : Int32,
 ) -> Array[Value] raise FrostError {
-  if call.arguments.length() != expected {
-    arity_error(name, expected, call.arguments.length(), call.pos)
+  let count = call.arguments.length()
+  if count != expected {
+    arity_error(name, expected, count, call.pos)
   }
   call.arguments
 }
@@ -489,12 +505,7 @@ fn builtin_make(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
   let arguments = expect_arguments(call, "make", 2)
   let count = expect_index(arguments[0], "make", pos)
-  if count > MAX_ITEMS {
-    raise eval_error(
-      pos,
-      "`make` would create \{count} items; the limit is \{MAX_ITEMS}",
-    )
-  }
+  check_item_limit("make", count.to_int64(), pos)
   Value::vector(@vector.make(count, arguments[1]))
 }
 
@@ -504,12 +515,7 @@ fn builtin_makei(call : BuiltinCall) -> Value raise FrostError {
   let arguments = expect_arguments(call, "makei", 2)
   let count = expect_index(arguments[0], "makei", pos)
   expect_function(arguments[1], "makei", pos)
-  if count > MAX_ITEMS {
-    raise eval_error(
-      pos,
-      "`makei` would create \{count} items; the limit is \{MAX_ITEMS}",
-    )
-  }
+  check_item_limit("makei", count.to_int64(), pos)
   let function = arguments[1]
   Value::vector(
     @vector.makei(count, index => {
@@ -720,13 +726,8 @@ fn builtin_range(call : BuiltinCall) -> Value raise FrostError {
   let start = expect_integer(arguments[0], "range", pos)
   let end = expect_integer(arguments[1], "range", pos)
   let length = end.to_int64() - start.to_int64()
-  if length > MAX_ITEMS.to_int64() {
-    raise eval_error(
-      pos,
-      "`range` would create \{length} items; the limit is \{MAX_ITEMS}",
-    )
-  }
-  let count = if length > 0 { length.to_int() } else { 0 }
+  check_item_limit("range", length, pos)
+  let count = length.clamp(min=0, max=MAX_ITEMS.to_int64()).to_int()
   Value::vector(
     @vector.makei(count, index => Value::number((start + index).to_double())),
   )

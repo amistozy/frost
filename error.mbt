@@ -91,13 +91,8 @@ fn snippet(source : StringView, position : Position) -> String? {
   let digits = position.line.to_string().length()
   let caret = StringBuilder()
   caret.write_string("  \{" ".repeat(digits)} | ")
-  let prefix_length = if position.column > 1 { position.column - 1 } else { 0 }
-  for character in line[:prefix_length] {
-    if character == '\t' {
-      caret.write_char(character)
-    } else {
-      caret.write_char(' ')
-    }
+  for character in line[:position.column - 1] {
+    caret.write_char(if character == '\t' { character } else { ' ' })
   }
   caret.write_char('^')
   Some("  \{position.line} | \{line}\n\{caret}")
