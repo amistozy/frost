@@ -166,7 +166,7 @@ fn Interpreter::write_text(
   }
   match value.payload {
     PString(text) => builder.write_string(text)
-    PVector(Some(items)) => {
+    PVector(items) => {
       builder.write_string("@{")
       let mut first = true
       for item in items {
@@ -178,7 +178,7 @@ fn Interpreter::write_text(
       }
       builder.write_char('}')
     }
-    PMap(Some(entries)) => {
+    PMap(entries) => {
       builder.write_string("#{")
       let mut first = true
       for (key, item) in entries {
@@ -1036,7 +1036,7 @@ fn eval_binary(
       match (left.payload, right.payload) {
         (PNumber(a), PNumber(b)) => Value::number(a + b)
         (PString(a), PString(b)) => Value::string(a + b)
-        (PVector(Some(a)), PVector(Some(b))) => Value::vector(a.concat(b))
+        (PVector(a), PVector(b)) => Value::vector(a.concat(b))
         _ => {
           let fallback = eval_env_operator(
             interp, caller, "&add", left, right, position,
@@ -1332,7 +1332,7 @@ fn values_equal_at(
     (PBool(a), PBool(b)) => a == b
     (PNumber(a), PNumber(b)) => a == b
     (PString(a), PString(b)) => a == b
-    (PVector(Some(a)), PVector(Some(b))) => {
+    (PVector(a), PVector(b)) => {
       let count = a.length()
       if count != b.length() {
         return false
@@ -1352,7 +1352,7 @@ fn values_equal_at(
       }
       true
     }
-    (PMap(Some(a)), PMap(Some(b))) => {
+    (PMap(a), PMap(b)) => {
       if a.length() != b.length() {
         return false
       }
@@ -1461,7 +1461,7 @@ fn compare_values(
     (PBool(a), PBool(b)) => if a == b { 0 } else if a { 1 } else { -1 }
     (PNumber(a), PNumber(b)) => compare_numbers(label, a, b, position)
     (PString(a), PString(b)) => a.compare(b)
-    (PVector(Some(a)), PVector(Some(b))) => {
+    (PVector(a), PVector(b)) => {
       // Shortlex, the way `Vector::compare` reads it: the shorter vector is
       // first whatever its elements are, and only equal lengths compare their
       // elements.
@@ -1485,7 +1485,7 @@ fn compare_values(
       }
       0
     }
-    (PMap(Some(a)), PMap(Some(b))) => {
+    (PMap(a), PMap(b)) => {
       // Shortlex, the way `SortedMap::compare` reads it: fewer entries first,
       // then entry by entry in key order, comparing the key and then the value.
       let count = a.length()

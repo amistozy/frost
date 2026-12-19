@@ -13,18 +13,13 @@ let empty_env_table : EnvTable = @sorted_map.SortedMap::empty()
 ///
 /// A value's scope is not part of this payload: attaching fields or methods
 /// leaves the payload — and therefore the value — unchanged.
-///
-/// The payload is a value type, so it lives inline in its `Value` and a scalar
-/// allocates only that value. The imported containers have no concrete layout
-/// here, so their cases hold options that are always `Some`.
-#valtype
 priv enum Payload {
   PNil
   PBool(Bool)
   PNumber(Double)
   PString(String)
-  PVector(@vector.Vector[Value]?)
-  PMap(EnvTable?)
+  PVector(@vector.Vector[Value])
+  PMap(EnvTable)
   /// A pure scope/namespace value: the payload of an environment value.
   PScope
   /// A plain function entry: a definition or a builtin.
@@ -115,13 +110,13 @@ fn Value::string(value : String) -> Value {
 ///|
 #inline
 fn Value::vector(value : @vector.Vector[Value]) -> Value {
-  { payload: PVector(Some(value)), scope: None, }
+  { payload: PVector(value), scope: None, }
 }
 
 ///|
 #inline
 fn Value::map(value : EnvTable) -> Value {
-  { payload: PMap(Some(value)), scope: None, }
+  { payload: PMap(value), scope: None, }
 }
 
 ///|
@@ -252,7 +247,7 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
       }
     PNumber(value) => builder.write_string(value.to_string())
     PString(text) => builder.write_string(text)
-    PVector(Some(items)) => {
+    PVector(items) => {
       builder.write_string("@{")
       let mut first = true
       for item in items {
@@ -264,7 +259,7 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
       }
       builder.write_char('}')
     }
-    PMap(Some(entries)) => {
+    PMap(entries) => {
       builder.write_string("#{")
       let mut first = true
       for (key, value) in entries {
@@ -278,8 +273,6 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
       }
       builder.write_char('}')
     }
-    PVector(None) | PMap(None) =>
-      abort("a vector or map payload is always present")
     PScope => builder.write_string("<env>")
     PFunction(Builtin(name, _, _)) => builder.write_string("<builtin \{name}>")
     PFunction(Plain(_)) =>
@@ -336,8 +329,8 @@ pub impl Eq for Value with fn equal(self, other) {
     (PBool(a), PBool(b)) => a == b
     (PNumber(a), PNumber(b)) => a == b
     (PString(a), PString(b)) => a == b
-    (PVector(Some(a)), PVector(Some(b))) => a == b
-    (PMap(Some(a)), PMap(Some(b))) => a == b
+    (PVector(a), PVector(b)) => a == b
+    (PMap(a), PMap(b)) => a == b
     _ => false
   }
 }

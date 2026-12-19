@@ -214,7 +214,7 @@ fn expect_vector(
   name : StringView,
   pos : Position,
 ) -> @vector.Vector[Value] raise FrostError {
-  guard value.payload is PVector(Some(items)) else {
+  guard value.payload is PVector(items) else {
     raise type_error(name, "a vector", value, pos)
   }
   items
@@ -240,7 +240,7 @@ fn expect_map(
   name : StringView,
   pos : Position,
 ) -> EnvTable raise FrostError {
-  guard value.payload is PMap(Some(entries)) else {
+  guard value.payload is PMap(entries) else {
     raise type_error(name, "a map", value, pos)
   }
   entries
@@ -363,8 +363,8 @@ fn builtin_length(call : BuiltinCall) -> Value raise FrostError {
   expect_no_arguments(call, "length")
   match receiver.payload {
     PString(text) => Value::number(text.char_length().to_double())
-    PVector(Some(items)) => Value::number(items.length().to_double())
-    PMap(Some(entries)) => Value::number(entries.length().to_double())
+    PVector(items) => Value::number(items.length().to_double())
+    PMap(entries) => Value::number(entries.length().to_double())
     _ => raise type_error("length", "a string, vector or map", receiver, pos)
   }
 }
@@ -377,11 +377,11 @@ fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "get", 1)
   match receiver.payload {
-    PVector(Some(items)) => {
+    PVector(items) => {
       let index = expect_integer(arguments[0], "get", pos)
       items.get(index).unwrap_or(Value::nil())
     }
-    PMap(Some(entries)) => {
+    PMap(entries) => {
       let key = map_key_of(interp, caller, arguments[0], pos)
       entries.get(key).unwrap_or(Value::nil())
     }
@@ -478,8 +478,8 @@ fn builtin_is_empty(call : BuiltinCall) -> Value raise FrostError {
   expect_no_arguments(call, "is_empty")
   match receiver.payload {
     PString(text) => Value::boolean(text.is_empty())
-    PVector(Some(items)) => Value::boolean(items.is_empty())
-    PMap(Some(entries)) => Value::boolean(entries.is_empty())
+    PVector(items) => Value::boolean(items.is_empty())
+    PMap(entries) => Value::boolean(entries.is_empty())
     _ => raise type_error("is_empty", "a string, vector or map", receiver, pos)
   }
 }
@@ -576,7 +576,7 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
   expect_function(arguments[1], "fold", pos)
   let function = arguments[1]
   match receiver.payload {
-    PVector(Some(items)) => {
+    PVector(items) => {
       let call_arguments : Array[Value] = [Value::nil(), Value::nil()]
       let mut accumulator = initial
       for item in items {
@@ -588,7 +588,7 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
       }
       accumulator
     }
-    PMap(Some(entries)) => {
+    PMap(entries) => {
       let call_arguments : Array[Value] = [
         Value::nil(),
         Value::nil(),
@@ -622,14 +622,14 @@ fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
   expect_function(arguments[0], "each", pos)
   let function = arguments[0]
   match receiver.payload {
-    PVector(Some(items)) => {
+    PVector(items) => {
       let call_arguments : Array[Value] = [Value::nil()]
       for item in items {
         call_arguments[0] = item
         ignore(call_function(interp, caller, function, call_arguments, pos))
       }
     }
-    PMap(Some(entries)) => {
+    PMap(entries) => {
       let call_arguments : Array[Value] = [Value::nil(), Value::nil()]
       for (key, value) in entries {
         call_arguments[0] = Value::string(key)
@@ -739,7 +739,7 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "contains", 1)
   match receiver.payload {
-    PVector(Some(items)) => {
+    PVector(items) => {
       // An env's `key` is what makes it equal, so the element it makes equal counts
       // here the way `==` counts it.
       let needle = arguments[0]
@@ -749,7 +749,7 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
         .any(item => values_equal(interp, caller, item, needle, pos)),
       )
     }
-    PMap(Some(entries)) => {
+    PMap(entries) => {
       let key = map_key_of(interp, caller, arguments[0], pos)
       Value::boolean(entries.contains(key))
     }
@@ -772,7 +772,7 @@ fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "set", 2)
   match receiver.payload {
-    PVector(Some(items)) => {
+    PVector(items) => {
       let index = expect_index(arguments[0], "set", pos)
       if index >= items.length() {
         raise eval_error(
@@ -782,7 +782,7 @@ fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
       }
       Value::vector(items.set(index, arguments[1]))
     }
-    PMap(Some(entries)) => {
+    PMap(entries) => {
       let key = map_key_of(interp, caller, arguments[0], pos)
       Value::map(entries.insert(key, arguments[1]))
     }
