@@ -38,15 +38,6 @@ test "method calls with arguments" (b : @bench.T) {
 }
 
 ///|
-test "method calls on a function" (b : @bench.T) {
-  let source =
-    #|&bump = { -> self + 1 };
-    #|loop($n, $acc) = if ($n == 0) $acc else loop($n - 1, $acc + $n.bump);
-    #|loop(2000, 0)
-  bench_source(b, source)
-}
-
-///|
 /// A name read on a receiver that is an env: one form, one frame.
 test "field reads" (b : @bench.T) {
   let source =
