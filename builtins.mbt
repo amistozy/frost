@@ -1,7 +1,8 @@
 ///|
 /// What a builtin receives: the interpreter for output, the caller's
 /// environment for callbacks, the arguments, and the position diagnostics
-/// point at.
+/// point at. It is a value type, so passing it does not allocate a record.
+#valtype
 priv struct BuiltinCall {
   interp : Interpreter
   caller : Env
@@ -207,18 +208,20 @@ fn expect_no_arguments(
 }
 
 ///|
+#inline
 fn expect_vector(
   value : Value,
   name : StringView,
   pos : Position,
 ) -> @vector.Vector[Value] raise FrostError {
-  guard value.payload is PVector(items) else {
+  guard value.payload is PVector(Some(items)) else {
     raise type_error(name, "a vector", value, pos)
   }
   items
 }
 
 ///|
+#inline
 fn expect_string(
   value : Value,
   name : StringView,
@@ -231,18 +234,20 @@ fn expect_string(
 }
 
 ///|
+#inline
 fn expect_map(
   value : Value,
   name : StringView,
   pos : Position,
 ) -> EnvTable raise FrostError {
-  guard value.payload is PMap(entries) else {
+  guard value.payload is PMap(Some(entries)) else {
     raise type_error(name, "a map", value, pos)
   }
   entries
 }
 
 ///|
+#inline
 fn expect_number(
   value : Value,
   name : StringView,
@@ -255,6 +260,7 @@ fn expect_number(
 }
 
 ///|
+#inline
 fn expect_function(
   value : Value,
   name : StringView,
@@ -266,6 +272,7 @@ fn expect_function(
 }
 
 ///|
+#inline
 fn expect_integer(
   value : Value,
   name : StringView,
@@ -285,6 +292,7 @@ fn expect_integer(
 }
 
 ///|
+#inline
 fn expect_index(
   value : Value,
   name : StringView,
@@ -355,8 +363,8 @@ fn builtin_length(call : BuiltinCall) -> Value raise FrostError {
   expect_no_arguments(call, "length")
   match receiver.payload {
     PString(text) => Value::number(text.char_length().to_double())
-    PVector(items) => Value::number(items.length().to_double())
-    PMap(entries) => Value::number(entries.length().to_double())
+    PVector(Some(items)) => Value::number(items.length().to_double())
+    PMap(Some(entries)) => Value::number(entries.length().to_double())
     _ => raise type_error("length", "a string, vector or map", receiver, pos)
   }
 }
@@ -369,11 +377,11 @@ fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "get", 1)
   match receiver.payload {
-    PVector(items) => {
+    PVector(Some(items)) => {
       let index = expect_integer(arguments[0], "get", pos)
       items.get(index).unwrap_or(Value::nil())
     }
-    PMap(entries) => {
+    PMap(Some(entries)) => {
       let key = map_key_of(interp, caller, arguments[0], pos)
       entries.get(key).unwrap_or(Value::nil())
     }
@@ -470,8 +478,8 @@ fn builtin_is_empty(call : BuiltinCall) -> Value raise FrostError {
   expect_no_arguments(call, "is_empty")
   match receiver.payload {
     PString(text) => Value::boolean(text.is_empty())
-    PVector(items) => Value::boolean(items.is_empty())
-    PMap(entries) => Value::boolean(entries.is_empty())
+    PVector(Some(items)) => Value::boolean(items.is_empty())
+    PMap(Some(entries)) => Value::boolean(entries.is_empty())
     _ => raise type_error("is_empty", "a string, vector or map", receiver, pos)
   }
 }
@@ -568,26 +576,34 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
   expect_function(arguments[1], "fold", pos)
   let function = arguments[1]
   match receiver.payload {
-    PVector(items) => {
+    PVector(Some(items)) => {
       let call_arguments : Array[Value] = [Value::nil(), Value::nil()]
-      items.fold(init=initial, (accumulator, item) => {
+      let mut accumulator = initial
+      for item in items {
         call_arguments[0] = accumulator
         call_arguments[1] = item
-        call_function(interp, caller, function, call_arguments, pos)
-      })
+        accumulator = call_function(
+          interp, caller, function, call_arguments, pos,
+        )
+      }
+      accumulator
     }
-    PMap(entries) => {
+    PMap(Some(entries)) => {
       let call_arguments : Array[Value] = [
         Value::nil(),
         Value::nil(),
         Value::nil(),
       ]
-      entries.fold(init=initial, (accumulator, key, value) => {
+      let mut accumulator = initial
+      for (key, value) in entries {
         call_arguments[0] = accumulator
         call_arguments[1] = Value::string(key)
         call_arguments[2] = value
-        call_function(interp, caller, function, call_arguments, pos)
-      })
+        accumulator = call_function(
+          interp, caller, function, call_arguments, pos,
+        )
+      }
+      accumulator
     }
     _ => raise type_error("fold", "a vector or map", receiver, pos)
   }
@@ -606,20 +622,20 @@ fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
   expect_function(arguments[0], "each", pos)
   let function = arguments[0]
   match receiver.payload {
-    PVector(items) => {
+    PVector(Some(items)) => {
       let call_arguments : Array[Value] = [Value::nil()]
-      items.each(item => {
+      for item in items {
         call_arguments[0] = item
         ignore(call_function(interp, caller, function, call_arguments, pos))
-      })
+      }
     }
-    PMap(entries) => {
+    PMap(Some(entries)) => {
       let call_arguments : Array[Value] = [Value::nil(), Value::nil()]
-      entries.each((key, value) => {
+      for (key, value) in entries {
         call_arguments[0] = Value::string(key)
         call_arguments[1] = value
         ignore(call_function(interp, caller, function, call_arguments, pos))
-      })
+      }
     }
     _ => raise type_error("each", "a vector or map", receiver, pos)
   }
@@ -627,76 +643,31 @@ fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
 }
 
 ///|
-/// Merge the runs `[start, middle)` and `[middle, stop)` of `source` into
-/// `target`. An equal pair takes from the left run, so equal elements keep the
-/// order they came in.
-fn[A] merge_runs(
-  source : Array[A],
-  target : Array[A],
-  start : Int32,
-  middle : Int32,
-  stop : Int32,
-  compare : (A, A) -> Int32 raise FrostError,
-) -> Unit raise FrostError {
-  let mut left = start
-  let mut right = middle
-  let mut index = start
-  while left < middle && right < stop {
-    if compare(source[left], source[right]) <= 0 {
-      target[index] = source[left]
-      left += 1
-    } else {
-      target[index] = source[right]
-      right += 1
-    }
-    index += 1
-  }
-  while left < middle {
-    target[index] = source[left]
-    left += 1
-    index += 1
-  }
-  while right < stop {
-    target[index] = source[right]
-    right += 1
-    index += 1
-  }
-}
-
-///|
-/// Sort `items`, using `scratch` as a workspace of the same length, and answer the
-/// buffer that ended up holding the result: the two swap roles, so no pass
-/// allocates. Runs of one more element merge on every pass, and the comparator may
-/// raise, because an ordering reads an env's `key`, which is Frost code. The
-/// standard library's `sort_by` takes a comparator that cannot raise, and
-/// recursing instead would copy the items once per level.
+/// Sort `items` in place with the standard library's stable sort. The comparator
+/// may raise, because an ordering reads an env's `key`, which is Frost code; the
+/// first failure is saved, later comparisons become no-ops so no more Frost code
+/// runs, and the error is raised after the sort returns.
 fn[A] sort_values(
   items : Array[A],
-  scratch : Array[A],
   compare : (A, A) -> Int32 raise FrostError,
-) -> Array[A] raise FrostError {
-  let count = items.length()
-  if count <= 1 {
-    return items
-  }
-  let mut source = items
-  let mut target = scratch
-  let mut width = 1
-  while width < count {
-    let mut start = 0
-    while start < count {
-      let middle = if start + width < count { start + width } else { count }
-      let wide = start + width * 2
-      let stop = if wide < count { wide } else { count }
-      merge_runs(source, target, start, middle, stop, compare)
-      start = wide
+) -> Unit raise FrostError {
+  let mut failure : FrostError? = None
+  items
+  .mut_view()
+  .stable_sort_by((left, right) => {
+    if failure is Some(_) {
+      0
+    } else {
+      compare(left, right) catch {
+        error => {
+          failure = Some(error)
+          0
+        }
+      }
     }
-    let merged = source
-    source = target
-    target = merged
-    width *= 2
-  }
-  source
+  })
+  guard failure is Some(error) else { return }
+  raise error
 }
 
 ///|
@@ -709,11 +680,11 @@ fn builtin_sort(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   expect_no_arguments(call, "sort")
   let items = expect_vector(receiver, "sort", pos).to_array()
-  let scratch : Array[Value] = Array::make(items.length(), Value::nil())
   let compare : (Value, Value) -> Int32 raise FrostError = (left, right) => {
     compare_values(interp, caller, left, right, "sort", pos, 0)
   }
-  Value::vector(@vector.from_array(sort_values(items, scratch, compare)))
+  sort_values(items, compare)
+  Value::vector(@vector.from_array(items))
 }
 
 ///|
@@ -729,22 +700,18 @@ fn builtin_sort_by(call : BuiltinCall) -> Value raise FrostError {
   expect_function(arguments[0], "sort_by", pos)
   let function = arguments[0]
   let call_arguments : Array[Value] = [Value::nil()]
-  let entries : Array[(Value, Value)] = []
+  let entries : Array[(Value, Value)] = Array(capacity=items.length())
   for item in items {
     call_arguments[0] = item
     let key = call_function(interp, caller, function, call_arguments, pos)
     entries.push((key, item))
   }
-  let scratch : Array[(Value, Value)] = Array::make(
-    entries.length(),
-    (Value::nil(), Value::nil()),
-  )
   let compare : ((Value, Value), (Value, Value)) -> Int32 raise FrostError = (
     left,
     right,
   ) => compare_values(interp, caller, left.0, right.0, "sort_by", pos, 0)
-  let sorted = sort_values(entries, scratch, compare)
-  Value::vector(@vector.from_array(sorted.map(entry => entry.1)))
+  sort_values(entries, compare)
+  Value::vector(@vector.from_array(entries.map(entry => entry.1)))
 }
 
 ///|
@@ -772,7 +739,7 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "contains", 1)
   match receiver.payload {
-    PVector(items) => {
+    PVector(Some(items)) => {
       // An env's `key` is what makes it equal, so the element it makes equal counts
       // here the way `==` counts it.
       let needle = arguments[0]
@@ -782,7 +749,7 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
         .any(item => values_equal(interp, caller, item, needle, pos)),
       )
     }
-    PMap(entries) => {
+    PMap(Some(entries)) => {
       let key = map_key_of(interp, caller, arguments[0], pos)
       Value::boolean(entries.contains(key))
     }
@@ -805,7 +772,7 @@ fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "set", 2)
   match receiver.payload {
-    PVector(items) => {
+    PVector(Some(items)) => {
       let index = expect_index(arguments[0], "set", pos)
       if index >= items.length() {
         raise eval_error(
@@ -815,7 +782,7 @@ fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
       }
       Value::vector(items.set(index, arguments[1]))
     }
-    PMap(entries) => {
+    PMap(Some(entries)) => {
       let key = map_key_of(interp, caller, arguments[0], pos)
       Value::map(entries.insert(key, arguments[1]))
     }

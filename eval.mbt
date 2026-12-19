@@ -74,6 +74,8 @@ priv struct CallRecord {
   mut arguments : Array[Value]
   mut names : Array[String?]?
   mut position : Position
+  /// The value a direct dot call leaves for `eval_with`.
+  mut result : Value
 }
 
 ///|
@@ -85,6 +87,7 @@ fn CallRecord::new() -> CallRecord {
     arguments: [],
     names: None,
     position: Position::new(1, 1),
+    result: Value::nil(),
   }
 }
 
@@ -163,7 +166,7 @@ fn Interpreter::write_text(
   }
   match value.payload {
     PString(text) => builder.write_string(text)
-    PVector(items) => {
+    PVector(Some(items)) => {
       builder.write_string("@{")
       let mut first = true
       for item in items {
@@ -175,7 +178,7 @@ fn Interpreter::write_text(
       }
       builder.write_char('}')
     }
-    PMap(entries) => {
+    PMap(Some(entries)) => {
       builder.write_string("#{")
       let mut first = true
       for (key, item) in entries {
@@ -299,6 +302,7 @@ pub fn Interpreter::eval(
 /// the value it holds: a name belongs to a builtin, not to a reference. An `&`
 /// name may hold any value an environment can carry; calling one that is not a
 /// function dispatches to its `call` field.
+#inline
 fn bind_name(env : Env, name : String, value : Value) -> Env {
   env.bind(name, value)
 }
@@ -380,7 +384,7 @@ fn eval_core(
 ) -> Value raise FrostError {
   match node.core {
     CLet(name, value_node, body) => {
-      let value = eval_core(interp, env, value_node)
+      let value = eval_operand(interp, env, value_node)
       let next_env = if name is Some(name) {
         bind_name(env, name, value)
       } else {
@@ -457,7 +461,7 @@ fn eval_core(
     CWith(receiver_node, value_nodes, body) =>
       eval_with(interp, env, receiver_node, value_nodes, body)
     CIf(condition, then_branch, else_branch) =>
-      if eval_operand(interp, env, condition).is_truthy() {
+      if eval_condition(interp, env, condition) {
         eval_core(interp, env, then_branch)
       } else if else_branch is Some(branch) {
         eval_core(interp, env, branch)
@@ -524,6 +528,13 @@ fn eval_operand(
     CSelfRef => env.subject_value()
     CPrepared(index) => prepared_value(interp, env, index)
     CAmbientRef(name) => ambient_value_of(env, name, node.pos)
+    CBin(op, left_node, right_node) => {
+      let left = eval_operand(interp, env, left_node)
+      let right = eval_operand(interp, env, right_node)
+      eval_binary(interp, env, op, left, right, node.pos)
+    }
+    CWith(receiver_node, value_nodes, body) =>
+      eval_with(interp, env, receiver_node, value_nodes, body)
     _ => eval_core(interp, env, node)
   }
 }
@@ -537,10 +548,28 @@ fn eval_arguments(
   env : Env,
   argument_nodes : ArrayView[Arg[CoreNode]],
 ) -> Unit raise FrostError {
-  let values : Array[Value] = if argument_nodes.is_empty() {
+  let count = argument_nodes.length()
+  if count == 1 && argument_nodes[0].name is None {
+    let first = eval_operand(interp, env, argument_nodes[0].value)
+    let record = interp.call
+    record.names = None
+    record.arguments = [first]
+    return
+  }
+  if count == 2 &&
+    argument_nodes[0].name is None &&
+    argument_nodes[1].name is None {
+    let first = eval_operand(interp, env, argument_nodes[0].value)
+    let second = eval_operand(interp, env, argument_nodes[1].value)
+    let record = interp.call
+    record.names = None
+    record.arguments = [first, second]
+    return
+  }
+  let values : Array[Value] = if count == 0 {
     empty_arguments
   } else {
-    Array(capacity=argument_nodes.length())
+    Array(capacity=count)
   }
   // One pass over the arguments: whether one of them is named is answered while
   // the values are collected, so an ordinary call reads its arguments once.
@@ -585,14 +614,16 @@ fn eval_call(
   }
   eval_arguments(interp, env, argument_nodes)
   let record = interp.call
-  record.env = env
-  record.receiver = None
-  record.callee = value
-  record.position = position
   match value.payload {
     PFunction(Builtin(_, Pure, builtin)) if record.names is None =>
       Some(call_builtin(builtin, interp, env, None, record.arguments, position))
-    _ => None
+    _ => {
+      record.env = env
+      record.receiver = None
+      record.callee = value
+      record.position = position
+      None
+    }
   }
 }
 
@@ -634,7 +665,7 @@ fn eval_core_tail(
 ) -> Value? raise FrostError {
   match node.core {
     CLet(name, value_node, body) => {
-      let value = eval_core(interp, env, value_node)
+      let value = eval_operand(interp, env, value_node)
       let next_env = if name is Some(name) {
         bind_name(env, name, value)
       } else {
@@ -663,7 +694,7 @@ fn eval_core_tail(
       None
     }
     CIf(condition, then_branch, else_branch) =>
-      if eval_operand(interp, env, condition).is_truthy() {
+      if eval_condition(interp, env, condition) {
         eval_core_tail(interp, env, then_branch)
       } else if else_branch is Some(branch) {
         eval_core_tail(interp, env, branch)
@@ -850,6 +881,7 @@ fn call_function(
 /// Bind positional arguments into a frame over the given tables. `own_start` is
 /// the own table the frame already carries, and a default runs in the frame built
 /// so far, subject included.
+#inline
 fn bind_positional_in_frame(
   interp : Interpreter,
   caller : Env,
@@ -1004,7 +1036,7 @@ fn eval_binary(
       match (left.payload, right.payload) {
         (PNumber(a), PNumber(b)) => Value::number(a + b)
         (PString(a), PString(b)) => Value::string(a + b)
-        (PVector(a), PVector(b)) => Value::vector(a.concat(b))
+        (PVector(Some(a)), PVector(Some(b))) => Value::vector(a.concat(b))
         _ => {
           let fallback = eval_env_operator(
             interp, caller, "&add", left, right, position,
@@ -1078,29 +1110,12 @@ fn eval_binary(
         }
       }
     Eq | Ne => {
-      // Equality asks an env's `key` first, so the order a type defines and the
-      // equality it has cannot disagree; everything else is structural, and an env
-      // with no key is never equal to anything.
-      let same = match (left.payload, right.payload) {
-        (PNil, PNil) => true
-        (PBool(a), PBool(b)) => a == b
-        (PNumber(a), PNumber(b)) => a == b
-        (PString(a), PString(b)) => a == b
-        _ => values_equal(interp, caller, left, right, position)
-      }
+      let same = eval_equality(interp, caller, left, right, position)
       Value::boolean(if op is Eq { same } else { !same })
     }
     Lt | Le | Gt | Ge => {
-      // An ordering puts every data value in one total order; an env takes part
-      // through the `key` it answers, and both sides are read that way.
       let label = op.symbol()
-      let order = match (left.payload, right.payload) {
-        (PNil, PNil) => 0
-        (PBool(a), PBool(b)) => if a == b { 0 } else if a { 1 } else { -1 }
-        (PNumber(a), PNumber(b)) => compare_numbers(label, a, b, position)
-        (PString(a), PString(b)) => a.compare(b)
-        _ => compare_values(interp, caller, left, right, label, position, 0)
-      }
+      let order = eval_order(interp, caller, left, right, label, position)
       let result = match op {
         Lt => order < 0
         Le => order <= 0
@@ -1112,6 +1127,76 @@ fn eval_binary(
       }
       Value::boolean(result)
     }
+  }
+}
+
+///|
+/// Equality asks an env's `key` first, so the order a type defines and the
+/// equality it has cannot disagree; everything else is structural, and an env
+/// with no key is never equal to anything.
+#inline
+fn eval_equality(
+  interp : Interpreter,
+  caller : Env,
+  left : Value,
+  right : Value,
+  position : Position,
+) -> Bool raise FrostError {
+  match (left.payload, right.payload) {
+    (PNil, PNil) => true
+    (PBool(a), PBool(b)) => a == b
+    (PNumber(a), PNumber(b)) => a == b
+    (PString(a), PString(b)) => a == b
+    _ => values_equal(interp, caller, left, right, position)
+  }
+}
+
+///|
+/// An ordering puts every data value in one total order; an env takes part
+/// through the `key` it answers, and both sides are read that way.
+#inline
+fn eval_order(
+  interp : Interpreter,
+  caller : Env,
+  left : Value,
+  right : Value,
+  label : StringView,
+  position : Position,
+) -> Int32 raise FrostError {
+  match (left.payload, right.payload) {
+    (PNil, PNil) => 0
+    (PBool(a), PBool(b)) => if a == b { 0 } else if a { 1 } else { -1 }
+    (PNumber(a), PNumber(b)) => compare_numbers(label, a, b, position)
+    (PString(a), PString(b)) => a.compare(b)
+    _ => compare_values(interp, caller, left, right, label, position, 0)
+  }
+}
+
+///|
+/// Evaluate a condition for its truth value. Comparisons answer directly rather
+/// than building a boolean value only for the caller to unwrap it again.
+#inline
+fn eval_condition(
+  interp : Interpreter,
+  env : Env,
+  node : CoreNode,
+) -> Bool raise FrostError {
+  match node.core {
+    CBoolLit(value) => value
+    CBin(op, left_node, right_node) => {
+      let left = eval_operand(interp, env, left_node)
+      let right = eval_operand(interp, env, right_node)
+      match op {
+        Eq => eval_equality(interp, env, left, right, node.pos)
+        Ne => !eval_equality(interp, env, left, right, node.pos)
+        Lt => eval_order(interp, env, left, right, "<", node.pos) < 0
+        Le => eval_order(interp, env, left, right, "<=", node.pos) <= 0
+        Gt => eval_order(interp, env, left, right, ">", node.pos) > 0
+        Ge => eval_order(interp, env, left, right, ">=", node.pos) >= 0
+        _ => eval_binary(interp, env, op, left, right, node.pos).is_truthy()
+      }
+    }
+    _ => eval_operand(interp, env, node).is_truthy()
   }
 }
 
@@ -1247,7 +1332,7 @@ fn values_equal_at(
     (PBool(a), PBool(b)) => a == b
     (PNumber(a), PNumber(b)) => a == b
     (PString(a), PString(b)) => a == b
-    (PVector(a), PVector(b)) => {
+    (PVector(Some(a)), PVector(Some(b))) => {
       let count = a.length()
       if count != b.length() {
         return false
@@ -1267,7 +1352,7 @@ fn values_equal_at(
       }
       true
     }
-    (PMap(a), PMap(b)) => {
+    (PMap(Some(a)), PMap(Some(b))) => {
       if a.length() != b.length() {
         return false
       }
@@ -1376,7 +1461,7 @@ fn compare_values(
     (PBool(a), PBool(b)) => if a == b { 0 } else if a { 1 } else { -1 }
     (PNumber(a), PNumber(b)) => compare_numbers(label, a, b, position)
     (PString(a), PString(b)) => a.compare(b)
-    (PVector(a), PVector(b)) => {
+    (PVector(Some(a)), PVector(Some(b))) => {
       // Shortlex, the way `Vector::compare` reads it: the shorter vector is
       // first whatever its elements are, and only equal lengths compare their
       // elements.
@@ -1400,7 +1485,7 @@ fn compare_values(
       }
       0
     }
-    (PMap(a), PMap(b)) => {
+    (PMap(Some(a)), PMap(Some(b))) => {
       // Shortlex, the way `SortedMap::compare` reads it: fewer entries first,
       // then entry by entry in key order, comparing the key and then the value.
       let count = a.length()
@@ -1525,6 +1610,7 @@ fn prepared_value(interp : Interpreter, env : Env, index : Int32) -> Value {
 /// Evaluate the values a dot form wrote beside its receiver, left to right, in the
 /// frame the form is written in. The array becomes the slot the block reads them
 /// from.
+#inline
 fn eval_values(
   interp : Interpreter,
   env : Env,
@@ -1532,6 +1618,9 @@ fn eval_values(
 ) -> Array[Value] raise FrostError {
   if nodes.is_empty() {
     return empty_arguments
+  }
+  if nodes.length() == 1 {
+    return [eval_operand(interp, env, nodes[0])]
   }
   let values : Array[Value] = Array(capacity=nodes.length())
   for node in nodes {
@@ -1553,11 +1642,11 @@ fn eval_with(
 ) -> Value raise FrostError {
   let receiver = eval_operand(interp, env, receiver_node)
   let values = eval_values(interp, env, value_nodes)
-  if dot_name(interp, receiver, body) is Some(value) {
+  if body.core is CVarRef(_) && dot_name(interp, receiver, body) is Some(value) {
     return value
   }
   match dot_call(interp, env, receiver, values, body) {
-    DotDone(value) => return value
+    DotDone => return interp.call.result
     DotApply => return apply(interp)
     DotNotCall => ()
   }
@@ -1585,11 +1674,11 @@ fn eval_with_tail(
 ) -> Value? raise FrostError {
   let receiver = eval_operand(interp, env, receiver_node)
   let values = eval_values(interp, env, value_nodes)
-  if dot_name(interp, receiver, body) is Some(value) {
+  if body.core is CVarRef(_) && dot_name(interp, receiver, body) is Some(value) {
     return Some(value)
   }
   match dot_call(interp, env, receiver, values, body) {
-    DotDone(value) => return Some(value)
+    DotDone => return Some(interp.call.result)
     DotApply => return None
     DotNotCall => ()
   }
@@ -1634,6 +1723,7 @@ fn dot_name(
 ///|
 /// Whether every argument is the form's value at its own position, in order: the
 /// array the form evaluated already is the argument list, so nothing is copied.
+#inline
 fn prepared_in_order(arguments : Array[Arg[CoreNode]], count : Int32) -> Bool {
   if count != arguments.length() {
     return false
@@ -1651,8 +1741,8 @@ fn prepared_in_order(arguments : Array[Arg[CoreNode]], count : Int32) -> Bool {
 priv enum DotCallResult {
   /// The body is not a one-call dot form, so the general path handles it.
   DotNotCall
-  /// A pure builtin ran directly and answered this value.
-  DotDone(Value)
+  /// A pure builtin ran directly and left its value in the call record.
+  DotDone
   /// The call record is filled; the trampoline must perform the call.
   DotApply
 }
@@ -1666,6 +1756,7 @@ priv enum DotCallResult {
 /// A form that wrote values for a non-pure callee keeps the general path, which
 /// installs them for `Prepared` reads. The values the form already evaluated are
 /// the arguments.
+#inline
 fn dot_call(
   interp : Interpreter,
   env : Env,
@@ -1703,23 +1794,30 @@ fn dot_call(
     }
     collected
   }
-  let any_named = arguments.iter().any(argument => argument.name is Some(_))
+  let any_named = if arguments.is_empty() {
+    false
+  } else if arguments.length() == 1 {
+    arguments[0].name is Some(_)
+  } else {
+    arguments.iter().any(argument => argument.name is Some(_))
+  }
   let names : Array[String?]? = if any_named {
     Some(arguments.map(argument => argument.name))
   } else {
     None
   }
   if builtin is Some(builtin) && names is None {
-    return DotDone(
-      call_builtin(
-        builtin,
-        interp,
-        env,
-        Some(receiver),
-        call_arguments,
-        body.pos,
-      ),
+    let value = call_builtin(
+      builtin,
+      interp,
+      env,
+      Some(receiver),
+      call_arguments,
+      body.pos,
     )
+    let record = interp.call
+    record.result = value
+    return DotDone
   }
   let (call_env, call_receiver) = if builtin is Some(_) {
     (env, Some(receiver))

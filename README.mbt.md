@@ -697,10 +697,16 @@ Runtime notes:
   builtin default for any payload. `&call` is the call protocol of any value's
   scope.
 - Values are immutable and share structure: vector `push`/`concat` and map
-  `set`/`remove` copy only the affected path.
+  `set`/`remove` copy only the affected path. A payload is a value type stored
+  inline in its `Value`, so a scalar allocates only the value; a `Position` is a
+  value type too, so nodes keep their source location inline.
 - A dot call whose body is one call resolves the callee once. A `Pure` builtin runs
   without a frame; other methods run in the frame the dot opens, and the fast
-  lookup mirrors `with_env`.
+  lookup mirrors `with_env`. Conditions compare scalars directly without building
+  a boolean value, and a dot call leaves a direct builtin's answer in the call
+  record instead of wrapping it in a result enum.
+- `sort` and `sort_by` use the standard library's stable sort, saving the first
+  error a comparison raises and raising it once the sort returns.
 - `print`/`println` write straight into the interpreter's buffer, and a string map
   key is handed through as itself.
 

@@ -198,6 +198,7 @@ fn Env::subject_value(self : Env) -> Value {
 /// bound here, over the ambient this frame was opened over. A bare function in
 /// `own` enters the ambient as a callable value over this frame's subject and
 /// snapshot, so `^&f` and `^f(...)` keep this frame's scope.
+#inline
 fn Env::bound_table(self : Env) -> AmbientTable {
   // Nothing of this frame's own is in the way, so the ambient it was opened
   // over is handed on as it is.

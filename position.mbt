@@ -8,6 +8,7 @@
 ///
 /// The type is declared without `pub`, the way the standard library declares its
 /// containers: another package sees the name and the methods, not the fields.
+#valtype
 struct Position {
   line : Int32
   column : Int32
