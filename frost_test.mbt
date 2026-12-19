@@ -62,9 +62,30 @@ test "maps are persistent and ordered" {
 }
 
 ///|
-test "dynamic scoping" {
-  assert_eq(run("$x = 1; f = $x; g = { $x = 2; f }; g"), "=> 2")
+test "functions resolve names in the environment that owns them" {
+  // A function is a member of the environment where it is defined; the
+  // caller's own names are ambient and are reached only with `^`.
+  assert_eq(run("$x = 1; f = $x; g = { $x = 2; f }; g"), "=> 1")
   assert_eq(run("$x = 1; f = $x; $x = 2; f"), "=> 2")
+  assert_eq(
+    run("$x = 1; foo($y) = $x + $y; bar(&f) = { $x = 100; f(2) }; bar(&foo)"),
+    "=> 3",
+  )
+  assert_eq(
+    run("$x = 1; foo($y) = $x + $y; bar($n) = { $x = 100; foo($n) }; bar(2)"),
+    "=> 3",
+  )
+  // Caller names stay reachable explicitly through `^`.
+  assert_eq(
+    run("$x = 1; foo($y) = ^$x + $y; bar(&f) = { $x = 100; f(2) }; bar(&foo)"),
+    "=> 102",
+  )
+  assert_eq(
+    run(
+      "even($n) = if ($n == 0) true else odd($n - 1); odd($n) = if ($n == 0) false else even($n - 1); even(10)",
+    ),
+    "=> true",
+  )
 }
 
 ///|
@@ -299,10 +320,10 @@ test "function values and rebinding" {
 }
 
 ///|
-test "lambdas close over their environment while definitions stay dynamic" {
+test "functions and lambdas resolve in their captured environment" {
   assert_eq(run("make = { $x = 1; { -> $x } }; &f = make; $x = 2; f"), "=> 1")
-  assert_eq(run("f = $x; g = { $x = 42; f }; g"), "=> 42")
-  assert_eq(run("$x = \"outer\"; f = $x; { $x = \"inner\"; f }"), "=> inner")
+  assert_eq(run("$x = 1; f = $x; g = { $x = 42; f }; g"), "=> 1")
+  assert_eq(run("$x = 1; f = $x; bar(&g) = { $x = 42; g }; bar(&f)"), "=> 1")
   // A lambda's subject is the environment it closed over, not a later dot
   // receiver or a field of that receiver with the same name.
   assert_eq(run("$xs = @{1, 2}; $xs.map { $x -> self.type }"), "=> @{env, env}")
@@ -312,6 +333,28 @@ test "lambdas close over their environment while definitions stay dynamic" {
     ),
     "=> @{outer}",
   )
+}
+
+///|
+test "an escaping function becomes a callable env over its environment" {
+  assert_eq(
+    run("f($x) = $x * 2; &g = &f; @{&f.type, &g.type, g(3)}"),
+    "=> @{env, env, 6}",
+  )
+  assert_eq(run("f($x) = $x * 2; &g = &f; @{&g, g(3)}"), "=> @{<env>, 6}")
+  assert_eq(
+    run("fact($n) = if ($n <= 1) 1 else $n * fact($n - 1); &g = &fact; g(5)"),
+    "=> 120",
+  )
+  assert_eq(
+    run("$x = 1; double($y) = $x + $y; &g = &double; $x = 10; g(2)"),
+    "=> 3",
+  )
+  assert_eq(
+    run("mk($x) = { add($y) = $x + $y; &add }; &add5 = mk(5); add5(3)"),
+    "=> 8",
+  )
+  assert_eq(run("foo = { bar = 42 }; &f = foo.&bar; f"), "=> 42")
 }
 
 ///|
@@ -785,9 +828,9 @@ test "an env reads its own names before the caller's" {
       "undefined name `$q`",
     ),
   )
-  // A method body reaches an outer helper with `^`, and that helper's body
-  // still sees the env's names in the call frame.
-  assert_eq(run("$e = { $x = 7; m = ^helper }; helper = $x; $e.m"), "=> 7")
+  // A method body reaches an outer helper with `^`, and that helper runs in the
+  // environment that owns it.
+  assert_eq(run("$x = 7; $e = { m = ^helper }; helper = $x; $e.m"), "=> 7")
   assert_eq(
     run("$e = { $n = 3; f($k) = if ($k == 0) $n else f($k - 1) }; $e.f(5000)"),
     "=> 3",
@@ -897,11 +940,11 @@ test "a dot block on a value has it as its subject" {
 
 ///|
 test "a function name holds the reference" {
-  // `&f = reference` binds a callable: `f` calls it and `&f` is the value.
-  // A lambda literal desugars to an env whose `call` field holds the function,
-  // while a definition binds the function itself. A builtin prints its name.
+  // `&f = reference` binds a callable: `f` calls it and `&f` is the value. A
+  // definition stores a plain function in the env; reading it as a value wraps
+  // it into a callable env over that env. A builtin prints its name.
   assert_eq(run("&g = { $x -> $x }; @{&g, g(1)}"), "=> @{<env>, 1}")
-  assert_eq(run("f($x) = $x; @{&f, f(1)}"), "=> @{<function>, 1}")
+  assert_eq(run("f($x) = $x; @{&f, f(1)}"), "=> @{<env>, 1}")
   // An `&` name holds any value; calling a non-callable one reports its type.
   assert_eq(run("&g = 5; &g"), "=> 5")
   assert_true(
@@ -924,7 +967,7 @@ test "a function name holds the reference" {
   )
   assert_eq(
     run("double($x) = $x * 2; &d2 = &double; @{&d2, &double}"),
-    "=> @{<function>, <function>}",
+    "=> @{<env>, <env>}",
   )
   // A bare name is always a call, so a value is handed over as `&f`.
   assert_eq(run("&t = { -> 2 }; t"), "=> 2")
@@ -951,15 +994,9 @@ test "a function name holds the reference" {
   // A value and a function of the same name do not interfere.
   assert_eq(run("$x = 1; &x = { -> 2 }; @{x, $x}"), "=> @{2, 1}")
   // A function field is read with `&`; a bare name after a dot is a call.
-  assert_eq(
-    run("foo = { bar = 42 }; @{foo.bar, foo.&bar}"),
-    "=> @{42, <function>}",
-  )
-  // A bare name in tail position is a tail call.
-  assert_eq(
-    run("$n = 100000; go = if ($n == 0) 0 else { $n = $n - 1; go }; go"),
-    "=> 0",
-  )
+  assert_eq(run("foo = { bar = 42 }; @{foo.bar, foo.&bar}"), "=> @{42, <env>}")
+  // A call in tail position is a tail call.
+  assert_eq(run("go($n) = if ($n == 0) 0 else go($n - 1); go(100000)"), "=> 0")
 }
 
 ///|
@@ -1085,9 +1122,9 @@ test "equality covers every pair of data values" {
 test "type names every value the language has" {
   assert_eq(
     run(
-      "f($x) = $x; @{true.type, nil.type, { -> 1 }.type, {}.type, 1.type, &f.type}",
+      "f($x) = $x; @{true.type, nil.type, { -> 1 }.type, {}.type, 1.type, &f.type, &map.type}",
     ),
-    "=> @{bool, nil, env, env, number, function}",
+    "=> @{bool, nil, env, env, number, env, function}",
   )
 }
 
@@ -1116,8 +1153,8 @@ test "an operator names the types it cannot take" {
   assert_true(
     runtime_error_of("1 < { $x = 1 }").contains("`<` needs an env with a `key`"),
   )
-  // A lambda literal is an env and answers the env rule; a defined function
-  // is still a function value with no place in the order.
+  // A lambda literal and an escaped function are envs and answer the env rule;
+  // a builtin is still a function value with no place in the order.
   assert_true(
     runtime_error_of("1 < { $x -> $x }").contains(
       "`<` needs an env with a `key` to compare by",
@@ -1125,8 +1162,11 @@ test "an operator names the types it cannot take" {
   )
   assert_true(
     runtime_error_of("f($x) = $x; 1 < &f").contains(
-      "`<` cannot compare a function",
+      "`<` needs an env with a `key` to compare by",
     ),
+  )
+  assert_true(
+    runtime_error_of("1 < &map").contains("`<` cannot compare a function"),
   )
   assert_true(runtime_error_of("1 % 0").contains("division by zero in `%`"))
 }
@@ -2130,7 +2170,7 @@ test "every data value has a place in the order" {
     ),
   )
   assert_true(
-    runtime_error_of("f($x) = $x; $e = { key = &f }; $e < 1").contains(
+    runtime_error_of("$e = { key = &map }; $e < 1").contains(
       "cannot compare a function",
     ),
   )

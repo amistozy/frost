@@ -41,7 +41,7 @@ struct Interpreter {
 pub fn Interpreter::new() -> Interpreter {
   let initial = builtin_table
   {
-    global: Env::new(initial, Value::env(initial)),
+    global: Env::new(initial, Value::env(initial)).with_ambient(initial),
     initial,
     output: StringBuilder(),
     call: CallRecord::new(),
@@ -302,11 +302,36 @@ fn bind_name(env : Env, name : String, value : Value) -> Env {
 }
 
 ///|
+/// A plain function stored in an environment table has no environment of its
+/// own. When it escapes as a value it becomes a callable env capturing the table
+/// that owns it, with the plain function as its `&call` field. A builtin has no
+/// free names to bind, so it stays a function value.
+fn escape_function(owner : EnvTable, value : Value) -> Value {
+  match value {
+    VRef(Closure(_, _)) => Value::env(owner.insert("&call", value))
+    _ => value
+  }
+}
+
+///|
 /// Read a normal name from the frame's own names or its subject table, or report
-/// the position of the expression that needed it.
+/// the position of the expression that needed it. A function read as a value
+/// escapes as a callable env over the table that owns it.
 #inline
 fn value_of(env : Env, name : String, pos : Position) -> Value raise FrostError {
-  name_or_error(env.lookup(name), name, pos)
+  if env.own.get(name) is Some(value) {
+    match value {
+      VRef(Closure(_, _)) => escape_function(env.snapshot(), value)
+      _ => value
+    }
+  } else if env.bindings.get(name) is Some(value) {
+    match value {
+      VRef(Closure(_, _)) => escape_function(env.bindings, value)
+      _ => value
+    }
+  } else {
+    raise eval_error(pos, "undefined name `\{name}`")
+  }
 }
 
 ///|
@@ -317,7 +342,10 @@ fn ambient_value_of(
   name : String,
   pos : Position,
 ) -> Value raise FrostError {
-  name_or_error(env.lookup_ambient(name), name, pos)
+  match env.lookup_ambient_with_owner(name) {
+    Some((value, owner)) => escape_function(owner, value)
+    None => raise eval_error(pos, "undefined name `\{name}`")
+  }
 }
 
 ///|
@@ -526,6 +554,22 @@ fn eval_arguments(
 }
 
 ///|
+/// The frame a plain function call runs in: the function's owning environment
+/// table becomes its `bindings`, its parameters and local bindings its `own`,
+/// the caller's own names its ambient, and the subject the caller carried. A
+/// function does not store an environment; the call site supplies the table that
+/// owns it.
+fn function_frame(caller : Env, owner : EnvTable, subject : Value) -> Env {
+  {
+    own: @sorted_map.SortedMap::empty(),
+    bindings: owner,
+    ambient: caller.bound_table(),
+    subject,
+    prepare: caller.prepare,
+  }
+}
+
+///|
 /// Find a call's callee and evaluate its arguments, left to right, leaving the
 /// call in the record.
 ///
@@ -543,10 +587,16 @@ fn eval_call(
   argument_nodes : Array[Arg[CoreNode]],
   position : Position,
 ) -> Unit raise FrostError {
-  let value = value_of(env, name, position)
+  guard env.lookup_with_owner(name) is Some((value, owner)) else {
+    raise eval_error(position, "undefined name `\{name}`")
+  }
   eval_arguments(interp, env, argument_nodes)
   let record = interp.call
-  record.env = env
+  record.env = if value is VRef(Closure(_, _)) {
+    function_frame(env, owner, env.subject)
+  } else {
+    env
+  }
   record.receiver = None
   record.callee = value
   record.position = position
@@ -563,10 +613,16 @@ fn eval_ambient_call(
   argument_nodes : Array[Arg[CoreNode]],
   position : Position,
 ) -> Unit raise FrostError {
-  let value = ambient_value_of(env, name, position)
+  guard env.lookup_ambient_with_owner(name) is Some((value, owner)) else {
+    raise eval_error(position, "undefined name `\{name}`")
+  }
   eval_arguments(interp, env, argument_nodes)
   let record = interp.call
-  record.env = env
+  record.env = if value is VRef(Closure(_, _)) {
+    function_frame(env, owner, env.subject)
+  } else {
+    env
+  }
   record.receiver = None
   record.callee = value
   record.position = position
@@ -653,10 +709,10 @@ fn eval_core_tail(
 /// Apply the call the record holds, and every call that follows it in tail
 /// position.
 ///
-/// For a closure this opens a frame on the caller's environment: the parameters
-/// go into the frame's own table and the caller's table is not copied, then the
-/// body runs there. No definition environment is stored, so free names are
-/// resolved where the function is called: dynamic scope.
+/// A plain function runs in the frame its call site built: its owning environment
+/// table is `bindings`, the parameters go into `own`, and the caller's names are
+/// ambient. The function carries no environment of its own; a function that
+/// escaped as a value became a callable env carrying its owning table with it.
 ///
 /// A call whose callee is an env opens a frame on that env and continues with
 /// its `&call` field, so the function runs in the environment the env captured
@@ -681,10 +737,10 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
       VRef(kind) =>
         match kind {
           Closure(params, body) => {
-            // Dynamic scoping: the call environment starts from the caller's
-            // environment, not from the function's definition environment, and a
-            // receiver a dot supplied becomes that frame's subject. The named
-            // path is the exception, so it is the only branch here.
+            // The call site has already put the function's owning table in
+            // `bindings` (a direct call through `function_frame`, a dot through
+            // `with_env`, or a callable env through the branch below). Binding the
+            // parameters extends only the frame's own names.
             let call_env = if current_names is Some(names) {
               bind_named_arguments(
                 interp, current_caller, current_self, params, current_arguments,
@@ -835,10 +891,10 @@ fn bind_positional_arguments(
 
 ///|
 /// Bind a call that named at least one argument. Each named argument extends
-/// the call environment under its own name, whether or not a parameter has that
-/// name (Frost is dynamically scoped, so the body can still read it). The
-/// remaining parameters then take the positional arguments in order, fall back
-/// to their default, or become `nil`.
+/// the call frame's own names under its own name, whether or not a parameter
+/// has that name (the body can still read it). The remaining parameters then
+/// take the positional arguments in order, fall back to their default, or become
+/// `nil`.
 fn bind_named_arguments(
   interp : Interpreter,
   caller : Env,
@@ -1496,8 +1552,9 @@ fn dot_name(
   body : CoreNode,
 ) -> Value? raise FrostError {
   guard body.core is CVarRef(name) else { return None }
-  let found = lookup_in_frame(interp, receiver, name)
-  Some(name_or_error(found, name, body.pos))
+  let table = subject_environment(interp, receiver)
+  let value = name_or_error(table.get(name), name, body.pos)
+  Some(escape_function(table, value))
 }
 
 ///|

@@ -13,7 +13,8 @@
 /// over.
 ///
 /// The program's frame is the first dot block and never ends: `bindings` holds
-/// the builtins, `own` starts empty, `ambient` stays empty for the whole program,
+/// the builtins, `own` starts empty, `ambient` holds the builtin table as well so
+/// every frame opened under it carries the builtins beside the caller's names,
 /// and `subject` is the builtin environment as a value.
 ///
 /// A dot form switches the subject. `receiver.{ ... }`, `receiver.name(...)` and
@@ -45,8 +46,11 @@
 /// rather than beside the interpreter, so a nested prepare builds another frame
 /// without disturbing the slots its caller is still reading.
 ///
-/// Frost is dynamically scoped: a function stores no definition environment, so
-/// a call extends the *caller's* frame with the parameters, in its own table.
+/// A function stores no environment: it is a plain member of the env table that
+/// owns it. A call builds a frame with that table as `bindings` (see
+/// `function_frame`), the parameters in `own`, and the caller's own names as
+/// `ambient`. Reading the function as a value wraps it in a callable env over the
+/// owning table, so an escaped function still resolves its names there.
 priv struct Env {
   own : EnvTable
   bindings : EnvTable
@@ -115,6 +119,21 @@ fn Env::with_subject(self : Env, subject : Value) -> Env {
 }
 
 ///|
+/// The frame with its ambient replaced. The program's root frame starts with
+/// the builtin table as its ambient, so every frame it opens carries the
+/// builtins beside the caller's own names without merging them again.
+#inline
+fn Env::with_ambient(self : Env, ambient : EnvTable) -> Env {
+  {
+    own: self.own,
+    bindings: self.bindings,
+    ambient,
+    subject: self.subject,
+    prepare: self.prepare,
+  }
+}
+
+///|
 /// The frame with the values a `CPrepare` just evaluated attached to it, so the
 /// bindings that follow read their slots from this frame and a nested prepare
 /// builds another frame instead of replacing this one's slots.
@@ -162,11 +181,40 @@ fn Env::lookup(self : Env, name : String) -> Value? {
 }
 
 ///|
+/// Look a normal name up together with the environment table that owns it. A
+/// name bound in `own` belongs to this frame's snapshot (its subject table over
+/// its own names); a name the subject table brings belongs to that table itself.
+fn Env::lookup_with_owner(self : Env, name : String) -> (Value, EnvTable)? {
+  if self.lookup(name) is Some(value) {
+    if self.own.get(name) is Some(_) {
+      Some((value, self.snapshot()))
+    } else {
+      Some((value, self.bindings))
+    }
+  } else {
+    None
+  }
+}
+
+///|
 /// A read of an ambient name: only the names the code that opened this frame
 /// bound, as written with `^` in the source.
 #inline
 fn Env::lookup_ambient(self : Env, name : String) -> Value? {
   self.ambient.get(name)
+}
+
+///|
+/// Look an ambient name up together with the table that owns it.
+fn Env::lookup_ambient_with_owner(
+  self : Env,
+  name : String,
+) -> (Value, EnvTable)? {
+  if self.lookup_ambient(name) is Some(value) {
+    Some((value, self.ambient))
+  } else {
+    None
+  }
 }
 
 ///|

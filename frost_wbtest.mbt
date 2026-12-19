@@ -1950,7 +1950,7 @@ test "a `=>` loop parses as one form and lowers to a definition and a call" {
   assert_eq(params.map(param => param.name), ["$i", "$acc"])
   // A parameter carries the name it shadows, and the value written beside it is
   // what the loop starts with.
-  assert_true(params[0].default is Some({ expr: VarRef("$i"), .. }))
+  assert_true(params[0].default is Some({ expr: AmbientRef("$i"), .. }))
   assert_eq(values.length(), 2)
   match values[1].expr {
     NumberLit(number) => assert_true(number == 0.0)

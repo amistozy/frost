@@ -29,11 +29,12 @@ enum Value {
 }
 
 ///|
-/// What a function is. A closure stores only its parameter names and body:
-/// because Frost uses dynamic scope, there is no captured definition
-/// environment, and no name either — a binding does not stamp one on the value
-/// it holds. A builtin is the exception: its name is part of what it is, so it
-/// carries it, and only it prints as `<builtin map>`.
+/// What a function is. A closure stores only its parameter names and body: it
+/// carries no environment, because the env table that owns it supplies its names
+/// when called. A function read as a value escapes by becoming a callable env
+/// over that owning table; the plain closure itself stays in the table. A
+/// builtin is the exception: its name is part of what it is, so it carries it,
+/// and only it prints as `<builtin map>`.
 ///
 /// A builtin also says what it reads: `Pure` reads only its receiver and its
 /// arguments, so the frame a dot would open is unobservable and is not built;
@@ -118,10 +119,11 @@ fn Value::env(value : EnvTable) -> Value {
 }
 
 ///|
-/// A **function value**: what a definition and a builtin produce. Reading a name
-/// that holds one yields the function itself, so it can be passed, returned and
-/// stored; calling it is the job of a call, which only a name spelling can make.
-/// A lambda literal is instead an env whose `call` field holds a function.
+/// A **function value**: a builtin, or the plain function an environment table
+/// stores. Reading a user-defined function as a value wraps it into a callable
+/// env over its owning table; a builtin has no names to bind and stays a
+/// function value. Calling is the job of a call, which only a name spelling can
+/// make. A lambda literal is an env whose `call` field holds a plain function.
 #inline
 fn Value::function(value : FuncKind) -> Value {
   VRef(value)

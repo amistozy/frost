@@ -2,8 +2,9 @@
 
 Frost is a small, expression-oriented language with dynamic typing, immutable
 persistent data, first-class environments, and closures built from those
-environments. Named function definitions are dynamically scoped; a lambda literal
-is a closure over the environment where it was written.
+environments. Environments are the unit of scope: a named function is a plain
+member of the environment that owns it, and reading a function as a value wraps
+it in a callable env over that environment.
 
 Frost is implemented as a tree-walking interpreter in
 [MoonBit](https://www.moonbitlang.com/): a lexer and recursive-descent parser
@@ -87,11 +88,17 @@ environment carrying a `call` field); calling a non-callable value is a runtime
 error.
 
 A normal name read looks in the current frame's own names and then the subject's
-table, and stops. Code inside a dot frame reads names from the frame that wrote
-the dot explicitly with `^`: `^$x` and `^&f` read the caller's `$` and `&`
+table, and stops. Code inside a dot or function frame reads names from the frame
+that opened it explicitly with `^`: `^$x` and `^&f` read the caller's `$` and `&`
 slots, and `^f(...)` or `^f` calls an ambient `&f`. The prefix reads only the
 ambient table and is read-only: `^` cannot be bound or written. `$e.^$x` and
 `$e.^f(...)` are the same reads written at the end of a dot.
+
+A named function definition is a plain function stored in the current
+environment table. Calling it uses that table as its lexical environment; the
+caller's own names are ambient to it. Reading the function as a value (`&f`)
+wraps it in a callable env over that table, so a function passed or returned
+keeps its environment without the function value itself carrying one.
 
 Numbers are decimal (`42`, `3.5`, `1e3`) and always IEEE-754 doubles. Strings are
 double-quoted, with `\n`, `\t`, `\r`, `\\`, `\"` and `\'`; a `(expression)` after
@@ -106,8 +113,8 @@ the quotes interpolates. `@{...}` is a vector literal, `#{...}` a map literal an
 | `string` | `"hello"` | Unicode text; `length` counts code points. |
 | `vector` | `@{1, 2, 3}` | Persistent indexed sequence. |
 | `map` | `#{"a": 1}` | Persistent map with string keys. |
-| `env` | `{ $x = 1 }`, `{}`, `{ $x -> $x + 1 }` | A first-class scope; prints as `<env>`. A lambda literal desugars to an env with a `call` field. |
-| `function` | `&f` | A function value from a definition or a builtin; prints as `<function>` or `<builtin name>`. |
+| `env` | `{ $x = 1 }`, `{}`, `{ $x -> $x + 1 }` | A first-class scope; prints as `<env>`. A lambda literal desugars to an env with a `call` field; an escaped user function is a callable env too. |
+| `function` | `&map` | A builtin function value; prints as `<function>` or `<builtin name>`. A user definition stored in an environment is read as a callable env. |
 
 A value's text is for a reader: strings are unquoted and collections use their
 notation, so `@{1, "2"}` and `@{1, 2}` both print `@{1, 2}` but are not equal.
@@ -210,17 +217,20 @@ $t = 0;
 
 ### Functions and closures
 
-`f($x) = expr` binds a function under `&f`; a bare `f(...)` calls it and `&f`
-reads the function value. A definition with no parameters drops the parentheses,
-so `f = expr` binds a zero-parameter function. Parameters may have defaults, named
-arguments can be supplied in any order at the call site, and `_` is a wildcard
-parameter that consumes its positional argument without binding a name (multiple
-wildcards are allowed and cannot take defaults).
+`f($x) = expr` stores a plain function under `&f` in the current environment; a
+bare `f(...)` calls it. Reading `&f` as a value wraps the function in a callable
+env over the environment that owns it, so `&f` has type `env` and prints as
+`<env>`; a builtin stays a function value and prints as `<builtin name>`. A
+definition with no parameters drops the parentheses, so `f = expr` binds a
+zero-parameter function. Parameters may have defaults, named arguments can be
+supplied in any order at the call site, and `_` is a wildcard parameter that
+consumes its positional argument without binding a name (multiple wildcards are
+allowed and cannot take defaults).
 
 ```frost
 double($x) = $x * 2;
 > double(21); // 42
-> &double;    // <function>
+> &double;    // <env>: the callable env over the owned function
 greet($name, $greeting = "Hello") = $greeting + ", " + $name;
 > greet("Frost");                       // Hello, Frost
 > greet($greeting = "Hi", $name = "F"); // Hi, F
@@ -232,7 +242,8 @@ third(_, _, $x) = $x;
 A `=>` form defines a function and calls it at once: the parameters start from the
 values written beside them, or from the names themselves where none was written.
 Every parameter defaults to the name it shadows, and that name exists only inside
-the body.
+the body; a recursive call that leaves a parameter out carries the caller's
+current value for that name.
 
 ```frost
 > f($i = 3, $acc = 0) => { if ($i == 0) $acc else { $acc += $i; f($i - 1) } }; // 6
@@ -250,22 +261,28 @@ $i = 2;
 | `f = body` | define with no parameters; a bare `f` calls it |
 | `f($x = 1) { body }` | call `&f` with a named argument and a trailing lambda |
 
-A function definition (`f(...) = ...` or `f = ...`) is **dynamically scoped**: it
-stores no definition environment, so a call extends the caller's frame with the
-parameters and free names resolve at the call site.
+A named function definition is a plain member of the environment that owns it.
+A call runs it in a frame whose `bindings` are that environment table, with the
+parameters in `own` and the caller's own names as `ambient`; free names therefore
+resolve in the environment that owns the function, not in the caller. The
+function carries no environment itself: the environment owns the function, and
+reading `&f` as a value wraps it in a callable env over that environment. This is
+why `bar(&foo)` does not let `bar`'s `$x` shadow `foo`'s `$x`: `foo` sees its
+owning environment, while `bar`'s names are ambient and need `^` inside `foo`.
 
-A lambda literal is a **closure** instead: `{ $x, $y -> body }` desugars to the
-env block `{ call($x, $y) = body }`. The env carries the scope where the lambda
-was written, and calling a name that holds it opens that env and invokes its
-`call` field there. Free names and `self` therefore resolve in the captured
-environment — not in the call site or a dot receiver. A lambda value has type
-`env` and prints as `<env>`. A lambda written after a dot, `$e.{ $y -> body }`,
+A lambda literal is the same model with a callable env: `{ $x, $y -> body }`
+desugars to the env block `{ call($x, $y) = body }`. The env carries the scope
+where the lambda was written, and calling a name that holds it opens that env and
+invokes its `call` field there. Free names and `self` therefore resolve in the
+captured environment — not in the call site or a dot receiver. A lambda value has
+type `env` and prints as `<env>`. A lambda written after a dot, `$e.{ $y -> body }`,
 closes over the frame on `$e`.
 
 ```frost
 $x = "global";
 who = $x;
-> { $x = "local"; who }; // local: a definition reads the caller's $x
+bar(&f) = { $x = "local"; f };
+> bar(&who); // global: who runs in the env that owns it
 $xs = @{1, 2};
 > $xs.map { $x -> self.type }; // @{env, env}: the closure's subject is its env
 $outer = "outer";
@@ -302,9 +319,12 @@ sum($n, $acc = 0) = if ($n == 0) $acc else sum($n - 1, $acc + $n);
 
 ### Calls and the dot
 
-A call's callee is always a name. If the value under `&f` is a function it runs
-directly; if it is an env carrying a `call` field, the call opens that env and
-runs the field there with the same arguments.
+A call's callee is always a name. If the value under `&f` is a plain function,
+the call runs it in a frame whose `bindings` are the environment table that owns
+it; if it is an env carrying a `call` field, the call opens that env and runs
+the field there with the same arguments. Reading a user function as a value wraps
+it in a callable env over its owning table, so an escaped function is a callable
+env.
 
 | Spelling | Meaning |
 | --- | --- |
@@ -323,7 +343,8 @@ runs the field there with the same arguments.
 A dot opens a fresh frame on its receiver:
 
 - `bindings` is the receiver's table — the builtins for an ordinary value, its
-  own names for an env;
+  own names for an env; a plain function call instead uses the environment table
+  that owns the function;
 - `subject` is the receiver;
 - `ambient` is the caller's names plus the frame's earlier own names.
 
@@ -402,7 +423,8 @@ scope. An env prints as `<env>` unless it binds its own `str`, and takes part in
 receiver is not passed as an argument, but the dot frame makes the env's names
 visible and binds `self` to the env. An env that binds `call` is callable:
 `&f = $e` then `f(...)` opens `$e` and invokes its `call` field, so the env is a
-closure over the names it carries.
+closure over the names it carries. A named function member is plain until it is
+read as a value: `&f` wraps it in a callable env over that env.
 
 ```frost
 $point = {
@@ -585,13 +607,16 @@ while the `CEnvValue` records the frame the program ended in, and a top-level
 binding that writes no subject still answers nil. Lowering also places argument
 values beside the dot form that reads them, in one array the frame carries.
 
-The evaluator has one call case: a function runs in the caller's frame, and a
-callable env opens the env it captured first and then runs its `call` field. Every
-subject switch rebuilds the frame around the receiver's table (receiver table,
-empty own, old bound names as ambient, receiver as subject); the fast paths for a
-single dot name read or one dot call resolve through the same rule without
-building a frame. The trampoline applies already-evaluated arguments to tail
-calls, so recursion stays flat.
+The evaluator has one call case: a plain function runs in the frame its call
+site built — `bindings` is the owning environment table, `own` the parameters,
+and `ambient` the caller's names — while a callable env opens the env it captured
+first and then runs its `call` field. Reading a plain function as a value wraps
+it in a callable env over its owning table, so environment tables only ever
+store plain functions. Every subject switch rebuilds the frame around the
+receiver's table (receiver table, empty own, old bound names as ambient, receiver
+as subject); the fast paths for a single dot name read or one dot call resolve
+through the same rule without building a frame. The trampoline applies
+already-evaluated arguments to tail calls, so recursion stays flat.
 
 | File | Purpose |
 | --- | --- |
@@ -636,14 +661,17 @@ Runtime notes:
 
 - An `Env` is three sorted maps, a subject and prepared slots; a normal lookup
   tries own names and then the subject's table (the frame's `bindings`), and `^`
-  reads the ambient table directly.
+  reads the ambient table directly. The root frame carries the builtin table as
+  its ambient too, so frames opened under it already include the builtins.
 - Every subject switch rebuilds the frame around the receiver's table; earlier own
   names sink into the ambient and the old subject's table is forgotten.
-- A callable env opens the env it captured and invokes its `&call` field there;
-  definition functions stay in the caller's frame.
-- A plain function call extends the caller's frame with the parameters. A default
+- A callable env opens the env it captured and invokes its `&call` field there.
+  A plain function call builds a frame with its owning table as `bindings`, the
+  parameters in `own`, and the caller's own names as `ambient`; a default
   expression is the only part that needs a frame of its own. The trampoline keeps
   tail calls in constant stack space.
+- Escaping a plain function (`&f`) wraps it into a callable env over its owning
+  table; environment tables themselves store only plain functions and data.
 - Values are immutable and share structure: vector `push`/`concat` and map
   `set`/`remove` copy only the affected path.
 - A dot call whose body is one call resolves the callee once. A `Pure` builtin runs

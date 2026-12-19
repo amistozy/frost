@@ -28,7 +28,7 @@ run_twice(&thunk) = {
 };
 run_twice { > "block lambda" };
 
-// A bare name is a call; `&double` is the function itself.
+// A bare name is a call; `&double` wraps the function in a callable env.
 double($x) = $x * 2;
 > @{1, 2, 3}.map(&double);
 
@@ -77,7 +77,8 @@ greet($name, $greeting = "Hello") = $greeting + ", " + $name;
 > @{3, 1, 2}.rev;
 > "frost".upper;
 
-// Dynamic scope: `f` resolves `$x` in the environment of its caller.
+// A function belongs to the environment that owns it: `f` reads the top-level
+// `$x`, not the local `$x` bound inside `g`'s body.
 f = $x;
 g = {
   $x = "local";

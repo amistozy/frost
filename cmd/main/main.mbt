@@ -6,7 +6,7 @@ fn version() -> String {
 ///|
 fn usage() -> String {
   let text =
-    $|Frost \{version()} — a small dynamically scoped language
+    $|Frost \{version()} — a small environment-based language
     $|
     $|Usage:
     $|  frost                Start the interactive REPL
@@ -60,10 +60,11 @@ fn usage() -> String {
     $|zero-argument call is written without parentheses. A lambda desugars to an
     $|env whose `call` field holds the function; calling a name whose value is an
     $|env opens that env and calls `call` there, so a lambda closes over the scope
-    $|it was written in. A function definition is dynamically scoped, so free names
-    $|resolve in the caller's environment, except that a dot reaches a builtin
-    $|before any binding of that name. A dot frame sees only the receiver's names;
-    $|`^$x`, `^&f` and `^f(...)` read a caller name explicitly. There
+    $|it was written in. A function definition is a plain member of the environment
+    $|that owns it: a call uses that environment for free names, and reading a
+    $|function as a value wraps it in a callable env over that environment. A dot
+    $|reaches a builtin before any binding of that name. A dot frame sees only the
+    $|receiver's names; `^$x`, `^&f` and `^f(...)` read a caller name explicitly. There
     $|is no assignment and no mutable variable: `$e.$x = v` is
     $|`$e = $e.{ $x = v }`, a block that writes the name in the frame the
     $|receiver opens and answers the env it built. Bindings use `$x = value;`, or
@@ -208,7 +209,7 @@ async fn run_file(path : String) -> Unit {
 async fn run_repl() -> Unit {
   let interpreter = @frost.Interpreter::new()
   write_stdout(
-    "Frost \{version()} — dynamic scope, immutable data. Type :quit to exit.\n",
+    "Frost \{version()} — environments, immutable data. Type :quit to exit.\n",
   )
   let buffer = StringBuilder()
   let mut pending = false
@@ -276,7 +277,7 @@ fn main {
   }
   let command = @argparse.Command(
     "frost",
-    about="A small dynamically scoped language",
+    about="A small environment-based language",
     options=[
       @argparse.OptionArg(
         "eval",
