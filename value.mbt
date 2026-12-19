@@ -4,6 +4,11 @@
 type EnvTable = @sorted_map.SortedMap[String, Value]
 
 ///|
+/// An empty scope overlay. Value scopes store only their own names over the
+/// shared initial builtin table, so `None` and an empty table are the same.
+let empty_env_table : EnvTable = @sorted_map.SortedMap::empty()
+
+///|
 /// What a value is: the data its operations, type and display describe.
 ///
 /// A value's scope is not part of this payload: attaching fields or methods
@@ -22,9 +27,10 @@ priv enum Payload {
 }
 
 ///|
-/// A first-class Frost value: a payload together with the optional scope it
-/// carries. `scope = None` means the shared initial (builtin) table; a value
-/// extended by a dot block or a callable wrapper carries its own table.
+/// A first-class Frost value: a payload together with the optional scope
+/// overlay it carries. `scope = None` means no own names over the shared initial
+/// builtin table; a value extended by a dot block or a callable wrapper carries
+/// only its own names in that table.
 ///
 /// The representation is deliberately hidden: user programs can only build
 /// values through the language, and library users inspect results through
@@ -148,8 +154,8 @@ fn Value::with_call(self : Value, base : EnvTable, function : Value) -> Value {
 }
 
 ///|
-/// The value's scope hook `name`, if its scope binds one. A literal value has no
-/// scope table of its own and inherits the builtin table instead.
+/// The value's scope hook `name`, if its own scope overlay binds one. Literal
+/// values have no overlay of their own, so they bind no hooks.
 #inline
 fn Value::hook(self : Value, name : String) -> Value? {
   if self.scope is Some(table) {

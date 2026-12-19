@@ -1,25 +1,26 @@
 ///|
 /// The environment is an immutable evaluation frame: the names this frame bound,
-/// the subject's resolved scope table, the names of the code that opened the
-/// frame, the subject value itself, and the prepared slots. A normal lookup tries
-/// the frame's own names and then the subject's scope, and stops; the ambient is
-/// reached only through the explicit `^` syntax.
+/// the subject's scope overlay, the names of the code that opened the frame, the
+/// subject value itself, and the prepared slots. A normal lookup tries the
+/// frame's own names, then the subject's overlay, then the shared initial builtin
+/// table; the ambient is reached only through the explicit `^` syntax.
 ///
-/// Every value is a payload plus an optional scope. A literal uses the shared
-/// initial builtin table (`scope = None`); a value extended by a dot block or a
-/// callable wrapper carries its own scope table. Keeping the frame's own names in
-/// a table of their own makes a bind cheap, and a frame hands its own names to
-/// the frames opened inside it by merging them into their `ambient`, once per
-/// frame — or by sharing its own table when there is nothing to lay it over.
+/// Every value is a payload plus an optional scope overlay over the shared
+/// initial builtin table. A literal uses no overlay (`scope = None`); a value
+/// extended by a dot block or a callable wrapper carries only its own names,
+/// never a copy of the builtins. Keeping the frame's own names in a table of
+/// their own makes a bind cheap, and a frame hands its own names to the frames
+/// opened inside it by merging them into their `ambient`, once per frame — or by
+/// sharing its own table when there is nothing to lay it over.
 ///
-/// The program's frame is the first dot block and never ends: `bindings` holds
-/// the builtins, `own` starts empty, `ambient` stays empty for the whole program,
-/// and `subject` is the builtin scope value.
+/// The program's frame is the first dot block and never ends: `bindings` is the
+/// empty overlay, `own` starts empty, `ambient` stays empty for the whole
+/// program, and `subject` is the builtin scope value.
 ///
 /// A dot form switches the subject. `receiver.{ ... }`, `receiver.name(...)` and
-/// `receiver.$name` run in a frame whose `bindings` are the receiver's resolved
-/// scope (the builtin table for a literal, the value's own table for an extended
-/// value or env) and whose `subject` is the receiver value.
+/// `receiver.$name` run in a frame whose `bindings` are the receiver's scope
+/// overlay (empty for a literal) and whose `subject` is the receiver value;
+/// builtins are still reached through the shared initial table.
 ///
 /// Every switch rebuilds the frame around the receiver's scope: `own` empties
 /// into the `ambient` and the previous subject's scope is forgotten, so earlier
@@ -72,10 +73,10 @@ priv struct Env {
 }
 
 ///|
-/// A frame over `bindings` with `subject` as its subject. The program starts in
-/// one on the builtins, with the builtins themselves as the subject, so the
-/// outermost frame is a dot block on them like any other. Nothing is bound
-/// beside it and the ambient is empty.
+/// A frame over the scope overlay `bindings` with `subject` as its subject. The
+/// program starts with an empty overlay and the builtin scope value as its
+/// subject, so the outermost frame is a dot block on them like any other.
+/// Nothing is bound beside it and the ambient is empty.
 fn Env::new(bindings : EnvTable, subject : Value) -> Env {
   {
     own: @sorted_map.SortedMap::empty(),
@@ -141,8 +142,9 @@ fn Env::with_prepare(self : Env, prepare : Array[Value]) -> Env {
 }
 
 ///|
-/// A normal name read tries the names this frame bound, then the subject's table,
-/// and stops there. The ambient is only reached with `^`.
+/// A normal name read tries the names this frame bound, then the subject's scope
+/// overlay. The evaluator adds the shared initial builtin table as the final
+/// fallback; the ambient is only reached with `^`.
 #inline
 fn Env::lookup(self : Env, name : String) -> Value? {
   if self.own.get(name) is Some(value) {
@@ -171,6 +173,8 @@ fn Env::lookup_ambient(self : Env, name : String) -> Value? {
 fn Env::snapshot(self : Env) -> EnvTable {
   if self.own.is_empty() {
     self.bindings
+  } else if self.bindings.is_empty() {
+    self.own
   } else {
     self.bindings.merge(self.own)
   }

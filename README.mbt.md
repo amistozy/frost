@@ -349,17 +349,18 @@ scope, so an escaped function is a callable value whatever its payload.
 
 A dot opens a fresh frame on its receiver:
 
-- `bindings` is the receiver's table — the builtins for an ordinary value, its
-  own names for an env;
+- `bindings` is the receiver's scope overlay — its own names for an env, empty for
+  a literal (the shared builtin table is the final lookup fallback);
 - `subject` is the receiver;
 - `ambient` is the caller's names plus the frame's earlier own names.
 
 A plain function call is not a dot form: it extends the current frame with its
 parameters in `own` and leaves `bindings`, `ambient` and `subject` alone.
 
-A normal lookup tries the frame's own names and then `bindings`, and stops; `own`
-names bound inside the block shadow the receiver's table. The `ambient` is not
-part of normal lookup: read it explicitly with `^`, as in `$e.{ ^$later }`.
+A normal lookup tries the frame's own names, then `bindings`, then the shared
+builtin table; `own` names bound inside the block shadow the receiver's scope.
+The `ambient` is not part of normal lookup: read it explicitly with `^`, as in
+`$e.{ ^$later }`.
 The previous subject's table is forgotten, and the receiver is not
 passed as an argument. `self` is a keyword: it reads the frame's subject, or the
 environment an env subject has built, and no binding can shadow it. A block after
@@ -671,14 +672,15 @@ and `render(source)` adds the source line and caret.
 
 Runtime notes:
 
-- A `Value` is a payload plus an optional scope table; literals use the shared
-  initial builtin table (`scope = None`). A dot block or callable wrapper extends
-  the scope while preserving the payload. An `Env` frame keeps own names, the
-  subject's resolved scope as `bindings`, an ambient table, the subject value and
-  prepared slots; a normal lookup tries own names and then `bindings`, and `^`
-  reads the ambient table directly. When a frame contributes its own names to a
-  child frame's ambient, a bare function among them is wrapped into a callable
-  value over that frame's subject and snapshot.
+- A `Value` is a payload plus an optional scope overlay; literals use no overlay
+  (`scope = None`) over the shared initial builtin table. A dot block or callable
+  wrapper stores only its own names while preserving the payload. An `Env` frame
+  keeps own names, the receiver's scope overlay as `bindings`, an ambient table,
+  the subject value and prepared slots; a normal lookup tries own names, then
+  `bindings`, then the shared builtin table, and `^` reads the ambient table
+  directly. When a frame contributes its own names to a child frame's ambient, a
+  bare function among them is wrapped into a callable value over that frame's
+  subject and snapshot.
 - Every subject switch rebuilds the frame around the receiver's scope; earlier own
   names sink into the ambient and the old subject's scope is forgotten.
 - A callable value opens its scope and invokes its `&call` field there. A plain

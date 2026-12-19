@@ -41,7 +41,7 @@ struct Interpreter {
 pub fn Interpreter::new() -> Interpreter {
   let initial = builtin_table
   {
-    global: Env::new(initial, Value::env(initial)),
+    global: Env::new(empty_env_table, Value::env(empty_env_table)),
     initial,
     output: StringBuilder(),
     call: CallRecord::new(),
@@ -121,9 +121,10 @@ const MAX_RENDER_DEPTH : Int32 = 64
 /// The `&str` hook a value answers rendering with: its own, unless that is the
 /// builtin which renders it in the first place. A scope built on the builtins
 /// carries that one in its table, so taking it would call itself.
-fn custom_str(value : Value) -> Value? {
-  value
-  .hook("&str")
+#inline
+fn custom_str(table : EnvTable) -> Value? {
+  table
+  .get("&str")
   .filter(function => !(function.payload is PFunction(Builtin("str", _, _))))
 }
 
@@ -140,7 +141,7 @@ fn Interpreter::write_text(
   builder : StringBuilder,
   pos : Position,
 ) -> Unit raise FrostError {
-  if custom_str(value) is Some(function) {
+  if value.scope is Some(table) && custom_str(table) is Some(function) {
     if self.render_depth >= MAX_RENDER_DEPTH {
       raise eval_error(pos, "`&str` renders too deeply; does it render `self`?")
     }
@@ -214,7 +215,7 @@ fn Interpreter::call_env_function(
   let call_env = if function.payload is PFunction(Builtin(_, Pure, _)) {
     caller
   } else {
-    with_env(self, caller, env_value)
+    with_env(caller, env_value)
   }
   let record = self.call
   record.env = call_env
@@ -304,13 +305,28 @@ fn bind_name(env : Env, name : String, value : Value) -> Env {
 }
 
 ///|
-/// Read a normal name from the frame's own names or its subject table, or report
-/// the position of the expression that needed it. A raw function read as a
-/// value becomes a callable value: the current subject's payload with the
-/// frame's snapshot plus `&call = function`.
+/// Read a normal name from the frame's own names, its subject scope, or the
+/// shared builtin table, or report the position of the expression that needed
+/// it. A raw function read as a value becomes a callable value: the current
+/// subject's payload with the frame's snapshot plus `&call = function`.
 #inline
-fn value_of(env : Env, name : String, pos : Position) -> Value raise FrostError {
-  guard env.lookup(name) is Some(value) else {
+fn lookup_name(interp : Interpreter, env : Env, name : String) -> Value? {
+  if env.lookup(name) is Some(value) {
+    Some(value)
+  } else {
+    interp.initial.get(name)
+  }
+}
+
+///|
+#inline
+fn value_of(
+  interp : Interpreter,
+  env : Env,
+  name : String,
+  pos : Position,
+) -> Value raise FrostError {
+  guard lookup_name(interp, env, name) is Some(value) else {
     raise undefined_name_error(name, pos)
   }
   if value.is_function() {
@@ -398,7 +414,7 @@ fn eval_core(
       }
       Value::string(builder.to_string())
     }
-    CVarRef(name) => value_of(env, name, node.pos)
+    CVarRef(name) => value_of(interp, env, name, node.pos)
     CSelfRef => env.subject_value()
     CPrepared(index) => prepared_value(interp, env, index)
     CEnvValue => {
@@ -428,10 +444,12 @@ fn eval_core(
     }
     CFnLit(params, body) => Value::function(Plain(params, body))
     CAmbientRef(name) => ambient_value_of(env, name, node.pos)
-    CCall(name, argument_nodes) => {
-      eval_call(interp, env, name, argument_nodes, node.pos)
-      apply(interp)
-    }
+    CCall(name, argument_nodes) =>
+      if eval_call(interp, env, name, argument_nodes, node.pos) is Some(value) {
+        value
+      } else {
+        apply(interp)
+      }
     CAmbientCall(name, argument_nodes) => {
       eval_ambient_call(interp, env, name, argument_nodes, node.pos)
       apply(interp)
@@ -498,8 +516,11 @@ fn eval_operand(
   node : CoreNode,
 ) -> Value raise FrostError {
   match node.core {
+    CNilLit => Value::nil()
+    CBoolLit(value) => Value::boolean(value)
     CNumberLit(value) => value
-    CVarRef(name) => value_of(env, name, node.pos)
+    CStringLit(value) => value
+    CVarRef(name) => value_of(interp, env, name, node.pos)
     CSelfRef => env.subject_value()
     CPrepared(index) => prepared_value(interp, env, index)
     CAmbientRef(name) => ambient_value_of(env, name, node.pos)
@@ -544,7 +565,9 @@ fn eval_arguments(
 /// call in the record.
 ///
 /// A name is read at the call site before its arguments, so `f(g())` reports a
-/// missing `f` without running `g`.
+/// missing `f` without running `g`. A pure builtin with no named arguments runs
+/// directly and answers `Some(value)`; every other call fills the record and
+/// answers `None` for the trampoline.
 ///
 /// A call that a dot wrote runs in the frame the dot opened, so its callee is read
 /// there and its receiver is not a field of the node at all: the frame's subject
@@ -556,8 +579,8 @@ fn eval_call(
   name : String,
   argument_nodes : Array[Arg[CoreNode]],
   position : Position,
-) -> Unit raise FrostError {
-  guard env.lookup(name) is Some(value) else {
+) -> Value? raise FrostError {
+  guard lookup_name(interp, env, name) is Some(value) else {
     raise undefined_name_error(name, position)
   }
   eval_arguments(interp, env, argument_nodes)
@@ -566,6 +589,19 @@ fn eval_call(
   record.receiver = None
   record.callee = value
   record.position = position
+  match value.payload {
+    PFunction(Builtin(_, Pure, builtin)) if record.names is None =>
+      Some(
+        builtin({
+          interp,
+          caller: env,
+          receiver: None,
+          arguments: record.arguments,
+          pos: position,
+        }),
+      )
+    _ => None
+  }
 }
 
 ///|
@@ -623,10 +659,13 @@ fn eval_core_tail(
       }
       eval_core_tail(interp, prepared_env, body)
     }
-    CCall(name, argument_nodes) => {
-      eval_call(interp, env, name, argument_nodes, node.pos)
-      None
+    CBin(op, left_node, right_node) => {
+      let left = eval_operand(interp, env, left_node)
+      let right = eval_operand(interp, env, right_node)
+      Some(eval_binary(interp, env, op, left, right, node.pos))
     }
+    CCall(name, argument_nodes) =>
+      eval_call(interp, env, name, argument_nodes, node.pos)
     CAmbientCall(name, argument_nodes) => {
       eval_ambient_call(interp, env, name, argument_nodes, node.pos)
       None
@@ -657,7 +696,7 @@ fn eval_core_tail(
     }
     CWith(receiver_node, value_nodes, body) =>
       eval_with_tail(interp, env, receiver_node, value_nodes, body)
-    CVarRef(name) => Some(value_of(env, name, node.pos))
+    CVarRef(name) => Some(value_of(interp, env, name, node.pos))
     CSelfRef => Some(env.subject_value())
     CEnvValue => {
       interp.captured_env = Some(env)
@@ -753,7 +792,7 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
         })
       }
       _ => {
-        let table = subject_environment(interp, current_callee)
+        let table = subject_environment(current_callee)
         if table.get("&call") is Some(call_value) {
           // A callable value whose `call` is a plain function with positional
           // parameters opens its frame and binds the parameters in one step,
@@ -784,7 +823,7 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
             _ => ()
           }
           let callable = current_callee
-          current_caller = with_env(interp, current_caller, callable)
+          current_caller = with_env(current_caller, callable)
           current_self = None
           current_callee = call_value
           continue
@@ -863,6 +902,7 @@ fn bind_positional_in_frame(
 /// allocates one frame rather than one per name or per change of subject. A
 /// default is the only part that needs a frame of its own, because it runs in the
 /// frame built so far.
+#inline
 fn bind_positional_arguments(
   interp : Interpreter,
   caller : Env,
@@ -1053,25 +1093,26 @@ fn eval_binary(
       // Equality asks an env's `key` first, so the order a type defines and the
       // equality it has cannot disagree; everything else is structural, and an env
       // with no key is never equal to anything.
-      let same = values_equal(interp, caller, left, right, position)
-      if op is Eq {
-        Value::boolean(same)
-      } else {
-        Value::boolean(!same)
+      let same = match (left.payload, right.payload) {
+        (PNil, PNil) => true
+        (PBool(a), PBool(b)) => a == b
+        (PNumber(a), PNumber(b)) => a == b
+        (PString(a), PString(b)) => a == b
+        _ => values_equal(interp, caller, left, right, position)
       }
+      Value::boolean(if op is Eq { same } else { !same })
     }
     Lt | Le | Gt | Ge => {
       // An ordering puts every data value in one total order; an env takes part
       // through the `key` it answers, and both sides are read that way.
-      let order = compare_values(
-        interp,
-        caller,
-        left,
-        right,
-        op.symbol(),
-        position,
-        0,
-      )
+      let label = op.symbol()
+      let order = match (left.payload, right.payload) {
+        (PNil, PNil) => 0
+        (PBool(a), PBool(b)) => if a == b { 0 } else if a { 1 } else { -1 }
+        (PNumber(a), PNumber(b)) => compare_numbers(label, a, b, position)
+        (PString(a), PString(b)) => a.compare(b)
+        _ => compare_values(interp, caller, left, right, label, position, 0)
+      }
       let result = match op {
         Lt => order < 0
         Le => order <= 0
@@ -1079,7 +1120,7 @@ fn eval_binary(
         Ge => order >= 0
         // The arm above chose a comparison, so nothing else arrives here; a
         // silent `false` would hide the mistake instead of reporting it.
-        _ => abort("`\{op.symbol()}` is not a comparison")
+        _ => abort("`\{label}` is not a comparison")
       }
       Value::boolean(result)
     }
@@ -1169,6 +1210,7 @@ fn comparison_key(
 /// Data payloads are structural — numbers and strings by value, vectors and maps
 /// by contents — even when their scope carries a `key` field, and a function is
 /// never equal to anything. A cyclic key is reported rather than followed.
+#inline
 fn values_equal(
   interp : Interpreter,
   caller : Env,
@@ -1407,6 +1449,7 @@ fn compare_values(
 /// The order of two numbers. NaN has no place in an order — it is neither less
 /// than, greater than nor equal to anything — so the caller reports it instead of
 /// choosing a position it does not have. `-0.0` and `0.0` are one number.
+#inline
 fn compare_numbers(
   label : StringView,
   left : Double,
@@ -1429,21 +1472,21 @@ fn compare_numbers(
 
 ///|
 /// The frame a dot form or `self = value` runs in. A dot switches the subject:
-/// the frame's `bindings` become the receiver's resolved scope — its own scope
-/// table for an extended value or env, the builtin table for a literal — and its
-/// `subject` is the receiver value. `self = value` builds the same frame over the
-/// frame it is written in, which is what makes `{ ...; self = $e; ... }` and
-/// `$e.{ ... }` one form.
+/// the frame's `bindings` become the receiver's scope overlay (empty for a
+/// literal) and its `subject` is the receiver value; the shared initial builtin
+/// table remains the final lookup fallback. `self = value` builds the same frame
+/// over the frame it is written in, which is what makes
+/// `{ ...; self = $e; ... }` and `$e.{ ... }` one form.
 ///
 /// Every switch rebuilds the frame around the receiver's scope: `own` sinks into
 /// the ambient and the previous subject's scope is forgotten, so earlier names
 /// stay readable in the block but no longer shadow the receiver's scope or join
 /// the value the block answers. A dot whose body is one name read, or one call
 /// of a pure builtin, does not build one at all; see `dot_name` and `dot_call`.
-fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
+fn with_env(env : Env, receiver : Value) -> Env {
   {
     own: @sorted_map.SortedMap::empty(),
-    bindings: subject_environment(interp, receiver),
+    bindings: subject_environment(receiver),
     ambient: env.bound_table(),
     subject: receiver,
     prepare: env.prepare,
@@ -1452,23 +1495,27 @@ fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
 
 ///|
 /// The value a dot body reads, resolved without opening the frame the dot would
-/// build. A normal name only sees the receiver's table; ambient names use the
-/// explicit `^` forms through the general path.
+/// build: the receiver's scope overlay first, then the shared initial builtin
+/// table. Ambient names use the explicit `^` forms through the general path.
 #inline
 fn lookup_in_frame(
   interp : Interpreter,
   receiver : Value,
   name : String,
 ) -> Value? {
-  subject_environment(interp, receiver).get(name)
+  if receiver.scope is Some(table) && table.get(name) is Some(value) {
+    Some(value)
+  } else {
+    interp.initial.get(name)
+  }
 }
 
 ///|
-/// The names a receiver brings to a dot form: its own scope table when it has
-/// one, and the shared builtin table otherwise.
+/// The scope overlay a receiver brings to a dot form: its own scope table when
+/// it has one, sharing the initial builtin table through fallback lookup.
 #inline
-fn subject_environment(interp : Interpreter, receiver : Value) -> EnvTable {
-  receiver.scope.unwrap_or(interp.initial)
+fn subject_environment(receiver : Value) -> EnvTable {
+  receiver.scope.unwrap_or(empty_env_table)
 }
 
 ///|
@@ -1521,10 +1568,12 @@ fn eval_with(
   if dot_name(interp, receiver, body) is Some(value) {
     return value
   }
-  if dot_call(interp, env, receiver, values, body) {
-    return apply(interp)
+  match dot_call(interp, env, receiver, values, body) {
+    DotDone(value) => return value
+    DotApply => return apply(interp)
+    DotNotCall => ()
   }
-  let frame = with_env(interp, env, receiver)
+  let frame = with_env(env, receiver)
   if values.is_empty() {
     return eval_core(interp, frame, body)
   }
@@ -1551,10 +1600,12 @@ fn eval_with_tail(
   if dot_name(interp, receiver, body) is Some(value) {
     return Some(value)
   }
-  if dot_call(interp, env, receiver, values, body) {
-    return None
+  match dot_call(interp, env, receiver, values, body) {
+    DotDone(value) => return Some(value)
+    DotApply => return None
+    DotNotCall => ()
   }
-  let frame = with_env(interp, env, receiver)
+  let frame = with_env(env, receiver)
   if values.is_empty() {
     return eval_core_tail(interp, frame, body)
   }
@@ -1577,11 +1628,15 @@ fn dot_name(
   body : CoreNode,
 ) -> Value? raise FrostError {
   guard body.core is CVarRef(name) else { return None }
-  let table = subject_environment(interp, receiver)
-  let value = name_or_error(table.get(name), name, body.pos)
+  let base = subject_environment(receiver)
+  let value = name_or_error(
+    lookup_in_frame(interp, receiver, name),
+    name,
+    body.pos,
+  )
   Some(
     if value.is_function() {
-      receiver.with_call(table, value)
+      receiver.with_call(base, value)
     } else {
       value
     },
@@ -1604,31 +1659,42 @@ fn prepared_in_order(arguments : Array[Arg[CoreNode]], count : Int32) -> Bool {
 }
 
 ///|
+/// How the dot-call fast path completed.
+priv enum DotCallResult {
+  /// The body is not a one-call dot form, so the general path handles it.
+  DotNotCall
+  /// A pure builtin ran directly and answered this value.
+  DotDone(Value)
+  /// The call record is filled; the trampoline must perform the call.
+  DotApply
+}
+
+///|
 /// The fast path of a dot form: when its block is one call of a name the frame
 /// resolves, the callee is already known, so the body is not evaluated again to
 /// find it. A pure builtin (`Pure`) cannot observe the frame the dot would open,
-/// so it runs in the caller's frame with the receiver the dot wrote; anything
-/// else with no values of its own runs in the frame the dot would open. A form
-/// that wrote values for a non-pure callee keeps the general path, which installs
-/// them for `Prepared` reads. The values the form already evaluated are the
-/// arguments. Fills the call record and answers `true` when it applies.
+/// so it runs directly in the caller's frame with the receiver the dot wrote;
+/// anything else with no values of its own runs in the frame the dot would open.
+/// A form that wrote values for a non-pure callee keeps the general path, which
+/// installs them for `Prepared` reads. The values the form already evaluated are
+/// the arguments.
 fn dot_call(
   interp : Interpreter,
   env : Env,
   receiver : Value,
   values : Array[Value],
   body : CoreNode,
-) -> Bool {
-  guard body.core is CCall(name, arguments) else { return false }
+) -> DotCallResult raise FrostError {
+  guard body.core is CCall(name, arguments) else { return DotNotCall }
   guard lookup_in_frame(interp, receiver, name) is Some(callee) else {
-    return false
+    return DotNotCall
   }
   let pure = callee.payload is PFunction(Builtin(_, Pure, _))
   // A non-pure callee runs the body, which may install the form's values for a
   // `Prepared` read; leave that form to the general path. A pure builtin never
   // looks at the frame or the block, so its values are already its arguments.
   if !pure && !values.is_empty() {
-    return false
+    return DotNotCall
   }
   // A form that wrote no value of its own reads the array the form around it
   // installed, so the fast path reads the same slot the block would.
@@ -1640,22 +1706,12 @@ fn dot_call(
   } else {
     let collected : Array[Value] = Array(capacity=arguments.length())
     for argument in arguments {
-      guard argument.value.core is CPrepared(index) else { return false }
-      guard index >= 0 && index < store.length() else { return false }
+      guard argument.value.core is CPrepared(index) else { return DotNotCall }
+      guard index >= 0 && index < store.length() else { return DotNotCall }
       collected.push(store[index])
     }
     collected
   }
-  let (call_env, call_receiver) = if pure {
-    (env, Some(receiver))
-  } else {
-    (with_env(interp, env, receiver), None)
-  }
-  let record = interp.call
-  record.env = call_env
-  record.receiver = call_receiver
-  record.callee = callee
-  record.arguments = call_arguments
   let mut names : Array[String?]? = None
   for argument in arguments {
     if argument.name is Some(_) {
@@ -1663,7 +1719,32 @@ fn dot_call(
       break
     }
   }
+  if pure && names is None {
+    match callee.payload {
+      PFunction(Builtin(_, Pure, builtin)) =>
+        return DotDone(
+          builtin({
+            interp,
+            caller: env,
+            receiver: Some(receiver),
+            arguments: call_arguments,
+            pos: body.pos,
+          }),
+        )
+      _ => abort("a pure callee is a pure builtin")
+    }
+  }
+  let (call_env, call_receiver) = if pure {
+    (env, Some(receiver))
+  } else {
+    (with_env(env, receiver), None)
+  }
+  let record = interp.call
+  record.env = call_env
+  record.receiver = call_receiver
+  record.callee = callee
+  record.arguments = call_arguments
   record.names = names
   record.position = body.pos
-  true
+  DotApply
 }
