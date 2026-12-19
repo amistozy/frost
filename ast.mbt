@@ -62,6 +62,10 @@ priv enum Expr {
   StringLit(String)
   Interpolated(Array[StrPiece])
   VarRef(String)
+  /// A read from the frame's ambient table: `^$x` or `^&f`.
+  AmbientRef(String)
+  /// A call of an ambient name: `^f(arguments)`.
+  AmbientCall(String, Array[Arg[Node]])
   SelfRef
   Index(Node)
   /// The index of the entry whose value is being read: the sugar `[i] += v` reads
@@ -286,8 +290,12 @@ fn take_value(values : Array[Node], node : Node) -> Node {
 /// argument list to add to.
 fn takes_argument(expression : Node) -> Bool {
   match expression.expr {
-    Call(_, _) => true
-    With(_, _, body) => body.expr is Call(_, _)
+    Call(_, _) | AmbientCall(_, _) => true
+    With(_, _, body) =>
+      match body.expr {
+        Call(_, _) | AmbientCall(_, _) => true
+        _ => false
+      }
     _ => false
   }
 }
@@ -301,6 +309,8 @@ fn append_argument(expression : Node, argument : Arg[Node]) -> Node {
   match expression.expr {
     Call(name, arguments) =>
       { expr: Call(name, [..arguments, argument]), pos: expression.pos, }
+    AmbientCall(name, arguments) =>
+      { expr: AmbientCall(name, [..arguments, argument]), pos: expression.pos, }
     With(receiver, values, body) =>
       match body.expr {
         Call(name, arguments) => {
@@ -309,6 +319,17 @@ fn append_argument(expression : Node, argument : Arg[Node]) -> Node {
           {
             expr: With(receiver, values, {
               expr: Call(name, arguments),
+              pos: body.pos,
+            }),
+            pos: expression.pos,
+          }
+        }
+        AmbientCall(name, arguments) => {
+          let value = take_value(values, argument.value)
+          let arguments = [..arguments, { name: argument.name, value, }]
+          {
+            expr: With(receiver, values, {
+              expr: AmbientCall(name, arguments),
               pos: body.pos,
             }),
             pos: expression.pos,

@@ -86,6 +86,13 @@ an `&` name first. A `&` name may hold data, a function, or a callable env (an
 environment carrying a `call` field); calling a non-callable value is a runtime
 error.
 
+A normal name read looks in the current frame's own names and then the subject's
+table, and stops. Code inside a dot frame reads names from the frame that wrote
+the dot explicitly with `^`: `^$x` and `^&f` read the caller's `$` and `&`
+slots, and `^f(...)` or `^f` calls an ambient `&f`. The prefix reads only the
+ambient table and is read-only: `^` cannot be bound or written. `$e.^$x` and
+`$e.^f(...)` are the same reads written at the end of a dot.
+
 Numbers are decimal (`42`, `3.5`, `1e3`) and always IEEE-754 doubles. Strings are
 double-quoted, with `\n`, `\t`, `\r`, `\\`, `\"` and `\'`; a `(expression)` after
 the quotes interpolates. `@{...}` is a vector literal, `#{...}` a map literal and
@@ -156,9 +163,9 @@ a frame on the value, the way a dot does. A leading `.` is sugar for `self =`, s
 
 - the new frame's table is the receiver's table — an env brings its own names, an
   ordinary value brings the builtin table;
-- the frame's earlier own names sink into the ambient: they stay readable in the
-  block, but no longer join the environment a block answers, and a closure made
-  after the switch does not capture them;
+- the frame's earlier own names sink into the ambient: they stay readable only
+  through `^`, no longer join the environment a block answers, and a closure
+  made after the switch does not capture them;
 - the previous subject's table is forgotten.
 
 Index entries are applied in order, so they compose, and every right-hand side
@@ -309,6 +316,8 @@ runs the field there with the same arguments.
 | `$xs.{ ... }` | run a block in a frame on `$xs` |
 | `$e.{ $x -> body }` | a lambda literal closing over the frame on `$e` |
 | `$e.$x`, `$e.&f` | read a name in the frame on `$e` |
+| `$e.^$x`, `$e.^&f` | read an ambient name from the frame the dot is written in |
+| `$e.^f(args)`, `$e.^f` | call an ambient `&f` from that frame |
 | `$xs.[i]` | `get(i)` in that frame |
 
 A dot opens a fresh frame on its receiver:
@@ -318,24 +327,26 @@ A dot opens a fresh frame on its receiver:
 - `subject` is the receiver;
 - `ambient` is the caller's names plus the frame's earlier own names.
 
-The receiver's table wins over earlier names, and the previous subject's table is
-forgotten. A name no table claims is read from the code that wrote the dot. The
-receiver is not passed as an argument. `self` is a keyword: it reads the frame's
-subject, or the environment an env subject has built, and no binding can shadow
-it. A block after a dot may be a lambda literal: `$e.{ $y -> body }` is the env
-block `{ call($y) = body }` evaluated in the frame on `$e`, so the closure sees
-`$e`'s names and `self`.
+A normal lookup tries the frame's own names and then `bindings`, and stops; `own`
+names bound inside the block shadow the receiver's table. The `ambient` is not
+part of normal lookup: read it explicitly with `^`, as in `$e.{ ^$later }` or
+`$e.^$later`. The previous subject's table is forgotten, and the receiver is not
+passed as an argument. `self` is a keyword: it reads the frame's subject, or the
+environment an env subject has built, and no binding can shadow it. A block after
+a dot may be a lambda literal: `$e.{ $y -> body }` is the env block `{ call($y)
+= body }` evaluated in the frame on `$e`, so the closure sees `$e`'s names and
+`self`.
 
 ```frost
 > @{1, 2, 3}.map { $x -> $x * 2 }; // @{2, 4, 6}
 > @{1, 2}.length; // 2
 add($b) = self + $b;
-> 1.add(2); // 3
+> 1.^add(2); // 3: `^` reaches the function beside the dot
 length($xs) = 99;
 > @{1, 2}.length;  // 2: the frame brings the builtin
 > length(@{1, 2}); // 99: a plain call reads the binding
-$e = {}; $later = 3;
-> $e.$later; // 3: the frame reads the caller's name
+$e = { $x = 1 }; $later = 3;
+> $e.{ @{$x, ^$later} }; // @{1, 3}
 ```
 
 ### Operators
@@ -557,9 +568,10 @@ limit, and an env without one renders as `<env>`.
 The parser keeps the source's shape: call spellings, dot forms and index entries
 stay separate. It also desugars lambda literals to the env block `{ call(...) =
 ... }`, while definitions stay function literals. Lowering turns every call into
-one `CCall`, every index read into `get`, every write under a dot into the forms
-that rebuild the value, and a `f(...) => body` loop into a `let` that defines the
-function and calls it.
+one `CCall`, every ambient read or call into `CAmbientRef`/`CAmbientCall`, every
+index read into `get`, every write under a dot into the forms that rebuild the
+value, and a `f(...) => body` loop into a `let` that defines the function and
+calls it.
 
 Statements become expressions: `$x = e; rest` is a `CLet`, a binding list becomes
 a `CPrepare` that evaluates all right-hand sides in the outer frame into slots the
@@ -622,9 +634,9 @@ and `render(source)` adds the source line and caret.
 
 Runtime notes:
 
-- An `Env` is three sorted maps, a subject and prepared slots; a lookup tries own
-  names, then the subject's table (the frame's `bindings`), then the ambient, at
-  most three searches deep.
+- An `Env` is three sorted maps, a subject and prepared slots; a normal lookup
+  tries own names and then the subject's table (the frame's `bindings`), and `^`
+  reads the ambient table directly.
 - Every subject switch rebuilds the frame around the receiver's table; earlier own
   names sink into the ambient and the old subject's table is forgotten.
 - A callable env opens the env it captured and invokes its `&call` field there;

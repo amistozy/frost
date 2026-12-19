@@ -37,6 +37,10 @@ priv enum CoreExpr {
   CStringLit(Value)
   CInterpolated(Array[CorePiece])
   CVarRef(String)
+  /// A read from the frame's ambient table (`^$x` / `^&f`).
+  CAmbientRef(String)
+  /// A call of an ambient name (`^f(...)`).
+  CAmbientCall(String, Array[Arg[CoreNode]])
   /// The subject of the frame the code runs in.
   CSelfRef
   /// One previously evaluated value. A non-negative index reads the enclosing

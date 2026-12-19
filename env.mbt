@@ -1,9 +1,9 @@
 ///|
 /// The environment is three immutable tables — the names this frame bound, the
 /// names the current subject brings, and the names of the code that opened the
-/// frame — beside the subject itself. A lookup tries the tables in that order and
-/// stops, so it costs at most three searches whatever the depth of the
-/// recursion.
+/// frame — beside the subject itself. A normal lookup tries the frame's own names
+/// and then the subject's table, and stops; the ambient is reached only through
+/// the explicit `^` syntax.
 ///
 /// Keeping the frame's own names in a table of their own is what makes a bind
 /// cheap: it never touches the subject's table, which is the whole visible set
@@ -150,19 +150,23 @@ fn Env::with_own_and_subject(
 }
 
 ///|
-/// A name this frame bound wins; then one the subject brings; then one the code
-/// that opened the frame bound. The three tables are tried in that order and the
-/// search stops at the first that answers, so a lookup costs at most three
-/// searches whatever the depth of the recursion.
+/// A normal name read tries the names this frame bound, then the subject's table,
+/// and stops there. The ambient is only reached with `^`; see `lookup_ambient`.
 #inline
 fn Env::lookup(self : Env, name : String) -> Value? {
   if self.own.get(name) is Some(value) {
     Some(value)
-  } else if self.bindings.get(name) is Some(value) {
-    Some(value)
   } else {
-    self.ambient.get(name)
+    self.bindings.get(name)
   }
+}
+
+///|
+/// A read of an ambient name: only the names the code that opened this frame
+/// bound, as written with `^` in the source.
+#inline
+fn Env::lookup_ambient(self : Env, name : String) -> Value? {
+  self.ambient.get(name)
 }
 
 ///|
@@ -207,19 +211,5 @@ fn Env::bound_table(self : Env) -> EnvTable {
     self.own
   } else {
     self.ambient.merge(self.own)
-  }
-}
-
-///|
-/// What a frame answers beside a dot frame, without building one: the names this
-/// frame bound, then the ones it was opened over. A dot frame binds nothing of
-/// its own, so a call name is read from the subject's table first and from here
-/// second.
-#inline
-fn Env::lookup_beside(self : Env, name : String) -> Value? {
-  if self.own.get(name) is Some(value) {
-    Some(value)
-  } else {
-    self.ambient.get(name)
   }
 }

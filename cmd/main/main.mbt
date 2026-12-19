@@ -62,7 +62,8 @@ fn usage() -> String {
     $|env opens that env and calls `call` there, so a lambda closes over the scope
     $|it was written in. A function definition is dynamically scoped, so free names
     $|resolve in the caller's environment, except that a dot reaches a builtin
-    $|before any binding of that name. There
+    $|before any binding of that name. A dot frame sees only the receiver's names;
+    $|`^$x`, `^&f` and `^f(...)` read a caller name explicitly. There
     $|is no assignment and no mutable variable: `$e.$x = v` is
     $|`$e = $e.{ $x = v }`, a block that writes the name in the frame the
     $|receiver opens and answers the env it built. Bindings use `$x = value;`, or

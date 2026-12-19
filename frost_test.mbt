@@ -536,18 +536,18 @@ test "a dot makes the receiver the subject" {
   assert_eq(run("#{\"a\": 1}.get(\"a\")"), "=> 1")
   assert_eq(run("@{1, 2}.concat(@{3}).rev"), "=> @{3, 2, 1}")
   // A method written by the user reads its receiver as `self`; the receiver is
-  // never an argument.
-  assert_eq(run("add($b) = self + $b; 1.add(2)"), "=> 3")
-  assert_eq(run("twice = self * 2; 1 + 2.twice"), "=> 5")
+  // never an argument. Outer methods are ambient and are called with `^`.
+  assert_eq(run("add($b) = self + $b; 1.^add(2)"), "=> 3")
+  assert_eq(run("twice = self * 2; 1 + 2.^twice"), "=> 5")
   assert_eq(
-    run("pick($a, $b) = @{self, $a, $b}; \"s\".pick(1, 2)"),
+    run("pick($a, $b) = @{self, $a, $b}; \"s\".^pick(1, 2)"),
     "=> @{s, 1, 2}",
   )
   assert_true(runtime_error_of("1.nope").contains("undefined name `&nope`"))
   // A plain call inherits the caller's subject, and `self = value` sets it, so a
   // method body can call a method without repeating the dot.
   assert_eq(run("self = @{1, 2}; map { $x -> $x * 3 }"), "=> @{3, 6}")
-  assert_eq(run("m = self.length; @{1, 2}.m"), "=> 2")
+  assert_eq(run("m = self.length; @{1, 2}.^m"), "=> 2")
   assert_eq(run("self = 3; add($b) = self + $b; add(1)"), "=> 4")
   // A dot resolves the builtin before any binding of the same name, for every
   // builtin and not only for the ones that take a subject.
@@ -643,7 +643,7 @@ test "the dollar operator applies to the rest of the expression" {
   assert_true(syntax_error_of("1 $ 2").contains("applies a name call"))
   assert_eq(run("add($a, $b) = $a + $b; add(1) $ 2"), "=> 3")
   assert_eq(run("f($a, $b) = @{$a, $b}; f(1) $ 2 + 3"), "=> @{1, 5}")
-  assert_eq(run("f($b) = self + $b; 1.f $ 2"), "=> 3")
+  assert_eq(run("f($b) = self + $b; 1.^f $ 2"), "=> 3")
 }
 
 ///|
@@ -668,7 +668,7 @@ test "tail calls do not grow the stack" {
     run("loop($n) = { $m = $n; if ($m == 0) 0 else loop($m - 1) }; loop(50000)"),
     "=> 0",
   )
-  assert_eq(run("f = if (self == 0) 0 else (self - 1).f; 50000.f"), "=> 0")
+  assert_eq(run("f = if (self == 0) 0 else (self - 1).^f; 50000.^f"), "=> 0")
   assert_eq(run("g($x) = if ($x == 0) 0 else g $ $x - 1; g(50000)"), "=> 0")
   assert_eq(
     run("fib($n) = if ($n <= 1) $n else fib($n - 1) + fib($n - 2); fib(15)"),
@@ -759,14 +759,23 @@ test "an env reads its own names before the caller's" {
   assert_eq(run("$e = { $x = 1; m($x) = $x }; $e.m"), "=> nil")
   // A name the env captured wins over a later caller binding.
   assert_eq(run("$x = 1; $e = {}; $x = 2; $e.$x"), "=> 1")
-  // A name the env does not bring is read beside the frame, the way a block's
-  // ambient is, so a plain read falls back to the caller as well.
-  assert_eq(run("$e = {}; $later = 3; $e.{ $later }"), "=> 3")
-  assert_eq(run("$e = {}; $later = 3; $e.$later"), "=> 3")
-  // The dot block keeps the caller's whole environment, so nesting still finds a
-  // name that only the outermost frame had.
+  // A normal read sees only own names and the receiver's table; caller names are
+  // ambient and require `^`.
+  assert_eq(run("$e = {}; $later = 3; $e.{ ^$later }"), "=> 3")
+  assert_eq(run("$e = {}; $later = 3; $e.^$later"), "=> 3")
+  assert_true(
+    runtime_error_of("$e = {}; $later = 3; $e.$later").contains(
+      "undefined name `$later`",
+    ),
+  )
+  assert_true(
+    runtime_error_of("$e = {}; $later = 3; $e.{ $later }").contains(
+      "undefined name `$later`",
+    ),
+  )
+  // Ambient names stay reachable through nested frames with explicit `^`.
   assert_eq(
-    run("$e1 = {}; $e2 = {}; $later = 3; $e1.{ $e2.{ $later } }"),
+    run("$e1 = {}; $e2 = {}; $later = 3; $e1.{ ^$e2.{ ^$later } }"),
     "=> 3",
   )
   // A value built inside a dot block keeps the receiver's names, not the call
@@ -776,8 +785,9 @@ test "an env reads its own names before the caller's" {
       "undefined name `$q`",
     ),
   )
-  // A method body keeps the env's names across an ordinary call.
-  assert_eq(run("$e = { $x = 7; m = helper }; helper = $x; $e.m"), "=> 7")
+  // A method body reaches an outer helper with `^`, and that helper's body
+  // still sees the env's names in the call frame.
+  assert_eq(run("$e = { $x = 7; m = ^helper }; helper = $x; $e.m"), "=> 7")
   assert_eq(
     run("$e = { $n = 3; f($k) = if ($k == 0) $n else f($k - 1) }; $e.f(5000)"),
     "=> 3",
@@ -819,17 +829,19 @@ test "a dot block runs a body in an env" {
     ),
   )
   // A dot block switches the subject: the previous subject's table is not part
-  // of the frame, only the ambient of the code that wrote the dot is.
+  // of the frame.
   assert_true(
-    runtime_error_of("$e1 = { $a = 1 }; $e2 = {}; $e1.{ $e2.{ $a } }").contains(
+    runtime_error_of("$e1 = { $a = 1 }; $e1.{ 0.{ $a } }").contains(
       "undefined name `$a`",
     ),
   )
-  // A binding made in the block goes into the ambient too, so a nested block
-  // still sees it.
-  assert_eq(
-    run("$e1 = { $a = 1 }; $e2 = {}; $e1.{ $y = 1; $e2.{ $y } }"),
-    "=> 1",
+  // A binding made in the block goes into the ambient; a nested frame reads it
+  // explicitly with `^`, while normal lookup stays in its own tables.
+  assert_eq(run("$e = {}; $e.{ $y = 1; 0.{ ^$y } }"), "=> 1")
+  assert_true(
+    runtime_error_of("$e = {}; $e.{ $y = 1; 0.{ $y } }").contains(
+      "undefined name `$y`",
+    ),
   )
 }
 
@@ -847,7 +859,7 @@ test "a dot reads a builtin method before a binding" {
   // The two spellings stay apart: a plain call reads `&name` at the call site.
   assert_eq(run("abs = \"hello\"; abs(-3)"), "=> hello")
   assert_eq(run("$length = 5; $length"), "=> 5")
-  assert_eq(run("add($b) = self + $b; 1.add(2)"), "=> 3")
+  assert_eq(run("add($b) = self + $b; 1.^add(2)"), "=> 3")
   assert_true(runtime_error_of("1.nope").contains("undefined name `&nope`"))
   // An env receiver answers from its own names, and a plain call inside its
   // block still reaches them.
@@ -864,9 +876,8 @@ test "a dot block on a value has it as its subject" {
   assert_eq(run("2.{ self * 10 + 1 }"), "=> 21")
   assert_eq(run("@{1, 2, 3}.{ map { $x -> $x * 2 } }"), "=> @{2, 4, 6}")
   assert_eq(run("\"abc\".{ upper }"), "=> ABC")
-  // The body keeps the caller's names, so a method body and its dot block see
-  // the same environment.
-  assert_eq(run("$n = 3; $n.{ self + $n }"), "=> 6")
+  // The body reads caller names explicitly through the ambient prefix.
+  assert_eq(run("$n = 3; $n.{ self + ^$n }"), "=> 6")
   // A block that ends in a name binding is the environment it built, so a dot
   // block on a value can build a scope; `self` still reads the value.
   assert_eq(run("$e = 1.{ $y = 5 }; @{$e.$y, $e.type}"), "=> @{5, env}")
@@ -876,7 +887,7 @@ test "a dot block on a value has it as its subject" {
   // The empty block builds an empty scope, so a name it never had says so.
   assert_eq(run("@{1, 2}.{}"), "=> <env>")
   assert_true(runtime_error_of("@{1, 2}.{}.$x").contains("undefined name `$x`"))
-  assert_eq(run("$x = 1; $x = 2; 2.{ $x }"), "=> 2")
+  assert_eq(run("$x = 1; $x = 2; 2.{ ^$x }"), "=> 2")
   // The block form goes through the same tail-call path as any other tail
   // construct.
   assert_eq(run("f($v) = $v.{ self + 1 }; f(41)"), "=> 42")
@@ -1127,7 +1138,7 @@ test "a field read is one of an env's names" {
   // `self` is the scope, so a dot block on an env reads its names through it
   // and the block itself is the environment.
   assert_eq(run("$e = { $y = 1 }; $e.{ self }.$y"), "=> 1")
-  // A name the env does not have comes from the ambient of the reader.
+  // An env records the names in scope when it is built.
   assert_eq(run("$x = 1; $e = {}; $e.$x"), "=> 1")
   // Neither has it.
   assert_true(
@@ -1169,7 +1180,7 @@ test "a named argument takes the function form too" {
 
 ///|
 test "a method call binds the receiver beside named arguments" {
-  assert_eq(run("f($a) = @{self, $a}; 7.f($a = 2)"), "=> @{7, 2}")
+  assert_eq(run("f($a) = @{self, $a}; 7.^f($a = 2)"), "=> @{7, 2}")
 }
 
 ///|
@@ -1230,8 +1241,13 @@ test "an env receiver reports the name it lacks" {
   assert_true(
     runtime_error_of("$e = {}; $e.nope(1)").contains("undefined name `&nope`"),
   )
-  // A value receiver falls back to the call site, so the same name is found.
-  assert_eq(run("$e = {}; &nope = { -> 7 }; $e.nope"), "=> 7")
+  // An ambient name is reached only with `^`.
+  assert_true(
+    runtime_error_of("$e = {}; &nope = { -> 7 }; $e.nope").contains(
+      "undefined name `&nope`",
+    ),
+  )
+  assert_eq(run("$e = {}; &nope = { -> 7 }; $e.^nope"), "=> 7")
 }
 
 ///|
@@ -1376,7 +1392,7 @@ test "self is the subject a dot set" {
   // wherever a value belongs.
   assert_eq(run("2.{ self }"), "=> 2")
   assert_eq(run("@{\"a\"}.{ self }"), "=> @{a}")
-  assert_eq(run("add($b) = self + $b; 1.add(2)"), "=> 3")
+  assert_eq(run("add($b) = self + $b; 1.^add(2)"), "=> 3")
   // `self` is a keyword: no name, parameter or argument can take it.
   assert_true(
     syntax_error_of("$self").contains("`$self` is not a name any more"),
@@ -1414,7 +1430,7 @@ test "self writes the subject and the table it brings" {
   // Every value in a list is evaluated before the subject changes, so a name
   // beside `self` still reads the old subject.
   assert_eq(
-    run("$e = { $x = 1 }; $e.{ $a = self.$x, self = { $y = 2 }; $a }"),
+    run("$e = { $x = 1 }; $e.{ $a = self.$x, self = { $y = 2 }; ^$a }"),
     "=> 1",
   )
   // A name may appear twice in one statement: the elements are applied in the
@@ -1449,7 +1465,7 @@ test "an index entry updates the subject" {
   // Names and entries share one list and are applied in the order they were
   // written.
   assert_eq(run("@{1, 2}.{[0] = 9, $a = 1; $a}"), "=> 1")
-  assert_eq(run("@{1, 2}.{$a = 1, [0] = 9; $a}"), "=> 1")
+  assert_eq(run("@{1, 2}.{$a = 1, [0] = 9; ^$a}"), "=> 1")
   assert_eq(run("@{1, 2}.{[0] = 9, $a = 1, [1] = 8}"), "=> @{9, 8}")
   // A bracket is still a read where a value belongs.
   assert_eq(run("@{1, 2}.{[0] + [1]}"), "=> 3")
@@ -1519,7 +1535,7 @@ test "self = value opens the frame a dot would" {
     run("$e = { $x = 1 }; @{$e.{ $x = 2; $x }, { self = $e; $x = 2; $x }}"),
     "=> @{2, 2}",
   )
-  assert_eq(run("$a = 1; @{3.{ $a }, { self = 3; $a }}"), "=> @{1, 1}")
+  assert_eq(run("$a = 1; @{3.{ ^$a }, { self = 3; ^$a }}"), "=> @{1, 1}")
   // A name bound before the switch belongs to the ambient: still read, but it no
   // longer shadows the subject's names.
   assert_eq(run("$e = { $x = 1 }; { $x = 2; self = $e; $x }"), "=> 1")
@@ -1530,7 +1546,7 @@ test "self = value opens the frame a dot would" {
     run("map($f) = \"user\"; self = @{1, 2}; map { $x -> $x }"),
     "=> @{1, 2}",
   )
-  assert_eq(run("$a = 1; self = 3; @{self, $a}"), "=> @{3, 1}")
+  assert_eq(run("$a = 1; self = 3; @{self, ^$a}"), "=> @{3, 1}")
 }
 
 ///|
@@ -1545,12 +1561,12 @@ test "binding an env to self restores the environment it recorded" {
   // and a name it does not bring is untouched.
   assert_eq(
     run(
-      "$value = 42; $s = {}; $value = 10; self = $s; self = $s; @{$value, $s.type}",
+      "$value = 42; $s = {}; $value = 10; self = $s; self = ^$s; @{$value, ^$s.type}",
     ),
     "=> @{42, env}",
   )
   assert_eq(
-    run("$xs = @{1}; $s = {}; $a = 3; self = $s; @{$a, $xs.type}"),
+    run("$xs = @{1}; $s = {}; $a = 3; self = $s; @{^$a, $xs.type}"),
     "=> @{3, vector}",
   )
   // A parameter is a name of the call's own frame, so a function can restore an
@@ -1778,31 +1794,41 @@ test "a dot form evaluates its receiver, then its values, then its block" {
   // The receiver, then the arguments the form wrote, then the body, in the order
   // the source writes them.
   assert_eq(
-    run("note($w) = { println($w); $w }; note(\"recv\").{ note(\"body\") }"),
+    run("note($w) = { println($w); $w }; note(\"recv\").^note(\"body\")"),
     "recv\nbody\n=> body",
   )
   assert_eq(
     run(
-      "note($w) = { println($w); $w }; pick($a) = $a; note(\"recv\").pick(note(\"arg\"))",
+      "note($w) = { println($w); $w }; pick($a) = $a; note(\"recv\").^pick(note(\"arg\"))",
     ),
     "recv\narg\n=> arg",
   )
   // A chain is one form per dot, so the values and the calls interleave.
   assert_eq(
     run(
-      "a($v) = { println(\"a\"); $v }; b($v) = { println(\"b\"); $v }; $e = { m($x) = { println(\"m\"); $e } }; $e.m(a(1)).m(b(2))",
+      "a($v) = { println(\"a\"); $v }; b($v) = { println(\"b\"); $v }; $e = { m($x) = { println(\"m\"); ^$e } }; $e.m(a(1)).m(b(2))",
     ),
     "a\nm\nb\nm\n=> <env>",
   )
 }
 
 ///|
-test "a dot frame reads the caller's names after the receiver's" {
-  // An ordinary value brings the builtins, so a name it does not have comes from
-  // beside the frame, the caller included.
-  assert_eq(run("$x = 1; 42.$x"), "=> 1")
-  assert_eq(run("$x = 1; @{}.$x"), "=> 1")
-  assert_eq(run("$e = {}; $later = 3; $e.$later"), "=> 3")
+test "a dot frame reads only the receiver table; ambient needs ^" {
+  // An ordinary value brings the builtins; an outer name is ambient, not a
+  // normal lookup.
+  assert_eq(run("$x = 1; 42.^$x"), "=> 1")
+  assert_eq(run("$x = 1; 42.{ ^$x }"), "=> 1")
+  assert_true(runtime_error_of("$x = 1; 42.$x").contains("undefined name `$x`"))
+  assert_eq(run("$x = 1; @{}.{ ^$x }"), "=> 1")
+  assert_true(
+    runtime_error_of("$x = 1; @{}.$x").contains("undefined name `$x`"),
+  )
+  assert_eq(run("$e = {}; $later = 3; $e.^$later"), "=> 3")
+  assert_true(
+    runtime_error_of("$e = {}; $later = 3; $e.$later").contains(
+      "undefined name `$later`",
+    ),
+  )
 }
 
 ///|
@@ -2230,10 +2256,10 @@ test "a binding can shadow a builtin in its frame" {
 ///|
 test "self = self keeps readings but rebuilds the frame" {
   // Switching the subject to the same value rebuilds the frame: names bound
-  // before it stay readable through the ambient inside the block, but do not
-  // join the environment a block answers.
+  // before it sink into the ambient, `^` still reads them, and they do not join
+  // the environment a block answers.
   assert_eq(
-    run("@{1, 2}.{ $y = 5; self = self; @{self.length, $y} }"),
+    run("@{1, 2}.{ $y = 5; self = self; @{self.length, ^$y} }"),
     "=> @{2, 5}",
   )
   assert_eq(run("$x = 1; self = self; $x"), "=> 1")
@@ -2266,16 +2292,21 @@ test "self = self keeps readings but rebuilds the frame" {
 ///|
 test "a value-to-value subject switch rebuilds the frame" {
   // A switch to another value sinks the names bound so far into the ambient:
-  // they stay readable in the block but no longer appear in the environment the
-  // block answers.
-  assert_eq(run("@{1, 2}.{ $y = 1; self = @{3}; $y }"), "=> 1")
+  // `^` reads them, normal lookup does not, and they no longer appear in the
+  // environment the block answers.
+  assert_eq(run("@{1, 2}.{ $y = 1; self = @{3}; ^$y }"), "=> 1")
+  assert_true(
+    runtime_error_of("@{1, 2}.{ $y = 1; self = @{3}; $y }").contains(
+      "undefined name `$y`",
+    ),
+  )
   assert_eq(run("@{1, 2}.{ $y = 1; self = @{3}; $z = 2 }.$z"), "=> 2")
   assert_true(
     runtime_error_of("@{1, 2}.{ $y = 1; self = @{3}; $z = 2 }.$y").contains(
       "undefined name `$y`",
     ),
   )
-  assert_eq(run("@{1, 2}.{ $y = 1; [0] = 9; $y }"), "=> 1")
+  assert_eq(run("@{1, 2}.{ $y = 1; [0] = 9; ^$y }"), "=> 1")
   assert_eq(run("@{1, 2}.{ $y = 1; [0] = 9; $z = 2 }.$z"), "=> 2")
   assert_true(
     runtime_error_of("@{1, 2}.{ $y = 1; [0] = 9; $z = 2 }.$y").contains(
@@ -2283,7 +2314,7 @@ test "a value-to-value subject switch rebuilds the frame" {
     ),
   )
   // A nested dot on a value is the same switch as `self =`.
-  assert_eq(run("@{1, 2}.{ $y = 1; .@{3}.{ $y } }"), "=> 1")
+  assert_eq(run("@{1, 2}.{ $y = 1; .@{3}.{ ^$y } }"), "=> 1")
   assert_eq(run("@{1, 2}.{ $y = 1; .@{3}.{ $z = 2 } }.$z"), "=> 2")
   assert_true(
     runtime_error_of("@{1, 2}.{ $y = 1; .@{3}.{ $z = 2 } }.$y").contains(
@@ -2317,7 +2348,7 @@ test "a value-to-value subject switch rebuilds the frame" {
   )
   assert_true(
     runtime_error_of(
-      "$e = { $x = 1 }; @{1, 2}.{ $y = 2; self = $e; $z = 3 }.$y",
+      "$e = { $x = 1 }; @{1, 2}.{ $y = 2; self = ^$e; $z = 3 }.$y",
     ).contains("undefined name `$y`"),
   )
 }
@@ -2326,8 +2357,8 @@ test "a value-to-value subject switch rebuilds the frame" {
 test "an env-to-value subject switch rebuilds the frame" {
   // Switching from an env subject to a value brings the builtin table and
   // forgets the env's table; earlier own names sink into the ambient.
-  assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2; self = 0; $y }"), "=> 2")
-  assert_eq(run("$e = { $x = 1 }; $e.{ $x = 2; self = 0; $x }"), "=> 2")
+  assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2; self = 0; ^$y }"), "=> 2")
+  assert_eq(run("$e = { $x = 1 }; $e.{ $x = 2; self = 0; ^$x }"), "=> 2")
   assert_true(
     runtime_error_of("$e = { $x = 1 }; $e.{ self = 0; $x }").contains(
       "undefined name `$x`",
@@ -2340,7 +2371,12 @@ test "an env-to-value subject switch rebuilds the frame" {
     ),
   )
   // The same switch spelled as a dot on a value inside the env block.
-  assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2; 0.{ $y } }"), "=> 2")
+  assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2; 0.{ ^$y } }"), "=> 2")
+  assert_true(
+    runtime_error_of("$e = { $x = 1 }; $e.{ $y = 2; 0.{ $y } }").contains(
+      "undefined name `$y`",
+    ),
+  )
   assert_true(
     runtime_error_of("$e = { $x = 1 }; $e.{ 0.{ $x } }").contains(
       "undefined name `$x`",
@@ -2359,7 +2395,7 @@ test "explicit .e threads values as the subject" {
   assert_eq(run("$x = 0; .{ $x = 1 }; $x"), "=> 1")
   assert_eq(run("$x = 1; .{ $x = 2 }; $x"), "=> 2")
   // A block that ends in an expression answers its value, not its environment.
-  assert_eq(run("$x = 1; .{ $x = 2; $x }; $x"), "=> 1")
+  assert_eq(run("$x = 1; .{ $x = 2; $x }; ^$x"), "=> 1")
   // The earlier update is not lost when the last statement produces no branch
   // or a print.
   assert_eq(run("$x = 0; .{ $x += 1; if (false) { $y += 1 } }; $x"), "=> 1")
@@ -2380,4 +2416,65 @@ test "explicit .e threads values as the subject" {
   // `if` without `else` answers self, so a false condition changes nothing.
   assert_eq(run("$x = 1; .if (false) { $x = 2 }; $x"), "=> 1")
   assert_eq(run("$x = 0; .if (true) { $x = 1 }; $x"), "=> 1")
+}
+
+///|
+test "ambient names are read with the caret prefix" {
+  // `^$x` and `^&f` read only the caller's tables; the receiver's table and the
+  // frame's own names stay out of the way.
+  assert_eq(run("$x = 1; $e = {}; $e.{ ^$x }"), "=> 1")
+  assert_eq(run("$x = 1; $e = { $x = 2 }; $e.{ @{$x, ^$x} }"), "=> @{2, 1}")
+  assert_eq(run("$x = 1; $e = {}; $e.{ $x = 2; @{$x, ^$x} }"), "=> @{2, 1}")
+  assert_eq(run("$e = {}; &v = \"data\"; $e.{ ^&v }"), "=> data")
+  // Ambient lookup does not fall back to own names or the receiver's table.
+  assert_true(
+    runtime_error_of("$e = { $x = 1 }; $e.{ ^$x }").contains(
+      "undefined name `$x`",
+    ),
+  )
+  assert_true(runtime_error_of("$x = 1; ^$x").contains("undefined name `$x`"))
+  assert_true(
+    runtime_error_of("$e = {}; $e.{ ^&nope }").contains(
+      "undefined name `&nope`",
+    ),
+  )
+  // `^f(...)` and `^f` call an ambient name; named arguments and `$` apply.
+  assert_eq(run("double($x) = $x * 2; $e = {}; $e.{ ^double(21) }"), "=> 42")
+  assert_eq(
+    run("pair($a, $b) = @{$a, $b}; $e = {}; $e.{ ^pair($b = 2, $a = 1) }"),
+    "=> @{1, 2}",
+  )
+  assert_eq(run("seven = 7; $e = {}; $e.{ ^seven }"), "=> 7")
+  assert_eq(run("double($x) = $x * 2; $e = {}; $e.{ ^double $ 21 }"), "=> 42")
+  assert_eq(
+    run("apply0(&thunk) = thunk; $e = {}; $e.{ ^apply0 { 8 } }"),
+    "=> 8",
+  )
+  // A dot tail reads the same ambient forms, and a trailing block hoists its
+  // lambda beside the dot's values.
+  assert_eq(run("$x = 1; $e = {}; $e.^$x"), "=> 1")
+  assert_eq(run("$e = {}; &v = \"data\"; $e.^&v"), "=> data")
+  assert_eq(run("double($x) = $x * 2; $e = {}; $e.^double(21)"), "=> 42")
+  assert_eq(run("seven = 7; $e = {}; $e.^seven"), "=> 7")
+  assert_eq(run("apply0(&thunk) = thunk; $e = {}; $e.^apply0 { 8 }"), "=> 8")
+  // Nested frames keep the caller's ambient reachable through `^`.
+  assert_eq(run("$x = 1; $e = {}; $e.{ 0.{ ^$x } }"), "=> 1")
+  assert_true(
+    runtime_error_of("$e = {}; $e.{ ^nope(1) }").contains(
+      "undefined name `&nope`",
+    ),
+  )
+}
+
+///|
+test "the caret prefix needs a name and cannot be written" {
+  assert_true(incomplete_of("^").contains("expected a name after `^`"))
+  assert_true(incomplete_of("$e.^").contains("expected a name after `^`"))
+  assert_true(syntax_error_of("^1").contains("expected a name after `^`"))
+  assert_true(syntax_error_of("^^x").contains("expected a name after `^`"))
+  ignore(syntax_error_of("^$x = 1"))
+  ignore(syntax_error_of("^f = 1"))
+  ignore(syntax_error_of("^$x += 1"))
+  ignore(syntax_error_of("^$x .= @{}"))
+  ignore(syntax_error_of("$e.^$x = 1"))
 }

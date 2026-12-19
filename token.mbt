@@ -57,6 +57,8 @@ priv enum TokenKind {
   /// `<-`: the rest of the block is the last argument of the call after it.
   LeftArrow
   Dollar
+  /// `^`: the ambient-access prefix, as in `^$x` or `^f(...)`.
+  Caret
   /// `?`: starts `?(expr, ...)`, the labelled interpolation.
   Question
   Eof
@@ -130,6 +132,7 @@ fn TokenKind::describe(self : TokenKind) -> String {
     FatArrow => "`=>`"
     LeftArrow => "`<-`"
     Dollar => "`$`"
+    Caret => "`^`"
     Question => "`?`"
     Eof => "end of input"
   }
@@ -190,6 +193,7 @@ fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
     | (FatArrow, FatArrow)
     | (LeftArrow, LeftArrow)
     | (Dollar, Dollar)
+    | (Caret, Caret)
     | (Question, Question)
     | (Eof, Eof) => true
     _ => false
@@ -537,6 +541,7 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
         )
       }
     }
+    '^' => self.consume(Caret)
     '?' => self.consume(Question)
     _ => {
       let found : Char = c.to_char().unwrap_or('?')

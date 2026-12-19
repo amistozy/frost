@@ -302,10 +302,22 @@ fn bind_name(env : Env, name : String, value : Value) -> Env {
 }
 
 ///|
-/// Read a name, or report the position of the expression that needed it.
+/// Read a normal name from the frame's own names or its subject table, or report
+/// the position of the expression that needed it.
 #inline
 fn value_of(env : Env, name : String, pos : Position) -> Value raise FrostError {
   name_or_error(env.lookup(name), name, pos)
+}
+
+///|
+/// Read an ambient name (`^$x` / `^&f`), or report the expression that needed it.
+#inline
+fn ambient_value_of(
+  env : Env,
+  name : String,
+  pos : Position,
+) -> Value raise FrostError {
+  name_or_error(env.lookup_ambient(name), name, pos)
 }
 
 ///|
@@ -401,8 +413,13 @@ fn eval_core(
       Value::map(@sorted_map.SortedMap(pairs))
     }
     CFnLit(params, body) => Value::function(Closure(params, body))
+    CAmbientRef(name) => ambient_value_of(env, name, node.pos)
     CCall(name, argument_nodes) => {
       eval_call(interp, env, name, argument_nodes, node.pos)
+      apply(interp)
+    }
+    CAmbientCall(name, argument_nodes) => {
+      eval_ambient_call(interp, env, name, argument_nodes, node.pos)
       apply(interp)
     }
     CWith(receiver_node, value_nodes, body) =>
@@ -471,6 +488,7 @@ fn eval_operand(
     CVarRef(name) => value_of(env, name, node.pos)
     CSelfRef => env.subject_value()
     CPrepared(index) => prepared_value(interp, env, index)
+    CAmbientRef(name) => ambient_value_of(env, name, node.pos)
     _ => eval_core(interp, env, node)
   }
 }
@@ -535,6 +553,26 @@ fn eval_call(
 }
 
 ///|
+/// Find an ambient call's callee (`^f(...)`) in the ambient table and evaluate its
+/// arguments left to right, leaving the call in the record.
+#inline
+fn eval_ambient_call(
+  interp : Interpreter,
+  env : Env,
+  name : String,
+  argument_nodes : Array[Arg[CoreNode]],
+  position : Position,
+) -> Unit raise FrostError {
+  let value = ambient_value_of(env, name, position)
+  eval_arguments(interp, env, argument_nodes)
+  let record = interp.call
+  record.env = env
+  record.receiver = None
+  record.callee = value
+  record.position = position
+}
+
+///|
 /// Evaluate `node` in tail position: a value when the expression produced one,
 /// or `None` when it produced a call, which the record now holds and which the
 /// loop in `apply` performs next instead of recursing.
@@ -569,6 +607,10 @@ fn eval_core_tail(
     }
     CCall(name, argument_nodes) => {
       eval_call(interp, env, name, argument_nodes, node.pos)
+      None
+    }
+    CAmbientCall(name, argument_nodes) => {
+      eval_ambient_call(interp, env, name, argument_nodes, node.pos)
       None
     }
     CIf(condition, then_branch, else_branch) =>
@@ -1331,19 +1373,14 @@ fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
 
 ///|
 /// The value a dot body reads, resolved without opening the frame the dot would
-/// build. The lookup mirrors `with_env`: the receiver's table wins, then the
-/// names beside the frame (earlier own names over the ambient).
+/// build. A normal name only sees the receiver's table; ambient names use the
+/// explicit `^` forms through the general path.
 fn lookup_in_frame(
   interp : Interpreter,
-  env : Env,
   receiver : Value,
   name : String,
 ) -> Value? {
-  if subject_environment(interp, receiver).get(name) is Some(value) {
-    Some(value)
-  } else {
-    env.lookup_beside(name)
-  }
+  subject_environment(interp, receiver).get(name)
 }
 
 ///|
@@ -1401,7 +1438,7 @@ fn eval_with(
 ) -> Value raise FrostError {
   let receiver = eval_core(interp, env, receiver_node)
   let values = eval_values(interp, env, value_nodes)
-  if dot_name(interp, env, receiver, body) is Some(value) {
+  if dot_name(interp, receiver, body) is Some(value) {
     return value
   }
   if dot_call(interp, env, receiver, values, body) {
@@ -1431,7 +1468,7 @@ fn eval_with_tail(
 ) -> Value? raise FrostError {
   let receiver = eval_core(interp, env, receiver_node)
   let values = eval_values(interp, env, value_nodes)
-  if dot_name(interp, env, receiver, body) is Some(value) {
+  if dot_name(interp, receiver, body) is Some(value) {
     return Some(value)
   }
   if dot_call(interp, env, receiver, values, body) {
@@ -1455,12 +1492,11 @@ fn eval_with_tail(
 /// that frame.
 fn dot_name(
   interp : Interpreter,
-  env : Env,
   receiver : Value,
   body : CoreNode,
 ) -> Value? raise FrostError {
   guard body.core is CVarRef(name) else { return None }
-  let found = lookup_in_frame(interp, env, receiver, name)
+  let found = lookup_in_frame(interp, receiver, name)
   Some(name_or_error(found, name, body.pos))
 }
 
@@ -1496,7 +1532,7 @@ fn dot_call(
   body : CoreNode,
 ) -> Bool {
   guard body.core is CCall(name, arguments) else { return false }
-  guard lookup_in_frame(interp, env, receiver, name) is Some(callee) else {
+  guard lookup_in_frame(interp, receiver, name) is Some(callee) else {
     return false
   }
   let pure = callee is VRef(Builtin(_, Pure, _))

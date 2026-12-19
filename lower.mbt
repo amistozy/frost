@@ -389,6 +389,9 @@ fn lower_expr(expr : Expr) -> CoreExpr {
     StringLit(value) => CStringLit(Value::string(value))
     Interpolated(pieces) => CInterpolated(pieces.map(lower_piece))
     VarRef(name) => CVarRef(name)
+    AmbientRef(name) => CAmbientRef(name)
+    AmbientCall(name, arguments) =>
+      CAmbientCall(name, lower_arguments(arguments))
     SelfRef => CSelfRef
     // The parser writes `IndexRef` only inside an index entry's value, whose
     // index is the prepared slot just before the value.

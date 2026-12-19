@@ -855,12 +855,14 @@ test "a dot block switches the subject" {
     subject: inner.subject,
     prepare: inner.prepare,
   }
-  // The subject wins, the ambient fills in what it does not bring.
+  // The subject wins; the ambient is only reached explicitly.
   assert_eq(frame.lookup("x").unwrap().display(), "1")
-  assert_eq(frame.lookup("y").unwrap().display(), "3")
-  // Binding goes into both tables, so the name survives the next subject.
+  assert_true(frame.lookup("y") is None)
+  assert_eq(frame.lookup_ambient("y").unwrap().display(), "3")
+  // Binding keeps the ambient out of normal lookup too.
   let extended = frame.bind("z", Value::number(4.0))
-  assert_eq(extended.lookup("y").unwrap().display(), "3")
+  assert_true(extended.lookup("y") is None)
+  assert_eq(extended.lookup_ambient("y").unwrap().display(), "3")
   assert_eq(extended.lookup("z").unwrap().display(), "4")
   assert_eq(extended.own.get("z").unwrap().display(), "4")
   // The value form keeps the contents out of sight.
@@ -1971,4 +1973,65 @@ test "a `=>` loop parses as one form and lowers to a definition and a call" {
   assert_eq(called, "&f")
   assert_eq(arguments.length(), 2)
   assert_true(self_node.core is CSelfRef)
+}
+
+///|
+test "the caret prefix parses as an ambient read or call" {
+  let value = parse_program("^$x") catch { error => fail(error.message()) }
+  match value[0] {
+    Eval(node) => assert_true(node.expr is AmbientRef("$x"))
+    Bind(_) | BindMany(_) | Continuation(_, _, _) | Print(_, _) =>
+      fail("expected an expression statement")
+  }
+  let amp = parse_program("^&f") catch { error => fail(error.message()) }
+  match amp[0] {
+    Eval(node) => assert_true(node.expr is AmbientRef("&f"))
+    Bind(_) | BindMany(_) | Continuation(_, _, _) | Print(_, _) =>
+      fail("expected an expression statement")
+  }
+  let call = parse_program("^f(1)") catch { error => fail(error.message()) }
+  match call[0] {
+    Eval(node) =>
+      match node.expr {
+        AmbientCall(name, arguments) => {
+          assert_eq(name, "&f")
+          assert_eq(arguments.length(), 1)
+        }
+        _ => fail("expected an ambient call")
+      }
+    Bind(_) | BindMany(_) | Continuation(_, _, _) | Print(_, _) =>
+      fail("expected an expression statement")
+  }
+  let bare = parse_program("^f") catch { error => fail(error.message()) }
+  match bare[0] {
+    Eval(node) =>
+      match node.expr {
+        AmbientCall(name, arguments) => {
+          assert_eq(name, "&f")
+          assert_eq(arguments.length(), 0)
+        }
+        _ => fail("expected an ambient call")
+      }
+    Bind(_) | BindMany(_) | Continuation(_, _, _) | Print(_, _) =>
+      fail("expected an expression statement")
+  }
+  let tail = parse_program("$e.^$x") catch { error => fail(error.message()) }
+  match tail[0] {
+    Eval(node) => {
+      let (_, values, body) = form_parts(node)
+      assert_eq(values.length(), 0)
+      assert_true(body.expr is AmbientRef("$x"))
+    }
+    Bind(_) | BindMany(_) | Continuation(_, _, _) | Print(_, _) =>
+      fail("expected an expression statement")
+  }
+  let lowered = lower_program(
+    parse_program("^$x") catch {
+      error => fail(error.message())
+    },
+  )
+  guard lowered.core is CPrepare(inputs, _) else {
+    fail("expected a program answer")
+  }
+  assert_true(inputs[0].core is CAmbientRef("$x"))
 }

@@ -62,9 +62,9 @@ $total *= 2;
 > $total;
 
 // A dot makes the receiver the subject, which `self` reads; the receiver is
-// never an argument.
+// never an argument. Names beside the dot frame are reached with `^`.
 add($b) = self + $b;
-> 1.add(2);
+> 1.^add(2);
 > @{1, 2}.concat(@{3}).rev;
 
 // Parameters can carry defaults and be passed by name.
@@ -95,7 +95,7 @@ counter = {
 > @{counter.type, counter.$count};
 > counter;
 
-// `$e.{ ... }` runs a body with the env's names in front of the caller's.
+// `$e.{ ... }` runs a body with the env's names in scope.
 > counter.{ $count + $step };
 
 // An env can describe itself: a `str` field is called when it is written.
@@ -107,7 +107,7 @@ seven = 7;
 > seven.{ self * 6 };
 
 // An env method is a function binding in the env. The receiver is not passed;
-// the body reads the env's names first and the caller's after them.
+// the body reads the env's names, and `^` reaches a caller name.
 $point = {
   $x = 1;
   $y = 2;
