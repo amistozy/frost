@@ -424,6 +424,26 @@ sum_to($n, $acc = 0) = if ($n == 0) $acc else sum_to($n - 1, $acc + $n);
 > sum_to(10); // 55
 ```
 
+A flat conditional puts one branch in the `if` header and leaves the other as the
+rest of the block. `if?` keeps the `then` branch inline and makes the rest the
+`else` branch; `if!` is its reverse and keeps the `else` branch inline. The inline
+branch is an ordinary expression, usually a `{ ... }` block when it holds several
+statements, and it ends with `;` before the rest.
+
+```frost
+describe($n) = {
+  if? ($n < 0) { "negative" };
+  if? ($n == 0) { "zero" };
+  "positive"
+};
+> @{describe(-1), describe(0), describe(1)}; // @{negative, zero, positive}
+sign($n) = {
+  if! ($n < 0) { "non-negative" };
+  "negative"
+};
+> @{sign(-1), sign(1)}; // @{negative, non-negative}
+```
+
 ### Envs and hooks
 
 A block that ends in a name binding answers the current value with its scope

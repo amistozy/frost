@@ -95,8 +95,8 @@ fn Parser::expect(
 
 ///|
 /// The statements from the current token to the end of the program. A `<-`
-/// statement or a `<=` loop label takes the rest of what it is written in, so
-/// the program ends where one appears.
+/// statement, a `<=` loop label, or an `if?`/`if!` statement takes the rest of
+/// what it is written in, so the program ends where one appears.
 fn Parser::parse_program_body(self : Parser) -> Array[Stmt] raise FrostError {
   let statements = []
   while !self.check(Eof) {
@@ -114,6 +114,18 @@ fn Parser::parse_program_body(self : Parser) -> Array[Stmt] raise FrostError {
       statements.push(
         Stmt::Eval({ expr: Loop(callee, params, values, body), pos, }),
       )
+      return statements
+    }
+    if self.looks_like_flat_if() {
+      let (rest_is_then, condition, inline, pos) = self.parse_flat_if_head()
+      let at = self.current()
+      let rest = { expr: Block(self.parse_program_body()), pos: at.position(), }
+      let expr : Expr = if rest_is_then {
+        If(condition, rest, Some(inline))
+      } else {
+        If(condition, inline, Some(rest))
+      }
+      statements.push(Stmt::Eval({ expr, pos, }))
       return statements
     }
     statements.push(self.parse_statement())
@@ -804,6 +816,17 @@ fn Parser::parse_block_body(
       )
       return { expr: Block(statements), pos: start.position(), }
     }
+    if self.looks_like_flat_if() {
+      let (rest_is_then, condition, inline, pos) = self.parse_flat_if_head()
+      let rest = self.parse_block_body(self.current())
+      let expr : Expr = if rest_is_then {
+        If(condition, rest, Some(inline))
+      } else {
+        If(condition, inline, Some(rest))
+      }
+      statements.push(Stmt::Eval({ expr, pos, }))
+      return { expr: Block(statements), pos: start.position(), }
+    }
     statements.push(self.parse_statement())
     if self.check(Semicolon) {
       self.advance()
@@ -1436,6 +1459,46 @@ fn Parser::parse_if(self : Parser) -> Node raise FrostError {
     None
   }
   { expr: If(condition, then_branch, else_branch), pos: start.position(), }
+}
+
+///|
+/// Whether this statement is a flat `if?` or `if!` branch form: an `if`
+/// keyword followed by one of those markers.
+fn Parser::looks_like_flat_if(self : Parser) -> Bool {
+  if self.pos + 1 < self.tokens.length() && self.tokens[self.pos].kind is If {
+    self.tokens[self.pos + 1].kind is Question ||
+    self.tokens[self.pos + 1].kind is Bang
+  } else {
+    false
+  }
+}
+
+///|
+/// The head of a flat `if` statement: `if? ($cond) then_expr; rest` or
+/// `if! ($cond) else_expr; rest`. It reads the condition and the inline branch,
+/// consumes the `;`, and leaves the rest of the block to the caller. The flag
+/// says whether the rest is the `then` branch (`if!`) or the `else` branch
+/// (`if?`).
+fn Parser::parse_flat_if_head(
+  self : Parser,
+) -> (Bool, Node, Node, Position) raise FrostError {
+  let token = self.current()
+  self.advance()
+  let rest_is_then = if self.check(Question) {
+    self.advance()
+    false
+  } else if self.check(Bang) {
+    self.advance()
+    true
+  } else {
+    abort("a flat `if` starts with `if?` or `if!`")
+  }
+  self.expect(LParen, "`(` after `if?` or `if!`")
+  let condition = self.parse_expression()
+  self.expect(RParen, "`)` after `if?` or `if!` condition")
+  let inline = self.parse_expression()
+  self.expect(Semicolon, "`;` after the `if?` or `if!` branch")
+  (rest_is_then, condition, inline, token.position())
 }
 
 ///|

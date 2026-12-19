@@ -91,6 +91,8 @@ priv enum Expr {
   /// binding, so this node only says where the read goes; lowering replaces it
   /// with the read of the last step.
   PathRef
+  /// `if (cond) then else else`. A flat `if?`/`if!` statement produces the same
+  /// node, with the rest of the block as the branch its marker names.
   If(Node, Node, Node?)
   Block(Array[Stmt])
   Unary(UnOp, Node)

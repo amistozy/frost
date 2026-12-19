@@ -2235,6 +2235,38 @@ test "an env answers a map key with its &str" {
 }
 
 ///|
+test "flat `if?` and `if!` take the rest of the block as one branch" {
+  // `if?` keeps then inline; the rest of the block is the else branch.
+  assert_eq(run("if? (true) { 1 }; 2"), "=> 1")
+  assert_eq(run("if? (false) { 1 }; 2"), "=> 2")
+  // `if!` keeps else inline; the rest of the block is the then branch.
+  assert_eq(run("if! (true) { 1 }; 2"), "=> 2")
+  assert_eq(run("if! (false) { 1 }; 2"), "=> 1")
+  // Both the inline and rest branches may hold several statements.
+  assert_eq(run("if? (false) { 0 }; $x = 2; $x + 1"), "=> 3")
+  assert_eq(run("if! (true) { 0 }; $x = 2; $x + 1"), "=> 3")
+  assert_eq(run("if? (true) { $x = 2; $x + 1 }; 0"), "=> 3")
+  assert_eq(run("if! (false) { $x = 2; $x + 1 }; 0"), "=> 3")
+  // A branch may be one expression, and flat conditionals work in blocks.
+  assert_eq(run("if? (true) 1; 2"), "=> 1")
+  assert_eq(run("{ $base = 1; if! (false) { $base + 1 }; 0 }"), "=> 2")
+  // Chaining puts the next flat conditional in the rest branch.
+  assert_eq(run("if? (false) { 1 }; if? (true) { 2 }; 3"), "=> 2")
+  assert_eq(run("if? (false) { 1 }; if? (false) { 2 }; 3"), "=> 3")
+  // Ordinary if expressions stay expressions, and the flat form is statement-only.
+  assert_eq(run("if (false) 1 else 2"), "=> 2")
+  assert_true(syntax_error_of("$x = 1 + if? (true) 1; 2").contains("`(`"))
+  assert_true(
+    syntax_error_of("if? (true) { 1 } 2").contains(
+      "`;` after the `if?` or `if!` branch",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if? true { 1 }; 2").contains("`(` after `if?` or `if!`"),
+  )
+}
+
+///|
 test "a `<=` label takes the rest of the block as a loop body" {
   // `<= f(...); rest` is `f(...) => { rest }`.
   assert_eq(run("<= f($x = 1); $x + 1"), "=> 2")
