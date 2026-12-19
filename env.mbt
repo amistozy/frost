@@ -198,14 +198,7 @@ fn Env::bound_table(self : Env) -> AmbientTable {
   // Nothing of this frame's own is in the way, so the ambient it was opened
   // over is handed on as it is.
   guard !self.own.is_empty() else { return self.ambient }
-  let mut has_closure = false
-  for (_, value) in self.own {
-    if value.is_function() {
-      has_closure = true
-      break
-    }
-  }
-  if !has_closure {
+  if !self.own.iter().any(entry => entry.1.is_function()) {
     // No name needs wrapping, so the frame's own table can be laid over the
     // ambient directly instead of copying every entry first.
     return if self.ambient.is_empty() {
@@ -214,18 +207,11 @@ fn Env::bound_table(self : Env) -> AmbientTable {
       self.ambient.merge(self.own)
     }
   }
+  let captured = self.snapshot()
   let mut entries : AmbientTable = @sorted_map.SortedMap::empty()
-  let mut captured : EnvTable? = None
   for (name, value) in self.own {
     let entry = if value.is_function() {
-      let table = if captured is Some(table) {
-        table
-      } else {
-        let table = self.snapshot()
-        captured = Some(table)
-        table
-      }
-      self.subject.with_call(table, value)
+      self.subject.with_call(captured, value)
     } else {
       value
     }

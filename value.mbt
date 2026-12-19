@@ -148,6 +148,17 @@ fn Value::with_call(self : Value, base : EnvTable, function : Value) -> Value {
 }
 
 ///|
+/// The value's scope hook `name`, if its scope binds one. A literal value has no
+/// scope table of its own and inherits the builtin table instead.
+#inline
+fn Value::hook(self : Value, name : String) -> Value? {
+  match self.scope {
+    Some(table) => table.get(name)
+    None => None
+  }
+}
+
+///|
 /// Whether this value is a raw function entry (a closure or a builtin). Raw
 /// entries are wrapped as callable values when read as values.
 #inline
@@ -322,11 +333,7 @@ pub impl Eq for Value with fn equal(self, other) {
 fn is_callable(value : Value) -> Bool {
   match value.payload {
     PFunction(_) => true
-    _ =>
-      match value.scope {
-        Some(table) => table.get("&call") is Some(_)
-        None => false
-      }
+    _ => value.hook("&call") is Some(_)
   }
 }
 

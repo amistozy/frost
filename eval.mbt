@@ -121,9 +121,9 @@ const MAX_RENDER_DEPTH : Int32 = 64
 /// The `&str` hook a value answers rendering with: its own, unless that is the
 /// builtin which renders it in the first place. A scope built on the builtins
 /// carries that one in its table, so taking it would call itself.
-fn custom_str(table : EnvTable) -> Value? {
-  table
-  .get("&str")
+fn custom_str(value : Value) -> Value? {
+  value
+  .hook("&str")
   .filter(function => !(function.payload is PFunction(Builtin("str", _, _))))
 }
 
@@ -140,11 +140,7 @@ fn Interpreter::write_text(
   builder : StringBuilder,
   pos : Position,
 ) -> Unit raise FrostError {
-  let custom = match value.scope {
-    Some(table) => custom_str(table)
-    None => None
-  }
-  if custom is Some(function) {
+  if custom_str(value) is Some(function) {
     if self.render_depth >= MAX_RENDER_DEPTH {
       raise eval_error(pos, "`&str` renders too deeply; does it render `self`?")
     }
@@ -314,12 +310,9 @@ fn bind_name(env : Env, name : String, value : Value) -> Env {
 /// frame's snapshot plus `&call = function`.
 #inline
 fn value_of(env : Env, name : String, pos : Position) -> Value raise FrostError {
-  let found = if env.own.get(name) is Some(value) {
-    Some(value)
-  } else {
-    env.bindings.get(name)
+  guard env.lookup(name) is Some(value) else {
+    raise undefined_name_error(name, pos)
   }
-  guard found is Some(value) else { raise undefined_name_error(name, pos) }
   if value.is_function() {
     env.subject.with_call(env.snapshot(), value)
   } else {
@@ -711,62 +704,56 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
   let mut current_position = record.position
   while true {
     match current_callee.payload {
-      PFunction(kind) =>
-        match kind {
-          Closure(params, body) => {
-            // Dynamic scope: a plain function call extends the caller's frame
-            // with the parameters in its own table; a receiver a dot supplied
-            // becomes the frame's subject. The named path keeps named arguments
-            // under their own names.
-            let call_env = if current_names is Some(names) {
-              bind_named_arguments(
-                interp, current_caller, current_self, params, current_arguments,
-                names, current_position,
+      PFunction(Closure(params, body)) => {
+        // Dynamic scope: a plain function call extends the caller's frame
+        // with the parameters in its own table; a receiver a dot supplied
+        // becomes the frame's subject. The named path keeps named arguments
+        // under their own names.
+        let call_env = if current_names is Some(names) {
+          bind_named_arguments(
+            interp, current_caller, current_self, params, current_arguments, names,
+            current_position,
+          )
+        } else {
+          bind_positional_arguments(
+            interp, current_caller, current_self, params, current_arguments,
+          )
+        }
+        if eval_core_tail(interp, call_env, body) is Some(value) {
+          return value
+        } else {
+          current_caller = record.env
+          current_self = record.receiver
+          current_callee = record.callee
+          current_arguments = record.arguments
+          current_names = record.names
+          current_position = record.position
+        }
+      }
+      PFunction(Builtin(builtin_name, _, builtin)) => {
+        // A builtin reads positional arguments only, so a call that named one is
+        // rejected before it runs; the values a call evaluated are already in
+        // the shape a builtin takes, so nothing is copied.
+        if current_names is Some(names) {
+          for name in names {
+            if name is Some(name) {
+              raise eval_error(
+                current_position,
+                "builtin `\{builtin_name}` does not take the named argument `\{name}`",
               )
-            } else {
-              bind_positional_arguments(
-                interp, current_caller, current_self, params, current_arguments,
-              )
             }
-            if eval_core_tail(interp, call_env, body) is Some(value) {
-              return value
-            } else {
-              current_caller = record.env
-              current_self = record.receiver
-              current_callee = record.callee
-              current_arguments = record.arguments
-              current_names = record.names
-              current_position = record.position
-            }
-          }
-          Builtin(builtin_name, _, builtin) => {
-            // A builtin reads positional arguments only, so a call that named
-            // one is rejected before it runs; the values a call evaluated are
-            // already in the shape a builtin takes, so nothing is copied.
-            if current_names is Some(names) {
-              for name in names {
-                if name is Some(name) {
-                  raise eval_error(
-                    current_position,
-                    "builtin `\{builtin_name}` does not take the named argument `\{name}`",
-                  )
-                }
-              }
-            }
-            return builtin({
-              interp,
-              caller: current_caller,
-              receiver: current_self,
-              arguments: current_arguments,
-              pos: current_position,
-            })
           }
         }
+        return builtin({
+          interp,
+          caller: current_caller,
+          receiver: current_self,
+          arguments: current_arguments,
+          pos: current_position,
+        })
+      }
       _ => {
-        let table = match current_callee.scope {
-          Some(table) => table
-          None => interp.initial
-        }
+        let table = subject_environment(interp, current_callee)
         if table.get("&call") is Some(call_value) {
           // A callable value whose `call` is a plain function with positional
           // parameters opens its frame and binds the parameters in one step,
@@ -976,14 +963,6 @@ fn bind_named_arguments(
 /// frame are for the arithmetic operators, which can run Frost code: `+`, `-`,
 /// `*`, `/` and `%` fall back to the left value's scope hooks `add`, `sub`, `mul`,
 /// `div` or `mod` when the payload cannot perform the operation.
-fn hook_of(value : Value, name : String) -> Value? {
-  match value.scope {
-    Some(table) => table.get(name)
-    None => None
-  }
-}
-
-///|
 fn eval_binary(
   interp : Interpreter,
   caller : Env,
@@ -1130,7 +1109,7 @@ fn eval_env_operator(
   right : Value,
   position : Position,
 ) -> Value? raise FrostError {
-  guard hook_of(left, name) is Some(function) else { return None }
+  guard left.hook(name) is Some(function) else { return None }
   Some(interp.call_env_function(caller, left, function, [right], position))
 }
 
@@ -1167,28 +1146,19 @@ fn comparison_key(
 ) -> Value? raise FrostError {
   let mut current = value
   let mut depth = 0
-  while true {
-    match current.payload {
-      PScope =>
-        match hook_of(current, "&key") {
-          Some(function) => {
-            depth += 1
-            if depth > MAX_COMPARE_DEPTH {
-              raise eval_error(
-                position, "`key` is nested too deeply; does it return itself?",
-              )
-            }
-            current = interp.call_env_function(
-              caller, current, function, empty_arguments, position,
-            )
-          }
-          None => return None
-        }
-      _ => return Some(current)
+  while current.payload is PScope {
+    guard current.hook("&key") is Some(function) else { return None }
+    depth += 1
+    if depth > MAX_COMPARE_DEPTH {
+      raise eval_error(
+        position, "`key` is nested too deeply; does it return itself?",
+      )
     }
-  } nobreak {
-    abort("comparison_key returns from every arm")
+    current = interp.call_env_function(
+      caller, current, function, empty_arguments, position,
+    )
   }
+  Some(current)
 }
 
 ///|
