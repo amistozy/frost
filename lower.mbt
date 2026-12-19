@@ -6,7 +6,9 @@
 /// place the receiver, and because they spell their arguments differently — always
 /// means "call this value with these arguments", so each becomes one `CCall`.
 /// A write under a dot is one `Binding`, kept as it is written, and becomes the
-/// forms the language gives it: see `lower_path_form`. Statements become
+/// forms the language gives it: a lone write through `lower_path_form`, and an
+/// element of a binding list through `prepare_path_inputs` and
+/// `apply_prepared_path`. Statements become
 /// expression forms: a name binding becomes `CLet`, a binding list `CPrepare` plus
 /// sequential applications, and a discarded expression a nameless `CLet`, and a
 /// block answers its last expression, an environment (`CEnvValue`), or the
@@ -79,21 +81,6 @@ fn binding_writes_subject(binding : Binding) -> Bool {
 }
 
 ///|
-/// How many prepared slots one element of a binding list contributes: two for
-/// an index entry (its index and its value), one for every other element.
-fn binding_slots(binding : Binding) -> Int32 {
-  match binding {
-    BindName(_, _) | BindSelf(_) => 1
-    BindIndex(_, _) => 2
-    BindPath(base, _, _) =>
-      match base.expr {
-        Index(_) => 2
-        _ => 1
-      }
-  }
-}
-
-///|
 /// Lower one index entry around `body`: evaluate the index then the value into
 /// a `CPrepare`, apply `&set` as a dot form, and restore an enclosing prepare's
 /// slots before `body` runs. The value's `IndexRef` was lowered to the index
@@ -118,11 +105,16 @@ fn wrap_index_binding(
 }
 
 ///|
-/// Lower a binding list followed by `body`: evaluate every right-hand side in
-/// the current frame through `CPrepare`, then apply the bindings in order with
-/// `CPrepared` slots. The slots live in the frame the body runs in, so a nested
-/// binding list prepares its own frame without disturbing its caller. A single
-/// name or subject binding needs no preparation list.
+/// Lower a binding list followed by `body`: evaluate every value the statement
+/// writes in the current frame through `CPrepare`, then apply the elements in
+/// order with `CPrepared` slots. A path write prepares its step indexes and its
+/// value, operand or tail values with the rest, while the path itself is read
+/// and written when the element's turn comes, against the value that element
+/// then targets. Two path writes to one base therefore compose, and a later
+/// path can reach what an earlier element just wrote. The slots live in the
+/// frame the body runs in, so a nested binding list prepares its own frame
+/// without disturbing its caller. A single name or subject binding needs no
+/// preparation list.
 fn wrap_bindings(
   bindings : Array[Binding],
   body : CoreNode,
@@ -138,18 +130,20 @@ fn wrap_bindings(
   let mut at = count - 1
   while at >= 0 {
     let binding = bindings[at]
-    match binding {
+    let slots = match binding {
       BindName(name, value_node) => {
         let value = lower_node(value_node)
         reversed.push(value)
         let slot = { core: CPrepared(-(after + 1)), pos: value.pos, }
         result = { core: CLet(Some(name), slot, result), pos, }
+        1
       }
       BindSelf(value_node) => {
         let value = lower_node(value_node)
         reversed.push(value)
         let slot = { core: CPrepared(-(after + 1)), pos: value.pos, }
         result = { core: CWith(slot, [], result), pos, }
+        1
       }
       BindIndex(index_node, value_node) => {
         let index = lower_node(index_node)
@@ -166,40 +160,21 @@ fn wrap_bindings(
           pos: index.pos,
         }
         result = { core: CWith(set, [], result), pos: index.pos, }
+        2
       }
-      BindPath(base, steps, path_value) =>
-        match base.expr {
-          Index(index_node) => {
-            let index = lower_node(index_node)
-            let form = lower_path_form(base, steps, path_value, Some(index))
-            reversed.push(form)
-            reversed.push(index)
-            let index_slot = { core: CPrepared(-(after + 2)), pos: index.pos, }
-            let value_slot = { core: CPrepared(-(after + 1)), pos: form.pos, }
-            let set = {
-              core: CCall("&set", [
-                { name: None, value: index_slot, },
-                { name: None, value: value_slot, },
-              ]),
-              pos: index.pos,
-            }
-            result = { core: CWith(set, [], result), pos: index.pos, }
-          }
-          VarRef(name) => {
-            let form = lower_path_form(base, steps, path_value, None)
-            reversed.push(form)
-            let slot = { core: CPrepared(-(after + 1)), pos: form.pos, }
-            result = { core: CLet(Some(name), slot, result), pos, }
-          }
-          _ => {
-            let form = lower_path_form(base, steps, path_value, None)
-            reversed.push(form)
-            let slot = { core: CPrepared(-(after + 1)), pos: form.pos, }
-            result = { core: CWith(slot, [], result), pos, }
-          }
+      BindPath(base, steps, path_value) => {
+        let plan = prepare_path_inputs(base, steps, path_value)
+        let slots = plan.inputs.length()
+        let mut index = slots - 1
+        while index >= 0 {
+          reversed.push(plan.inputs[index])
+          index -= 1
         }
+        result = apply_prepared_path(plan, after, result, pos)
+        slots
+      }
     }
-    after += binding_slots(binding)
+    after += slots
     at -= 1
   }
   { core: CPrepare(reversed.rev(), result), pos, }
@@ -680,4 +655,371 @@ fn continuation_call(
 ) -> CoreNode {
   let lambda = lambda_env(params, body, body.pos)
   lower_node(append_argument(call, { name: None, value: lambda, }))
+}
+
+///|
+/// One path binding prepared for a binding list: its inputs — the leading
+/// index, step indexes and value, operand or tail values — and where each sits
+/// among them. `final_rank` is the input holding the value the path writes; for
+/// an `op=` or `.=` form it is the derived slot after the values that compute
+/// it.
+priv struct PreparedPath {
+  base : Node
+  steps : Array[PathStep]
+  leading_rank : Int32
+  step_ranks : Array[Int32]
+  final_rank : Int32
+  inputs : Array[CoreNode]
+}
+
+///|
+/// The receiver a path reads for an `op=` or `.=` value: the base as it was
+/// before any element of the statement applied. A leading index comes from the
+/// slot already prepared for it.
+fn old_path_receiver(
+  base : Node,
+  leading_rank : Int32,
+  explicit_count : Int32,
+) -> CoreNode {
+  match base.expr {
+    Index(index) => {
+      let reader = {
+        core: CPrepared(-(explicit_count - leading_rank)),
+        pos: index.pos,
+      }
+      { core: get_core(reader), pos: base.pos, }
+    }
+    _ => lower_node(base)
+  }
+}
+
+///|
+/// Collect the values a `.=` tail writes, in the order the tail's forms read
+/// them, by lowering each once for the enclosing binding list.
+fn collect_tail_inputs(tail : Node, inputs : Array[CoreNode]) -> Unit {
+  match tail.expr {
+    With(receiver, tail_values, _) => {
+      collect_tail_inputs(receiver, inputs)
+      for value in tail_values {
+        inputs.push(lower_node(value))
+      }
+    }
+    PathRef => ()
+    _ => abort("a `.=` tail is a chain of dot forms")
+  }
+}
+
+///|
+/// Build a `.=` tail from values that were already evaluated beside the
+/// statement. `supplied` holds one node per tail value in the order
+/// `collect_tail_inputs` collected them, and each node is appended to `values`
+/// so the body reads it through the positive prepared slot it expects.
+fn lower_tail_supplied(
+  read : CoreNode,
+  tail : Node,
+  values : Array[CoreNode],
+  supplied : ArrayView[CoreNode],
+  at : Int32,
+) -> (CoreNode, Int32) {
+  match tail.expr {
+    With(receiver, tail_values, body) => {
+      let (root, after_receiver) = lower_tail_supplied(
+        read, receiver, values, supplied, at,
+      )
+      let first = values.length()
+      for index in 0..<tail_values.length() {
+        values.push(supplied[after_receiver + index])
+      }
+      let body = lower_tail_body(body, first)
+      (
+        { core: CWith(root, [], body), pos: root.pos, },
+        after_receiver + tail_values.length(),
+      )
+    }
+    PathRef => (read, at)
+    _ => abort("a `.=` tail is a chain of dot forms")
+  }
+}
+
+///|
+/// Build the core form that writes `final_value` at the end of a path over
+/// `receiver`, wrapping each intermediate level the way `lower_path_form` does.
+/// `values` holds the values evaluated beside the form and `prepared` gives
+/// each step's index in them. The last step may be a definition call, which
+/// binds its function field rather than reading the old one.
+fn lower_path_apply(
+  receiver : CoreNode,
+  steps : ArrayView[PathStep],
+  values : Array[CoreNode],
+  prepared : Array[Int32],
+  final_value : CoreNode,
+) -> CoreNode {
+  let last = steps.length() - 1
+  let tail_pos = path_tail_pos(steps, last, receiver.pos)
+  let mut tail = match steps[last] {
+    PathCall(name, _) =>
+      {
+        core: CLet(Some(name), final_value, env_value_node(tail_pos)),
+        pos: tail_pos,
+      }
+    PathField(_, _) | PathIndex(_) =>
+      path_step_tail(steps[last], prepared[last], final_value, tail_pos)
+  }
+  let mut level = last
+  while level > 0 {
+    let at = step_read(steps, prepared, level - 1)
+    let form = { core: CWith(at, [], tail), pos: at.pos, }
+    let parent = level - 1
+    tail = path_step_tail(
+      steps[parent],
+      prepared[parent],
+      form,
+      path_tail_pos(steps, parent, receiver.pos),
+    )
+    level -= 1
+  }
+  { core: CWith(receiver, values, tail), pos: receiver.pos, }
+}
+
+///|
+/// A prepared slot as the application body reads it once every input of the
+/// binding list has been evaluated: `after` inputs belong to later elements,
+/// `count` to this element, and `rank` is the input's place in this element.
+fn prepared_body_slot(
+  after : Int32,
+  count : Int32,
+  rank : Int32,
+  pos : Position,
+) -> CoreNode {
+  { core: CPrepared(-(after + count - rank)), pos, }
+}
+
+///|
+/// Apply one prepared path element to the target it has when its turn comes,
+/// then continue with `body`. The element's values are already in the
+/// statement's slots; the path itself is read and written here, so earlier
+/// elements have already updated the base, subject or element it reaches.
+fn apply_prepared_path(
+  plan : PreparedPath,
+  after : Int32,
+  body : CoreNode,
+  pos : Position,
+) -> CoreNode {
+  let count = plan.inputs.length()
+  let values : Array[CoreNode] = []
+  let prepared : Array[Int32] = Array::make(plan.steps.length(), -1)
+  for index, step in plan.steps {
+    match step {
+      PathIndex(index_node) => {
+        values.push(
+          prepared_body_slot(
+            after,
+            count,
+            plan.step_ranks[index],
+            index_node.pos,
+          ),
+        )
+        prepared[index] = values.length() - 1
+      }
+      PathField(_, _) | PathCall(_, _) => ()
+    }
+  }
+  let final_slot = prepared_body_slot(after, count, plan.final_rank, pos)
+  let final_index = values.length()
+  values.push(final_slot)
+  let final_value = { core: CPrepared(final_index), pos, }
+  match plan.base.expr {
+    VarRef(name) => {
+      let receiver = { core: CVarRef(name), pos: plan.base.pos, }
+      let updated = lower_path_apply(
+        receiver,
+        plan.steps,
+        values,
+        prepared,
+        final_value,
+      )
+      { core: CLet(Some(name), updated, body), pos, }
+    }
+    SelfRef => {
+      let receiver = { core: CSelfRef, pos: plan.base.pos, }
+      let updated = lower_path_apply(
+        receiver,
+        plan.steps,
+        values,
+        prepared,
+        final_value,
+      )
+      { core: CWith(updated, [], body), pos, }
+    }
+    Index(index_node) => {
+      let index_reader = prepared_body_slot(
+        after,
+        count,
+        plan.leading_rank,
+        index_node.pos,
+      )
+      let receiver = { core: get_core(index_reader), pos: plan.base.pos, }
+      let updated = lower_path_apply(
+        receiver,
+        plan.steps,
+        values,
+        prepared,
+        final_value,
+      )
+      let set = {
+        core: CCall("&set", [
+          { name: None, value: index_reader, },
+          { name: None, value: updated, },
+        ]),
+        pos: plan.base.pos,
+      }
+      { core: CWith(set, [], body), pos, }
+    }
+    _ => abort("a path base is a name, self, or an index")
+  }
+}
+
+///|
+/// Prepare the inputs one path binding contributes to a binding list. Every
+/// value the statement writes is evaluated here, in source order; an `op=` or
+/// `.=` form also appends the value derived from the path's old contents, so
+/// its read happens with the rest of the statement's values rather than after
+/// an earlier element changed the target.
+fn prepare_path_inputs(
+  base : Node,
+  steps : Array[PathStep],
+  value : PathValue,
+) -> PreparedPath {
+  let inputs : Array[CoreNode] = []
+  let mut leading_rank = -1
+  if base.expr is Index(index) {
+    leading_rank = inputs.length()
+    inputs.push(lower_node(index))
+  }
+  let step_ranks = Array::make(steps.length(), -1)
+  for index, step in steps {
+    match step {
+      PathIndex(index_node) => {
+        step_ranks[index] = inputs.length()
+        inputs.push(lower_node(index_node))
+      }
+      PathField(_, _) | PathCall(_, _) => ()
+    }
+  }
+  let final_rank = match value {
+    PathWrite(written) => {
+      let rank = inputs.length()
+      inputs.push(lower_node(written))
+      rank
+    }
+    PathDefine(function) => {
+      let rank = inputs.length()
+      inputs.push(lower_node(function))
+      rank
+    }
+    PathUpdate(operator, op_pos, operand) => {
+      let operand_node = lower_node(operand)
+      let operand_rank = inputs.length()
+      inputs.push(operand_node)
+      let explicit_count = inputs.length()
+      let receiver = old_path_receiver(base, leading_rank, explicit_count)
+      let derived_values : Array[CoreNode] = []
+      let derived_prepared : Array[Int32] = Array::make(steps.length(), -1)
+      for index, step in steps {
+        match step {
+          PathIndex(index_node) => {
+            let node = {
+              core: CPrepared(-(explicit_count - step_ranks[index])),
+              pos: index_node.pos,
+            }
+            derived_values.push(node)
+            derived_prepared[index] = derived_values.length() - 1
+          }
+          PathField(_, _) | PathCall(_, _) => ()
+        }
+      }
+      let operand_pos = derived_values.length()
+      derived_values.push({
+        core: CPrepared(-(explicit_count - operand_rank)),
+        pos: operand_node.pos,
+      })
+      let last = steps.length() - 1
+      let read = step_read(steps, derived_prepared, last)
+      let combined = {
+        core: CBin(operator, read, {
+          core: CPrepared(operand_pos),
+          pos: operand_node.pos,
+        }),
+        pos: op_pos,
+      }
+      let mut derived = combined
+      let mut level = last
+      while level > 0 {
+        let at = step_read(steps, derived_prepared, level - 1)
+        derived = { core: CWith(at, [], derived), pos: at.pos, }
+        level -= 1
+      }
+      let rank = inputs.length()
+      inputs.push({
+        core: CWith(receiver, derived_values, derived),
+        pos: receiver.pos,
+      })
+      rank
+    }
+    PathDotted(tail) => {
+      let tail_start = inputs.length()
+      collect_tail_inputs(tail, inputs)
+      let explicit_count = inputs.length()
+      let tail_count = explicit_count - tail_start
+      let receiver = old_path_receiver(base, leading_rank, explicit_count)
+      let derived_values : Array[CoreNode] = []
+      let derived_prepared : Array[Int32] = Array::make(steps.length(), -1)
+      for index, step in steps {
+        match step {
+          PathIndex(index_node) => {
+            let node = {
+              core: CPrepared(-(explicit_count - step_ranks[index])),
+              pos: index_node.pos,
+            }
+            derived_values.push(node)
+            derived_prepared[index] = derived_values.length() - 1
+          }
+          PathField(_, _) | PathCall(_, _) => ()
+        }
+      }
+      let supplied : Array[CoreNode] = Array(capacity=tail_count)
+      for offset in 0..<tail_count {
+        let rank = tail_start + offset
+        supplied.push({
+          core: CPrepared(-(explicit_count - rank)),
+          pos: inputs[rank].pos,
+        })
+      }
+      let last = steps.length() - 1
+      let (derived, consumed) = lower_tail_supplied(
+        step_read(steps, derived_prepared, last),
+        tail,
+        derived_values,
+        supplied,
+        0,
+      )
+      if consumed != tail_count {
+        abort("a `.=` tail consumed the wrong number of values")
+      }
+      let mut nested = derived
+      let mut level = last
+      while level > 0 {
+        let at = step_read(steps, derived_prepared, level - 1)
+        nested = { core: CWith(at, [], nested), pos: at.pos, }
+        level -= 1
+      }
+      let rank = inputs.length()
+      inputs.push({
+        core: CWith(receiver, derived_values, nested),
+        pos: receiver.pos,
+      })
+      rank
+    }
+  }
+  { base, steps, leading_rank, step_ranks, final_rank, inputs, }
 }

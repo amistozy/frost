@@ -161,10 +161,13 @@ priv enum Stmt {
 /// Every value — the index and the value of an entry included — is evaluated in the
 /// frame the statement started in, and the elements are then applied in the order
 /// they were written, so a later element sees the frame the earlier ones built and
-/// a name that appears twice is bound twice, the last one winning.
+/// a name that appears twice is bound twice, the last one winning. A write under
+/// a dot is applied at its turn too: its path reads and writes the target the
+/// element then has, so two path writes to one base compose while their values
+/// still come from the starting frame.
 ///
 /// A write under a dot is an element of its own, kept as it is written: `$e.$x = v`
-/// names the base `$e`, the step `$x` and the value `v`, and lowering turns it into
+/// names the base `$e`, the step `$x` and the value `v`; a lone write lowers to
 /// `$e = $e.{ $x = v }` — a block that writes the name in the frame the dot opens
 /// and answers the environment it built. `$e.$x += v`, `$e.$x .= f` and the
 /// definition form `$e.f($x) = body` are the same element with another value.

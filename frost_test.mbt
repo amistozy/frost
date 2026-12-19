@@ -1799,14 +1799,93 @@ test "a path under self writes the subject" {
     run("$e = { $x = 1 }; $e.$x = 2, $a = 3; @{$e.$x, $a}"),
     "=> @{2, 3}",
   )
-  // Every element reads its path in the frame the statement started in, so two
-  // path writes to one base both start from the value it had: the later one
-  // wins, the way two `$e = ...` elements would.
-  assert_eq(run("$e = {}; $e.$x = 1, $e.$y = 2; $e.$y"), "=> 2")
-  assert_true(
-    runtime_error_of("$e = {}; $e.$x = 1, $e.$y = 2; $e.$x").contains(
-      "undefined name `$x`",
+  // Every element reads its path in the frame the statement started in, while
+  // the path write itself applies when the element's turn comes, against the
+  // base it then reaches: two path writes to one base compose, the way two
+  // `[i] = ...` entries do.
+  assert_eq(run("$e = {}; $e.$x = 1, $e.$y = 2; @{$e.$x, $e.$y}"), "=> @{1, 2}")
+  assert_eq(
+    run(
+      "$e = { $a = { $x = 1 } }; $e.$a.$x = 2, $e.$a.$y = 3; @{$e.$a.$x, $e.$a.$y}",
     ),
+    "=> @{2, 3}",
+  )
+  assert_eq(run("$e = {}; $e.$a = {}, $e.$a.$x = 1; $e.$a.$x"), "=> 1")
+  assert_eq(
+    run(
+      "swap($xs, $i, $j) = { $xs.[$i] = $xs.[$j], $xs.[$j] = $xs.[$i]; $xs }; swap(@{1, 2, 3}, 0, 2)",
+    ),
+    "=> @{3, 2, 1}",
+  )
+  assert_eq(
+    run(
+      "swap($xs, $i, $j) = $xs.{[^$i] = [^$j], [^$j] = [^$i]}; swap(@{1, 2, 3}, 0, 2)",
+    ),
+    "=> @{3, 2, 1}",
+  )
+  // An `op=` or `.=` read is part of the statement's values, so each update
+  // reads the starting frame while its write still composes with earlier ones.
+  assert_eq(
+    run("$e = { $x = 1, $y = 10 }; $e.$x += 1, $e.$y += 10; @{$e.$x, $e.$y}"),
+    "=> @{2, 20}",
+  )
+  assert_eq(
+    run(
+      "$e = { $x = @{1}, $y = @{2} }; $e.$x .= push(9), $e.$y .= push(8); @{$e.$x, $e.$y}",
+    ),
+    "=> @{@{1, 9}, @{2, 8}}",
+  )
+  // Subject and leading-index path writes apply in order too.
+  assert_eq(
+    run(
+      "$e = { $x = 1 }; $r = $e.{ self.$x = 2, self.$y = 3 }; @{$r.$x, $r.$y}",
+    ),
+    "=> @{2, 3}",
+  )
+  assert_eq(
+    run(
+      "$xs = @{{ $x = 1 }}; $r = $xs.{[0].$x = 2, [0].$y = 3}; @{$r.[0].$x, $r.[0].$y}",
+    ),
+    "=> @{2, 3}",
+  )
+  assert_eq(
+    run("$e = { $x = @{1} }; $e.$x .= push(2), $e.$x .= push(3); $e.$x"),
+    "=> @{1, 3}",
+  )
+  assert_eq(run("$e = { $x = 1 }; $e.$x += 1, $e.$x *= 10; $e.$x"), "=> 10")
+  assert_eq(
+    run(
+      "$e = { $x = { m($tag) = { println($tag); self } } }; $e.$x .= m(\"a\").m(\"b\"), $tag = \"c\"; $e.$x.type",
+    ),
+    "a\nb\n=> env",
+  )
+  assert_eq(
+    run("$e = {}; $e.f($x) = $x + 1, $e.g($x) = $x * 2; @{$e.f(2), $e.g(3)}"),
+    "=> @{3, 6}",
+  )
+  assert_eq(
+    run(
+      "$xs = @{@{1}, @{2}}; $r = $xs.{[0].[0] += 10, [1].[0] += 20}; @{$r.[0], $r.[1]}",
+    ),
+    "=> @{@{11}, @{22}}",
+  )
+  assert_eq(
+    run(
+      "$e = { $a = { $x = 1 } }; $e.$a.$x += 1, $e.$a.$y = 3; @{$e.$a.$x, $e.$a.$y}",
+    ),
+    "=> @{2, 3}",
+  )
+  assert_eq(
+    run(
+      "$e = { $a = { $x = @{1} } }; $e.$a.$x .= push(2), $e.$a.$y = 3; @{$e.$a.$x, $e.$a.$y}",
+    ),
+    "=> @{@{1, 2}, 3}",
+  )
+  assert_eq(
+    run(
+      "$e = { $x = 1 }; $r = $e.{ self.$x += 1, self.$y = 3 }; @{$r.$x, $r.$y}",
+    ),
+    "=> @{2, 3}",
   )
 }
 

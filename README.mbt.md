@@ -136,9 +136,12 @@ it built; a host evaluating a program that ends in one gets `nil` because there
 is no final expression.)
 
 `$x = value` and `&f = value` bind the two slots. Either holds any value, and both
-accept the same binding forms: `=`, `op=`, `.=`, and write paths. Several names
-may be bound in one statement; every right-hand side is read in the environment
-the statement started in, then applied left to right.
+accept the same binding forms: `=`, `op=`, `.=`, and write paths. Several
+bindings may share one statement; every right-hand side is read in the
+environment the statement started in, then the bindings apply left to right. A
+path write reaches and writes its target when its turn comes, against the value
+the target then holds, so two path writes compose while their values still read
+the starting frame.
 
 ```frost
 $count = 1;
@@ -151,7 +154,9 @@ $a = 1, &b = 2;
 `$x op= v` is `$x = $x op v` for `+`, `-`, `*`, `/` and `%`; `$x .= tail` is
 `$x = $x.tail`. The same forms work on `&` names (`&x += 1`, `&x .= tail`). A
 write path (`$p.$x`, `&p.$x`, `$p.$xs.[0] += 10`) rebuilds the value along the
-path and leaves the old one untouched.
+path and leaves the old one untouched; its right-hand side is read in the frame
+the statement started in, and the write is applied when the element's turn
+comes.
 
 ```frost
 $p = { $x = 1, $xs = @{1, 2} };
@@ -172,15 +177,17 @@ a frame on the value, the way a dot does. A leading `.` is sugar for `self =`, s
   made after the switch does not capture them;
 - the previous subject's scope is forgotten.
 
-Index entries are applied in order, so they compose, and every right-hand side
-reads the old subject.
+Index entries and path writes are applied in order, so they compose, and every
+right-hand side reads the old subject or starting frame.
 
 ```frost
 $xs = @{1, 2};
 > $xs.{[0] = 9};              // @{9, 2}
 > $xs.{[0] = 9, [1] = 8};     // @{9, 8}
 > $xs.{[0] = [1], [1] = [0]}; // @{2, 1}: both values read the old subject
-> 1.{ .2; self };             // 2: `.e` is sugar for `self = e`
+> $ys = @{1, 2, 3};
+|> { $ys.[0] = $ys.[2], $ys.[2] = $ys.[0]; $ys }; // @{3, 2, 1}
+|> 1.{ .2; self };             // 2: `.e` is sugar for `self = e`
 ```
 
 `> expr` prints `expr` and answers `self`, like `println`. It is a statement
