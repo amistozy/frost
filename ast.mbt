@@ -14,8 +14,8 @@ priv struct Node {
 ///
 /// * `Block` is an expression that evaluates a sequence of statements and
 ///   returns the value of its last expression, or — when its last statement binds —
-///   the environment it built, unless that statement writes the subject (`self =`
-///   or `[i] =`), which the block answers instead. `$name = value;` extends the
+///   the current value with those names added to its scope; a statement that
+///   writes the subject (`self =` or `[i] =`) answers that subject. `$name = value;` extends the
 ///   environment for the rest of the block, and `$a = 1, $b = 2;` binds several
 ///   names in one statement; an expression statement evaluates for its value and
 ///   effects without changing the subject, while a leading `.e` is sugar for
@@ -268,9 +268,9 @@ fn prepared_node(index : Int32, pos : Position) -> Node {
 
 ///|
 /// The block a lambda literal stands for: `{ params -> body }` is sugar for
-/// `{ call(params) = body }`, an environment carrying the frame it was written
-/// in and whose `&call` field holds the function. `FnLit` stays internal to
-/// definitions and to the `call` field this block binds.
+/// `{ call(params) = body }`, the current value with its scope extended by a
+/// `&call` field holding the function. `FnLit` stays internal to definitions and
+/// to the `call` field this block binds.
 fn lambda_env(params : Array[Param], body : Node, pos : Position) -> Node {
   let function = { expr: FnLit(params, body), pos, }
   { expr: Block([Stmt::Bind(BindName("&call", function))]), pos, }

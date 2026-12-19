@@ -26,11 +26,11 @@ fn usage() -> String {
     $|  $x .= rev; &x .= rev;     sugar for name = name.rev; any dot tail works
     $|  > expr;                   print it: println $ expr, the whole expression
     $|  { stmt; stmt; expr }      block: new scope, value is last expression
-    $|  { stmt; $x = v }          the block's environment, an `env` value
+    $|  { stmt; $x = v }          current value with $x added to its scope
     $|  f($a, $b = 1) = expr;     parameters with defaults
     $|  f($b = 1)                 call with a named argument
     $|  f $ x                     apply to the rest: f(x); f(a) $ b is f(a, b)
-    $|  { -> body }               lambda: an env whose call field is the function
+    $|  { -> body }               lambda: current value with &call = function
     $|  { $x, $y -> body }        lambda: sugar for { call($x, $y) = body }
     $|  f(args) {..} {..}         trailing blocks become lambdas
     $|  $x, $y <- f(args); rest   the rest of the block is f's last argument
@@ -54,24 +54,27 @@ fn usage() -> String {
     $|  "n = "(1 + 1)             string interpolation: "n = 2"
     $|  ?{expr, ...}              labelled: "{expr = value, ...}", text taken from source
     $|
-    $|Values are dynamically typed and immutable; a bare name is a call, `$x` is
-    $|a value and `&f` a callable name, and the two sigils never share a slot. A
-    $|call is always a name, so a function is given one before it is called, and a
-    $|zero-argument call is written without parentheses. A lambda desugars to an
-    $|env whose `call` field holds the function; calling a name whose value is an
-    $|env opens that env and calls `call` there, so a lambda closes over the scope
-    $|it was written in. A plain function carries no environment: a direct call
-    $|extends the caller's frame with the parameters (dynamic scope), and reading
-    $|it as a value wraps it in a callable env over the current environment. A dot
+    $|Values are dynamically typed and immutable; each value is a payload plus an
+    $|optional scope. A bare name is a call, `$x` is a value and `&f` a callable
+    $|name, and the two sigils never share a slot. A call is always a name, so a
+    $|function is given one before it is called, and a zero-argument call is written
+    $|without parentheses. A lambda desugars to the current value with `&call` in
+    $|its scope; calling a name whose value has `&call` opens that value's scope
+    $|and calls `call` there, so a lambda closes over the value it was written on.
+    $|A plain function carries no environment: a direct call extends the caller's
+    $|frame with the parameters (dynamic scope), and reading it as a value wraps it
+    $|in a callable value over the current payload and scope. Reading a builtin
+    $|through a dot binds its receiver: `$xs.&map` is `$xs.{ &call = &map }`. A dot
     $|reaches a builtin before any binding of that name. A dot frame sees only the
-    $|receiver's names; `^$x`, `^&f` and `^f(...)` read a caller name explicitly. There
-    $|is no assignment and no mutable variable: `$e.$x = v` is
-    $|`$e = $e.{ $x = v }`, a block that writes the name in the frame the
-    $|receiver opens and answers the env it built. Bindings use `$x = value;`, or
-    $|`$a = 1, $b = 2;` to bind several names at once; a block introduces a local
-    $|scope, and a block that ends in a name binding is that scope as an `env`
-    $|value: `e.$x` reads from it, `e.f(args)` calls in it, and `e.{ ... }` runs a
-    $|block there; on any other value `v.{ ... }` runs a block with `self = v`.
+    $|receiver's scope; `^$x`, `^&f` and `^f(...)` read a caller name explicitly.
+    $|There is no assignment and no mutable variable: `$e.$x = v` is
+    $|`$e = $e.{ $x = v }`, a block that writes the name in the frame the receiver
+    $|opens and answers the receiver value with its scope extended. Bindings use
+    $|`$x = value;`, or `$a = 1, $b = 2;` to bind several names at once; a block
+    $|introduces a local scope, and a block that ends in a name binding answers the
+    $|current value with those names in its scope: on top-level that is an `env`
+    $|value (`e.$x` reads from it, `e.f(args)` calls in it, `e.{ ... }` runs a block
+    $|there); on any other value `v.{ ... }` keeps that value's payload.
   text
 }
 

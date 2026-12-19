@@ -772,7 +772,11 @@ test "a binding list lowers into one core statement" {
   }
   assert_eq(inputs.length(), 2)
   match inputs[0].core {
-    CNumberLit(VNumber(number)) => assert_eq(number, 1.0)
+    CNumberLit(value) =>
+      match value.payload {
+        PNumber(number) => assert_eq(number, 1.0)
+        _ => fail("expected a number")
+      }
     _ => fail("expected a number")
   }
   match inputs[1].core {
@@ -872,16 +876,21 @@ test "a dot block switches the subject" {
   assert_eq(key_text(value), "<env>")
   // Reading the subject answers a frame's own environment when the subject is an
   // env, and the value itself otherwise.
-  match frame.bind("z", Value::number(4.0)).subject_value() {
-    VEnv(table) => assert_eq(table.get("z").unwrap().display(), "4")
+  let env_subject = frame.bind("z", Value::number(4.0)).subject_value()
+  match env_subject.payload {
+    PScope =>
+      match env_subject.scope {
+        Some(table) => assert_eq(table.get("z").unwrap().display(), "4")
+        None => fail("an env subject should read the frame's environment")
+      }
     _ => fail("an env subject should read the frame's environment")
   }
   let value_subject = Env::new(
     @sorted_map.SortedMap::empty(),
     Value::number(7.0),
   )
-  match value_subject.subject_value() {
-    VNumber(number) => assert_eq(number, 7.0)
+  match value_subject.subject_value().payload {
+    PNumber(number) => assert_eq(number, 7.0)
     _ => fail("a value subject should read the value")
   }
 }

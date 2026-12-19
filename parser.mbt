@@ -803,8 +803,8 @@ fn Parser::parse_block_body(
 ///|
 /// A block is either an ordinary block expression or, when it starts with a
 /// lambda parameter list followed by `->`, a lambda literal. A lambda literal
-/// desugars to the block `{ call(params) = body }`, an environment carrying the
-/// frame it was written in whose `&call` field is the function.
+/// desugars to the block `{ call(params) = body }`, the current value with its
+/// scope extended by a `&call` field holding the function.
 fn Parser::parse_block(self : Parser) -> Node raise FrostError {
   let (node, _) = self.parse_block_form()
   node

@@ -68,8 +68,8 @@ test "plain functions are dynamically scoped" {
   assert_eq(run("$x = 1; f = $x; g = { $x = 2; f }; g"), "=> 2")
   assert_eq(run("$x = 1; f = $x; $x = 2; f"), "=> 2")
   assert_eq(run("$x = 2; foo = $x; bar = { $x = 42; foo }; bar"), "=> 42")
-  // Reading a function as a value escapes it into a callable env over the
-  // current environment, so passing it keeps the caller's snapshot.
+  // Reading a function as a value wraps it in a callable value over the current
+  // payload and scope, so passing it keeps the caller's snapshot.
   assert_eq(
     run("$x = 1; foo($y) = $x + $y; bar(&f) = { $x = 100; f(2) }; bar(&foo)"),
     "=> 3",
@@ -329,14 +329,14 @@ test "function values and rebinding" {
 }
 
 ///|
-test "plain functions are dynamic and escaping captures the environment" {
+test "plain functions are dynamic and escaping captures the scope" {
   assert_eq(run("make = { $x = 1; { -> $x } }; &f = make; $x = 2; f"), "=> 1")
   // A direct plain call is dynamic: f sees g's $x.
   assert_eq(run("$x = 1; f = $x; g = { $x = 42; f }; g"), "=> 42")
   // Escaping &f captures the frame it was read in, so passing it keeps $x = 1.
   assert_eq(run("$x = 1; f = $x; bar(&g) = { $x = 42; g }; bar(&f)"), "=> 1")
-  // A lambda's subject is the environment it closed over, not a later dot
-  // receiver or a field of that receiver with the same name.
+  // A lambda's payload is the value it closed over, not a later dot receiver
+  // or a field of that receiver with the same name.
   assert_eq(run("$xs = @{1, 2}; $xs.map { $x -> self.type }"), "=> @{env, env}")
   assert_eq(
     run(
@@ -347,7 +347,7 @@ test "plain functions are dynamic and escaping captures the environment" {
 }
 
 ///|
-test "an escaping function becomes a callable env over the current environment" {
+test "an escaping function becomes a callable value over the current scope" {
   assert_eq(
     run("f($x) = $x * 2; &g = &f; @{&f.type, &g.type, g(3)}"),
     "=> @{env, env, 6}",
@@ -934,14 +934,14 @@ test "a dot block on a value has it as its subject" {
   assert_eq(run("\"abc\".{ upper }"), "=> ABC")
   // The body reads caller names explicitly through the ambient prefix.
   assert_eq(run("$n = 3; $n.{ self + ^$n }"), "=> 6")
-  // A block that ends in a name binding is the environment it built, so a dot
-  // block on a value can build a scope; `self` still reads the value.
-  assert_eq(run("$e = 1.{ $y = 5 }; @{$e.$y, $e.type}"), "=> @{5, env}")
+  // A block that ends in a name binding returns the same value with the bound
+  // names in its scope: the payload stays 1, so the value's type stays number.
+  assert_eq(run("$e = 1.{ $y = 5 }; @{$e.$y, $e.type}"), "=> @{5, number}")
   assert_eq(run("1.{ $y = 5; self }"), "=> 1")
   // A block that ends in a subject write answers that subject instead.
   assert_eq(run("@{1, 2}.{[0] = 9}"), "=> @{9, 2}")
-  // The empty block builds an empty scope, so a name it never had says so.
-  assert_eq(run("@{1, 2}.{}"), "=> <env>")
+  // The empty block answers the value itself with no extra names.
+  assert_eq(run("@{1, 2}.{}"), "=> @{1, 2}")
   assert_true(runtime_error_of("@{1, 2}.{}.$x").contains("undefined name `$x`"))
   assert_eq(run("$x = 1; $x = 2; 2.{ ^$x }"), "=> 2")
   // The block form goes through the same tail-call path as any other tail
@@ -955,8 +955,7 @@ test "a dot block on a value has it as its subject" {
 test "a function name holds the reference" {
   // `&f = reference` binds a callable: `f` calls it and `&f` is the value. A
   // definition stores a plain function in the env; reading it as a value wraps
-  // it into a callable env over the current environment. A builtin prints its
-  // name.
+  // it into a callable value over the current payload and scope.
   assert_eq(run("&g = { $x -> $x }; @{&g, g(1)}"), "=> @{<env>, 1}")
   assert_eq(run("f($x) = $x; @{&f, f(1)}"), "=> @{<env>, 1}")
   // An `&` name holds any value; calling a non-callable one reports its type.
@@ -966,8 +965,8 @@ test "a function name holds the reference" {
       "cannot call a value of type number",
     ),
   )
-  // An env carrying a `call` field is callable, and that call may itself be
-  // another callable env.
+  // A value whose scope carries a `call` field is callable, and that call may
+  // itself be another callable value.
   assert_eq(run("$e = { call($x) = $x * 3 }; &f = $e; f(4)"), "=> 12")
   assert_eq(
     run("$e = { call($x) = $x * 3 }; $g = { &call = $e }; &h = $g; h(4)"),
@@ -998,8 +997,9 @@ test "a function name holds the reference" {
       "cannot call an expression",
     ),
   )
-  // Builtins are function names too, and they carry their name.
-  assert_eq(run("&map"), "=> <builtin map>")
+  // Builtins are function names too; read as a value, a builtin is wrapped
+  // over the current subject and scope, so top-level `&map` is env-shaped.
+  assert_eq(run("&map"), "=> <env>")
   // A plain call takes its subject from `self`; at the top level that is the
   // root environment, so a builtin that wants a vector reports the argument.
   assert_true(runtime_error_of("map").contains("expects 1 argument(s)"))
@@ -1101,7 +1101,8 @@ test "a dot binding is sugar, not mutation" {
 ///|
 test "a zero-parameter definition wraps its body" {
   // `f = expr` binds a zero-parameter function whose body is `expr`. A lambda
-  // literal is an env with a call field, so returning one gives env.
+  // literal is the current value with a call field, so at top level it has an
+  // env payload.
   assert_eq(run("f = { $x -> $x }; f(1).type"), "=> env")
   assert_eq(run("f = { -> 2 }; f.type"), "=> env")
   // Binding the lambda itself names it, and the name calls it.
@@ -1138,7 +1139,7 @@ test "type names every value the language has" {
     run(
       "f($x) = $x; @{true.type, nil.type, { -> 1 }.type, {}.type, 1.type, &f.type, &map.type}",
     ),
-    "=> @{bool, nil, env, env, number, env, function}",
+    "=> @{bool, nil, env, env, number, env, env}",
   )
 }
 
@@ -1167,8 +1168,8 @@ test "an operator names the types it cannot take" {
   assert_true(
     runtime_error_of("1 < { $x = 1 }").contains("`<` needs an env with a `key`"),
   )
-  // A lambda literal and an escaped function are envs and answer the env rule;
-  // a builtin is still a function value with no place in the order.
+  // A lambda and any escaped function — a builtin included — are values with a
+  // scope and no `key`, so they answer the env rule.
   assert_true(
     runtime_error_of("1 < { $x -> $x }").contains(
       "`<` needs an env with a `key` to compare by",
@@ -1180,7 +1181,9 @@ test "an operator names the types it cannot take" {
     ),
   )
   assert_true(
-    runtime_error_of("1 < &map").contains("`<` cannot compare a function"),
+    runtime_error_of("1 < &map").contains(
+      "`<` needs an env with a `key` to compare by",
+    ),
   )
   assert_true(runtime_error_of("1 % 0").contains("division by zero in `%`"))
 }
@@ -1565,17 +1568,18 @@ test "an index entry updates the subject" {
 }
 
 ///|
-test "a block answers the environment it built" {
-  // On an env: the environment the block built, so its names come along.
+test "a block answers the value with its extended scope" {
+  // On an env: the scope the block built, so its names come along.
   assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2 }.$y"), "=> 2")
   assert_eq(run("$e = { $x = 1 }; $e.{}.$x"), "=> 1")
   assert_eq(run("$e = { $x = 1 }; $e.{}.type"), "=> env")
-  // On a value too: a block is a scope, and `self` still reads the value.
-  assert_eq(run("1.{ $y = 5 }.type"), "=> env")
+  // On a value: the payload is preserved and only its scope grows, so the
+  // value keeps its type and `self` still reads the value.
+  assert_eq(run("1.{ $y = 5 }.type"), "=> number")
   assert_eq(run("1.{ $y = 5 }.$y"), "=> 5")
   assert_eq(run("1.{ $y = 5; self }"), "=> 1")
-  // The empty block builds an empty scope.
-  assert_eq(run("1.{}.type"), "=> env")
+  // The empty block answers the value itself.
+  assert_eq(run("1.{}.type"), "=> number")
   // A last statement that writes the subject answers the subject instead.
   assert_eq(run("@{1}.{[0] = 9}"), "=> @{9}")
   assert_eq(run("1.{ self = @{1} }"), "=> @{1}")
@@ -2185,7 +2189,7 @@ test "every data value has a place in the order" {
   )
   assert_true(
     runtime_error_of("$e = { key = &map }; $e < 1").contains(
-      "cannot compare a function",
+      "`key` is nested too deeply",
     ),
   )
   // NaN is not less than, greater than or equal to anything, so the ordering
@@ -2326,20 +2330,13 @@ test "self = self keeps readings but rebuilds the frame" {
     "=> 99",
   )
   assert_eq(run("@{1, 2}.{ $y = 1; self = self; $z = 2 }.$z"), "=> 2")
-  assert_true(
-    runtime_error_of("@{1, 2}.{ $y = 1; self = self; $z = 2 }.$y").contains(
-      "undefined name `$y`",
-    ),
-  )
-  assert_true(
-    runtime_error_of("@{1, 2}.{ $y = 1; self = self; {} }.$y").contains(
-      "undefined name `$y`",
-    ),
-  )
-  assert_true(
-    runtime_error_of(
-      "$e = @{1, 2}.{ $y = 1; self = self; $z = 2 }; @{$e.$y, $e.$z}",
-    ).contains("undefined name `$y`"),
+  // `self` is the value with the frame's names in its scope, so switching the
+  // subject to `self` keeps those names on the value.
+  assert_eq(run("@{1, 2}.{ $y = 1; self = self; $z = 2 }.$y"), "=> 1")
+  assert_eq(run("@{1, 2}.{ $y = 1; self = self; {} }.$y"), "=> 1")
+  assert_eq(
+    run("$e = @{1, 2}.{ $y = 1; self = self; $z = 2 }; @{$e.$y, $e.$z}"),
+    "=> @{1, 2}",
   )
 }
 
@@ -2536,4 +2533,50 @@ test "an ambient function keeps the caller's environment" {
     "=> 9",
   )
   assert_eq(run("$x = 1; foo($y) = $x + $y; $e = {}; $e.{ ^foo(2) }"), "=> 3")
+}
+
+///|
+test "a value keeps its payload when a dot block extends it" {
+  // Extending a value only grows its scope; the payload stays 42.
+  assert_eq(
+    run("$x = 42; $y = $x.{ $z = 1 }; @{$y, $y.$z, $y.type, $y + 1, $y == 42}"),
+    "=> @{42, 1, number, 43, true}",
+  )
+  assert_true(
+    runtime_error_of("$x = 42; $y = $x.{ $z = 1 }; $x.$z").contains(
+      "undefined name `$z`",
+    ),
+  )
+  assert_eq(run("$y = 42.{ $z = 1 }; $y.$z"), "=> 1")
+  assert_eq(run("$y = 42.{ $z = 1 }; $y.{ $w = 2 }.$w"), "=> 2")
+  assert_eq(
+    run("$y = @{1, 2}.{ $z = 1 }; @{$y, $y.type, $y.length}"),
+    "=> @{@{1, 2}, vector, 2}",
+  )
+  // Scope hooks still apply when the payload cannot run the operation, and
+  // `str` may override the display form of any value.
+  assert_eq(run("$p = { $x = 1; add($o) = $x + $o }; $p + 2"), "=> 3")
+  assert_eq(run("$y = 42.{ str = \"answer\" }; \"v = \"($y)"), "=> v = answer")
+}
+
+///|
+test "a builtin read through a dot is a bound method value" {
+  assert_eq(
+    run("$xs = @{1, 2, 3}; foo(&f) = f { $x -> $x + 1 }; foo($xs.&map)"),
+    "=> @{2, 3, 4}",
+  )
+  assert_eq(run("$xs = @{1, 2, 3}; foo(&f) = f; foo($xs.&length)"), "=> 3")
+  assert_eq(
+    run("$xs = @{1, 2, 3}; @{$xs.&map.type, $xs.&map}"),
+    "=> @{vector, @{1, 2, 3}}",
+  )
+  assert_eq(
+    run("$xs = @{1, 2, 3}; &m = $xs.&map; $xs = @{10}; m { $x -> $x + 1 }"),
+    "=> @{2, 3, 4}",
+  )
+  // A dot lambda keeps the receiver as its payload too.
+  assert_eq(
+    run("$xs = @{1, 2}; $f = $xs.{ $x -> self }; &g = $f; g(3)"),
+    "=> @{1, 2}",
+  )
 }

@@ -1,31 +1,30 @@
 ///|
-/// The environment is three immutable tables — the names this frame bound, the
-/// names the current subject brings, and the names of the code that opened the
-/// frame — beside the subject itself. A normal lookup tries the frame's own names
-/// and then the subject's table, and stops; the ambient is reached only through
-/// the explicit `^` syntax.
+/// The environment is an immutable evaluation frame: the names this frame bound,
+/// the subject's resolved scope table, the names of the code that opened the
+/// frame, the subject value itself, and the prepared slots. A normal lookup tries
+/// the frame's own names and then the subject's scope, and stops; the ambient is
+/// reached only through the explicit `^` syntax.
 ///
-/// Keeping the frame's own names in a table of their own is what makes a bind
-/// cheap: it never touches the subject's table, which is the whole visible set
-/// for an ordinary value and an env's own for an env. A frame hands its own
-/// names to the frames opened inside it by merging them into their `ambient`,
-/// once per frame — or by sharing its own table when there is nothing to lay it
-/// over.
+/// Every value is a payload plus an optional scope. A literal uses the shared
+/// initial builtin table (`scope = None`); a value extended by a dot block or a
+/// callable wrapper carries its own scope table. Keeping the frame's own names in
+/// a table of their own makes a bind cheap, and a frame hands its own names to
+/// the frames opened inside it by merging them into their `ambient`, once per
+/// frame — or by sharing its own table when there is nothing to lay it over.
 ///
 /// The program's frame is the first dot block and never ends: `bindings` holds
 /// the builtins, `own` starts empty, `ambient` stays empty for the whole program,
-/// and `subject` is the builtin environment as a value.
+/// and `subject` is the builtin scope value.
 ///
 /// A dot form switches the subject. `receiver.{ ... }`, `receiver.name(...)` and
-/// `receiver.$name` run in a frame whose `bindings` are the receiver's own
-/// environment — the builtin table for an ordinary value, its own table for an
-/// env — and whose `subject` is the receiver.
+/// `receiver.$name` run in a frame whose `bindings` are the receiver's resolved
+/// scope (the builtin table for a literal, the value's own table for an extended
+/// value or env) and whose `subject` is the receiver value.
 ///
-/// A receiver brings its table — its own table for an env, the builtin table for
-/// an ordinary value — and every switch rebuilds the frame around it: `own`
-/// empties into the `ambient` and the previous subject's table is forgotten, so
-/// the frame's earlier names stay visible but no longer shadow the receiver's
-/// table or join the environment the block answers.
+/// Every switch rebuilds the frame around the receiver's scope: `own` empties
+/// into the `ambient` and the previous subject's scope is forgotten, so earlier
+/// names stay visible but no longer shadow the receiver's scope or join the
+/// value the block answers.
 ///
 /// `self = value` builds that same frame over the frame it is written in, which is
 /// what makes `{ ...; self = $e; ... }` and `$e.{ ... }` one form. A switch to
@@ -34,7 +33,7 @@
 ///
 /// An expression statement evaluates for its value and effects without changing
 /// the frame. The explicit `.e` sugar (or `self = e`) is what threads the value as
-/// the subject, so an env it answers updates the environment as a side effect.
+/// the subject, so a value it answers updates the environment as a side effect.
 ///
 /// There are no binding cells: `bind` returns a new environment and leaves the
 /// old one intact, so a block threads an extended environment through its
@@ -45,37 +44,27 @@
 /// rather than beside the interpreter, so a nested prepare builds another frame
 /// without disturbing the slots its caller is still reading.
 ///
-/// A plain function stored in an environment table has no environment of its
-/// own. When it escapes as a value it becomes a callable env capturing the
-/// current environment, with the plain function as its `&call` field. A builtin
-/// has no free names to bind, so it stays a function value.
-#inline
-fn escape_function(captured : EnvTable, value : Value) -> Value {
-  match value {
-    VRef(Closure(_, _)) => Value::env(captured.insert("&call", value))
-    _ => value
-  }
-}
 
 ///|
 /// The ambient table: names bound by the code that opened a frame, with any bare
-/// function among them already wrapped into a callable env over that frame's
-/// snapshot.
+/// function among them already wrapped into a callable value over that frame's
+/// subject and snapshot.
 type AmbientTable = EnvTable
 
 ///|
 /// Frost is dynamically scoped for plain functions: a function carries no
 /// environment, and a call extends the *caller's* frame with the parameters in
-/// its own table. A callable env instead opens the env it captured and invokes
+/// its own table. A callable value instead opens the scope it carries and invokes
 /// its `&call` field there. Reading a plain function as a value wraps it in a
-/// callable env over the current frame's snapshot (its `own` over `bindings`).
+/// callable value over the current payload and snapshot (its `own` over
+/// `bindings`).
 priv struct Env {
   own : EnvTable
   bindings : EnvTable
   ambient : AmbientTable
   /// The subject: the value a dot handed this frame, or the one `self = value`
-  /// bound. `self` reads `subject_value`, which answers this value for anything
-  /// but an env.
+  /// bound. `self` reads `subject_value`, which keeps the payload and merges the
+  /// frame's own names into its scope.
   subject : Value
   /// The values the binding list around this block prepared: negative
   /// `CPrepared` indexes count from the end of this array.
@@ -166,52 +155,52 @@ fn Env::lookup(self : Env, name : String) -> Value? {
 ///|
 /// A read of an ambient name: only the names the code that opened this frame
 /// bound, as written with `^` in the source. A bare function among them is
-/// already wrapped into a callable env when it entered the ambient table.
+/// already wrapped into a callable value when it entered the ambient table.
 #inline
 fn Env::lookup_ambient(self : Env, name : String) -> Value? {
   self.ambient.get(name)
 }
 
 ///|
-/// The frame's own names over its subject's table: the environment a block hands
-/// over as a value when its last statement binds a name. The ambient is not part of
+/// The frame's own names over its subject's scope: the scope snapshot a block
+/// hands over when its last statement binds a name. The ambient is not part of
 /// it, because those are the caller's names and not this subject's.
 ///
 /// A key both sides hold resolves to the frame's own, the way `SortedMap::merge`
 /// resolves a key two maps hold to the right operand.
 fn Env::snapshot(self : Env) -> EnvTable {
-  self.bindings.merge(self.own)
+  if self.own.is_empty() {
+    self.bindings
+  } else {
+    self.bindings.merge(self.own)
+  }
 }
 
 ///|
-/// What `self` reads in this frame: the subject itself, or — when the subject is
-/// an env — the environment the frame has now, its own names over the subject's
-/// table. An env subject is a scope rather than a piece of data, so reading it
-/// answers the names in scope; every other subject is a value, and reading it
-/// answers that value. A block whose last statement writes the subject answers this
-/// too, which is why such a block on an env answers the same environment the block
-/// would have built.
+/// What `self` reads in this frame: the frame's subject payload with the
+/// current scope — its own names over the subject's table. A value stays the
+/// same value when names are bound in its frame; only its scope grows.
 #inline
 fn Env::subject_value(self : Env) -> Value {
-  if self.subject is VEnv(_) {
-    Value::env(self.snapshot())
-  } else {
+  if self.own.is_empty() {
     self.subject
+  } else {
+    self.subject.with_scope(self.snapshot())
   }
 }
 
 ///|
 /// What this frame hands to a frame opened inside it as its `ambient`: the names
 /// bound here, over the ambient this frame was opened over. A bare function in
-/// `own` enters the ambient as a callable env over this frame's snapshot, so
-/// `^&f` and `^f(...)` keep this frame's scope.
+/// `own` enters the ambient as a callable value over this frame's subject and
+/// snapshot, so `^&f` and `^f(...)` keep this frame's scope.
 fn Env::bound_table(self : Env) -> AmbientTable {
   // Nothing of this frame's own is in the way, so the ambient it was opened
   // over is handed on as it is.
   guard !self.own.is_empty() else { return self.ambient }
   let mut has_closure = false
   for (_, value) in self.own {
-    if value is VRef(Closure(_, _)) {
+    if value.is_function() {
       has_closure = true
       break
     }
@@ -228,18 +217,17 @@ fn Env::bound_table(self : Env) -> AmbientTable {
   let mut entries : AmbientTable = @sorted_map.SortedMap::empty()
   let mut captured : EnvTable? = None
   for (name, value) in self.own {
-    let entry = match value {
-      VRef(Closure(_, _)) => {
-        let table = if captured is Some(table) {
-          table
-        } else {
-          let table = self.snapshot()
-          captured = Some(table)
-          table
-        }
-        escape_function(table, value)
+    let entry = if value.is_function() {
+      let table = if captured is Some(table) {
+        table
+      } else {
+        let table = self.snapshot()
+        captured = Some(table)
+        table
       }
-      _ => value
+      self.subject.with_call(table, value)
+    } else {
+      value
     }
     entries = entries.insert(name, entry)
   }

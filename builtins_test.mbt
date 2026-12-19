@@ -401,8 +401,8 @@ test "sort_by compares what the function answers" {
 
 ///|
 test "sort reports a value with no place in the order" {
-  // An escaped function is an env and answers the env rule; a builtin stays a
-  // function value and reports the function rule.
+  // Every function value — lambda, escaped definition or builtin — is a value
+  // with a scope and answers the env rule.
   assert_true(
     runtime_error_of("@{1, { -> 1 }}.sort").contains(
       "`sort` needs an env with a `key` to compare by",
@@ -415,7 +415,7 @@ test "sort reports a value with no place in the order" {
   )
   assert_true(
     runtime_error_of("@{1, &map}.sort").contains(
-      "`sort` cannot compare a function; a function is not data",
+      "`sort` needs an env with a `key` to compare by",
     ),
   )
   assert_true(
@@ -440,7 +440,7 @@ test "sort reports a value with no place in the order" {
   )
   assert_true(
     runtime_error_of("@{1, &map}.sort_by { $x -> $x }").contains(
-      "`sort_by` cannot compare a function",
+      "`sort_by` needs an env with a `key` to compare by",
     ),
   )
 }

@@ -40,7 +40,7 @@ fn println_call(position : Position, node : Node) -> CoreNode {
 
 ///|
 /// The empty prefix of a block, or a block that ends with a name binding: the
-/// current frame as an environment value.
+/// current value with the frame's own names in its scope.
 fn env_value_node(pos : Position) -> CoreNode {
   { core: CEnvValue, pos, }
 }
@@ -53,7 +53,7 @@ fn self_ref_node(pos : Position) -> CoreNode {
 
 ///|
 /// The answer of a top-level binding that writes no subject: nil, unlike a
-/// block's environment value.
+/// block's current value with its extended scope.
 fn nil_node(pos : Position) -> CoreNode {
   { core: CNilLit, pos, }
 }
@@ -242,8 +242,8 @@ fn wrap_binding(binding : Binding, body : CoreNode, pos : Position) -> CoreNode 
 }
 
 ///|
-/// Lower a binding that ends a block: its answer is the subject when the binding
-/// writes the subject, and the environment it built otherwise.
+/// Lower a binding that ends a block: its answer is the subject with its scope
+/// extended, whether the binding writes the subject or adds names to it.
 fn lower_binding_tail(binding : Binding, pos : Position) -> CoreNode {
   let tail = if binding_writes_subject(binding) {
     self_ref_node(pos)

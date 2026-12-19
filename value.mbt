@@ -4,28 +4,36 @@
 type EnvTable = @sorted_map.SortedMap[String, Value]
 
 ///|
-/// A first-class Frost value.
+/// What a value is: the data its operations, type and display describe.
+///
+/// A value's scope is not part of this payload: attaching fields or methods
+/// leaves the payload — and therefore the value — unchanged.
+priv enum Payload {
+  PNil
+  PBool(Bool)
+  PNumber(Double)
+  PString(String)
+  PVector(@vector.Vector[Value])
+  PMap(EnvTable)
+  /// A pure scope/namespace value: the payload of an environment value.
+  PScope
+  /// A plain function entry: a definition or a builtin.
+  PFunction(FuncKind)
+}
+
+///|
+/// A first-class Frost value: a payload together with the optional scope it
+/// carries. `scope = None` means the shared initial (builtin) table; a value
+/// extended by a dot block or a callable wrapper carries its own table.
 ///
 /// The representation is deliberately hidden: user programs can only build
 /// values through the language, and library users inspect results through
-/// `display` and `type_name`. The variants live in the interpreter so
-/// future additions do not break the public API. A value is one enum rather
-/// than a struct around one — one tagged word instead of two — so building a
-/// value costs one allocation and reading it costs no indirection.
-///
-/// It is declared without `pub`, the way the standard library declares its own
-/// containers: another package sees the type name and the methods, not the
-/// constructors, so `Value` stays as opaque as it was with a private field.
-enum Value {
-  VNil
-  VBool(Bool)
-  VNumber(Double)
-  VString(String)
-  VVector(@vector.Vector[Value])
-  VMap(EnvTable)
-  VEnv(EnvTable)
-  /// A function value: a definition or a builtin.
-  VRef(FuncKind)
+/// `display` and `type_name`. The type is declared without `pub`, the way the
+/// standard library declares its own containers: another package sees the type
+/// name and the methods, not the fields.
+struct Value {
+  payload : Payload
+  scope : EnvTable?
 }
 
 ///|
@@ -57,13 +65,13 @@ priv enum BuiltinShape {
 ///|
 /// `Value` is immutable, so the constants can be shared: every `nil`, `true`
 /// and `false` the interpreter produces is one of these three values.
-let nil_value : Value = VNil
+let nil_value : Value = { payload: PNil, scope: None, }
 
 ///|
-let true_value : Value = VBool(true)
+let true_value : Value = { payload: PBool(true), scope: None, }
 
 ///|
-let false_value : Value = VBool(false)
+let false_value : Value = { payload: PBool(false), scope: None, }
 
 ///|
 #inline
@@ -84,64 +92,81 @@ fn Value::boolean(value : Bool) -> Value {
 ///|
 #inline
 fn Value::number(value : Double) -> Value {
-  VNumber(value)
+  { payload: PNumber(value), scope: None, }
 }
 
 ///|
 #inline
 fn Value::string(value : String) -> Value {
-  VString(value)
+  { payload: PString(value), scope: None, }
 }
 
 ///|
 #inline
 fn Value::vector(value : @vector.Vector[Value]) -> Value {
-  VVector(value)
+  { payload: PVector(value), scope: None, }
 }
 
 ///|
 #inline
 fn Value::map(value : EnvTable) -> Value {
-  VMap(value)
+  { payload: PMap(value), scope: None, }
 }
 
 ///|
-/// An environment is a value, but not data: it holds names to look up, not
-/// entries to read. It prints as `<env>`, has an order and an equality only
-/// through the `key` it answers, and is a map key only through the `&str` it
-/// answers. An env carrying a `call` field is callable: a call opens a frame on
-/// the env and invokes that field there, so the env is the closure's captured
-/// scope. The value is the names the scope bound; the link a dot block opens to
-/// its call site belongs to the frame the body runs in, not to the value.
+/// A pure scope value: its table is the names in scope, its payload is the
+/// scope marker. It prints as `<env>`, and it is callable when its scope carries
+/// a `&call` field, the way any value can be.
 #inline
 fn Value::env(value : EnvTable) -> Value {
-  VEnv(value)
+  { payload: PScope, scope: Some(value), }
 }
 
 ///|
-/// A **function value**: a builtin, or the plain function an environment table
-/// stores. Reading a user-defined function as a value wraps it into a callable
-/// env over the current frame's snapshot; a builtin has no names to bind and
-/// stays a function value. Calling is the job of a call, which only a name
-/// spelling can make. A lambda literal is an env whose `call` field holds a
-/// plain function.
+/// A plain function entry stored in a scope table. Reading it as a value wraps
+/// it in a callable value — the reader's payload and scope plus `&call` — so the
+/// entry itself stays internal.
 #inline
 fn Value::function(value : FuncKind) -> Value {
-  VRef(value)
+  { payload: PFunction(value), scope: None, }
+}
+
+///|
+/// The same payload with a new scope table.
+#inline
+fn Value::with_scope(self : Value, scope : EnvTable) -> Value {
+  { payload: self.payload, scope: Some(scope), }
+}
+
+///|
+/// This value made callable by putting `function` under `&call` in its scope.
+/// The payload is untouched, so the result is still the same value with a call
+/// operation attached.
+#inline
+fn Value::with_call(self : Value, base : EnvTable, function : Value) -> Value {
+  { payload: self.payload, scope: Some(base.insert("&call", function)), }
+}
+
+///|
+/// Whether this value is a raw function entry (a closure or a builtin). Raw
+/// entries are wrapped as callable values when read as values.
+#inline
+fn Value::is_function(self : Value) -> Bool {
+  self.payload is PFunction(_)
 }
 
 ///|
 /// The name Frost uses for a value's type in diagnostics and via `type`.
 pub fn Value::type_name(self : Value) -> String {
-  match self {
-    VNil => "nil"
-    VBool(_) => "bool"
-    VNumber(_) => "number"
-    VString(_) => "string"
-    VVector(_) => "vector"
-    VMap(_) => "map"
-    VEnv(_) => "env"
-    VRef(_) => "function"
+  match self.payload {
+    PNil => "nil"
+    PBool(_) => "bool"
+    PNumber(_) => "number"
+    PString(_) => "string"
+    PVector(_) => "vector"
+    PMap(_) => "map"
+    PScope => "env"
+    PFunction(_) => "function"
   }
 }
 
@@ -150,9 +175,9 @@ pub fn Value::type_name(self : Value) -> String {
 /// zero are truthy, which keeps conditions explicit.
 #inline
 pub fn Value::is_truthy(self : Value) -> Bool {
-  match self {
-    VNil => false
-    VBool(value) => value
+  match self.payload {
+    PNil => false
+    PBool(value) => value
     _ => true
   }
 }
@@ -166,16 +191,16 @@ pub fn Value::is_truthy(self : Value) -> Bool {
 /// rather than for reading back as source: `@{1, "2"}` and `@{1, 2}` both print
 /// `@{1, 2}`, and a map key is written as it is.
 pub fn Value::display(self : Value) -> String {
-  match self {
+  match self.payload {
     // The scalar cases are the same text `write_text` writes; they are answered
     // here without a builder, so a map key or a host display does not allocate
     // one for them.
-    VNil => "nil"
-    VBool(true) => "true"
-    VBool(false) => "false"
-    VNumber(value) => value.to_string()
+    PNil => "nil"
+    PBool(true) => "true"
+    PBool(false) => "false"
+    PNumber(value) => value.to_string()
     // A string is its own text: hand it over instead of copying it.
-    VString(text) => text
+    PString(text) => text
     _ => {
       let builder = StringBuilder()
       self.write_text(builder)
@@ -191,20 +216,20 @@ pub fn Value::display(self : Value) -> String {
 /// builder to its entries instead of asking each of them for a string, so
 /// rendering a nested value costs one buffer rather than one string per node.
 ///
-/// This rendering cannot run Frost code, so an env is `<env>`; the interpreter's
-/// rendering asks the env's own `&str` first.
+/// This rendering cannot run Frost code, so a scope payload is `<env>`; the
+/// interpreter's rendering asks a value's own `&str` hook first.
 fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
-  match self {
-    VNil => builder.write_string("nil")
-    VBool(value) =>
+  match self.payload {
+    PNil => builder.write_string("nil")
+    PBool(value) =>
       if value {
         builder.write_string("true")
       } else {
         builder.write_string("false")
       }
-    VNumber(value) => builder.write_string(value.to_string())
-    VString(text) => builder.write_string(text)
-    VVector(items) => {
+    PNumber(value) => builder.write_string(value.to_string())
+    PString(text) => builder.write_string(text)
+    PVector(items) => {
       builder.write_string("@{")
       let mut first = true
       for item in items {
@@ -216,7 +241,7 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
       }
       builder.write_char('}')
     }
-    VMap(entries) => {
+    PMap(entries) => {
       builder.write_string("#{")
       let mut first = true
       for (key, value) in entries {
@@ -230,9 +255,10 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
       }
       builder.write_char('}')
     }
-    VEnv(_) => builder.write_string("<env>")
-    VRef(Builtin(name, _, _)) => builder.write_string("<builtin \{name}>")
-    VRef(Closure(_)) => abort("a plain function escapes only as a callable env")
+    PScope => builder.write_string("<env>")
+    PFunction(Builtin(name, _, _)) => builder.write_string("<builtin \{name}>")
+    PFunction(Closure(_)) =>
+      abort("a plain function escapes only as a callable value")
   }
 }
 
@@ -243,29 +269,31 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
 /// `map_key_of` is what the language uses, because an env's text form is Frost
 /// code.
 fn key_text(value : Value) -> String {
-  match value {
-    VString(text) => text
+  match value.payload {
+    PString(text) => text
     _ => value.display()
   }
 }
 
 ///|
-/// The string a map stores for `value`: a string is itself, an env uses the
-/// `&str` it carries — its own, or the builtin that writes `<env>` — and every
-/// other value is its display text, a collection included, so a collection used
-/// as a key is its display form and two values that render alike share an entry
-/// (an env nested in it is still `<env>`). Reading an env key runs that `&str`,
-/// so it can raise, the way `str` can.
+/// The string a map stores for `value`: a string is itself, and a value with a
+/// scope runs its `&str` hook (which may raise, the way `str` can). Every other
+/// value is its display text, a collection included, so a collection used as a
+/// key is its display form and two values that render alike share an entry.
 fn map_key_of(
   interp : Interpreter,
   caller : Env,
   value : Value,
   pos : Position,
 ) -> String raise FrostError {
-  match value {
-    VString(text) => text
-    VEnv(_) => interp.display_in(caller, value, pos)
-    _ => key_text(value)
+  match value.payload {
+    PString(text) => text
+    _ =>
+      if value.scope is Some(_) {
+        interp.display_in(caller, value, pos)
+      } else {
+        key_text(value)
+      }
   }
 }
 
@@ -277,25 +305,28 @@ fn map_key_of(
 /// env's `key` first and otherwise applies this same rule: `&f == &f` is still
 /// false, and two envs whose keys are equal are equal.
 pub impl Eq for Value with fn equal(self, other) {
-  match (self, other) {
-    (VNil, VNil) => true
-    (VBool(a), VBool(b)) => a == b
-    (VNumber(a), VNumber(b)) => a == b
-    (VString(a), VString(b)) => a == b
-    (VVector(a), VVector(b)) => a == b
-    (VMap(a), VMap(b)) => a == b
+  match (self.payload, other.payload) {
+    (PNil, PNil) => true
+    (PBool(a), PBool(b)) => a == b
+    (PNumber(a), PNumber(b)) => a == b
+    (PString(a), PString(b)) => a == b
+    (PVector(a), PVector(b)) => a == b
+    (PMap(a), PMap(b)) => a == b
     _ => false
   }
 }
 
 ///|
-/// Whether this value can be called: a function value, or an environment that
-/// carries a `&call` field. Calling any other value is a runtime error.
+/// Whether this value can be called: a raw function entry, or any value whose
+/// scope carries `&call`. Calling any other value is a runtime error.
 fn is_callable(value : Value) -> Bool {
-  match value {
-    VRef(_) => true
-    VEnv(table) => table.get("&call") is Some(_)
-    _ => false
+  match value.payload {
+    PFunction(_) => true
+    _ =>
+      match value.scope {
+        Some(table) => table.get("&call") is Some(_)
+        None => false
+      }
   }
 }
 
@@ -303,7 +334,7 @@ fn is_callable(value : Value) -> Bool {
 /// Whether this value is `nil`. Useful for hosts that print results only when
 /// there is a result to show (the REPL and `-e`).
 pub fn Value::is_nil(self : Value) -> Bool {
-  self is VNil
+  self.payload is PNil
 }
 
 ///|

@@ -118,21 +118,21 @@ fn Interpreter::print_value(
 const MAX_RENDER_DEPTH : Int32 = 64
 
 ///|
-/// The `&str` an env answers rendering with: its own, unless that is the builtin
-/// which renders it in the first place. A frame built on the builtins carries
-/// that one in its table, so taking it would call itself.
+/// The `&str` hook a value answers rendering with: its own, unless that is the
+/// builtin which renders it in the first place. A scope built on the builtins
+/// carries that one in its table, so taking it would call itself.
 fn custom_str(table : EnvTable) -> Value? {
   table
   .get("&str")
-  .filter(function => !(function is VRef(Builtin("str", _, _))))
+  .filter(function => !(function.payload is PFunction(Builtin("str", _, _))))
 }
 
 ///|
 /// Write a value the way Frost shows it: a string is its text, a collection its
-/// notation with the entries written the same way, and an env the text a `&str`
-/// of its own answers — not the builtin that every frame carries. Rendering is
-/// therefore ordinary Frost code: it can raise, and an env that renders itself
-/// stops at `MAX_RENDER_DEPTH`.
+/// notation with the entries written the same way, and a value with a custom
+/// `&str` hook the text that hook answers — not the builtin hook every scope
+/// inherits. Rendering is therefore ordinary Frost code: it can raise, and a
+/// value that renders itself stops at `MAX_RENDER_DEPTH`.
 fn Interpreter::write_text(
   self : Interpreter,
   caller : Env,
@@ -140,9 +140,34 @@ fn Interpreter::write_text(
   builder : StringBuilder,
   pos : Position,
 ) -> Unit raise FrostError {
-  match value {
-    VString(text) => builder.write_string(text)
-    VVector(items) => {
+  let custom = match value.scope {
+    Some(table) => custom_str(table)
+    None => None
+  }
+  if custom is Some(function) {
+    if self.render_depth >= MAX_RENDER_DEPTH {
+      raise eval_error(pos, "`&str` renders too deeply; does it render `self`?")
+    }
+    self.render_depth += 1
+    defer {
+      self.render_depth -= 1
+    }
+    let text = self.call_env_function(
+      caller, value, function, empty_arguments, pos,
+    )
+    match text.payload {
+      PString(text) => builder.write_string(text)
+      _ =>
+        raise eval_error(
+          pos,
+          "`&str` must answer a string, got \{text.type_name()}",
+        )
+    }
+    return
+  }
+  match value.payload {
+    PString(text) => builder.write_string(text)
+    PVector(items) => {
       builder.write_string("@{")
       let mut first = true
       for item in items {
@@ -154,7 +179,7 @@ fn Interpreter::write_text(
       }
       builder.write_char('}')
     }
-    VMap(entries) => {
+    PMap(entries) => {
       builder.write_string("#{")
       let mut first = true
       for (key, item) in entries {
@@ -168,41 +193,17 @@ fn Interpreter::write_text(
       }
       builder.write_char('}')
     }
-    VEnv(table) =>
-      if custom_str(table) is Some(function) {
-        if self.render_depth >= MAX_RENDER_DEPTH {
-          raise eval_error(
-            pos, "`&str` renders too deeply; does it render `self`?",
-          )
-        }
-        self.render_depth += 1
-        defer {
-          self.render_depth -= 1
-        }
-        let text = self.call_env_function(
-          caller, value, function, empty_arguments, pos,
-        )
-        match text {
-          VString(text) => builder.write_string(text)
-          _ =>
-            raise eval_error(
-              pos,
-              "`&str` must answer a string, got \{text.type_name()}",
-            )
-        }
-      } else {
-        builder.write_string("<env>")
-      }
-    VNil => builder.write_string("nil")
-    VBool(true) => builder.write_string("true")
-    VBool(false) => builder.write_string("false")
-    VNumber(number) => builder.write_string(number.to_string())
+    PScope => builder.write_string("<env>")
+    PNil => builder.write_string("nil")
+    PBool(true) => builder.write_string("true")
+    PBool(false) => builder.write_string("false")
+    PNumber(number) => builder.write_string(number.to_string())
     _ => value.write_text(builder)
   }
 }
 
 ///|
-/// Call a function an env brought, with the env itself as the receiver: the `&str`
+/// Call a hook a value brought, with the value itself as the receiver: the `&str`
 /// a rendering asks for, or the `&add` a `+` falls back to. A builtin that reads
 /// only its receiver and its arguments (`Pure`) cannot observe the frame a dot
 /// would open, so it runs in the caller's; anything else runs in that frame.
@@ -214,7 +215,7 @@ fn Interpreter::call_env_function(
   arguments : Array[Value],
   pos : Position,
 ) -> Value raise FrostError {
-  let call_env = if function is VRef(Builtin(_, Pure, _)) {
+  let call_env = if function.payload is PFunction(Builtin(_, Pure, _)) {
     caller
   } else {
     with_env(self, caller, env_value)
@@ -232,23 +233,23 @@ fn Interpreter::call_env_function(
 ///|
 /// The text this interpreter shows for a value in `caller`'s frame: what `str`
 /// and `println` write, and what a collection element is written as. Unlike
-/// `Value::display`, an env can answer with its own `&str`, which is Frost code
-/// and may raise.
+/// `Value::display`, a value's scope `&str` hook is Frost code and may raise.
 fn Interpreter::display_in(
   self : Interpreter,
   caller : Env,
   value : Value,
   pos : Position,
 ) -> String raise FrostError {
-  match value {
-    // A collection or an env may contain an env whose `&str` is Frost code, so
-    // only those need the interpreter to render them.
-    VVector(_) | VMap(_) | VEnv(_) => {
-      let builder = StringBuilder()
-      self.write_text(caller, value, builder, pos)
-      builder.to_string()
-    }
-    _ => value.display()
+  let rendered = match value.payload {
+    PVector(_) | PMap(_) | PScope => true
+    _ => value.scope is Some(_)
+  }
+  if rendered {
+    let builder = StringBuilder()
+    self.write_text(caller, value, builder, pos)
+    builder.to_string()
+  } else {
+    value.display()
   }
 }
 
@@ -308,22 +309,21 @@ fn bind_name(env : Env, name : String, value : Value) -> Env {
 
 ///|
 /// Read a normal name from the frame's own names or its subject table, or report
-/// the position of the expression that needed it. A function read as a value
-/// escapes as a callable env over the current frame's snapshot.
+/// the position of the expression that needed it. A raw function read as a
+/// value becomes a callable value: the current subject's payload with the
+/// frame's snapshot plus `&call = function`.
 #inline
 fn value_of(env : Env, name : String, pos : Position) -> Value raise FrostError {
-  if env.own.get(name) is Some(value) {
-    match value {
-      VRef(Closure(_, _)) => escape_function(env.snapshot(), value)
-      _ => value
-    }
-  } else if env.bindings.get(name) is Some(value) {
-    match value {
-      VRef(Closure(_, _)) => escape_function(env.snapshot(), value)
-      _ => value
-    }
+  let found = if env.own.get(name) is Some(value) {
+    Some(value)
   } else {
-    raise undefined_name_error(name, pos)
+    env.bindings.get(name)
+  }
+  guard found is Some(value) else { raise undefined_name_error(name, pos) }
+  if value.is_function() {
+    env.subject.with_call(env.snapshot(), value)
+  } else {
+    value
   }
 }
 
@@ -410,7 +410,7 @@ fn eval_core(
     CPrepared(index) => prepared_value(interp, env, index)
     CEnvValue => {
       interp.captured_env = Some(env)
-      Value::env(env.snapshot())
+      env.subject_value()
     }
     CVectorLit(items) =>
       Value::vector(
@@ -455,7 +455,7 @@ fn eval_core(
       }
     CUnary(Neg, operand) => {
       let value = eval_operand(interp, env, operand)
-      guard value is VNumber(number) else {
+      guard value.payload is PNumber(number) else {
         raise eval_error(
           node.pos,
           "`-` expects a number, got \{value.type_name()}",
@@ -688,15 +688,14 @@ fn cannot_call_error(value : Value, pos : Position) -> FrostError {
 /// For a plain function the call extends the caller's frame with the parameters
 /// in its `own` table: no definition environment is stored, so free names are
 /// resolved where the function is called (dynamic scope). Reading a plain
-/// function as a value escapes it into a callable env over the frame's snapshot;
-/// calling that env opens the captured table as a frame and runs its `&call`
-/// field there.
+/// function as a value wraps it into a callable value over the current payload
+/// and scope; calling a callable value opens its scope as a frame and runs its
+/// `&call` field there, with the value's payload as `self`.
 ///
-/// A call whose callee is an env opens a frame on that env and continues with
-/// its `&call` field, so the function runs in the environment the env captured
-/// and the env is its subject. A lambda literal is such an environment:
+/// A call whose callee is a callable value opens the scope it carries and
+/// continues with its `&call` field. A lambda literal is such a value:
 /// `{ params -> body }` is sugar for `{ call(params) = body }`, so a callback
-/// passed to a dot call closes over the frame it was written in rather than
+/// passed to a dot call closes over the value it was written on rather than
 /// inheriting the dot receiver.
 ///
 /// A call in tail position does not recurse: `eval_core_tail` fills the record
@@ -711,8 +710,8 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
   let mut current_names = record.names
   let mut current_position = record.position
   while true {
-    match current_callee {
-      VRef(kind) =>
+    match current_callee.payload {
+      PFunction(kind) =>
         match kind {
           Closure(params, body) => {
             // Dynamic scope: a plain function call extends the caller's frame
@@ -763,13 +762,17 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
             })
           }
         }
-      VEnv(table) =>
+      _ => {
+        let table = match current_callee.scope {
+          Some(table) => table
+          None => interp.initial
+        }
         if table.get("&call") is Some(call_value) {
-          // A callable env whose `call` is a plain function with positional
+          // A callable value whose `call` is a plain function with positional
           // parameters opens its frame and binds the parameters in one step,
           // instead of opening an empty frame and then replacing it.
-          match call_value {
-            VRef(Closure(params, body)) if current_names is None => {
+          match call_value.payload {
+            PFunction(Closure(params, body)) if current_names is None => {
               let call_env = bind_positional_in_frame(
                 interp,
                 current_caller,
@@ -801,7 +804,7 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
         } else {
           raise cannot_call_error(current_callee, current_position)
         }
-      _ => raise cannot_call_error(current_callee, current_position)
+      }
     }
   } nobreak {
     abort("`apply` returns from every arm: the loop never breaks")
@@ -971,7 +974,16 @@ fn bind_named_arguments(
 /// Evaluate a binary operator. `&&` and `||` never reach here because they
 /// short-circuit and may return either operand. The interpreter and the caller's
 /// frame are for the arithmetic operators, which can run Frost code: `+`, `-`,
-/// `*`, `/` and `%` fall back to an env's own `add`, `sub`, `mul`, `div` or `mod`.
+/// `*`, `/` and `%` fall back to the left value's scope hooks `add`, `sub`, `mul`,
+/// `div` or `mod` when the payload cannot perform the operation.
+fn hook_of(value : Value, name : String) -> Value? {
+  match value.scope {
+    Some(table) => table.get(name)
+    None => None
+  }
+}
+
+///|
 fn eval_binary(
   interp : Interpreter,
   caller : Env,
@@ -982,10 +994,10 @@ fn eval_binary(
 ) -> Value raise FrostError {
   match op {
     Add =>
-      match (left, right) {
-        (VNumber(a), VNumber(b)) => Value::number(a + b)
-        (VString(a), VString(b)) => Value::string(a + b)
-        (VVector(a), VVector(b)) => Value::vector(a.concat(b))
+      match (left.payload, right.payload) {
+        (PNumber(a), PNumber(b)) => Value::number(a + b)
+        (PString(a), PString(b)) => Value::string(a + b)
+        (PVector(a), PVector(b)) => Value::vector(a.concat(b))
         _ => {
           let fallback = eval_env_operator(
             interp, caller, "&add", left, right, position,
@@ -997,8 +1009,8 @@ fn eval_binary(
         }
       }
     Sub =>
-      match (left, right) {
-        (VNumber(a), VNumber(b)) => Value::number(a - b)
+      match (left.payload, right.payload) {
+        (PNumber(a), PNumber(b)) => Value::number(a - b)
         _ => {
           let fallback = eval_env_operator(
             interp, caller, "&sub", left, right, position,
@@ -1010,8 +1022,8 @@ fn eval_binary(
         }
       }
     Mul =>
-      match (left, right) {
-        (VNumber(a), VNumber(b)) => Value::number(a * b)
+      match (left.payload, right.payload) {
+        (PNumber(a), PNumber(b)) => Value::number(a * b)
         _ => {
           let fallback = eval_env_operator(
             interp, caller, "&mul", left, right, position,
@@ -1023,8 +1035,8 @@ fn eval_binary(
         }
       }
     Div =>
-      match (left, right) {
-        (VNumber(a), VNumber(b)) =>
+      match (left.payload, right.payload) {
+        (PNumber(a), PNumber(b)) =>
           if b == 0.0 {
             raise eval_error(position, "division by zero")
           } else {
@@ -1041,8 +1053,8 @@ fn eval_binary(
         }
       }
     Mod =>
-      match (left, right) {
-        (VNumber(a), VNumber(b)) =>
+      match (left.payload, right.payload) {
+        (PNumber(a), PNumber(b)) =>
           if b == 0.0 {
             raise eval_error(position, "division by zero in `%`")
           } else {
@@ -1096,8 +1108,8 @@ fn eval_binary(
 }
 
 ///|
-/// The error `+` reports for a pair it cannot add, after the `add` an env on the
-/// left brings had its chance.
+/// The error `+` reports for a pair it cannot add, after the `add` hook the
+/// left value's scope brings had its chance.
 fn add_error(left : Value, right : Value, position : Position) -> FrostError {
   eval_error(
     position,
@@ -1106,10 +1118,10 @@ fn add_error(left : Value, right : Value, position : Position) -> FrostError {
 }
 
 ///|
-/// An arithmetic operator's fallback: the function the value on the left brings
-/// under `name` — an env's own `add`, `sub`, `mul`, `div` or `mod` — called with
-/// the right operand, in a frame on that env. `None` when the left side brings no
-/// such function, which leaves the operator to report the pair it cannot use.
+/// An arithmetic operator's fallback: the hook the value on the left brings under
+/// `name` — its scope's `add`, `sub`, `mul`, `div` or `mod` — called with the
+/// right operand, in a frame on that value. `None` when the left side brings no
+/// such hook, which leaves the operator to report the pair it cannot use.
 fn eval_env_operator(
   interp : Interpreter,
   caller : Env,
@@ -1118,8 +1130,7 @@ fn eval_env_operator(
   right : Value,
   position : Position,
 ) -> Value? raise FrostError {
-  guard left is VEnv(table) else { return None }
-  guard table.get(name) is Some(function) else { return None }
+  guard hook_of(left, name) is Some(function) else { return None }
   Some(interp.call_env_function(caller, left, function, [right], position))
 }
 
@@ -1142,12 +1153,12 @@ fn number_operand_error(
 }
 
 ///|
-/// The value a comparison reads: an env is replaced by what its `key` answers,
-/// and a key that is an env is read the same way, so a chain of envs ends at a
-/// data value. `None` when the chain reaches an env that answers no `key`: such
-/// an env has no order and is never equal to anything. A chain deeper than
-/// `MAX_COMPARE_DEPTH` is reported rather than followed, so a `key` that returns
-/// itself ends in an error.
+/// The value a comparison reads: a value with a `key` hook is replaced by what
+/// that hook answers, and a key with a hook is read the same way, so a chain ends
+/// at a data value. `None` when the chain reaches a pure scope value that answers
+/// no `key`: such an env has no order and is never equal to anything. A chain
+/// deeper than `MAX_COMPARE_DEPTH` is reported rather than followed, so a `key`
+/// that returns itself ends in an error.
 fn comparison_key(
   interp : Interpreter,
   caller : Env,
@@ -1156,19 +1167,28 @@ fn comparison_key(
 ) -> Value? raise FrostError {
   let mut current = value
   let mut depth = 0
-  while current is VEnv(table) {
-    guard table.get("&key") is Some(function) else { return None }
-    depth += 1
-    if depth > MAX_COMPARE_DEPTH {
-      raise eval_error(
-        position, "`key` is nested too deeply; does it return itself?",
-      )
+  while true {
+    match hook_of(current, "&key") {
+      Some(function) => {
+        depth += 1
+        if depth > MAX_COMPARE_DEPTH {
+          raise eval_error(
+            position, "`key` is nested too deeply; does it return itself?",
+          )
+        }
+        current = interp.call_env_function(
+          caller, current, function, empty_arguments, position,
+        )
+      }
+      None =>
+        match current.payload {
+          PScope => return None
+          _ => return Some(current)
+        }
     }
-    current = interp.call_env_function(
-      caller, current, function, empty_arguments, position,
-    )
+  } nobreak {
+    abort("comparison_key returns from every arm")
   }
-  Some(current)
 }
 
 ///|
@@ -1209,11 +1229,11 @@ fn values_equal_at(
   if depth > MAX_COMPARE_DEPTH {
     raise comparison_depth_error(position)
   }
-  match (left, right) {
-    (VNil, VNil) => return true
-    (VBool(a), VBool(b)) => return a == b
-    (VNumber(a), VNumber(b)) => return a == b
-    (VString(a), VString(b)) => return a == b
+  match (left.payload, right.payload) {
+    (PNil, PNil) => return true
+    (PBool(a), PBool(b)) => return a == b
+    (PNumber(a), PNumber(b)) => return a == b
+    (PString(a), PString(b)) => return a == b
     _ => ()
   }
   guard comparison_key(interp, caller, left, position) is Some(left_key) else {
@@ -1222,12 +1242,12 @@ fn values_equal_at(
   guard comparison_key(interp, caller, right, position) is Some(right_key) else {
     return false
   }
-  match (left_key, right_key) {
-    (VNil, VNil) => true
-    (VBool(a), VBool(b)) => a == b
-    (VNumber(a), VNumber(b)) => a == b
-    (VString(a), VString(b)) => a == b
-    (VVector(a), VVector(b)) => {
+  match (left_key.payload, right_key.payload) {
+    (PNil, PNil) => true
+    (PBool(a), PBool(b)) => a == b
+    (PNumber(a), PNumber(b)) => a == b
+    (PString(a), PString(b)) => a == b
+    (PVector(a), PVector(b)) => {
       let count = a.length()
       if count != b.length() {
         return false
@@ -1247,7 +1267,7 @@ fn values_equal_at(
       }
       true
     }
-    (VMap(a), VMap(b)) => {
+    (PMap(a), PMap(b)) => {
       if a.length() != b.length() {
         return false
       }
@@ -1274,14 +1294,14 @@ const MAX_COMPARE_DEPTH : Int32 = 100
 /// the types in. Only data values have one; an env is read through its `key`
 /// before it gets here, and a function has no place at all.
 fn order_rank(value : Value) -> Int32 {
-  match value {
-    VNil => 0
-    VBool(_) => 1
-    VNumber(_) => 2
-    VString(_) => 3
-    VVector(_) => 4
-    VMap(_) => 5
-    VEnv(_) | VRef(_) => abort("only a data value has a rank")
+  match value.payload {
+    PNil => 0
+    PBool(_) => 1
+    PNumber(_) => 2
+    PString(_) => 3
+    PVector(_) => 4
+    PMap(_) => 5
+    PScope | PFunction(_) => abort("only a data value has a rank")
   }
 }
 
@@ -1330,16 +1350,16 @@ fn compare_values(
   if depth > MAX_COMPARE_DEPTH {
     raise comparison_depth_error(position)
   }
-  match (left, right) {
-    (VNil, VNil) => return 0
-    (VBool(a), VBool(b)) => return if a == b { 0 } else if a { 1 } else { -1 }
-    (VNumber(a), VNumber(b)) => return compare_numbers(label, a, b, position)
-    (VString(a), VString(b)) => return a.compare(b)
+  match (left.payload, right.payload) {
+    (PNil, PNil) => return 0
+    (PBool(a), PBool(b)) => return if a == b { 0 } else if a { 1 } else { -1 }
+    (PNumber(a), PNumber(b)) => return compare_numbers(label, a, b, position)
+    (PString(a), PString(b)) => return a.compare(b)
     _ => ()
   }
   let left_key = ordered_key(interp, caller, left, label, position)
   let right_key = ordered_key(interp, caller, right, label, position)
-  if left_key is VRef(_) || right_key is VRef(_) {
+  if left_key.payload is PFunction(_) || right_key.payload is PFunction(_) {
     raise eval_error(
       position,
       "`\{label}` cannot compare a function; a function is not data",
@@ -1350,12 +1370,12 @@ fn compare_values(
   if left_rank != right_rank {
     return if left_rank < right_rank { -1 } else { 1 }
   }
-  match (left_key, right_key) {
-    (VNil, _) => 0
-    (VBool(a), VBool(b)) => if a == b { 0 } else if a { 1 } else { -1 }
-    (VNumber(a), VNumber(b)) => compare_numbers(label, a, b, position)
-    (VString(a), VString(b)) => a.compare(b)
-    (VVector(a), VVector(b)) => {
+  match (left_key.payload, right_key.payload) {
+    (PNil, _) => 0
+    (PBool(a), PBool(b)) => if a == b { 0 } else if a { 1 } else { -1 }
+    (PNumber(a), PNumber(b)) => compare_numbers(label, a, b, position)
+    (PString(a), PString(b)) => a.compare(b)
+    (PVector(a), PVector(b)) => {
       // Shortlex, the way `Vector::compare` reads it: the shorter vector is
       // first whatever its elements are, and only equal lengths compare their
       // elements.
@@ -1379,7 +1399,7 @@ fn compare_values(
       }
       0
     }
-    (VMap(a), VMap(b)) => {
+    (PMap(a), PMap(b)) => {
       // Shortlex, the way `SortedMap::compare` reads it: fewer entries first,
       // then entry by entry in key order, comparing the key and then the value.
       let count = a.length()
@@ -1437,20 +1457,18 @@ fn compare_numbers(
 }
 
 ///|
-/// The environment a dot form or `self = value` runs in. A dot switches the
-/// subject: the frame's `bindings` become the receiver's own environment — the
-/// builtin table for an ordinary value, its own table for an env — and its
-/// `subject` is the receiver. `self = value` builds the same frame over the frame
-/// it is written in, which is what makes `{ ...; self = $e; ... }` and
+/// The frame a dot form or `self = value` runs in. A dot switches the subject:
+/// the frame's `bindings` become the receiver's resolved scope — its own scope
+/// table for an extended value or env, the builtin table for a literal — and its
+/// `subject` is the receiver value. `self = value` builds the same frame over the
+/// frame it is written in, which is what makes `{ ...; self = $e; ... }` and
 /// `$e.{ ... }` one form.
 ///
-/// A receiver brings its own table: an env receiver its own table, an ordinary
-/// value the builtin table. Every switch rebuilds the frame around that table:
-/// `own` sinks into the ambient and the previous subject's table is forgotten,
-/// so earlier names stay readable in the block but no longer shadow the
-/// receiver's table or join the environment the block answers. A dot whose body
-/// is one name read, or one call of a pure builtin, does not build one at all;
-/// see `dot_name` and `dot_call`.
+/// Every switch rebuilds the frame around the receiver's scope: `own` sinks into
+/// the ambient and the previous subject's scope is forgotten, so earlier names
+/// stay readable in the block but no longer shadow the receiver's scope or join
+/// the value the block answers. A dot whose body is one name read, or one call
+/// of a pure builtin, does not build one at all; see `dot_name` and `dot_call`.
 fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
   {
     own: @sorted_map.SortedMap::empty(),
@@ -1475,14 +1493,13 @@ fn lookup_in_frame(
 }
 
 ///|
-/// The names a receiver brings to a dot form: an env hands over its own table,
-/// and every other value brings the builtin table, which is the environment it
-/// was made in.
+/// The names a receiver brings to a dot form: its own scope table when it has
+/// one, and the shared builtin table otherwise.
 #inline
 fn subject_environment(interp : Interpreter, receiver : Value) -> EnvTable {
-  match receiver {
-    VEnv(table) => table
-    _ => interp.initial
+  match receiver.scope {
+    Some(table) => table
+    None => interp.initial
   }
 }
 
@@ -1594,7 +1611,13 @@ fn dot_name(
   guard body.core is CVarRef(name) else { return None }
   let table = subject_environment(interp, receiver)
   let value = name_or_error(table.get(name), name, body.pos)
-  Some(escape_function(table, value))
+  Some(
+    if value.is_function() {
+      receiver.with_call(table, value)
+    } else {
+      value
+    },
+  )
 }
 
 ///|
@@ -1632,7 +1655,7 @@ fn dot_call(
   guard lookup_in_frame(interp, receiver, name) is Some(callee) else {
     return false
   }
-  let pure = callee is VRef(Builtin(_, Pure, _))
+  let pure = callee.payload is PFunction(Builtin(_, Pure, _))
   // A non-pure callee runs the body, which may install the form's values for a
   // `Prepared` read; leave that form to the general path. A pure builtin never
   // looks at the frame or the block, so its values are already its arguments.
