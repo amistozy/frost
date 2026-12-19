@@ -879,9 +879,10 @@ test "a dot block switches the subject" {
   let env_subject = frame.bind("z", Value::number(4.0)).subject_value()
   match env_subject.payload {
     PScope =>
-      match env_subject.scope {
-        Some(table) => assert_eq(table.get("z").unwrap().display(), "4")
-        None => fail("an env subject should read the frame's environment")
+      if env_subject.scope is Some(table) {
+        assert_eq(table.get("z").unwrap().display(), "4")
+      } else {
+        fail("an env subject should read the frame's environment")
       }
     _ => fail("an env subject should read the frame's environment")
   }

@@ -1468,10 +1468,7 @@ fn lookup_in_frame(
 /// one, and the shared builtin table otherwise.
 #inline
 fn subject_environment(interp : Interpreter, receiver : Value) -> EnvTable {
-  match receiver.scope {
-    Some(table) => table
-    None => interp.initial
-  }
+  receiver.scope.unwrap_or(interp.initial)
 }
 
 ///|

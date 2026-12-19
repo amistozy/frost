@@ -152,6 +152,12 @@ async fn display_result(
   value : @frost.Value,
 ) -> String? {
   let text = interpreter.display(value) catch {
+    @frost.RuntimeError(_, _) as error => {
+      report_error(error.message())
+      return None
+    }
+    // Rendering only runs Frost code, whose errors are runtime ones; report any
+    // other kind the same way rather than losing it.
     error => {
       report_error(error.message())
       return None

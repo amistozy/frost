@@ -152,9 +152,10 @@ fn Value::with_call(self : Value, base : EnvTable, function : Value) -> Value {
 /// scope table of its own and inherits the builtin table instead.
 #inline
 fn Value::hook(self : Value, name : String) -> Value? {
-  match self.scope {
-    Some(table) => table.get(name)
-    None => None
+  if self.scope is Some(table) {
+    table.get(name)
+  } else {
+    None
   }
 }
 
