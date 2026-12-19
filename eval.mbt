@@ -70,6 +70,9 @@ let empty_arguments : Array[Value] = []
 /// because evaluating a body or a default reenters and rewrites the same record.
 priv struct CallRecord {
   mut env : Env
+  /// The owning table when the callee is a plain function called by name, so
+  /// `apply` builds the call frame and its parameters in one step.
+  mut owner : EnvTable?
   mut receiver : Value?
   mut callee : Value
   mut arguments : Array[Value]
@@ -81,6 +84,7 @@ priv struct CallRecord {
 fn CallRecord::new() -> CallRecord {
   {
     env: Env::new(@sorted_map.SortedMap::empty(), Value::nil()),
+    owner: None,
     receiver: None,
     callee: Value::nil(),
     arguments: [],
@@ -101,6 +105,7 @@ fn Interpreter::write(self : Interpreter, text : String) -> Unit {
 ///|
 /// Append a value the way `print` and `println` do: the text the interpreter
 /// shows for it, written into the output buffer instead of into a copy.
+#inline
 fn Interpreter::print_value(
   self : Interpreter,
   caller : Env,
@@ -192,6 +197,10 @@ fn Interpreter::write_text(
       } else {
         builder.write_string("<env>")
       }
+    VNil => builder.write_string("nil")
+    VBool(true) => builder.write_string("true")
+    VBool(false) => builder.write_string("false")
+    VNumber(number) => builder.write_string(number.to_string())
     _ => value.write_text(builder)
   }
 }
@@ -216,6 +225,7 @@ fn Interpreter::call_env_function(
   }
   let record = self.call
   record.env = call_env
+  record.owner = None
   record.receiver = Some(env_value)
   record.callee = function
   record.arguments = arguments
@@ -580,11 +590,8 @@ fn eval_call(
   }
   eval_arguments(interp, env, argument_nodes)
   let record = interp.call
-  record.env = if value is VRef(Closure(_, _)) {
-    function_frame(env, owner, env.subject)
-  } else {
-    env
-  }
+  record.env = env
+  record.owner = if value is VRef(Closure(_, _)) { Some(owner) } else { None }
   record.receiver = None
   record.callee = value
   record.position = position
@@ -607,6 +614,7 @@ fn eval_ambient_call(
   eval_arguments(interp, env, argument_nodes)
   let record = interp.call
   record.env = env
+  record.owner = None
   record.receiver = None
   record.callee = value
   record.position = position
@@ -718,6 +726,7 @@ fn cannot_call_error(value : Value, pos : Position) -> FrostError {
 fn apply(interp : Interpreter) -> Value raise FrostError {
   let record = interp.call
   let mut current_caller = record.env
+  let mut current_owner = record.owner
   let mut current_self = record.receiver
   let mut current_callee = record.callee
   let mut current_arguments = record.arguments
@@ -729,13 +738,42 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
         match kind {
           Closure(params, body) => {
             // The call site has already put the function's owning table in
-            // `bindings` (a direct call through `function_frame`, a dot through
-            // `with_env`, or a callable env through the branch below). Binding the
-            // parameters extends only the frame's own names.
+            // `bindings` (a dot through `with_env`, or a callable env through the
+            // branch below). Binding the parameters extends only the frame's own
+            // names. A direct call carries the owning table in the record, so the
+            // frame and its parameters are built together.
             let call_env = if current_names is Some(names) {
-              bind_named_arguments(
-                interp, current_caller, current_self, params, current_arguments,
-                names, current_position,
+              if current_owner is Some(owner) {
+                let frame = function_frame(
+                  current_caller,
+                  owner,
+                  current_caller.subject,
+                )
+                bind_named_arguments(
+                  interp,
+                  frame,
+                  None,
+                  params,
+                  current_arguments,
+                  names,
+                  current_position,
+                )
+              } else {
+                bind_named_arguments(
+                  interp, current_caller, current_self, params, current_arguments,
+                  names, current_position,
+                )
+              }
+            } else if current_owner is Some(owner) {
+              bind_positional_in_frame(
+                interp,
+                current_caller,
+                @sorted_map.SortedMap::empty(),
+                owner,
+                current_caller.bound_table(),
+                current_caller.subject,
+                params,
+                current_arguments,
               )
             } else {
               bind_positional_arguments(
@@ -746,6 +784,7 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
               return value
             } else {
               current_caller = record.env
+              current_owner = record.owner
               current_self = record.receiver
               current_callee = record.callee
               current_arguments = record.arguments
@@ -777,11 +816,41 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
           }
         }
       VEnv(table) =>
-        if table.get("&call") is Some(call) {
+        if table.get("&call") is Some(call_value) {
+          // A callable env whose `call` is a plain function with positional
+          // parameters opens its frame and binds the parameters in one step,
+          // instead of opening an empty frame and then replacing it.
+          match call_value {
+            VRef(Closure(params, body)) if current_names is None => {
+              let call_env = bind_positional_in_frame(
+                interp,
+                current_caller,
+                @sorted_map.SortedMap::empty(),
+                table,
+                current_caller.bound_table(),
+                current_callee,
+                params,
+                current_arguments,
+              )
+              if eval_core_tail(interp, call_env, body) is Some(value) {
+                return value
+              }
+              current_caller = record.env
+              current_owner = record.owner
+              current_self = record.receiver
+              current_callee = record.callee
+              current_arguments = record.arguments
+              current_names = record.names
+              current_position = record.position
+              continue
+            }
+            _ => ()
+          }
           let closure_env = current_callee
           current_caller = with_env(interp, current_caller, closure_env)
+          current_owner = None
           current_self = None
-          current_callee = call
+          current_callee = call_value
           continue
         } else {
           raise cannot_call_error(current_callee, current_position)
@@ -806,12 +875,46 @@ fn call_function(
 ) -> Value raise FrostError {
   let record = interp.call
   record.env = caller
+  record.owner = None
   record.receiver = None
   record.callee = function
   record.arguments = arguments
   record.names = None
   record.position = pos
   apply(interp)
+}
+
+///|
+/// Bind positional arguments into a frame over the given tables. `own_start` is
+/// the own table the frame already carries, and a default runs in the frame built
+/// so far, subject included.
+fn bind_positional_in_frame(
+  interp : Interpreter,
+  caller : Env,
+  own_start : EnvTable,
+  bindings : EnvTable,
+  ambient : AmbientTable,
+  subject : Value,
+  params : Array[CoreParam],
+  values : Array[Value],
+) -> Env raise FrostError {
+  let mut own = own_start
+  let count = values.length()
+  for index, param in params {
+    if param.name == wildcard_param {
+      continue
+    }
+    if index < count {
+      own = own.insert(param.name, values[index])
+    } else if param.default is Some(default_node) {
+      let frame = { own, bindings, ambient, subject, prepare: caller.prepare, }
+      let value = eval_core(interp, frame, default_node)
+      own = own.insert(param.name, value)
+    } else {
+      own = own.insert(param.name, Value::nil())
+    }
+  }
+  { own, bindings, ambient, subject, prepare: caller.prepare, }
 }
 
 ///|
@@ -841,36 +944,21 @@ fn bind_positional_arguments(
       caller
     }
   }
-  let mut own = caller.own
-  let count = values.length()
-  for index, param in params {
-    if param.name == wildcard_param {
-      continue
-    }
-    if index < count {
-      own = own.insert(param.name, values[index])
-    } else if param.default is Some(default_node) {
-      // A default runs in the frame built so far, subject included, so that
-      // frame exists for as long as the default runs and no longer.
-      let frame = if subject is Some(value) {
-        caller.with_own_and_subject(own, value)
-      } else {
-        caller.with_own(own)
-      }
-      let value = eval_core(interp, frame, default_node)
-      own = own.insert(param.name, value)
-    } else {
-      own = own.insert(param.name, Value::nil())
-    }
-  }
-  // One frame for the call: the parameters' table, with the subject the dot
-  // supplied when there is one. A plain call keeps the subject it runs in, so
-  // it takes the same frame the caller has, with a new own table.
-  if subject is Some(value) {
-    caller.with_own_and_subject(own, value)
+  let target_subject = if subject is Some(value) {
+    value
   } else {
-    caller.with_own(own)
+    caller.subject
   }
+  bind_positional_in_frame(
+    interp,
+    caller,
+    caller.own,
+    caller.bindings,
+    caller.ambient,
+    target_subject,
+    params,
+    values,
+  )
 }
 
 ///|
@@ -1176,6 +1264,13 @@ fn values_equal_at(
   if depth > MAX_COMPARE_DEPTH {
     raise comparison_depth_error(position)
   }
+  match (left, right) {
+    (VNil, VNil) => return true
+    (VBool(a), VBool(b)) => return a == b
+    (VNumber(a), VNumber(b)) => return a == b
+    (VString(a), VString(b)) => return a == b
+    _ => ()
+  }
   guard comparison_key(interp, caller, left, position) is Some(left_key) else {
     return false
   }
@@ -1289,6 +1384,13 @@ fn compare_values(
 ) -> Int32 raise FrostError {
   if depth > MAX_COMPARE_DEPTH {
     raise comparison_depth_error(position)
+  }
+  match (left, right) {
+    (VNil, VNil) => return 0
+    (VBool(a), VBool(b)) => return if a == b { 0 } else if a { 1 } else { -1 }
+    (VNumber(a), VNumber(b)) => return compare_numbers(label, a, b, position)
+    (VString(a), VString(b)) => return a.compare(b)
+    _ => ()
   }
   let left_key = ordered_key(interp, caller, left, label, position)
   let right_key = ordered_key(interp, caller, right, label, position)
@@ -1418,6 +1520,7 @@ fn with_env(interp : Interpreter, env : Env, receiver : Value) -> Env {
 /// The value a dot body reads, resolved without opening the frame the dot would
 /// build. A normal name only sees the receiver's table; ambient names use the
 /// explicit `^` forms through the general path.
+#inline
 fn lookup_in_frame(
   interp : Interpreter,
   receiver : Value,
@@ -1465,7 +1568,11 @@ fn eval_values(
   if nodes.is_empty() {
     return empty_arguments
   }
-  nodes.map(node => eval_operand(interp, env, node))
+  let values : Array[Value] = Array(capacity=nodes.length())
+  for node in nodes {
+    values.push(eval_operand(interp, env, node))
+  }
+  values
 }
 
 ///|
@@ -1479,7 +1586,7 @@ fn eval_with(
   value_nodes : Array[CoreNode],
   body : CoreNode,
 ) -> Value raise FrostError {
-  let receiver = eval_core(interp, env, receiver_node)
+  let receiver = eval_operand(interp, env, receiver_node)
   let values = eval_values(interp, env, value_nodes)
   if dot_name(interp, receiver, body) is Some(value) {
     return value
@@ -1509,7 +1616,7 @@ fn eval_with_tail(
   value_nodes : Array[CoreNode],
   body : CoreNode,
 ) -> Value? raise FrostError {
-  let receiver = eval_core(interp, env, receiver_node)
+  let receiver = eval_operand(interp, env, receiver_node)
   let values = eval_values(interp, env, value_nodes)
   if dot_name(interp, receiver, body) is Some(value) {
     return Some(value)
@@ -1533,6 +1640,7 @@ fn eval_with_tail(
 /// The fast path of a dot whose block is one name read: the name resolves in the
 /// frame the dot would open, and `lookup_in_frame` answers it without building
 /// that frame.
+#inline
 fn dot_name(
   interp : Interpreter,
   receiver : Value,
@@ -1609,14 +1717,18 @@ fn dot_call(
   }
   let record = interp.call
   record.env = call_env
+  record.owner = None
   record.receiver = call_receiver
   record.callee = callee
   record.arguments = call_arguments
-  if arguments.any(argument => argument.name is Some(_)) {
-    record.names = Some(arguments.map(argument => argument.name))
-  } else {
-    record.names = None
+  let mut names : Array[String?]? = None
+  for argument in arguments {
+    if argument.name is Some(_) {
+      names = Some(arguments.map(argument => argument.name))
+      break
+    }
   }
+  record.names = names
   record.position = body.pos
   true
 }

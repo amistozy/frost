@@ -49,6 +49,7 @@
 /// own. When it escapes as a value it becomes a callable env capturing the table
 /// that owns it, with the plain function as its `&call` field. A builtin has no
 /// free names to bind, so it stays a function value.
+#inline
 fn escape_function(owner : EnvTable, value : Value) -> Value {
   match value {
     VRef(Closure(_, _)) => Value::env(owner.insert("&call", value))
@@ -151,49 +152,14 @@ fn Env::with_prepare(self : Env, prepare : Array[Value]) -> Env {
 }
 
 ///|
-/// The frame with another own table and another subject at once: what a call
-/// builds, so a call a dot supplied a receiver to answers one environment rather
-/// than one per change. A plain call takes `with_own` instead, which is the same
-/// frame with the subject it already has.
-#inline
-fn Env::with_own_and_subject(
-  self : Env,
-  own : EnvTable,
-  subject : Value,
-) -> Env {
-  {
-    own,
-    bindings: self.bindings,
-    ambient: self.ambient,
-    subject,
-    prepare: self.prepare,
-  }
-}
-
-///|
-/// A normal name read tries the names this frame bound, then the subject's table,
-/// and stops there. The ambient is only reached with `^`; see
-/// `lookup_ambient_with_owner`.
-#inline
-fn Env::lookup(self : Env, name : String) -> Value? {
-  if self.own.get(name) is Some(value) {
-    Some(value)
-  } else {
-    self.bindings.get(name)
-  }
-}
-
-///|
 /// Look a normal name up together with the environment table that owns it. A
 /// name bound in `own` belongs to this frame's snapshot (its subject table over
 /// its own names); a name the subject table brings belongs to that table itself.
 fn Env::lookup_with_owner(self : Env, name : String) -> (Value, EnvTable)? {
-  if self.lookup(name) is Some(value) {
-    if self.own.get(name) is Some(_) {
-      Some((value, self.snapshot()))
-    } else {
-      Some((value, self.bindings))
-    }
+  if self.own.get(name) is Some(value) {
+    Some((value, self.snapshot()))
+  } else if self.bindings.get(name) is Some(value) {
+    Some((value, self.bindings))
   } else {
     None
   }
@@ -242,35 +208,48 @@ fn Env::subject_value(self : Env) -> Value {
 /// `own` enters the ambient as a callable env over this frame's snapshot, so
 /// `^&f` and `^f(...)` use the environment that owns it.
 fn Env::bound_table(self : Env) -> AmbientTable {
-  if self.own.is_empty() {
-    // Nothing of this frame's own is in the way, so the ambient it was opened
-    // over is handed on as it is.
-    self.ambient
-  } else {
-    let mut entries : AmbientTable = @sorted_map.SortedMap::empty()
-    let mut owner : EnvTable? = None
-    for (name, value) in self.own {
-      let entry = match value {
-        VRef(Closure(_, _)) => {
-          let table = if owner is Some(table) {
-            table
-          } else {
-            let table = self.snapshot()
-            owner = Some(table)
-            table
-          }
-          escape_function(table, value)
-        }
-        _ => value
-      }
-      entries = entries.insert(name, entry)
+  // Nothing of this frame's own is in the way, so the ambient it was opened
+  // over is handed on as it is.
+  guard !self.own.is_empty() else { return self.ambient }
+  let mut has_closure = false
+  for (_, value) in self.own {
+    if value is VRef(Closure(_, _)) {
+      has_closure = true
+      break
     }
-    if self.ambient.is_empty() {
-      // Nothing to lay the frame's names over: they are the whole table, and an
-      // immutable map can be shared instead of copied.
-      entries
+  }
+  if !has_closure {
+    // No name needs wrapping, so the frame's own table can be laid over the
+    // ambient directly instead of copying every entry first.
+    return if self.ambient.is_empty() {
+      self.own
     } else {
-      self.ambient.merge(entries)
+      self.ambient.merge(self.own)
     }
+  }
+  let mut entries : AmbientTable = @sorted_map.SortedMap::empty()
+  let mut owner : EnvTable? = None
+  for (name, value) in self.own {
+    let entry = match value {
+      VRef(Closure(_, _)) => {
+        let table = if owner is Some(table) {
+          table
+        } else {
+          let table = self.snapshot()
+          owner = Some(table)
+          table
+        }
+        escape_function(table, value)
+      }
+      _ => value
+    }
+    entries = entries.insert(name, entry)
+  }
+  if self.ambient.is_empty() {
+    // Nothing to lay the frame's names over: they are the whole table, and an
+    // immutable map can be shared instead of copied.
+    entries
+  } else {
+    self.ambient.merge(entries)
   }
 }
