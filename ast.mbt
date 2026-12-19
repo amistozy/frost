@@ -291,11 +291,7 @@ fn take_value(values : Array[Node], node : Node) -> Node {
 fn takes_argument(expression : Node) -> Bool {
   match expression.expr {
     Call(_, _) | AmbientCall(_, _) => true
-    With(_, _, body) =>
-      match body.expr {
-        Call(_, _) | AmbientCall(_, _) => true
-        _ => false
-      }
+    With(_, _, body) => body.expr is Call(_, _)
     _ => false
   }
 }
@@ -319,17 +315,6 @@ fn append_argument(expression : Node, argument : Arg[Node]) -> Node {
           {
             expr: With(receiver, values, {
               expr: Call(name, arguments),
-              pos: body.pos,
-            }),
-            pos: expression.pos,
-          }
-        }
-        AmbientCall(name, arguments) => {
-          let value = take_value(values, argument.value)
-          let arguments = [..arguments, { name: argument.name, value, }]
-          {
-            expr: With(receiver, values, {
-              expr: AmbientCall(name, arguments),
               pos: body.pos,
             }),
             pos: expression.pos,

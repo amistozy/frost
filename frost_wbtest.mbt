@@ -2015,16 +2015,7 @@ test "the caret prefix parses as an ambient read or call" {
     Bind(_) | BindMany(_) | Continuation(_, _, _) | Print(_, _) =>
       fail("expected an expression statement")
   }
-  let tail = parse_program("$e.^$x") catch { error => fail(error.message()) }
-  match tail[0] {
-    Eval(node) => {
-      let (_, values, body) = form_parts(node)
-      assert_eq(values.length(), 0)
-      assert_true(body.expr is AmbientRef("$x"))
-    }
-    Bind(_) | BindMany(_) | Continuation(_, _, _) | Print(_, _) =>
-      fail("expected an expression statement")
-  }
+  assert_true(syntax_message("$e.^$x").contains("expected a name after `.`"))
   let lowered = lower_program(
     parse_program("^$x") catch {
       error => fail(error.message())

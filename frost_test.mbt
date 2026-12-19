@@ -686,7 +686,7 @@ test "the dollar operator applies to the rest of the expression" {
   assert_true(syntax_error_of("1 $ 2").contains("applies a name call"))
   assert_eq(run("add($a, $b) = $a + $b; add(1) $ 2"), "=> 3")
   assert_eq(run("f($a, $b) = @{$a, $b}; f(1) $ 2 + 3"), "=> @{1, 5}")
-  assert_eq(run("f($x) = $x * 2; $e = {}; $e.^f $ 21"), "=> 42")
+  assert_eq(run("f($x) = $x * 2; $e = {}; $e.{ ^f $ 21 }"), "=> 42")
 }
 
 ///|
@@ -808,7 +808,6 @@ test "an env reads its own names before the caller's" {
   // A normal read sees only own names and the receiver's table; caller names are
   // ambient and require `^`.
   assert_eq(run("$e = {}; $later = 3; $e.{ ^$later }"), "=> 3")
-  assert_eq(run("$e = {}; $later = 3; $e.^$later"), "=> 3")
   assert_true(
     runtime_error_of("$e = {}; $later = 3; $e.$later").contains(
       "undefined name `$later`",
@@ -1293,7 +1292,7 @@ test "an env receiver reports the name it lacks" {
       "undefined name `&nope`",
     ),
   )
-  assert_eq(run("$e = {}; &nope = { -> 7 }; $e.^nope"), "=> 7")
+  assert_eq(run("$e = {}; &nope = { -> 7 }; $e.{ ^nope }"), "=> 7")
 }
 
 ///|
@@ -1840,14 +1839,12 @@ test "a dot form evaluates its receiver, then its values, then its block" {
   // The receiver, then the arguments the form wrote, then the body, in the order
   // the source writes them.
   assert_eq(
-    run("note($w) = { println($w); $w }; note(\"recv\").^note(\"body\")"),
+    run("note($w) = { println($w); $w }; note(\"recv\").{ ^note(\"body\") }"),
     "recv\nbody\n=> body",
   )
   assert_eq(
-    run(
-      "note($w) = { println($w); $w }; pick($a) = $a; note(\"recv\").^pick(note(\"arg\"))",
-    ),
-    "recv\narg\n=> arg",
+    run("note($w) = { println($w); @{} }; note(\"recv\").concat(note(\"arg\"))"),
+    "recv\narg\n=> @{}",
   )
   // A chain is one form per dot, so the values and the calls interleave.
   assert_eq(
@@ -1862,14 +1859,13 @@ test "a dot form evaluates its receiver, then its values, then its block" {
 test "a dot frame reads only the receiver table; ambient needs ^" {
   // An ordinary value brings the builtins; an outer name is ambient, not a
   // normal lookup.
-  assert_eq(run("$x = 1; 42.^$x"), "=> 1")
   assert_eq(run("$x = 1; 42.{ ^$x }"), "=> 1")
   assert_true(runtime_error_of("$x = 1; 42.$x").contains("undefined name `$x`"))
   assert_eq(run("$x = 1; @{}.{ ^$x }"), "=> 1")
   assert_true(
     runtime_error_of("$x = 1; @{}.$x").contains("undefined name `$x`"),
   )
-  assert_eq(run("$e = {}; $later = 3; $e.^$later"), "=> 3")
+  assert_eq(run("$e = {}; $later = 3; $e.{ ^$later }"), "=> 3")
   assert_true(
     runtime_error_of("$e = {}; $later = 3; $e.$later").contains(
       "undefined name `$later`",
@@ -2497,13 +2493,6 @@ test "ambient names are read with the caret prefix" {
     run("apply0(&thunk) = thunk; $e = {}; $e.{ ^apply0 { 8 } }"),
     "=> 8",
   )
-  // A dot tail reads the same ambient forms, and a trailing block hoists its
-  // lambda beside the dot's values.
-  assert_eq(run("$x = 1; $e = {}; $e.^$x"), "=> 1")
-  assert_eq(run("$e = {}; &v = \"data\"; $e.^&v"), "=> data")
-  assert_eq(run("double($x) = $x * 2; $e = {}; $e.^double(21)"), "=> 42")
-  assert_eq(run("seven = 7; $e = {}; $e.^seven"), "=> 7")
-  assert_eq(run("apply0(&thunk) = thunk; $e = {}; $e.^apply0 { 8 }"), "=> 8")
   // Nested frames keep the caller's ambient reachable through `^`.
   assert_eq(run("$x = 1; $e = {}; $e.{ 0.{ ^$x } }"), "=> 1")
   assert_true(
@@ -2516,7 +2505,8 @@ test "ambient names are read with the caret prefix" {
 ///|
 test "the caret prefix needs a name and cannot be written" {
   assert_true(incomplete_of("^").contains("expected a name after `^`"))
-  assert_true(incomplete_of("$e.^").contains("expected a name after `^`"))
+  assert_true(syntax_error_of("$e.^").contains("expected a name after `.`"))
+  assert_true(syntax_error_of("$e.^$x").contains("expected a name after `.`"))
   assert_true(syntax_error_of("^1").contains("expected a name after `^`"))
   assert_true(syntax_error_of("^^x").contains("expected a name after `^`"))
   ignore(syntax_error_of("^$x = 1"))

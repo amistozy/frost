@@ -875,17 +875,6 @@ fn Parser::parse_dollar(self : Parser) -> Node raise FrostError {
               pos: left.pos,
             }
           }
-          AmbientCall(name, arguments) => {
-            let value = take_value(values, argument.value)
-            arguments.push({ name: argument.name, value, })
-            return {
-              expr: With(receiver, values, {
-                expr: AmbientCall(name, arguments),
-                pos: body.pos,
-              }),
-              pos: left.pos,
-            }
-          }
           _ =>
             raise syntax_at(
               token.position(),
@@ -1080,8 +1069,6 @@ fn Parser::parse_trailing_block(self : Parser) -> Node raise FrostError {
 ///   which is how `xs.rev` and `"a".upper` are written.
 /// * `receiver.$x` reads the `$` name `$x` in that frame and `receiver.&f` the
 ///   `&` name `&f`; a name the receiver does not bring is `undefined name`.
-///   `receiver.^$x`, `receiver.^&f` and `receiver.^f(...)` read a name from the
-///   ambient of the frame the dot is written in.
 /// * `receiver.[expr]` reads one element: `receiver.{ [value] }`, the plain `get`
 ///   of the frame's subject.
 /// * `receiver.{ statements }` is the body itself, and `receiver.{ params -> body }`
@@ -1122,38 +1109,6 @@ fn Parser::parse_dot_tail(
         { name: argument.name, value, }
       })
       { expr: Call("&" + name, prepared), pos: token.position(), }
-    }
-    Caret => {
-      self.advance()
-      let name_token = self.current()
-      match name_token.kind {
-        DollarName(name) => {
-          self.advance()
-          { expr: AmbientRef("$" + name), pos: token.position(), }
-        }
-        AmpName(name) => {
-          self.advance()
-          { expr: AmbientRef("&" + name), pos: token.position(), }
-        }
-        Ident(name) => {
-          self.advance()
-          let arguments = if self.check(LParen) {
-            self.parse_arguments()
-          } else {
-            []
-          }
-          let prepared = arguments.map(argument => {
-            let value = take_value(values, argument.value)
-            { name: argument.name, value, }
-          })
-          { expr: AmbientCall("&" + name, prepared), pos: token.position(), }
-        }
-        Eof => raise self.incomplete("expected a name after `^`")
-        _ =>
-          raise self.error(
-            "expected a name after `^`, found \{name_token.kind.describe()}",
-          )
-      }
     }
     Eof => raise self.incomplete("expected a name after \{what}")
     _ =>

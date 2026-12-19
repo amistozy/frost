@@ -91,8 +91,7 @@ A normal name read looks in the current frame's own names and then the subject's
 table, and stops. Code inside a dot or function frame reads names from the frame
 that opened it explicitly with `^`: `^$x` and `^&f` read the caller's `$` and `&`
 slots, and `^f(...)` or `^f` calls an ambient `&f`. The prefix reads only the
-ambient table and is read-only: `^` cannot be bound or written. `$e.^$x` and
-`$e.^f(...)` are the same reads written at the end of a dot.
+ambient table and is read-only: `^` cannot be bound or written.
 
 A named function definition is a plain function stored in the current
 environment table. Calling it uses that table as its lexical environment; the
@@ -336,8 +335,6 @@ env.
 | `$xs.{ ... }` | run a block in a frame on `$xs` |
 | `$e.{ $x -> body }` | a lambda literal closing over the frame on `$e` |
 | `$e.$x`, `$e.&f` | read a name in the frame on `$e` |
-| `$e.^$x`, `$e.^&f` | read an ambient name from the frame the dot is written in |
-| `$e.^f(args)`, `$e.^f` | call an ambient `&f` from that frame |
 | `$xs.[i]` | `get(i)` in that frame |
 
 A dot opens a fresh frame on its receiver:
@@ -350,8 +347,8 @@ A dot opens a fresh frame on its receiver:
 
 A normal lookup tries the frame's own names and then `bindings`, and stops; `own`
 names bound inside the block shadow the receiver's table. The `ambient` is not
-part of normal lookup: read it explicitly with `^`, as in `$e.{ ^$later }` or
-`$e.^$later`. The previous subject's table is forgotten, and the receiver is not
+part of normal lookup: read it explicitly with `^`, as in `$e.{ ^$later }`.
+The previous subject's table is forgotten, and the receiver is not
 passed as an argument. `self` is a keyword: it reads the frame's subject, or the
 environment an env subject has built, and no binding can shadow it. A block after
 a dot may be a lambda literal: `$e.{ $y -> body }` is the env block `{ call($y)

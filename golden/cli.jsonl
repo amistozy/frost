@@ -31,7 +31,7 @@
 {"src":"$e = { $x = 1; m = $x }; $e.m","out":"1\n"}
 {"src":"$e = { $x = 1; $y = 2 }; $e2 = $e.{ $x = 10 }; @{$e2.$x, $e2.$y}","out":"@{10, 2}\n"}
 {"src":"$e = {}; $later = 3; $e.{ ^$later }","out":"3\n"}
-{"src":"$e = {}; $later = 3; $e.^$later","out":"3\n"}
+{"src":"$e = {}; $later = 3; $e.^$later","err":"expected a name after `.`"}
 {"src":"1 / 0","err":"division by zero"}
 {"src":"nope + 1","err":"undefined name `&nope`"}
 {"src":"f()","err":"`()` is not allowed"}
