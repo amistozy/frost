@@ -712,7 +712,9 @@ the source line and caret.
 - A callable value opens its scope and invokes its `&call` field there. A plain
   function call extends the caller's frame with the parameters in `own` (dynamic
   scope); a default expression is the only part that needs a frame of its own.
-  The trampoline keeps tail calls in constant stack space.
+  The trampoline keeps tail calls in constant stack space. One- and two-argument
+  positional plain calls keep their values in the call record instead of building
+  an argument array.
 - Reading a function (`&f` or `$v.&f`) wraps a raw function entry into a callable
   value: the reader's payload, the current scope snapshot and `&call`. Environment
   tables themselves store raw function entries and data values.
@@ -728,14 +730,17 @@ the source line and caret.
   allocation-free.
 - A dot call whose body is one call resolves the callee once. A `Pure` builtin
   runs without a frame; other methods run in the frame the dot opens, and the
-  fast lookup mirrors `with_env`. Conditions compare scalars directly without
+  fast lookup mirrors `with_env`. A dot form with one written value reuses a
+  depth-indexed one-element buffer. Conditions compare scalars directly without
   building a boolean value, and binary/dot operands take fast paths through
   `eval_operand`.
 - `sort` and `sort_by` use the standard library's stable sort, saving the first
   error a comparison raises and raising it once the sort returns.
 - `fold` and `each` call their callbacks through one reusable argument array, and
-  `print`/`println` write straight into the interpreter's buffer. A string map
-  key is handed through as itself.
+  `print`/`println` write straight into the interpreter's buffer. An expression
+  statement discards its call's answer, so a builtin answering `self` does not
+  materialize the frame's scope for it. A string map key is handed through as
+  itself.
 
 ## Development
 

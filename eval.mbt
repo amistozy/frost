@@ -34,6 +34,11 @@ struct Interpreter {
   /// `&str` that renders the env it belongs to would call itself forever; this
   /// counter bounds the nesting.
   mut render_depth : Int32
+  /// One-element buffers for active single-value dot forms, indexed by nesting
+  /// depth so a nested form cannot overwrite an outer form's values.
+  single_buffers : Array[Array[Value]]
+  /// How many single-value dot forms are currently active.
+  mut single_depth : Int32
 }
 
 ///|
@@ -47,6 +52,8 @@ pub fn Interpreter::new() -> Interpreter {
     prepared: [],
     captured_env: None,
     render_depth: 0,
+    single_buffers: [],
+    single_depth: 0,
   }
 }
 
@@ -63,9 +70,12 @@ let empty_arguments : Array[Value] = []
 /// written with when there are any, and the position a diagnostic points at —
 /// and it produces them on every step of a tail-recursive loop. Sent through a
 /// tuple or an enum payload they are an allocation per step; a record that
-/// outlives the call and is rewritten in place costs six stores instead. The
+/// outlives the call and is rewritten in place avoids that allocation. The
 /// record also has a result slot for the direct dot-call fast path, so a direct
-/// builtin does not have to wrap its answer in a result enum.
+/// builtin does not have to wrap its answer in a result enum, and a flag that
+/// says whether an expression statement discards the call's answer. A plain call
+/// of one or two positional arguments keeps its values in the record itself
+/// instead of building an argument array.
 ///
 /// A reader copies the fields it needs before it evaluates anything else,
 /// because evaluating a body or a default reenters and rewrites the same record.
@@ -75,7 +85,14 @@ priv struct CallRecord {
   mut callee : Value
   mut arguments : Array[Value]
   mut names : Array[String?]?
+  /// The number of inline arguments (one or two), or `-1` when `arguments`
+  /// holds them.
+  mut inline_count : Int32
+  mut arg0 : Value
+  mut arg1 : Value
   mut position : Position
+  /// Whether an expression statement discards this call's answer.
+  mut discard : Bool
   /// The value a direct dot call leaves for `eval_with`.
   mut dot_result : Value
 }
@@ -88,7 +105,11 @@ fn CallRecord::new() -> CallRecord {
     callee: Value::nil(),
     arguments: [],
     names: None,
+    inline_count: -1,
+    arg0: Value::nil(),
+    arg1: Value::nil(),
     position: Position::new(1, 1),
+    discard: false,
     dot_result: Value::nil(),
   }
 }
@@ -226,7 +247,9 @@ fn Interpreter::call_env_function(
   record.callee = function
   record.arguments = arguments
   record.names = None
+  record.inline_count = -1
   record.position = pos
+  record.discard = false
   apply(self)
 }
 
@@ -385,10 +408,26 @@ fn eval_core(
 ) -> Value raise FrostError {
   match node.core {
     CLet(name, value_node, body) => {
-      let value = eval_operand(interp, env, value_node)
       let next_env = if name is Some(name) {
+        let value = eval_operand(interp, env, value_node)
         bind_name(env, name, value)
       } else {
+        match value_node.core {
+          CCall(name, arguments) => {
+            let result = eval_call(
+              interp,
+              env,
+              name,
+              arguments,
+              value_node.pos,
+              true,
+            )
+            if result is None {
+              ignore(apply(interp))
+            }
+          }
+          _ => ignore(eval_operand(interp, env, value_node))
+        }
         env
       }
       eval_core(interp, next_env, body)
@@ -449,7 +488,8 @@ fn eval_core(
     CFnLit(params, body) => Value::function(Plain(params, body))
     CAmbientRef(name) => ambient_value_of(env, name, node.pos)
     CCall(name, argument_nodes) =>
-      if eval_call(interp, env, name, argument_nodes, node.pos) is Some(value) {
+      if eval_call(interp, env, name, argument_nodes, node.pos, false)
+        is Some(value) {
         value
       } else {
         apply(interp)
@@ -578,6 +618,7 @@ fn eval_arguments(
   let record = interp.call
   record.names = names
   record.arguments = values
+  record.inline_count = -1
 }
 
 ///|
@@ -599,21 +640,64 @@ fn eval_call(
   name : String,
   argument_nodes : Array[Arg[CoreNode]],
   position : Position,
+  discard : Bool,
 ) -> Value? raise FrostError {
   guard lookup_name(interp, env, name) is Some(value) else {
     raise undefined_name_error(name, position)
   }
-  eval_arguments(interp, env, argument_nodes)
-  let record = interp.call
-  match value.payload {
-    PFunction(Builtin(_, Pure, builtin)) if record.names is None =>
-      Some(call_builtin(builtin, interp, env, None, record.arguments, position))
-    _ => {
-      record.env = env
-      record.receiver = None
-      record.callee = value
-      record.position = position
-      None
+  let count = argument_nodes.length()
+  let inline = value.payload is PFunction(Plain(_, _)) &&
+    (
+      (count == 1 && argument_nodes[0].name is None) ||
+      (
+        count == 2 &&
+        argument_nodes[0].name is None &&
+        argument_nodes[1].name is None
+      )
+    )
+  if inline {
+    let arg0 = eval_operand(interp, env, argument_nodes[0].value)
+    let arg1 = if count == 2 {
+      eval_operand(interp, env, argument_nodes[1].value)
+    } else {
+      Value::nil()
+    }
+    let record = interp.call
+    record.env = env
+    record.receiver = None
+    record.callee = value
+    record.arguments = empty_arguments
+    record.names = None
+    record.position = position
+    record.discard = discard
+    record.inline_count = count
+    record.arg0 = arg0
+    record.arg1 = arg1
+    None
+  } else {
+    eval_arguments(interp, env, argument_nodes)
+    let record = interp.call
+    match value.payload {
+      PFunction(Builtin(_, Pure, builtin)) if record.names is None =>
+        Some(
+          call_builtin(
+            builtin,
+            interp,
+            env,
+            None,
+            record.arguments,
+            position,
+            discard,
+          ),
+        )
+      _ => {
+        record.env = env
+        record.receiver = None
+        record.callee = value
+        record.position = position
+        record.discard = discard
+        None
+      }
     }
   }
 }
@@ -638,6 +722,7 @@ fn eval_ambient_call(
   record.receiver = None
   record.callee = value
   record.position = position
+  record.discard = false
 }
 
 ///|
@@ -656,10 +741,26 @@ fn eval_core_tail(
 ) -> Value? raise FrostError {
   match node.core {
     CLet(name, value_node, body) => {
-      let value = eval_operand(interp, env, value_node)
       let next_env = if name is Some(name) {
+        let value = eval_operand(interp, env, value_node)
         bind_name(env, name, value)
       } else {
+        match value_node.core {
+          CCall(name, arguments) => {
+            let result = eval_call(
+              interp,
+              env,
+              name,
+              arguments,
+              value_node.pos,
+              true,
+            )
+            if result is None {
+              ignore(apply(interp))
+            }
+          }
+          _ => ignore(eval_operand(interp, env, value_node))
+        }
         env
       }
       eval_core_tail(interp, next_env, body)
@@ -679,7 +780,7 @@ fn eval_core_tail(
       Some(eval_binary(interp, env, op, left, right, node.pos))
     }
     CCall(name, argument_nodes) =>
-      eval_call(interp, env, name, argument_nodes, node.pos)
+      eval_call(interp, env, name, argument_nodes, node.pos, false)
     CAmbientCall(name, argument_nodes) => {
       eval_ambient_call(interp, env, name, argument_nodes, node.pos)
       None
@@ -755,6 +856,10 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
   let mut current_arguments = record.arguments
   let mut current_names = record.names
   let mut current_position = record.position
+  let mut current_discard = record.discard
+  let mut current_inline = record.inline_count
+  let mut current_arg0 = record.arg0
+  let mut current_arg1 = record.arg1
   for ;; {
     match current_callee.payload {
       PFunction(Plain(params, body)) => {
@@ -762,7 +867,12 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
         // with the parameters in its own table; a receiver a dot supplied
         // becomes the frame's subject. The named path keeps named arguments
         // under their own names.
-        let call_env = if current_names is Some(names) {
+        let call_env = if current_inline >= 0 {
+          bind_small_arguments(
+            interp, current_caller, current_self, params, current_arg0, current_arg1,
+            current_inline,
+          )
+        } else if current_names is Some(names) {
           bind_named_arguments(
             interp, current_caller, current_self, params, current_arguments, names,
             current_position,
@@ -781,6 +891,10 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
           current_arguments = record.arguments
           current_names = record.names
           current_position = record.position
+          current_discard = record.discard
+          current_inline = record.inline_count
+          current_arg0 = record.arg0
+          current_arg1 = record.arg1
         }
       }
       PFunction(Builtin(builtin_name, _, builtin)) => {
@@ -799,6 +913,7 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
         }
         return call_builtin(
           builtin, interp, current_caller, current_self, current_arguments, current_position,
+          current_discard,
         )
       }
       _ => {
@@ -830,6 +945,10 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
             current_arguments = record.arguments
             current_names = record.names
             current_position = record.position
+            current_discard = record.discard
+            current_inline = record.inline_count
+            current_arg0 = record.arg0
+            current_arg1 = record.arg1
             continue
           }
           _ => ()
@@ -861,7 +980,9 @@ fn call_function(
   record.callee = function
   record.arguments = arguments
   record.names = None
+  record.inline_count = -1
   record.position = pos
+  record.discard = false
   apply(interp)
 }
 
@@ -897,6 +1018,62 @@ fn bind_positional_in_frame(
     }
   }
   { own, bindings, ambient, subject, prepare: caller.prepare, }
+}
+
+///|
+/// Bind one or two positional arguments kept inline in the call record. This is
+/// the same frame-binding rule as `bind_positional_arguments`, without building
+/// an argument array for the common small call.
+#inline
+fn bind_small_arguments(
+  interp : Interpreter,
+  caller : Env,
+  subject : Value?,
+  params : Array[CoreParam],
+  arg0 : Value,
+  arg1 : Value,
+  count : Int32,
+) -> Env raise FrostError {
+  if params.is_empty() {
+    return if subject is Some(value) {
+      caller.with_subject(value)
+    } else {
+      caller
+    }
+  }
+  let target_subject = if subject is Some(value) {
+    value
+  } else {
+    caller.subject
+  }
+  let mut own = caller.own
+  for index, param in params {
+    if param.name == wildcard_param {
+      continue
+    }
+    if index < count {
+      own = own.insert(param.name, if index == 0 { arg0 } else { arg1 })
+    } else if param.default is Some(default_node) {
+      let frame = {
+        own,
+        bindings: caller.bindings,
+        ambient: caller.ambient,
+        subject: target_subject,
+        prepare: caller.prepare,
+      }
+      let value = eval_core(interp, frame, default_node)
+      own = own.insert(param.name, value)
+    } else {
+      own = own.insert(param.name, Value::nil())
+    }
+  }
+  {
+    own,
+    bindings: caller.bindings,
+    ambient: caller.ambient,
+    subject: target_subject,
+    prepare: caller.prepare,
+  }
 }
 
 ///|
@@ -1582,6 +1759,16 @@ fn prepared_value(interp : Interpreter, env : Env, index : Int32) -> Value {
 }
 
 ///|
+/// The reusable one-element buffer for an active single-value dot form, indexed
+/// by nesting depth. The pool grows only when a form nests deeper than before.
+fn single_buffer(interp : Interpreter, at : Int32) -> Array[Value] {
+  while interp.single_buffers.length() <= at {
+    interp.single_buffers.push([Value::nil()])
+  }
+  interp.single_buffers[at]
+}
+
+///|
 /// Evaluate the values a dot form wrote beside its receiver, left to right, in the
 /// frame the form is written in. The array becomes the slot the block reads them
 /// from.
@@ -1617,9 +1804,24 @@ fn eval_with(
   body : CoreNode,
 ) -> Value raise FrostError {
   let receiver = eval_operand(interp, env, receiver_node)
-  let values = eval_values(interp, env, value_nodes)
-  if body.core is CVarRef(_) && dot_name(interp, receiver, body) is Some(value) {
-    return value
+  let single = value_nodes.length() == 1
+  let single_at = if single {
+    let at = interp.single_depth
+    interp.single_depth += 1
+    at
+  } else {
+    -1
+  }
+  defer (if single { interp.single_depth -= 1 })
+  let values = if single {
+    let slot = single_buffer(interp, single_at)
+    slot[0] = eval_operand(interp, env, value_nodes[0])
+    slot
+  } else {
+    eval_values(interp, env, value_nodes)
+  }
+  if body.core is CVarRef(name) {
+    return dot_name(interp, receiver, name, body.pos)
   }
   match dot_call(interp, env, receiver, values, body) {
     DotDone => return interp.call.dot_result
@@ -1650,8 +1852,8 @@ fn eval_with_tail(
 ) -> Value? raise FrostError {
   let receiver = eval_operand(interp, env, receiver_node)
   let values = eval_values(interp, env, value_nodes)
-  if body.core is CVarRef(_) && dot_name(interp, receiver, body) is Some(value) {
-    return Some(value)
+  if body.core is CVarRef(name) {
+    return Some(dot_name(interp, receiver, name, body.pos))
   }
   match dot_call(interp, env, receiver, values, body) {
     DotDone => return Some(interp.call.dot_result)
@@ -1678,22 +1880,16 @@ fn eval_with_tail(
 fn dot_name(
   interp : Interpreter,
   receiver : Value,
-  body : CoreNode,
-) -> Value? raise FrostError {
-  guard body.core is CVarRef(name) else { return None }
+  name : String,
+  pos : Position,
+) -> Value raise FrostError {
   let base = subject_environment(receiver)
-  let value = name_or_error(
-    lookup_in_frame(interp, receiver, name),
-    name,
-    body.pos,
-  )
-  Some(
-    if value.is_function() {
-      receiver.with_call(base, value)
-    } else {
-      value
-    },
-  )
+  let value = name_or_error(lookup_in_frame(interp, receiver, name), name, pos)
+  if value.is_function() {
+    receiver.with_call(base, value)
+  } else {
+    value
+  }
 }
 
 ///|
@@ -1790,6 +1986,7 @@ fn dot_call(
       Some(receiver),
       call_arguments,
       body.pos,
+      false,
     )
     let record = interp.call
     record.dot_result = value
@@ -1806,6 +2003,8 @@ fn dot_call(
   record.callee = callee
   record.arguments = call_arguments
   record.names = names
+  record.inline_count = -1
   record.position = body.pos
+  record.discard = false
   DotApply
 }

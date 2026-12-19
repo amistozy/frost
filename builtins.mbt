@@ -10,6 +10,8 @@ priv struct BuiltinCall {
   receiver : Value?
   arguments : Array[Value]
   pos : Position
+  /// Whether an expression statement discards this call's answer.
+  discard : Bool
 }
 
 ///|
@@ -33,8 +35,9 @@ fn call_builtin(
   receiver : Value?,
   arguments : Array[Value],
   pos : Position,
+  discard : Bool,
 ) -> Value raise FrostError {
-  builtin({ interp, caller, receiver, arguments, pos, })
+  builtin({ interp, caller, receiver, arguments, pos, discard, })
 }
 
 ///|
@@ -194,6 +197,18 @@ fn receiver_of(call : BuiltinCall) -> Value {
 }
 
 ///|
+/// The answer of a builtin that reports `self`. An expression statement discards
+/// that answer, so the frame's scope is not materialized for it.
+#inline
+fn answer_self(call : BuiltinCall) -> Value {
+  if call.discard {
+    Value::nil()
+  } else {
+    receiver_of(call)
+  }
+}
+
+///|
 /// The arguments a call wrote, after checking how many. A method call does not
 /// count its receiver: it is not in this array, so `$xs.get(1)` wrote one
 /// argument and `$xs.get` wrote none.
@@ -337,7 +352,7 @@ fn builtin_print(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let arguments = expect_arguments(call, "print", 1)
   interp.print_value(caller, arguments[0], pos)
-  receiver_of(call)
+  answer_self(call)
 }
 
 ///|
@@ -355,7 +370,7 @@ fn builtin_println(call : BuiltinCall) -> Value raise FrostError {
         "`println` expects 0 or 1 argument(s), got \{arguments.length()}",
       )
   }
-  receiver_of(call)
+  answer_self(call)
 }
 
 ///|
@@ -973,7 +988,7 @@ fn builtin_assert(call : BuiltinCall) -> Value raise FrostError {
     let text = interp.display_in(caller, arguments[1], pos)
     raise eval_error(pos, "assertion failed: \{text}")
   }
-  receiver_of(call)
+  answer_self(call)
 }
 
 ///|
