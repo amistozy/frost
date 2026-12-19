@@ -159,8 +159,10 @@ pub fn Value::is_truthy(self : Value) -> Bool {
 
 ///|
 /// The text a value shows: a string is its own text, a collection its notation
-/// with the entries written the same way, and an env or a function its opaque
-/// form. Because a string keeps no quotes anywhere, the text is for a reader
+/// with the entries written the same way, an env its opaque form and a builtin
+/// its `<builtin name>` form. A plain function never reaches here on its own:
+/// reading it as a value wraps it into a callable env first. Because a string
+/// keeps no quotes anywhere, the text is for a reader
 /// rather than for reading back as source: `@{1, "2"}` and `@{1, 2}` both print
 /// `@{1, 2}`, and a map key is written as it is.
 pub fn Value::display(self : Value) -> String {
@@ -229,8 +231,8 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
       builder.write_char('}')
     }
     VEnv(_) => builder.write_string("<env>")
-    VRef(Closure(_)) => builder.write_string("<function>")
     VRef(Builtin(name, _, _)) => builder.write_string("<builtin \{name}>")
+    VRef(Closure(_)) => abort("a plain function escapes only as a callable env")
   }
 }
 

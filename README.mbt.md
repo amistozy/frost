@@ -115,7 +115,7 @@ the quotes interpolates. `@{...}` is a vector literal, `#{...}` a map literal an
 | `vector` | `@{1, 2, 3}` | Persistent indexed sequence. |
 | `map` | `#{"a": 1}` | Persistent map with string keys. |
 | `env` | `{ $x = 1 }`, `{}`, `{ $x -> $x + 1 }` | A first-class scope; prints as `<env>`. A lambda literal desugars to an env with a `call` field; an escaped user function is a callable env too. |
-| `function` | `&map` | A builtin function value; prints as `<function>` or `<builtin name>`. A user definition read as a value is wrapped in a callable env over the current frame; called by name it runs in the caller's frame. |
+| `function` | `&map` | A builtin function value; prints as `<builtin name>`. A user definition read as a value is wrapped in a callable env over the current frame; called by name it runs in the caller's frame. |
 
 A value's text is for a reader: strings are unquoted and collections use their
 notation, so `@{1, "2"}` and `@{1, 2}` both print `@{1, 2}` but are not equal.
