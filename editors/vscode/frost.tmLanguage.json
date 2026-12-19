@@ -21,6 +21,9 @@
       "include": "#labelled"
     },
     {
+      "include": "#labels"
+    },
+    {
       "include": "#numbers"
     },
     {
@@ -77,12 +80,20 @@
       "name": "punctuation.section.labelled.begin.frost",
       "match": "\\?\\{"
     },
+    "labels": {
+      "name": "keyword.control.label.frost",
+      "match": "^[[:blank:]]*<="
+    },
     "numbers": {
       "name": "constant.numeric.frost",
       "match": "\\b[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?"
     },
     "keywords": {
       "patterns": [
+        {
+          "name": "keyword.control.conditional.frost",
+          "match": "(?<![A-Za-z0-9_$&])if[?!]"
+        },
         {
           "name": "keyword.control.frost",
           "match": "\\b(if|else)\\b"
@@ -115,7 +126,7 @@
     },
     "operators": {
       "name": "keyword.operator.frost",
-      "match": "==|!=|<=|>=|&&|\\|\\||\\+=|-=|\\*=|/=|%=|->|[+\\-*/%<>=!$^]"
+      "match": "==|!=|<=|>=|&&|\\|\\||\\+=|-=|\\*=|/=|%=|=>|<-|->|[+\\-*/%<>=!$^]"
     },
     "punctuation": {
       "patterns": [
