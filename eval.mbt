@@ -426,7 +426,7 @@ fn eval_core(
       })
       Value::map(@sorted_map.SortedMap(pairs))
     }
-    CFnLit(params, body) => Value::function(Closure(params, body))
+    CFnLit(params, body) => Value::function(Plain(params, body))
     CAmbientRef(name) => ambient_value_of(env, name, node.pos)
     CCall(name, argument_nodes) => {
       eval_call(interp, env, name, argument_nodes, node.pos)
@@ -704,7 +704,7 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
   let mut current_position = record.position
   while true {
     match current_callee.payload {
-      PFunction(Closure(params, body)) => {
+      PFunction(Plain(params, body)) => {
         // Dynamic scope: a plain function call extends the caller's frame
         // with the parameters in its own table; a receiver a dot supplied
         // becomes the frame's subject. The named path keeps named arguments
@@ -759,7 +759,7 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
           // parameters opens its frame and binds the parameters in one step,
           // instead of opening an empty frame and then replacing it.
           match call_value.payload {
-            PFunction(Closure(params, body)) if current_names is None => {
+            PFunction(Plain(params, body)) if current_names is None => {
               let call_env = bind_positional_in_frame(
                 interp,
                 current_caller,
@@ -783,8 +783,8 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
             }
             _ => ()
           }
-          let closure_env = current_callee
-          current_caller = with_env(interp, current_caller, closure_env)
+          let callable = current_callee
+          current_caller = with_env(interp, current_caller, callable)
           current_self = None
           current_callee = call_value
           continue

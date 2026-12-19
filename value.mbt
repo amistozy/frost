@@ -37,19 +37,19 @@ struct Value {
 }
 
 ///|
-/// What a function is. A closure stores only its parameter names and body:
-/// because Frost uses dynamic scope for plain functions, it carries no captured
-/// definition environment and no name either — binding it into the table that
-/// holds it does not stamp one on the value. A builtin is the exception: its
-/// name is part of what it is, so it carries it, and only it prints as
-/// `<builtin map>`.
+/// What a function entry is. A `Plain` function stores only its parameter names
+/// and body: because Frost uses dynamic scope for plain functions, it carries no
+/// captured definition environment and no name either — binding it into the
+/// table that holds it does not stamp one on the value. Reading it as a value
+/// wraps it into a callable value over the reader's payload and scope. A builtin
+/// is the exception: its name is part of what it is, so it carries it.
 ///
 /// A builtin also says what it reads: `Pure` reads only its receiver and its
 /// arguments, so the frame a dot would open is unobservable and is not built;
 /// `Callback` calls a Frost function, which runs in that frame, so the builtin
 /// carries the caller's environment to make that call.
 priv enum FuncKind {
-  Closure(Array[CoreParam], CoreNode)
+  Plain(Array[CoreParam], CoreNode)
   Builtin(String, BuiltinShape, BuiltinFn)
 }
 
@@ -160,8 +160,8 @@ fn Value::hook(self : Value, name : String) -> Value? {
 }
 
 ///|
-/// Whether this value is a raw function entry (a closure or a builtin). Raw
-/// entries are wrapped as callable values when read as values.
+/// Whether this value is a raw function entry (a plain function or a builtin).
+/// Raw entries are wrapped as callable values when read as values.
 #inline
 fn Value::is_function(self : Value) -> Bool {
   self.payload is PFunction(_)
@@ -269,7 +269,7 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
     }
     PScope => builder.write_string("<env>")
     PFunction(Builtin(name, _, _)) => builder.write_string("<builtin \{name}>")
-    PFunction(Closure(_)) =>
+    PFunction(Plain(_)) =>
       abort("a plain function escapes only as a callable value")
   }
 }
