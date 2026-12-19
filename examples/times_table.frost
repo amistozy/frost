@@ -1,0 +1,15 @@
+// A multiplication table with flat control flow: `<=` loop labels and `if?`/`if!`
+// branches take the rest of the block as their body.
+// Run with: moon run cmd/main -- examples/times_table.frost
+
+<= outer($i = 1);
+if! ($i <= 9);
+
+<= inner($j = 1);
+if? ($j <= $i) {
+  print $ ""($j)"*"($i)"="($i * $j)" ";
+  inner($j + 1);
+};
+
+println;
+outer($i + 1);
