@@ -1,14 +1,14 @@
 # Frost
 
-Frost is a small, expression-oriented language with dynamic typing, immutable
-persistent data, and first-class scopes. Every value has a payload and an
-optional scope: a dot block extends a value's scope without changing its payload,
-and a callable is just a value whose scope carries `&call`. A named function is
-a plain member of the current environment and is called in the caller's frame;
-reading it as a value wraps it in a callable value over the current scope.
+Frost is a small expression-oriented language with dynamic typing, immutable
+persistent data, and first-class scopes. Every value is a payload plus an
+optional scope overlay: a dot block extends a value's scope without changing its
+payload, and any callable is simply a value whose scope carries `&call`. A named
+function runs in its caller's frame, while reading it as a value wraps it in a
+callable value over the current scope.
 
 Frost is implemented as a tree-walking interpreter in
-[MoonBit](https://www.moonbitlang.com/): a lexer and recursive-descent parser
+[MoonBit](https://www.moonbitlang.com/). The lexer and recursive-descent parser
 build a syntax tree, lowering turns it into a small core IR, and an evaluator
 walks that IR with a tail-call trampoline. Vectors and maps are MoonBit's
 persistent `@immut/vector` and `@immut/sorted_map`.
@@ -27,8 +27,8 @@ moon test                                  # run the test suite
 
 The installed command is `frost`; from a checkout, `moon run cmd/main --` stands
 in for it. `examples/` holds a tour, FizzBuzz, a lazy stream, a record/lens
-example, an operators example, an open-recursion example, a sorting example, a
-closures example, an ambient lookup example and a loop example.
+example, an operators example, open recursion, sorting, closures, ambient
+lookup, and a loop example.
 
 | Invocation | Runs |
 | --- | --- |
@@ -39,9 +39,10 @@ closures example, an ambient lookup example and a loop example.
 | `frost --help`, `frost --version` | the usage text or the version |
 
 A script prints only what it writes with `print`, `println` or `>`; `-e` also
-shows the value of its last expression. The REPL evaluates an input as soon as
-it is complete, so definitions and blocks may span lines, and top-level bindings
-persist. `:help` lists the commands, `:clear` clears the screen, `:quit` leaves.
+shows the value of its last expression. The REPL evaluates input as soon as it
+is complete, so definitions and blocks may span lines, and top-level bindings
+persist. `:help` lists the commands, `:clear` clears the screen, and `:quit`
+leaves.
 
 ```text
 frost> double($x) = $x * 2;
@@ -53,59 +54,34 @@ frost> @{1, 2, 3}.map(&double)
 
 ```frost
 $numbers = @{1, 2, 3, 4, 5};
-> $numbers.map { $x -> $x * 2 };          // @{2, 4, 6, 8, 10}
-> $numbers.filter { $x -> $x % 2 == 1 };  // @{1, 3, 5}
+|> $numbers.map { $x -> $x * 2 };          // @{2, 4, 6, 8, 10}
+|> $numbers.filter { $x -> $x % 2 == 1 };  // @{1, 3, 5}
 
 $counts = #{"one": 1, "two": 2};
 $with_three = $counts.set("three", 3);
-> @{$counts.["three"], $with_three.["three"]}; // @{nil, 3}
+|> @{$counts.["three"], $with_three.["three"]}; // @{nil, 3}
 
 fact($n) = if ($n <= 1) 1 else $n * fact($n - 1);
-> fact(6); // 720
+|> fact(6); // 720
 ```
 
-`$numbers = ...` extends the environment. The builtins return new values, so
+`$numbers = ...` extends the environment. Builtins return new values, so
 `$counts` still lacks `"three"`. A trailing block after a call is a zero-argument
-lambda closure, so `$numbers.map { ... }` passes it as the callback. `fact(...)`
-calls the function bound by the definition.
+lambda, so `$numbers.map { ... }` passes it as the callback. `fact(...)` calls
+the function bound by the definition.
 
 ## Language
 
 ### Source and values
 
 `//` starts a comment. Statements are separated by `;`, which may be omitted only
-before the closing `}` of a block and at the end of the program. A newline is not
-a separator: when the next token can continue the expression, it does.
-
-There are two kinds of names, and both slots hold ordinary values and take the
-same binding syntax:
-
-- `$x` reads the value in the `$` slot.
-- `&x` reads the value in the `&` slot, and the bare name `x` calls it.
-
-A call always travels through a name, so a value that should be called is given
-an `&` name first. A `&` name may hold data or a callable value — any value whose
-scope carries a `call` field; calling a non-callable value is a runtime error.
-
-A normal name read looks in the current frame's own names and then the subject's
-scope, and stops. Code inside a dot frame (or a callable value frame) reads names
-from the frame that opened it explicitly with `^`: `^$x` and `^&f` read the
-caller's `$` and `&` slots, and `^f(...)` or `^f` calls an ambient `&f`. The
-prefix reads only the ambient table and is read-only: `^` cannot be bound or
-written. A plain function call extends the caller's frame with the parameters in
-`own`; it does not open a new frame.
-
-A named function definition is a plain function stored in the current
-environment table and carries no environment of its own. Calling it runs it in
-the caller's frame (dynamic scope). Reading it as a value (`&f`) wraps it in a
-callable value: the current payload with the current frame's snapshot plus
-`&call`, so a function passed or returned keeps the scope and receiver where it
-was read.
+before a closing `}` and at the end of the program. A newline is not a separator:
+when the next token can continue the expression, it does.
 
 Numbers are decimal (`42`, `3.5`, `1e3`) and always IEEE-754 doubles. Strings are
 double-quoted, with `\n`, `\t`, `\r`, `\\`, `\"` and `\'`; a `(expression)` after
-the quotes interpolates. `@{...}` is a vector literal, `#{...}` a map literal and
-`{...}` a block or lambda.
+the quotes interpolates. `@{...}` is a vector literal, `#{...}` a map literal, and
+`{...}` is a block or lambda.
 
 | Type | Examples | Notes |
 | --- | --- | --- |
@@ -115,42 +91,61 @@ the quotes interpolates. `@{...}` is a vector literal, `#{...}` a map literal an
 | `string` | `"hello"` | Unicode text; `length` counts code points. |
 | `vector` | `@{1, 2, 3}` | Persistent indexed sequence. |
 | `map` | `#{"a": 1}` | Persistent map with string keys. |
-| `env` | `{ $x = 1 }`, `{}`, `{ $x -> $x + 1 }` | A pure scope value; prints as `<env>`. Every value can carry fields and a `&call` field, so a lambda or escaped function is a value with its payload's type. `$x = 42; $y = $x.{ $z = 1 }` keeps payload 42 and gains `$z` in its scope. |
+| `env` | `{ $x = 1 }`, `{}`, `{ $x -> $x + 1 }` | A pure scope value; prints as `<env>`. Every value can carry fields and a `&call` field, so a lambda or escaped function has its payload's type. |
 
-A value's text is for a reader: strings are unquoted and collections use their
-notation, so `@{1, "2"}` and `@{1, 2}` both print `@{1, 2}` but are not equal.
+A value's text is meant for a reader: strings are unquoted and collections use
+their notation, so `@{1, "2"}` and `@{1, 2}` both print `@{1, 2}` but are not
+equal.
 
 A map key is the value's text form: a string is itself, an env at top level
 answers through its own `str`, and every other value uses its display text (a
-nested env inside a collection is `<env>`). So `1` and `"1"` name one entry.
+nested env inside a collection is `<env>`). Thus `1` and `"1"` name one entry.
 
 ```frost
-> #{"b": 2, "a": 1, 1: "one", true: "yes"}; // #{1: one, a: 1, b: 2, true: yes}
-> #{"a": 1, "1": "text", 1: "one"}; // #{1: one, a: 1}: the later key wins
+|> #{"b": 2, "a": 1, 1: "one", true: "yes"}; // #{1: one, a: 1, b: 2, true: yes}
+|> #{"a": 1, "1": "text", 1: "one"}; // #{1: one, a: 1}: the later key wins
 $k = { str = "k" };
-> #{$k: 1, "k": 2}; // #{k: 2}: the env answered "k"
+|> #{$k: 1, "k": 2}; // #{k: 2}: the env answered "k"
 $e = {};
-> #{ $e: 1 }.keys; // @{<env>}: no str, so <env>
+|> #{ $e: 1 }.keys; // @{<env>}: no str, so <env>
 ```
 
-### Bindings
+### Names and bindings
+
+There are two kinds of names, and both slots hold ordinary values and take the
+same binding syntax:
+
+- `$x` reads the value in the `$` slot.
+- `&x` reads the value in the `&` slot; the bare name `x` calls it.
+
+A call always travels through a name, so a value that should be called is given
+an `&` name first. A `&` name may hold data or a callable value — any value whose
+scope carries `&call`; calling a non-callable value is a runtime error.
+
+A normal name read checks the current frame's own names, then the subject's scope
+overlay, then the shared builtin table. Code inside a dot frame (or callable
+value frame) reads names from the frame that opened it explicitly with `^`:
+`^$x` and `^&f` read the caller's `$` and `&` slots, and `^f(...)` or `^f` calls
+an ambient `&f`. The prefix reads only the ambient table and is read-only: `^`
+cannot be bound or written. A plain function call extends the caller's frame with
+its parameters in `own`; it does not open a fresh frame.
 
 A binding is a statement, not an expression: it extends the environment for the
 rest of the block and has no value. (A block ending in one answers the environment
-it built; a host evaluating a program that ends in one gets `nil` because there is
-no final expression.)
+it built; a host evaluating a program that ends in one gets `nil` because there
+is no final expression.)
 
 `$x = value` and `&f = value` bind the two slots. Either holds any value, and both
-take the same binding forms: `=`, `op=`, `.=` and write paths. Several names may
-be bound in one statement; every value is read in the environment the statement
-started in, then applied left to right.
+accept the same binding forms: `=`, `op=`, `.=`, and write paths. Several names
+may be bound in one statement; every right-hand side is read in the environment
+the statement started in, then applied left to right.
 
 ```frost
 $count = 1;
 $count += 1;
-> $count; // 2
+|> $count; // 2
 $a = 1, &b = 2;
-> @{$a, &b}; // @{1, 2}
+|> @{$a, &b}; // @{1, 2}
 ```
 
 `$x op= v` is `$x = $x op v` for `+`, `-`, `*`, `/` and `%`; `$x .= tail` is
@@ -162,29 +157,30 @@ path and leaves the old one untouched.
 $p = { $x = 1, $xs = @{1, 2} };
 $p.$x = 2;
 $p.$xs.[0] += 10;
-> @{$p.$x, $p.$xs.[0]}; // @{2, 11}
+|> @{$p.$x, $p.$xs.[0]}; // @{2, 11}
 ```
 
 `self = value` and `[i] = value` bind the **subject** instead of a name: they open
 a frame on the value, the way a dot does. A leading `.` is sugar for `self =`, so
 `.value` is the same statement. Every subject switch follows one rule:
 
-- the new frame's table is the receiver's table — an env brings its own names, an
-  ordinary value brings the builtin table;
+- the new frame's `bindings` is the receiver's scope overlay — its own names for
+  an env, empty for a literal (the shared builtin table remains the final lookup
+  fallback);
 - the frame's earlier own names sink into the ambient: they stay readable only
   through `^`, no longer join the environment a block answers, and a closure
   made after the switch does not capture them;
-- the previous subject's table is forgotten.
+- the previous subject's scope is forgotten.
 
 Index entries are applied in order, so they compose, and every right-hand side
 reads the old subject.
 
 ```frost
 $xs = @{1, 2};
-> $xs.{[0] = 9};              // @{9, 2}
-> $xs.{[0] = 9, [1] = 8};     // @{9, 8}
-> $xs.{[0] = [1], [1] = [0]}; // @{2, 1}: both values read the old subject
-> 1.{ .2; self };             // 2: `.e` is sugar for `self = e`
+|> $xs.{[0] = 9};              // @{9, 2}
+|> $xs.{[0] = 9, [1] = 8};     // @{9, 8}
+|> $xs.{[0] = [1], [1] = [0]}; // @{2, 1}: both values read the old subject
+|> 1.{ .2; self };             // 2: `.e` is sugar for `self = e`
 ```
 
 `> expr` prints `expr` and answers `self`, like `println`. It is a statement
@@ -193,9 +189,9 @@ only; inside an expression `>` is the comparison.
 ### Blocks and scopes
 
 A block is an expression that runs in a scope. A binding statement extends the
-environment as a side effect. An expression statement only evaluates for its value
-and effects without changing the subject; a leading `.e` is sugar for `self = e`,
-so it threads the value as the subject for what follows.
+environment as a side effect. An expression statement only evaluates for its
+value and effects without changing the subject; a leading `.e` is sugar for
+`self = e`, so it threads the value as the subject for what follows.
 
 A block answers:
 
@@ -204,16 +200,16 @@ A block answers:
   binds a name (or when it is empty); at top level this is an env value;
 - the subject when its last statement writes `self` or an index.
 
-`print`, `println` and an `if` that chose no branch answer `self`, so a block that
-ends in one answers the subject.
+`print`, `println`, and an `if` that chose no branch answer `self`, so a block
+ending in one answers the subject.
 
 ```frost
 $x = 1;
-> { $x = 2; $x }; // 2: the block's own $x
-> $x;             // 1: the block's scope stayed in the block
+|> { $x = 2; $x }; // 2: the block's own $x
+|> $x;             // 1: the block's scope stayed in the block
 $t = 0;
 .{ $t += 1; if (false) { $y += 1 } };
-> $t; // 1: the explicit .e threads the update out as a side effect
+|> $t; // 1: the explicit .e threads the update out as a side effect
 ```
 
 ### Functions and closures
@@ -221,38 +217,40 @@ $t = 0;
 `f($x) = expr` stores a plain function under `&f` in the current environment; a
 bare `f(...)` calls it. A plain call is dynamic: it extends the caller's frame
 with the parameters, so free names resolve in the calling frame. Reading `&f` as
-a value wraps it in a callable value — the current payload, the frame snapshot
+a value wraps it in a callable value — the current payload, the frame snapshot,
 and `&call = function`; at top level `&f` has payload `env` and prints as `<env>`.
 A builtin follows the same rule: `$xs.&map` is `$xs.{ &call = &map }`, so its
 payload is still `$xs` (type `vector`) and calling it later from another frame
-still maps `$xs`. A definition with no parameters drops the parentheses, so
-`f = expr` binds a zero-parameter function. Parameters may have defaults, named arguments can be
+still maps `$xs`.
+
+A definition with no parameters drops the parentheses, so `f = expr` binds a
+zero-parameter function. Parameters may have defaults, named arguments may be
 supplied in any order at the call site, and `_` is a wildcard parameter that
 consumes its positional argument without binding a name (multiple wildcards are
 allowed and cannot take defaults).
 
 ```frost
 double($x) = $x * 2;
-> double(21); // 42
-> &double;    // <env>: the callable value wrapping double at top level
+|> double(21); // 42
+|> &double;    // <env>: the callable value wrapping double at top level
 greet($name, $greeting = "Hello") = $greeting + ", " + $name;
-> greet("Frost");                       // Hello, Frost
-> greet($greeting = "Hi", $name = "F"); // Hi, F
-> @{1, 2, 3}.map(&double);              // @{2, 4, 6}
+|> greet("Frost");                       // Hello, Frost
+|> greet($greeting = "Hi", $name = "F"); // Hi, F
+|> @{1, 2, 3}.map(&double);              // @{2, 4, 6}
 third(_, _, $x) = $x;
-> third(1, 2, 3); // 3
+|> third(1, 2, 3); // 3
 ```
 
-A `=>` form defines a function and calls it at once: the parameters start from the
+A `=>` form defines a function and calls it at once: parameters start from the
 values written beside them, or from the names themselves where none was written.
 Every parameter defaults to the name it shadows, and that name exists only inside
 the body; a recursive call that leaves a parameter out carries the caller's
 current value for that name.
 
 ```frost
-> f($i = 3, $acc = 0) => { if ($i == 0) $acc else { $acc += $i; f($i - 1) } }; // 6
+|> f($i = 3, $acc = 0) => { if ($i == 0) $acc else { $acc += $i; f($i - 1) } }; // 6
 $i = 2;
-> @{f($i) => $i * 10, f => 7}; // @{20, 7}
+|> @{f($i) => $i * 10, f => 7}; // @{20, 7}
 ```
 
 | Spelling | Meaning |
@@ -265,19 +263,12 @@ $i = 2;
 | `f = body` | define with no parameters; a bare `f` calls it |
 | `f($x = 1) { body }` | call `&f` with a named argument and a trailing lambda |
 
-A named function definition is a plain member of the current environment table
-and carries no environment of its own. A call extends the caller's frame with the
-parameters in `own`, so free names resolve in the calling frame (dynamic scope).
-Reading `&f` as a value wraps it in a callable value — the current payload plus
-the frame's snapshot (`own` over `bindings`) and `&call` — and passing or storing
-that value keeps the payload and scope where it was read.
-
-A lambda literal is the same model: `{ $x, $y -> body }` desugars to the block
+A lambda literal uses the same model: `{ $x, $y -> body }` desugars to the block
 `{ call($x, $y) = body }`, i.e. the current value with its scope extended by
 `&call`. Calling a name that holds it opens that value's scope and invokes its
-`call` field there. Free names and `self` therefore resolve in the captured value
-— not in the call site or a dot receiver. A lambda value has its payload's type
-and prints by payload (`<env>` at top level). A lambda written after a dot,
+`&call` field there. Free names and `self` therefore resolve in the captured
+value — not in the call site or a dot receiver. A lambda value has its payload's
+type and prints by payload (`<env>` at top level). A lambda written after a dot,
 `$e.{ $y -> body }`, closes over the value on `$e`, so `self` sees that receiver.
 
 ```frost
@@ -287,22 +278,22 @@ show = {
   $x = 42;
   foo
 };
-> show; // 42: a direct call sees the caller's $x
+|> show; // 42: a direct call sees the caller's $x
 $x = "global";
 who = $x;
 bar(&f) = { $x = "local"; f };
-> bar(&who); // global: &who captured the top-level snapshot where it was read
+|> bar(&who); // global: &who captured the top-level snapshot where it was read
 $xs = @{1, 2};
-> $xs.map { $x -> self.type }; // @{env, env}: the closure's subject is its env
+|> $xs.map { $x -> self.type }; // @{env, env}: the closure's subject is its env
 $outer = "outer";
 $e = {
   $outer = "inner";
   run(&f) = f(0);
 };
-> $e.run { $x -> $outer }; // outer: not $e's "inner" field
+|> $e.run { $x -> $outer }; // outer: not $e's "inner" field
 $e = { $x = 10 };
 &g = $e.{ $y -> $x + $y };
-> g(5); // 15: the dot lambda closed over $e
+|> g(5); // 15: the dot lambda closed over $e
 ```
 
 A trailing block after a call is a zero-argument lambda appended to the
@@ -313,27 +304,27 @@ runs when the call runs it.
 ```frost
 apply0(&thunk) = thunk;
 apply1($x, &f) = f($x);
-> apply0 { 41 + 1 };              // 42
-> { $x <- apply1(41); $x + 1 };   // 42
-> { $acc, $x <- @{1, 2, 3}.fold(0); $acc + $x }; // 6
+|> apply0 { 41 + 1 };              // 42
+|> { $x <- apply1(41); $x + 1 };   // 42
+|> { $acc, $x <- @{1, 2, 3}.fold(0); $acc + $x }; // 6
 ```
 
-A call in tail position does not grow the host stack, using either a definition
-or a callable value.
+A call in tail position does not grow the host stack, whether it calls a
+definition or a callable value.
 
 ```frost
 sum($n, $acc = 0) = if ($n == 0) $acc else sum($n - 1, $acc + $n);
-> sum(100000); // 5000050000
+|> sum(100000); // 5000050000
 ```
 
 ### Calls and the dot
 
 A call's callee is always a name. If the value under `&f` is a plain function,
 the call extends the caller's frame with the parameters in `own` (dynamic scope);
-if it is a value whose scope carries a `call` field, the call opens that value's
-scope and runs the field there with the same arguments, with the value as `self`.
-Reading a function as a value creates such a callable value over the current
-scope, so an escaped function is a callable value whatever its payload.
+if it is a value whose scope carries `&call`, the call opens that value's scope
+and runs `&call` there with the same arguments, with the value as `self`. Reading
+a function as a value creates such a callable value over the current scope, so an
+escaped function is a callable value whatever its payload.
 
 | Spelling | Meaning |
 | --- | --- |
@@ -349,34 +340,32 @@ scope, so an escaped function is a callable value whatever its payload.
 
 A dot opens a fresh frame on its receiver:
 
-- `bindings` is the receiver's scope overlay — its own names for an env, empty for
-  a literal (the shared builtin table is the final lookup fallback);
+- `bindings` is the receiver's scope overlay — its own names for an env, and
+  empty for a literal, with the shared builtin table as the final lookup fallback;
 - `subject` is the receiver;
 - `ambient` is the caller's names plus the frame's earlier own names.
 
 A plain function call is not a dot form: it extends the current frame with its
 parameters in `own` and leaves `bindings`, `ambient` and `subject` alone.
 
-A normal lookup tries the frame's own names, then `bindings`, then the shared
-builtin table; `own` names bound inside the block shadow the receiver's scope.
-The `ambient` is not part of normal lookup: read it explicitly with `^`, as in
-`$e.{ ^$later }`.
-The previous subject's table is forgotten, and the receiver is not
-passed as an argument. `self` is a keyword: it reads the frame's subject, or the
-environment an env subject has built, and no binding can shadow it. A block after
-a dot may be a lambda literal: `$e.{ $y -> body }` is the env block `{ call($y)
-= body }` evaluated in the frame on `$e`, so the closure sees `$e`'s names and
-`self`.
+A normal lookup tries `own`, then `bindings`, then the shared builtin table;
+names bound inside a block shadow the receiver's scope. The `ambient` is not part
+of normal lookup: read it explicitly with `^`, as in `$e.{ ^$later }`. The
+previous subject's table is forgotten, and the receiver is not passed as an
+argument. `self` is a keyword: it reads the frame's subject, or the environment
+an env subject has built, and no binding can shadow it. A block after a dot may
+be a lambda literal: `$e.{ $y -> body }` is the env block `{ call($y) = body }`
+evaluated in the frame on `$e`, so the closure sees `$e`'s names and `self`.
 
 ```frost
-> @{1, 2, 3}.map { $x -> $x * 2 }; // @{2, 4, 6}
-> @{1, 2}.length; // 2
-> 1.{ add($b) = self + $b; add(2) }; // 3: a local method reads the receiver
+|> @{1, 2, 3}.map { $x -> $x * 2 }; // @{2, 4, 6}
+|> @{1, 2}.length; // 2
+|> 1.{ add($b) = self + $b; add(2) }; // 3: a local method reads the receiver
 length($xs) = 99;
-> @{1, 2}.length;  // 2: the frame brings the builtin
-> length(@{1, 2}); // 99: a plain call reads the binding
+|> @{1, 2}.length;  // 2: the frame brings the builtin
+|> length(@{1, 2}); // 99: a plain call reads the binding
 $e = { $x = 1 }; $later = 3;
-> $e.{ @{$x, ^$later} }; // @{1, 3}
+|> $e.{ @{$x, ^$later} }; // @{1, 3}
 ```
 
 ### Operators
@@ -398,33 +387,33 @@ right associative.
   unary `-` negates a number. `[i]` is `get(i)`.
 
 ```frost
-> @{1 + 2, 2 * 3, 10 / 4, 10 % 4}; // @{3, 6, 2.5, 2}
-> @{nil || 5, 0 && 5};             // @{5, 5}
-> @{"z" < "aa", @{2} < @{1, 9}};   // @{true, true}
+|> @{1 + 2, 2 * 3, 10 / 4, 10 % 4}; // @{3, 6, 2.5, 2}
+|> @{nil || 5, 0 && 5};             // @{5, 5}
+|> @{"z" < "aa", @{2} < @{1, 9}};   // @{true, true}
 $p = { $k = 2; key = $k };
-> @{$p == 2, $p < 3};              // @{true, true}
+|> @{$p == 2, $p < 3};              // @{true, true}
 ```
 
 ### Control flow
 
-`if` is an expression; a branch that is not taken answers `self`. A branch that is
-taken keeps the value and scope it built; write `.if (...)` (or `self = if (...)`)
-to thread it out as a side effect. Loops are recursive functions with the call in
-tail position.
+`if` is an expression; a branch that is not taken answers `self`. A branch that
+is taken keeps the value and scope it built; write `.if (...)` (or
+`self = if (...)`) to thread it out as a side effect. Loops are recursive
+functions with the call in tail position.
 
 ```frost
 classify($n) = if ($n < 0) "negative" else if ($n == 0) "zero" else "positive";
-> @{classify(-1), classify(0), classify(1)};
+|> @{classify(-1), classify(0), classify(1)};
 // @{negative, zero, positive}
-> if (false) "yes"; // <env>: a missing else answers self
+|> if (false) "yes"; // <env>: a missing else answers self
 $flag = 0;
 .if (true) { $flag = 1 };
-> $flag; // 1: the explicit .e threads the branch's environment out
+|> $flag; // 1: the explicit .e threads the branch's environment out
 sum_to($n, $acc = 0) = if ($n == 0) $acc else sum_to($n - 1, $acc + $n);
-> sum_to(10); // 55
+|> sum_to(10); // 55
 ```
 
-### Envs
+### Envs and hooks
 
 A block that ends in a name binding answers the current value with its scope
 extended by those bindings; at top level the current value is the pure `env`
@@ -433,8 +422,8 @@ unless it binds its own `str`, and takes part in `==` and ordering through `key`
 Any payload can carry fields and methods: `$x = 42; $y = $x.{ $z = 1 }` is still
 the number 42 with `$z` in its scope. A method is a function binding in the
 value's scope; the dot frame makes the scope visible and binds `self` to the
-receiver. A value whose scope binds `call` is callable: `&f = $e` then `f(...)`
-opens `$e`'s scope and invokes its `call` field there. A named function member is
+receiver. A value whose scope binds `&call` is callable: `&f = $e` then `f(...)`
+opens `$e`'s scope and invokes its `&call` field there. A named function member is
 a plain function; a dot call runs it in the frame on the value, and reading it as
 a value (`$e.&f`) wraps it in a callable value over that value.
 
@@ -444,9 +433,9 @@ $point = {
   $y = 2;
   shifted($dx, $dy) = { $x = $x + $dx; $y = $y + $dy }
 };
-> @{$point.$x, $point.{ $x + $y }}; // @{1, 3}
+|> @{$point.$x, $point.{ $x + $y }}; // @{1, 3}
 $moved = $point.shifted(10, 20);
-> @{$moved.$x, $moved.$y}; // @{11, 22}
+|> @{$moved.$x, $moved.$y}; // @{11, 22}
 ```
 
 An env can answer its own text, arithmetic and comparison: `str` is its
@@ -456,7 +445,7 @@ through its own `key`. A map key is the env's text, never its `key`.
 
 ```frost
 $p = { $x = 1; str = "p("($x)")"; add($o) = $x + $o; key = $x };
-> @{$p, $p + 1, $p == 1, $p < 2}; // @{p(1), 2, true, true}
+|> @{$p, $p + 1, $p == 1, $p < 2}; // @{p(1), 2, true, true}
 ```
 
 A dot block on an env derives a new env, and a method can be overridden:
@@ -464,7 +453,7 @@ A dot block on an env derives a new env, and a method can be overridden:
 ```frost
 $base = { process = "start -> "(step)" -> end"; step = "base" };
 $child = $base.{ step = "child" };
-> @{$base.process, $child.process};
+|> @{$base.process, $child.process};
 // @{start -> base -> end, start -> child -> end}
 ```
 
@@ -474,14 +463,14 @@ $child = $base.{ step = "child" };
 `substring` check their bounds; `take` and `drop` clip to the vector.
 
 ```frost
-> @{"你好".length, "a,b,c".split(",").join("-")}; // @{2, a-b-c}
+|> @{"你好".length, "a,b,c".split(",").join("-")}; // @{2, a-b-c}
 $xs = @{1, 2, 3};
-> @{$xs.[1], $xs.rev, $xs.contains(2)}; // @{2, @{3, 2, 1}, true}
-> @{3, 1, 2}.sort;                       // @{1, 2, 3}
+|> @{$xs.[1], $xs.rev, $xs.contains(2)}; // @{2, @{3, 2, 1}, true}
+|> @{3, 1, 2}.sort;                       // @{1, 2, 3}
 $m = #{"a": 1};
 $n = $m.set("b", 2);
-> @{$m.["b"], $n.["b"]}; // @{nil, 2}
-> $n.keys;               // @{a, b}
+|> @{$m.["b"], $n.["b"]}; // @{nil, 2}
+|> $n.keys;               // @{a, b}
 ```
 
 ### Interpolation
@@ -491,9 +480,9 @@ hole continues the same literal.
 
 ```frost
 $name = "Frost";
-> "hello "($name)"!";             // hello Frost!
-> "n = "(1 + 1);                 // n = 2
-> "a"(1)"b"(2);                  // a1b2
+|> "hello "($name)"!";             // hello Frost!
+|> "n = "(1 + 1);                 // n = 2
+|> "a"(1)"b"(2);                  // a1b2
 ```
 
 ### Errors
@@ -513,7 +502,7 @@ frost: syntax error: line 1, column 6: expected an expression, found `;`
 `FrostError` has `SyntaxError(Position, String)`, `RuntimeError(Position, String)`
 and `IncompleteInput(String)`. `message` is the one-line summary and
 `render(source)` adds the quoted line and caret. The REPL uses `IncompleteInput`
-to keep reading a multi-line input.
+to keep reading multi-line input.
 
 ## Builtins
 
@@ -605,7 +594,7 @@ stay separate. It also desugars lambda literals to the env block `{ call(...) =
 ... }`, while definitions stay function literals. Lowering turns every call into
 one `CCall`, every ambient read or call into `CAmbientRef`/`CAmbientCall`, every
 index read into `get`, every write under a dot into the forms that rebuild the
-value, and a `f(...) => body` loop into a `let` that defines the function and
+value, and an `f(...) => body` loop into a `let` that defines the function and
 calls it.
 
 Statements become expressions: `$x = e; rest` is a `CLet`, a binding list becomes
@@ -666,18 +655,19 @@ fn run() -> Unit raise FrostError {
 `Value` implements `Show` and `Eq`: `Show` is the host's `display` text (`<env>`
 for a pure scope payload, because it cannot run Frost code), and `Eq` is
 structural equality of payloads. Frost's `==` additionally reads a value's `key`
-hook; a keyless env (or raw function entry) is never equal. `Interpreter` and `Position` hide their fields the same way: a host
-sees the type name and its methods. `FrostError::message` is the one-line summary,
-and `render(source)` adds the source line and caret.
+hook; a keyless env (or raw function entry) is never equal. `Interpreter` and
+`Position` hide their fields the same way: a host sees the type name and its
+methods. `FrostError::message` is the one-line summary, and `render(source)` adds
+the source line and caret.
 
-Runtime notes:
+### Runtime notes
 
 - A `Value` is a payload plus an optional scope overlay; literals use no overlay
   (`scope = None`) over the shared initial builtin table. A dot block or callable
   wrapper stores only its own names while preserving the payload. An `Env` frame
   keeps own names, the receiver's scope overlay as `bindings`, an ambient table,
-  the subject value and prepared slots; a normal lookup tries own names, then
-  `bindings`, then the shared builtin table, and `^` reads the ambient table
+  the subject value and prepared slots. A normal lookup tries own names, then
+  `bindings`, then the shared builtin table; `^` reads the ambient table
   directly. When a frame contributes its own names to a child frame's ambient, a
   bare function among them is wrapped into a callable value over that frame's
   subject and snapshot.
@@ -697,16 +687,18 @@ Runtime notes:
   builtin default for any payload. `&call` is the call protocol of any value's
   scope.
 - Values are immutable and share structure: vector `push`/`concat` and map
-  `set`/`remove` copy only the affected path. A `Position` is a value type, so
-  nodes keep their source location inline.
-- A dot call whose body is one call resolves the callee once. A `Pure` builtin runs
-  without a frame; other methods run in the frame the dot opens, and the fast
-  lookup mirrors `with_env`. Conditions compare scalars directly without building
-  a boolean value, and a dot call leaves a direct builtin's answer in the call
-  record instead of wrapping it in a result enum.
+  `set`/`remove` copy only the affected path. `Position` and `BuiltinCall` are
+  value types, keeping positions inline in nodes and builtin invocation records
+  allocation-free.
+- A dot call whose body is one call resolves the callee once. A `Pure` builtin
+  runs without a frame; other methods run in the frame the dot opens, and the
+  fast lookup mirrors `with_env`. Conditions compare scalars directly without
+  building a boolean value, and binary/dot operands take fast paths through
+  `eval_operand`.
 - `sort` and `sort_by` use the standard library's stable sort, saving the first
   error a comparison raises and raising it once the sort returns.
-- `print`/`println` write straight into the interpreter's buffer, and a string map
+- `fold` and `each` call their callbacks through one reusable argument array, and
+  `print`/`println` write straight into the interpreter's buffer. A string map
   key is handed through as itself.
 
 ## Development
