@@ -675,8 +675,8 @@ fn Parser::parse_function_binding(
 ///|
 /// Turn the arguments of a parsed `f(...)` into parameters. `$x` is a `$`
 /// parameter and `&g` an `&` parameter; a named argument gives that parameter
-/// a default, and the definition form `f($x) = ...` gives `&f` one too. A bare
-/// `_` is a placeholder parameter that consumes an argument without binding it.
+/// a default. A bare `_` is a placeholder parameter that consumes an argument
+/// without binding it.
 fn Parser::parse_parameters(
   self : Parser,
   arguments : Array[Arg[Node]],
@@ -1135,10 +1135,9 @@ fn Parser::parse_method_call(
 
 ///|
 /// One call argument. A binding stands where an argument goes: `$x = 1` is a
-/// named `$` argument, `&f = expr` a named `&` argument, and the definition
-/// form `f($x) = $x` passes `&f` with the meaning it has as a statement. A block
-/// argument is an ordinary value — `f({ 41 + 1 })` passes `42` — because only a
-/// trailing block becomes a zero-argument lambda.
+/// named `$` argument and `&f = expr` a named `&` argument. A block argument is
+/// an ordinary value — `f({ 41 + 1 })` passes `42` — because only a trailing
+/// block becomes a zero-argument lambda.
 fn Parser::parse_argument(self : Parser) -> Arg[Node] raise FrostError {
   let token = self.current()
   if token.kind is Ident("_") && self.next_kind().is_same(Eq) {
@@ -1156,16 +1155,10 @@ fn Parser::parse_argument(self : Parser) -> Arg[Node] raise FrostError {
     }
   }
   let value = self.parse_expression()
-  if !self.check(Eq) {
-    return { name: None, value, }
+  if self.check(Eq) {
+    raise self.error("`=` in an argument list takes a `$` or `&` name")
   }
-  guard definition_callee(value) is Some((name, arguments)) else {
-    raise self.error(
-      "`=` in an argument list takes a name or `f(x)` on the left",
-    )
-  }
-  let function = self.parse_definition_value(arguments, value.pos)
-  { name: Some(name), value: function, }
+  { name: None, value, }
 }
 
 ///|
@@ -1177,16 +1170,6 @@ fn Parser::parse_named_argument(
 ) -> Arg[Node] raise FrostError {
   self.advance()
   { name: Some(name), value: self.parse_expression(), }
-}
-
-///|
-/// The `f($x)` a definition is written with, when the parsed left-hand side has
-/// that shape.
-fn definition_callee(expression : Node) -> (String, Array[Arg[Node]])? {
-  match expression.expr {
-    Call(name, arguments) => Some((name, arguments))
-    _ => None
-  }
 }
 
 ///|

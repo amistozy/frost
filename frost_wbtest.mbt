@@ -1222,7 +1222,7 @@ test "the parser says what it expected and what it found" {
       "{ 1 -> 2 }", "expected a lambda parameter like `$x` or `&g`, found a number",
     ),
     ("$x.1", "expected a name after `.`, found a number"),
-    ("f(1 = 2)", "`=` in an argument list takes a name or `f(x)` on the left"),
+    ("f(1 = 2)", "`=` in an argument list takes a `$` or `&` name"),
     (
       "f()", "`()` is not allowed: write `f` to call with no arguments, or `f = expr` to define one",
     ),

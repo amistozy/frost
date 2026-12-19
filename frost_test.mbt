@@ -1230,9 +1230,14 @@ test "a function parameter takes the function form" {
 }
 
 ///|
-test "a named argument takes the function form too" {
-  assert_eq(run("use(&inc) = inc(3); use(inc($x) = $x + 1)"), "=> 4")
+test "a named argument takes a lambda, not a definition" {
+  assert_eq(run("use(&inc) = inc(3); use(&inc = { $x -> $x + 1 })"), "=> 4")
   assert_eq(run("use(&g) = g(1); use(&g = { -> 2 })"), "=> 2")
+  assert_true(
+    syntax_error_of("use(&inc) = inc(3); use(inc($x) = $x + 1)").contains(
+      "`=` in an argument list takes a `$` or `&` name",
+    ),
+  )
 }
 
 ///|
