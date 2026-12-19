@@ -63,7 +63,9 @@ let empty_arguments : Array[Value] = []
 /// written with when there are any, and the position a diagnostic points at —
 /// and it produces them on every step of a tail-recursive loop. Sent through a
 /// tuple or an enum payload they are an allocation per step; a record that
-/// outlives the call and is rewritten in place costs six stores instead.
+/// outlives the call and is rewritten in place costs six stores instead. The
+/// record also has a result slot for the direct dot-call fast path, so a direct
+/// builtin does not have to wrap its answer in a result enum.
 ///
 /// A reader copies the fields it needs before it evaluates anything else,
 /// because evaluating a body or a default reenters and rewrites the same record.
@@ -75,7 +77,7 @@ priv struct CallRecord {
   mut names : Array[String?]?
   mut position : Position
   /// The value a direct dot call leaves for `eval_with`.
-  mut result : Value
+  mut dot_result : Value
 }
 
 ///|
@@ -87,7 +89,7 @@ fn CallRecord::new() -> CallRecord {
     arguments: [],
     names: None,
     position: Position::new(1, 1),
-    result: Value::nil(),
+    dot_result: Value::nil(),
   }
 }
 
@@ -506,8 +508,8 @@ fn eval_core(
 
 ///|
 /// Evaluate one operand of an expression. Literals, names, `self`, prepared
-/// slots and ambient reads are answered here; anything else goes back through
-/// `eval_core`.
+/// slots, ambient reads, binary operators and dot forms are answered here;
+/// anything else goes back through `eval_core`.
 ///
 /// An operand — the left and right of an operator, an argument of a call, the
 /// condition of an `if` — is usually a name or a literal, and this function is
@@ -549,54 +551,46 @@ fn eval_arguments(
   argument_nodes : ArrayView[Arg[CoreNode]],
 ) -> Unit raise FrostError {
   let count = argument_nodes.length()
-  if count == 1 && argument_nodes[0].name is None {
-    let first = eval_operand(interp, env, argument_nodes[0].value)
-    let record = interp.call
-    record.names = None
-    record.arguments = [first]
-    return
-  }
-  if count == 2 &&
+  let mut names : Array[String?]? = None
+  let values : Array[Value] = if count == 0 {
+    empty_arguments
+  } else if count == 1 && argument_nodes[0].name is None {
+    [eval_operand(interp, env, argument_nodes[0].value)]
+  } else if count == 2 &&
     argument_nodes[0].name is None &&
     argument_nodes[1].name is None {
     let first = eval_operand(interp, env, argument_nodes[0].value)
     let second = eval_operand(interp, env, argument_nodes[1].value)
-    let record = interp.call
-    record.names = None
-    record.arguments = [first, second]
-    return
-  }
-  let values : Array[Value] = if count == 0 {
-    empty_arguments
+    [first, second]
   } else {
-    Array(capacity=count)
-  }
-  // One pass over the arguments: whether one of them is named is answered while
-  // the values are collected, so an ordinary call reads its arguments once.
-  let mut any_named = false
-  for argument in argument_nodes {
-    if argument.name is Some(_) {
-      any_named = true
+    let values : Array[Value] = Array(capacity=count)
+    // One pass over the arguments: whether one of them is named is answered
+    // while the values are collected, so an ordinary call reads them once.
+    let mut any_named = false
+    for argument in argument_nodes {
+      if argument.name is Some(_) {
+        any_named = true
+      }
+      values.push(eval_operand(interp, env, argument.value))
     }
-    values.push(eval_operand(interp, env, argument.value))
+    if any_named {
+      names = Some(argument_nodes.map(argument => argument.name))
+    }
+    values
   }
   let record = interp.call
-  if any_named {
-    record.names = Some(argument_nodes.map(argument => argument.name))
-  } else {
-    record.names = None
-  }
+  record.names = names
   record.arguments = values
 }
 
 ///|
 /// Find a call's callee and evaluate its arguments, left to right, leaving the
-/// call in the record.
+/// call in the record for the trampoline.
 ///
 /// A name is read at the call site before its arguments, so `f(g())` reports a
 /// missing `f` without running `g`. A pure builtin with no named arguments runs
-/// directly and answers `Some(value)`; every other call fills the record and
-/// answers `None` for the trampoline.
+/// directly and answers `Some(value)`; every other call puts the callee and
+/// receiver in the record and answers `None` for the trampoline.
 ///
 /// A call that a dot wrote runs in the frame the dot opened, so its callee is read
 /// there and its receiver is not a field of the node at all: the frame's subject
@@ -1616,17 +1610,18 @@ fn eval_values(
   env : Env,
   nodes : Array[CoreNode],
 ) -> Array[Value] raise FrostError {
-  if nodes.is_empty() {
-    return empty_arguments
+  let count = nodes.length()
+  if count == 0 {
+    empty_arguments
+  } else if count == 1 {
+    [eval_operand(interp, env, nodes[0])]
+  } else {
+    let values : Array[Value] = Array(capacity=count)
+    for node in nodes {
+      values.push(eval_operand(interp, env, node))
+    }
+    values
   }
-  if nodes.length() == 1 {
-    return [eval_operand(interp, env, nodes[0])]
-  }
-  let values : Array[Value] = Array(capacity=nodes.length())
-  for node in nodes {
-    values.push(eval_operand(interp, env, node))
-  }
-  values
 }
 
 ///|
@@ -1646,7 +1641,7 @@ fn eval_with(
     return value
   }
   match dot_call(interp, env, receiver, values, body) {
-    DotDone => return interp.call.result
+    DotDone => return interp.call.dot_result
     DotApply => return apply(interp)
     DotNotCall => ()
   }
@@ -1678,7 +1673,7 @@ fn eval_with_tail(
     return Some(value)
   }
   match dot_call(interp, env, receiver, values, body) {
-    DotDone => return Some(interp.call.result)
+    DotDone => return Some(interp.call.dot_result)
     DotApply => return None
     DotNotCall => ()
   }
@@ -1768,14 +1763,14 @@ fn dot_call(
   guard lookup_in_frame(interp, receiver, name) is Some(callee) else {
     return DotNotCall
   }
-  let builtin = match callee.payload {
+  let pure_builtin = match callee.payload {
     PFunction(Builtin(_, Pure, builtin)) => Some(builtin)
     _ => None
   }
   // A non-pure callee runs the body, which may install the form's values for a
   // `Prepared` read; leave that form to the general path. A pure builtin never
   // looks at the frame or the block, so its values are already its arguments.
-  if builtin is None && !values.is_empty() {
+  if pure_builtin is None && !values.is_empty() {
     return DotNotCall
   }
   // A form that wrote no value of its own reads the array the form around it
@@ -1806,7 +1801,7 @@ fn dot_call(
   } else {
     None
   }
-  if builtin is Some(builtin) && names is None {
+  if pure_builtin is Some(builtin) && names is None {
     let value = call_builtin(
       builtin,
       interp,
@@ -1816,10 +1811,10 @@ fn dot_call(
       body.pos,
     )
     let record = interp.call
-    record.result = value
+    record.dot_result = value
     return DotDone
   }
-  let (call_env, call_receiver) = if builtin is Some(_) {
+  let (call_env, call_receiver) = if pure_builtin is Some(_) {
     (env, Some(receiver))
   } else {
     (with_env(env, receiver), None)

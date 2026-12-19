@@ -652,9 +652,8 @@ fn[A] sort_values(
   compare : (A, A) -> Int32 raise FrostError,
 ) -> Unit raise FrostError {
   let mut failure : FrostError? = None
-  items
-  .mut_view()
-  .stable_sort_by((left, right) => {
+  let view = items.mut_view()
+  view.stable_sort_by((left, right) => {
     if failure is Some(_) {
       0
     } else {
