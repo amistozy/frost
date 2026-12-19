@@ -1153,10 +1153,10 @@ fn number_operand_error(
 }
 
 ///|
-/// The value a comparison reads: a value with a `key` hook is replaced by what
-/// that hook answers, and a key with a hook is read the same way, so a chain ends
-/// at a data value. `None` when the chain reaches a pure scope value that answers
-/// no `key`: such an env has no order and is never equal to anything. A chain
+/// The value a comparison reads. Only a pure scope payload (`PScope`) uses its
+/// `&key` hook: a data payload keeps its intrinsic equality and ordering even
+/// when its scope carries a `key` field. A `PScope` without a `key` answers
+/// `None` — such an env has no order and is never equal to anything. A chain
 /// deeper than `MAX_COMPARE_DEPTH` is reported rather than followed, so a `key`
 /// that returns itself ends in an error.
 fn comparison_key(
@@ -1168,23 +1168,23 @@ fn comparison_key(
   let mut current = value
   let mut depth = 0
   while true {
-    match hook_of(current, "&key") {
-      Some(function) => {
-        depth += 1
-        if depth > MAX_COMPARE_DEPTH {
-          raise eval_error(
-            position, "`key` is nested too deeply; does it return itself?",
-          )
+    match current.payload {
+      PScope =>
+        match hook_of(current, "&key") {
+          Some(function) => {
+            depth += 1
+            if depth > MAX_COMPARE_DEPTH {
+              raise eval_error(
+                position, "`key` is nested too deeply; does it return itself?",
+              )
+            }
+            current = interp.call_env_function(
+              caller, current, function, empty_arguments, position,
+            )
+          }
+          None => return None
         }
-        current = interp.call_env_function(
-          caller, current, function, empty_arguments, position,
-        )
-      }
-      None =>
-        match current.payload {
-          PScope => return None
-          _ => return Some(current)
-        }
+      _ => return Some(current)
     }
   } nobreak {
     abort("comparison_key returns from every arm")
@@ -1193,12 +1193,12 @@ fn comparison_key(
 
 ///|
 /// Whether two values are the same: what `==` answers, and what `contains` and a
-/// collection's own equality ask. A value that answers `key` is compared through
-/// it, the way an ordering compares it; a key that is an env is read through its
-/// own `key`, and a chain that reaches no key is never equal. Everything else is
-/// structural — numbers and strings by value, vectors and maps by contents — and
-/// a function is never equal to anything. A cyclic key is reported rather than
-/// followed forever.
+/// collection's own equality ask. A pure scope value that answers `key` is
+/// compared through it, the way an ordering compares it; a key that is an env is
+/// read through its own `key`, and a chain that reaches no key is never equal.
+/// Data payloads are structural — numbers and strings by value, vectors and maps
+/// by contents — even when their scope carries a `key` field, and a function is
+/// never equal to anything. A cyclic key is reported rather than followed.
 fn values_equal(
   interp : Interpreter,
   caller : Env,
@@ -1331,8 +1331,9 @@ fn ordered_key(
 /// contents in the standard library's shortlex order — the shorter value first,
 /// then element by element or entry by entry. A string compares as `String`
 /// does, by UTF-16 code unit, and a vector or a map compares as its standard
-/// container does. An env is read through its `key` chain first, so a key may be
-/// any data value. A function, an env whose chain reaches no key, and NaN have no
+/// container does. A pure env is read through its `key` chain first, so a key may
+/// be any data value; data payloads keep their payload order even with a scope
+/// `key` field. A function, an env whose chain reaches no key, and NaN have no
 /// place in the order, and each is reported instead of given one, naming the
 /// operation `label` gave as the one that asked.
 ///

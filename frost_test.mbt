@@ -2580,3 +2580,23 @@ test "a builtin read through a dot is a bound method value" {
     "=> @{1, 2}",
   )
 }
+
+///|
+test "data payload semantics win over scope protocol hooks" {
+  // A data payload keeps its intrinsic equality and order even when its scope
+  // carries a `key` field.
+  assert_eq(
+    run("$a = 1.{ key = 2 }; @{$a == 2, $a == 1, $a < 2}"),
+    "=> @{false, true, true}",
+  )
+  assert_eq(
+    run("$v = @{1, 2}.{ key = 9 }; @{$v == @{1, 2}, $v == @{9}, $v < @{1, 3}}"),
+    "=> @{true, false, true}",
+  )
+  // Arithmetic payload operations win too; `&add` is a fallback for payloads
+  // that cannot perform the operation.
+  assert_eq(run("$a = 1.{ add($b) = 99 }; $a + 1"), "=> 2")
+  // Display follows method lookup, so a custom `str` shadows the default for any
+  // value.
+  assert_eq(run("$a = 1.{ str = \"one\" }; \"v = \"($a)"), "=> v = one")
+}

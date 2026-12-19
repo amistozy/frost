@@ -688,9 +688,12 @@ Runtime notes:
 - Reading a function (`&f` or `$v.&f`) wraps a raw function entry into a callable
   value: the reader's payload, the current scope snapshot and `&call`. Environment
   tables themselves store raw function entries and data values.
-- Payload operations run first (numbers/strings/vectors for `+`, payload equality
-  for scalars); a scope's `&add`, `&key`, `&str` hook applies only when the payload
-  has no such operation, except `&str` which overrides display.
+- Payload owns data semantics: numbers/strings/vectors for `+`, and payload
+  equality/order for data values even when their scope carries a `key` or `add`
+  field; a pure scope payload (`env`) uses its scope's `&add`/`&key` hooks.
+  Display follows method lookup for `str`: a value's own `&str` shadows the
+  builtin default for any payload. `&call` is the call protocol of any value's
+  scope.
 - Values are immutable and share structure: vector `push`/`concat` and map
   `set`/`remove` copy only the affected path.
 - A dot call whose body is one call resolves the callee once. A `Pure` builtin runs
