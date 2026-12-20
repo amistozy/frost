@@ -227,8 +227,8 @@ fn Lexer::peek_at(self : Lexer, offset : Int32) -> UInt16 {
 
 ///|
 fn Lexer::advance(self : Lexer) -> Unit {
-  if self.pos < self.src.length() {
-    if self.src[self.pos] == '\n' {
+  if self.src.get(self.pos) is Some(c) {
+    if c == '\n' {
       self.line += 1
       self.col = 1
     } else {
@@ -254,14 +254,20 @@ fn is_ident_continue(c : UInt16) -> Bool {
 }
 
 ///|
-fn Lexer::scan_ident(self : Lexer) -> TokenKind {
+/// Scan an identifier word, answering it as a view of the source.
+fn Lexer::scan_word(self : Lexer) -> StringView {
   let start = self.pos
   while is_ident_continue(self.peek()) {
     self.advance()
   }
+  self.src[start:self.pos]
+}
+
+///|
+fn Lexer::scan_ident(self : Lexer) -> TokenKind {
   // Matching the view keeps keywords allocation free; only a real identifier
   // needs a string of its own.
-  let text = self.src[start:self.pos]
+  let text = self.scan_word()
   match text {
     "if" => If
     "else" => Else
@@ -441,17 +447,14 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
       // A `$` glued to a name starts a value name; a lone `$` applies a
       // function to everything on its right.
       if is_ident_start(self.peek()) {
-        let start = self.pos
-        while is_ident_continue(self.peek()) {
-          self.advance()
-        }
-        if self.src[start:self.pos] == "self" {
+        let text = self.scan_word()
+        if text == "self" {
           raise syntax_at(
             Position::new(line, col),
             "`$self` is not a name any more; write `self`",
           )
         }
-        DollarName(self.src[start:self.pos].to_owned())
+        DollarName(text.to_owned())
       } else {
         Dollar
       }
@@ -505,17 +508,14 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
       if self.advance_if('&') {
         AndAnd
       } else if is_ident_start(self.peek()) {
-        let start = self.pos
-        while is_ident_continue(self.peek()) {
-          self.advance()
-        }
-        if self.src[start:self.pos] == "self" {
+        let text = self.scan_word()
+        if text == "self" {
           raise syntax_at(
             Position::new(line, col),
             "`&self` is not a name any more; write `self`",
           )
         }
-        AmpName(self.src[start:self.pos].to_owned())
+        AmpName(text.to_owned())
       } else {
         raise syntax_at(
           Position::new(line, col),

@@ -239,38 +239,29 @@ pub fn Value::display(self : Value) -> String {
 fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
   match self.payload {
     PNil => builder.write_string("nil")
-    PBool(value) =>
-      if value {
-        builder.write_string("true")
-      } else {
-        builder.write_string("false")
-      }
+    PBool(value) => builder.write_string(if value { "true" } else { "false" })
     PNumber(value) => builder.write_string(value.to_string())
     PString(text) => builder.write_string(text)
     PVector(items) => {
       builder.write_string("@{")
-      let mut first = true
-      for item in items {
-        if !first {
+      items.eachi((index, item) => {
+        if index > 0 {
           builder.write_string(", ")
         }
-        first = false
         item.write_text(builder)
-      }
+      })
       builder.write_char('}')
     }
     PMap(entries) => {
       builder.write_string("#{")
-      let mut first = true
-      for (key, value) in entries {
-        if !first {
+      entries.eachi((index, key, value) => {
+        if index > 0 {
           builder.write_string(", ")
         }
-        first = false
         builder.write_string(key)
         builder.write_string(": ")
         value.write_text(builder)
-      }
+      })
       builder.write_char('}')
     }
     PScope => builder.write_string("<env>")

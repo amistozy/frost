@@ -599,15 +599,11 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
   match receiver.payload {
     PVector(items) => {
       let call_arguments : Array[Value] = [Value::nil(), Value::nil()]
-      let mut accumulator = initial
-      for item in items {
+      items.fold(init=initial, (accumulator, item) => {
         call_arguments[0] = accumulator
         call_arguments[1] = item
-        accumulator = call_function(
-          interp, caller, function, call_arguments, pos,
-        )
-      }
-      accumulator
+        call_function(interp, caller, function, call_arguments, pos)
+      })
     }
     PMap(entries) => {
       let call_arguments : Array[Value] = [
@@ -615,16 +611,12 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
         Value::nil(),
         Value::nil(),
       ]
-      let mut accumulator = initial
-      for (key, value) in entries {
+      entries.fold(init=initial, (accumulator, key, value) => {
         call_arguments[0] = accumulator
         call_arguments[1] = Value::string(key)
         call_arguments[2] = value
-        accumulator = call_function(
-          interp, caller, function, call_arguments, pos,
-        )
-      }
-      accumulator
+        call_function(interp, caller, function, call_arguments, pos)
+      })
     }
     _ => raise type_error("fold", "a vector or map", receiver, pos)
   }
@@ -645,18 +637,18 @@ fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
   match receiver.payload {
     PVector(items) => {
       let call_arguments : Array[Value] = [Value::nil()]
-      for item in items {
+      items.each(item => {
         call_arguments[0] = item
         ignore(call_function(interp, caller, function, call_arguments, pos))
-      }
+      })
     }
     PMap(entries) => {
       let call_arguments : Array[Value] = [Value::nil(), Value::nil()]
-      for (key, value) in entries {
+      entries.each((key, value) => {
         call_arguments[0] = Value::string(key)
         call_arguments[1] = value
         ignore(call_function(interp, caller, function, call_arguments, pos))
-      }
+      })
     }
     _ => raise type_error("each", "a vector or map", receiver, pos)
   }
@@ -862,14 +854,12 @@ fn builtin_join(call : BuiltinCall) -> Value raise FrostError {
   // One pass over the vector into the result, instead of an array of the
   // pieces and a second pass to join them.
   let builder = StringBuilder()
-  let mut first = true
-  for item in items {
-    if !first {
+  items.eachi((index, item) => {
+    if index > 0 {
       builder.write_string(separator)
     }
-    first = false
     builder.write_string(expect_string(item, "join", pos))
-  }
+  })
   Value::string(builder.to_string())
 }
 

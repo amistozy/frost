@@ -165,10 +165,8 @@ fn wrap_bindings(
       BindPath(base, steps, path_value) => {
         let plan = prepare_path_inputs(base, steps, path_value)
         let slots = plan.inputs.length()
-        let mut index = slots - 1
-        while index >= 0 {
-          reversed.push(plan.inputs[index])
-          index -= 1
+        for input in plan.inputs.rev() {
+          reversed.push(input)
         }
         result = apply_prepared_path(plan, after, result, pos)
         slots
@@ -694,6 +692,52 @@ fn old_path_receiver(
 }
 
 ///|
+/// Build the frames that read a path in the statement's starting frame, using
+/// the slots already prepared beside the statement. The result carries the
+/// receiver, the value nodes the outer frame installs and the prepared position
+/// of each indexed step.
+fn derived_path_frame(
+  base : Node,
+  steps : Array[PathStep],
+  step_ranks : Array[Int32],
+  leading_rank : Int32,
+  explicit_count : Int32,
+) -> (CoreNode, Array[CoreNode], Array[Int32]) {
+  let receiver = old_path_receiver(base, leading_rank, explicit_count)
+  let values : Array[CoreNode] = []
+  let prepared : Array[Int32] = Array::make(steps.length(), -1)
+  for index, step in steps {
+    if step is PathIndex(index_node) {
+      values.push({
+        core: CPrepared(-(explicit_count - step_ranks[index])),
+        pos: index_node.pos,
+      })
+      prepared[index] = values.length() - 1
+    }
+  }
+  (receiver, values, prepared)
+}
+
+///|
+/// Wrap a path read in one dot frame per step before the last, each opened on
+/// the value the step above reads.
+fn nest_path_read(
+  steps : ArrayView[PathStep],
+  prepared : Array[Int32],
+  last : Int32,
+  read : CoreNode,
+) -> CoreNode {
+  let mut nested = read
+  let mut level = last
+  while level > 0 {
+    let at = step_read(steps, prepared, level - 1)
+    nested = { core: CWith(at, [], nested), pos: at.pos, }
+    level -= 1
+  }
+  nested
+}
+
+///|
 /// Collect the values a `.=` tail writes, in the order the tail's forms read
 /// them, by lowering each once for the enclosing binding list.
 fn collect_tail_inputs(tail : Node, inputs : Array[CoreNode]) -> Unit {
@@ -727,8 +771,9 @@ fn lower_tail_supplied(
         read, receiver, values, supplied, at,
       )
       let first = values.length()
-      for index in 0..<tail_values.length() {
-        values.push(supplied[after_receiver + index])
+      let end = after_receiver + tail_values.length()
+      for index in after_receiver..<end {
+        values.push(supplied[index])
       }
       let body = lower_tail_body(body, first)
       (
@@ -907,14 +952,9 @@ fn prepare_path_inputs(
     }
   }
   let final_rank = match value {
-    PathWrite(written) => {
+    PathWrite(written) | PathDefine(written) => {
       let rank = inputs.length()
       inputs.push(lower_node(written))
-      rank
-    }
-    PathDefine(function) => {
-      let rank = inputs.length()
-      inputs.push(lower_node(function))
       rank
     }
     PathUpdate(operator, op_pos, operand) => {
@@ -922,22 +962,9 @@ fn prepare_path_inputs(
       let operand_rank = inputs.length()
       inputs.push(operand_node)
       let explicit_count = inputs.length()
-      let receiver = old_path_receiver(base, leading_rank, explicit_count)
-      let derived_values : Array[CoreNode] = []
-      let derived_prepared : Array[Int32] = Array::make(steps.length(), -1)
-      for index, step in steps {
-        match step {
-          PathIndex(index_node) => {
-            let node = {
-              core: CPrepared(-(explicit_count - step_ranks[index])),
-              pos: index_node.pos,
-            }
-            derived_values.push(node)
-            derived_prepared[index] = derived_values.length() - 1
-          }
-          PathField(_, _) | PathCall(_, _) => ()
-        }
-      }
+      let (receiver, derived_values, derived_prepared) = derived_path_frame(
+        base, steps, step_ranks, leading_rank, explicit_count,
+      )
       let operand_pos = derived_values.length()
       derived_values.push({
         core: CPrepared(-(explicit_count - operand_rank)),
@@ -952,13 +979,7 @@ fn prepare_path_inputs(
         }),
         pos: op_pos,
       }
-      let mut derived = combined
-      let mut level = last
-      while level > 0 {
-        let at = step_read(steps, derived_prepared, level - 1)
-        derived = { core: CWith(at, [], derived), pos: at.pos, }
-        level -= 1
-      }
+      let derived = nest_path_read(steps, derived_prepared, last, combined)
       let rank = inputs.length()
       inputs.push({
         core: CWith(receiver, derived_values, derived),
@@ -971,32 +992,18 @@ fn prepare_path_inputs(
       collect_tail_inputs(tail, inputs)
       let explicit_count = inputs.length()
       let tail_count = explicit_count - tail_start
-      let receiver = old_path_receiver(base, leading_rank, explicit_count)
-      let derived_values : Array[CoreNode] = []
-      let derived_prepared : Array[Int32] = Array::make(steps.length(), -1)
-      for index, step in steps {
-        match step {
-          PathIndex(index_node) => {
-            let node = {
-              core: CPrepared(-(explicit_count - step_ranks[index])),
-              pos: index_node.pos,
-            }
-            derived_values.push(node)
-            derived_prepared[index] = derived_values.length() - 1
-          }
-          PathField(_, _) | PathCall(_, _) => ()
-        }
-      }
+      let (receiver, derived_values, derived_prepared) = derived_path_frame(
+        base, steps, step_ranks, leading_rank, explicit_count,
+      )
       let supplied : Array[CoreNode] = Array(capacity=tail_count)
-      for offset in 0..<tail_count {
-        let rank = tail_start + offset
+      for rank in tail_start..<explicit_count {
         supplied.push({
           core: CPrepared(-(explicit_count - rank)),
           pos: inputs[rank].pos,
         })
       }
       let last = steps.length() - 1
-      let (derived, consumed) = lower_tail_supplied(
+      let (tail_read, consumed) = lower_tail_supplied(
         step_read(steps, derived_prepared, last),
         tail,
         derived_values,
@@ -1006,13 +1013,7 @@ fn prepare_path_inputs(
       if consumed != tail_count {
         abort("a `.=` tail consumed the wrong number of values")
       }
-      let mut nested = derived
-      let mut level = last
-      while level > 0 {
-        let at = step_read(steps, derived_prepared, level - 1)
-        nested = { core: CWith(at, [], nested), pos: at.pos, }
-        level -= 1
-      }
+      let nested = nest_path_read(steps, derived_prepared, last, tail_read)
       let rank = inputs.length()
       inputs.push({
         core: CWith(receiver, derived_values, nested),

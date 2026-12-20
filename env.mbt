@@ -213,15 +213,21 @@ fn Env::bound_table(self : Env) -> AmbientTable {
     }
   }
   let captured = self.snapshot()
-  let mut entries : AmbientTable = empty_env_table
-  for (name, value) in self.own {
-    let entry = if value.is_function() {
-      self.subject.with_call(captured, value)
-    } else {
-      value
-    }
-    entries = entries.insert(name, entry)
-  }
+  let entries : AmbientTable = @sorted_map.from_iter(
+    self.own
+    .iter()
+    .map(entry => {
+      let (name, value) = entry
+      (
+        name,
+        if value.is_function() {
+          self.subject.with_call(captured, value)
+        } else {
+          value
+        },
+      )
+    }),
+  )
   if self.ambient.is_empty() {
     // Nothing to lay the frame's names over: they are the whole table, and an
     // immutable map can be shared instead of copied.

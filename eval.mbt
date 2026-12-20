@@ -190,34 +190,29 @@ fn Interpreter::write_text(
     PString(text) => builder.write_string(text)
     PVector(items) => {
       builder.write_string("@{")
-      let mut first = true
-      for item in items {
-        if !first {
+      items.eachi((index, item) => {
+        if index > 0 {
           builder.write_string(", ")
         }
-        first = false
         self.write_text(caller, item, builder, pos)
-      }
+      })
       builder.write_char('}')
     }
     PMap(entries) => {
       builder.write_string("#{")
-      let mut first = true
-      for (key, item) in entries {
-        if !first {
+      entries.eachi((index, key, item) => {
+        if index > 0 {
           builder.write_string(", ")
         }
-        first = false
         builder.write_string(key)
         builder.write_string(": ")
         self.write_text(caller, item, builder, pos)
-      }
+      })
       builder.write_char('}')
     }
     PScope => builder.write_string("<env>")
     PNil => builder.write_string("nil")
-    PBool(true) => builder.write_string("true")
-    PBool(false) => builder.write_string("false")
+    PBool(value) => builder.write_string(if value { "true" } else { "false" })
     PNumber(number) => builder.write_string(number.to_string())
     _ => value.write_text(builder)
   }
