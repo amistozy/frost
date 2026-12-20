@@ -618,6 +618,10 @@ limit, and an env without one renders as `<env>`.
 | Call | Arguments | Description |
 | --- | --- | --- |
 | `$s.length`, `$s.is_empty` | 0 | Length in code points; whether it is empty. |
+| `$s.get($i)` | 1 | Code point at `$i` as a one-character string, or `nil` if out of range. |
+| `$s.slice($start, $end)` | 2 | Code-point slice `[$start, $end)`; out of range is an error. |
+| `$s.take($n)`, `$s.drop($n)` | 1 | First `$n` / all but the first `$n` code points, clipped. |
+| `$s.concat($t)` | 1 | Concatenate strings (also `$s + $t`). |
 | `$s.contains($needle)` | 1 | Whether `$s` contains `$needle`. |
 | `$s.split($sep)` | 1 | Split on a non-empty separator. |
 | `$xs.join($sep)` | 1 | Join a vector of strings. |

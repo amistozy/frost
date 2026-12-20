@@ -265,6 +265,18 @@ fn expect_string(
 }
 
 ///|
+/// The substring between two code-point indices, which the caller has already
+/// checked are ordered and in bounds. A slice is taken in UTF-16 code units;
+/// the offset scan skips a surrogate pair as one character, so the whole string
+/// never has to be copied into an array. A bounds-checked `None` only means
+/// "the end of the string".
+fn char_slice(text : String, start : Int32, end : Int32) -> String {
+  let start_offset = text.offset_of_nth_char(start).unwrap_or(text.length())
+  let end_offset = text.offset_of_nth_char(end).unwrap_or(text.length())
+  text[start_offset:end_offset].to_owned()
+}
+
+///|
 #inline
 fn expect_map(
   value : Value,
@@ -408,6 +420,15 @@ fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "get", 1)
   match receiver.payload {
+    PString(text) => {
+      let index = expect_integer(arguments[0], "get", pos)
+      let length = text.char_length()
+      if index < 0 || index >= length {
+        Value::nil()
+      } else {
+        Value::string(char_slice(text, index, index + 1))
+      }
+    }
     PVector(items) => {
       let index = expect_integer(arguments[0], "get", pos)
       items.get(index).unwrap_or(Value::nil())
@@ -416,7 +437,7 @@ fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
       let key = map_key_of(interp, caller, arguments[0], pos)
       entries.get(key).unwrap_or(Value::nil())
     }
-    _ => raise type_error("get", "a vector or map", receiver, pos)
+    _ => raise type_error("get", "a string, vector or map", receiver, pos)
   }
 }
 
@@ -452,9 +473,17 @@ fn builtin_concat(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "concat", 1)
-  let first = expect_vector(receiver, "concat", pos)
-  let second = expect_vector(arguments[0], "concat", pos)
-  Value::vector(first.concat(second))
+  match receiver.payload {
+    PVector(first) => {
+      let second = expect_vector(arguments[0], "concat", pos)
+      Value::vector(first.concat(second))
+    }
+    PString(text) => {
+      let suffix = expect_string(arguments[0], "concat", pos)
+      Value::string(text + suffix)
+    }
+    _ => raise type_error("concat", "a vector or string", receiver, pos)
+  }
 }
 
 ///|
@@ -462,16 +491,32 @@ fn builtin_slice(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "slice", 2)
-  let items = expect_vector(receiver, "slice", pos)
-  let start = expect_integer(arguments[0], "slice", pos)
-  let end = expect_integer(arguments[1], "slice", pos)
-  if start < 0 || start > end || end > items.length() {
-    raise eval_error(
-      pos,
-      "`slice` range \{start}..\{end} is out of bounds for a vector of length \{items.length()}",
-    )
+  match receiver.payload {
+    PVector(items) => {
+      let start = expect_integer(arguments[0], "slice", pos)
+      let end = expect_integer(arguments[1], "slice", pos)
+      if start < 0 || start > end || end > items.length() {
+        raise eval_error(
+          pos,
+          "`slice` range \{start}..\{end} is out of bounds for a vector of length \{items.length()}",
+        )
+      }
+      Value::vector(items.slice(start, end))
+    }
+    PString(text) => {
+      let start = expect_integer(arguments[0], "slice", pos)
+      let end = expect_integer(arguments[1], "slice", pos)
+      let length = text.char_length()
+      if start < 0 || start > end || end > length {
+        raise eval_error(
+          pos,
+          "`slice` range \{start}..\{end} is out of bounds for a string of length \{length}",
+        )
+      }
+      Value::string(char_slice(text, start, end))
+    }
+    _ => raise type_error("slice", "a vector or string", receiver, pos)
   }
-  Value::vector(items.slice(start, end))
 }
 
 ///|
@@ -479,9 +524,18 @@ fn builtin_take(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "take", 1)
-  let items = expect_vector(receiver, "take", pos)
-  let count = expect_integer(arguments[0], "take", pos)
-  Value::vector(items.take(count))
+  match receiver.payload {
+    PVector(items) => {
+      let count = expect_integer(arguments[0], "take", pos)
+      Value::vector(items.take(count))
+    }
+    PString(text) => {
+      let count = expect_integer(arguments[0], "take", pos)
+      let end = count.clamp(min=0, max=text.char_length())
+      Value::string(char_slice(text, 0, end))
+    }
+    _ => raise type_error("take", "a vector or string", receiver, pos)
+  }
 }
 
 ///|
@@ -489,9 +543,19 @@ fn builtin_drop(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "drop", 1)
-  let items = expect_vector(receiver, "drop", pos)
-  let count = expect_integer(arguments[0], "drop", pos)
-  Value::vector(items.drop(count))
+  match receiver.payload {
+    PVector(items) => {
+      let count = expect_integer(arguments[0], "drop", pos)
+      Value::vector(items.drop(count))
+    }
+    PString(text) => {
+      let count = expect_integer(arguments[0], "drop", pos)
+      let length = text.char_length()
+      let start = count.clamp(min=0, max=length)
+      Value::string(char_slice(text, start, length))
+    }
+    _ => raise type_error("drop", "a vector or string", receiver, pos)
+  }
 }
 
 ///|
@@ -936,13 +1000,7 @@ fn builtin_substring(call : BuiltinCall) -> Value raise FrostError {
       "`substring` range \{start}..\{end} is out of bounds for length \{length}",
     )
   }
-  // Both ends are code-point indices, while a slice is taken in UTF-16 code
-  // units; the offset scan skips a surrogate pair as one character, so the
-  // whole string never has to be copied into an array. The bounds check above
-  // means `None` can only mean "the end of the string".
-  let start_offset = text.offset_of_nth_char(start).unwrap_or(text.length())
-  let end_offset = text.offset_of_nth_char(end).unwrap_or(text.length())
-  Value::string(text[start_offset:end_offset].to_owned())
+  Value::string(char_slice(text, start, end))
 }
 
 ///|

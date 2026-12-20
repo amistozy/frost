@@ -403,9 +403,12 @@ The standard environment provides at least these names and contracts:
 - Maps: `get`, `set`, `remove`, `keys`, `values`, `contains`, `is_empty`,
   `length`, `each`, `fold`, and `map`; keys are normalized as in section 3.2 and
   iterate in sorted order.
-- Strings: `length` (code points), `get`, `slice`, `take`, `drop`, `concat`,
-  `split`, `join`, `trim`, `upper`, `lower`, `substring`, `starts_with`,
-  `ends_with`, `contains`, `parse_number`.
+- Strings: `length`, `get`, `slice`, `take`, `drop`, `concat`, `split`, `join`,
+  `trim`, `upper`, `lower`, `substring`, `starts_with`, `ends_with`, `contains`,
+  `parse_number`. String lengths, indices and slices count code points; `get`
+  answers a one-character string or `nil`, `slice` and `substring` require an
+  in-bounds range, `take`/`drop` clip, and `concat` (like `+`) concatenates two
+  strings.
 - Numbers: arithmetic, `abs`, `min`, `max`, `make`, `makei`, `range`.
 
 A scope may bind hooks that extend a value:

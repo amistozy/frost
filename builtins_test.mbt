@@ -458,3 +458,55 @@ test "sort_by reports the first comparison failure" {
     ),
   )
 }
+
+///|
+test "strings index, slice, take, drop and concat in code points" {
+  assert_eq(run("\"abc\".get(0)"), "=> a")
+  assert_eq(run("\"héllo\".get(1)"), "=> é")
+  assert_eq(run("\"a😀b\".get(1)"), "=> 😀")
+  assert_eq(run("\"abc\".get(3)"), "=> nil")
+  assert_eq(run("\"abc\".get(-1)"), "=> nil")
+  assert_eq(run("\"abcdef\".slice(1, 4)"), "=> bcd")
+  assert_eq(run("\"héllo\".slice(1, 3)"), "=> él")
+  assert_eq(run("\"a😀b\".slice(1, 2)"), "=> 😀")
+  assert_eq(run("\"abc\".slice(3, 3)"), "=> ")
+  assert_eq(run("\"abcdef\".take(2)"), "=> ab")
+  assert_eq(run("\"héllo\".take(2)"), "=> hé")
+  assert_eq(run("\"abc\".take(9)"), "=> abc")
+  assert_eq(run("\"abc\".take(-1)"), "=> ")
+  assert_eq(run("\"abcdef\".drop(2)"), "=> cdef")
+  assert_eq(run("\"héllo\".drop(2)"), "=> llo")
+  assert_eq(run("\"abc\".drop(9)"), "=> ")
+  assert_eq(run("\"abc\".drop(-1)"), "=> abc")
+  assert_eq(run("\"ab\".concat(\"cd\")"), "=> abcd")
+  assert_eq(run("\"\".concat(\"x\")"), "=> x")
+  assert_eq(
+    run("$s = \"ab\"; $t = $s.concat(\"c\"); @{$s, $t}"),
+    "=> @{ab, abc}",
+  )
+  assert_true(
+    runtime_error_of("\"abc\".slice(0, 4)").contains(
+      "`slice` range 0..4 is out of bounds for a string of length 3",
+    ),
+  )
+  assert_true(
+    runtime_error_of("1.get(0)").contains(
+      "`get` expects a string, vector or map, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("\"a\".concat(@{1})").contains(
+      "`concat` expects a string, got vector",
+    ),
+  )
+  assert_true(
+    runtime_error_of("@{1}.concat(\"a\")").contains(
+      "`concat` expects a vector, got string",
+    ),
+  )
+  assert_true(
+    runtime_error_of("1.slice(0, 1)").contains(
+      "`slice` expects a vector or string, got number",
+    ),
+  )
+}

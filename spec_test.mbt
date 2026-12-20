@@ -349,3 +349,19 @@ test "spec host evaluation keeps top-level bindings" {
   ignore(interpreter.eval("$x = 1"))
   assert_eq(interpreter.display(interpreter.eval("$x + 1")), "2")
 }
+
+///|
+test "spec 9 string builtins" {
+  assert_eq(spec_run("\"héllo\".length"), "=> 5")
+  assert_eq(spec_run("\"héllo\".get(1)"), "=> é")
+  assert_eq(spec_run("\"abc\".get(3)"), "=> nil")
+  assert_eq(spec_run("\"héllo\".slice(1, 3)"), "=> él")
+  assert_eq(spec_run("\"héllo\".take(2)"), "=> hé")
+  assert_eq(spec_run("\"héllo\".drop(2)"), "=> llo")
+  assert_eq(spec_run("\"ab\".concat(\"cd\")"), "=> abcd")
+  assert_true(
+    spec_runtime_error("\"abc\".slice(0, 4)").contains(
+      "`slice` range 0..4 is out of bounds for a string of length 3",
+    ),
+  )
+}
