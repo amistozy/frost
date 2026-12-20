@@ -96,7 +96,11 @@
         },
         {
           "name": "keyword.control.frost",
-          "match": "\\b(if|else)\\b"
+          "match": "\\b(if|else|then)\\b"
+        },
+        {
+          "name": "keyword.operator.frost",
+          "match": "(?<![A-Za-z0-9_$&])(and|is|as)\\b"
         },
         {
           "name": "constant.language.frost",
@@ -126,7 +130,7 @@
     },
     "operators": {
       "name": "keyword.operator.frost",
-      "match": "==|!=|<=|>=|&&|\\|\\||\\+=|-=|\\*=|/=|%=|=>|<-|->|[+\\-*/%<>=!$^]"
+      "match": "\\.\\.|\\.=|==|!=|<=|>=|&&|\\|\\||\\+=|-=|\\*=|/=|%=|=>|<-|->|[+\\-*/%<>=!$^]"
     },
     "punctuation": {
       "patterns": [
