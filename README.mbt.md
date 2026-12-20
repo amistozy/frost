@@ -28,7 +28,7 @@ moon test                                  # run the test suite
 The installed command is `frost`; from a checkout, `moon run cmd/main --` stands
 in for it. `examples/` holds a tour, FizzBuzz, a multiplication table, a lazy
 stream, a record/lens example, an operators example, open recursion, sorting,
-closures, ambient lookup, and a loop example.
+closures, ambient lookup, a loop example, and a UCS conditional showcase.
 
 | Invocation | Runs |
 | --- | --- |

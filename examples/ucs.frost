@@ -1,0 +1,119 @@
+// UCS-style conditionals over ordinary Frost data: maps as records, vector
+// patterns with rest bindings, and flat condition chains.
+// Run with: moon run cmd/main -- examples/ucs.frost
+
+// 1. One condition chain: destructure an order, look up the catalog entry, and
+//    check stock. Captures flow to the right and into the then branch.
+line_total($order, $catalog) =
+  if $order is #{ "sku": $sku, "qty": $qty, .. }
+    and $catalog.get($sku) is #{ "price": $price, "stock": $stock, .. }
+    and $stock >= $qty
+    then $price * $qty
+    else 0;
+
+$catalog = #{
+  "tea": #{ "price": 12, "stock": 3 },
+  "cup": #{ "price": 4, "stock": 10 }
+};
+> @{
+  line_total(#{ "sku": "tea", "qty": 2 }, $catalog),
+  line_total(#{ "sku": "tea", "qty": 5 }, $catalog),
+  line_total(#{ "sku": "mug", "qty": 1 }, $catalog)
+};
+
+// 2. A pattern branch block splits record-like maps by shape; `..` allows
+//    extra fields on the user map.
+describe_user($user) =
+  if $user is {
+    #{ "name": $name, "role": "admin", .. } then "admin: " + $name;
+    #{ "name": $name, "role": "guest", .. } then $name + " (guest)";
+    #{ "name": $name, .. } then $name
+  } else "anonymous";
+
+> @{
+  describe_user(#{ "name": "Ada", "role": "admin", "age": 36 }),
+  describe_user(#{ "name": "Grace", "role": "guest" }),
+  describe_user(#{ "name": "Lin" }),
+  describe_user(#{ "role": "admin" })
+};
+
+// 3. Parsing keeps string operations and pattern tests in one flat chain.
+parse_address($text) =
+  if $text.split(":") is @{ $host, $port_text }
+    and $port_text.parse_number is $port
+    and $port != nil
+    and 0 < $port
+    and $port <= 65535
+    then @{ $host, $port }
+    else nil;
+
+> @{
+  parse_address("localhost:8080"),
+  parse_address("host:99999"),
+  parse_address("bad"),
+  parse_address("a:b:c")
+};
+
+// 4. A nested split shares the outer pattern; when neither nested branch
+//    matches, the outer block falls through to the generic file branch.
+describe_entry($entry) =
+  if $entry is {
+    #{ "kind": "file", "size": $size, .. } and {
+      $size == 0 then "empty file";
+      $size > 1000000 then "large file"
+    };
+    #{ "kind": "file", .. } then "file";
+    #{ "kind": "dir", "children": $children, .. } and $children.is_empty then "empty dir";
+    #{ "kind": "dir", .. } then "dir"
+  } else "unknown";
+
+> @{
+  describe_entry(#{ "kind": "file", "size": 0 }),
+  describe_entry(#{ "kind": "file", "size": 2048 }),
+  describe_entry(#{ "kind": "file", "size": 9000000 }),
+  describe_entry(#{ "kind": "dir", "children": @{} }),
+  describe_entry(#{ "kind": "dir", "children": @{ "a" } }),
+  describe_entry(nil)
+};
+
+// 5. `if!` guards keep the happy path flat; captures remain in scope for the
+//    rest of the block.
+format_user($user) = {
+  if! $user is #{ "name": $name, .. } else "anonymous";
+  if! $user is #{ "email": $email, .. } else $name;
+  $name + " <" + $email + ">"
+};
+
+> @{
+  format_user(#{ "name": "Ada", "email": "ada@example.com" }),
+  format_user(#{ "name": "Ada" }),
+  format_user(#{})
+};
+
+// 6. Merging sorted vectors with vector rest patterns.
+merge_sorted($xs, $ys) =
+  if $xs is {
+    @{} then $ys;
+    @{ $x, ..$xr } and $ys is @{} then $xs;
+    @{ $x, ..$xr } and $ys is @{ $y, ..$yr } and $x <= $y then @{ $x } + merge_sorted($xr, $ys);
+    @{ $x, ..$xr } and $ys is @{ $y, ..$yr } then @{ $y } + merge_sorted($xs, $yr)
+  } else $ys;
+
+> @{
+  merge_sorted(@{}, @{1, 3, 5}),
+  merge_sorted(@{1, 4}, @{}),
+  merge_sorted(@{1, 4, 7}, @{2, 3, 4, 9})
+};
+
+// 7. `if?` tests branches inline; the rest of the block is the fallback.
+priority($ticket) = {
+  if? $ticket is #{ "severity": "critical", .. } then "P0";
+  if? $ticket is #{ "type": "bug", .. } then "P1";
+  "P2"
+};
+
+> @{
+  priority(#{ "type": "bug", "severity": "critical" }),
+  priority(#{ "type": "bug" }),
+  priority(#{ "type": "task" })
+};
