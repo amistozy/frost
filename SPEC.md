@@ -14,7 +14,8 @@ in RFC 2119.
 
 A conforming implementation MUST:
 
-- accept the syntax and evaluate the program forms described here;
+- accept the syntax and evaluate the program forms described here, including
+  UCS conditionals, patterns and nested splits;
 - preserve immutability of values and persistent collections;
 - follow the evaluation orders and frame rules in sections 4, 6, 7 and 8;
 - report syntax, runtime and incomplete-input failures through the public error
@@ -53,9 +54,11 @@ number using test names beginning with `spec`.
   binding name.
 - `@{...}` is a vector literal and `#{...}` is a map literal. Both allow an
   optional trailing comma. Empty literals are `@{}` and `#{}`.
-- `?{...}` is a labelled interpolation: it renders as `{label = value, ...}`
-  where each label is the source text of its expression with runs of whitespace
-  collapsed to one space and surrounding whitespace removed.
+- `?{...}` is a labelled interpolation. Each comma-separated entry is an
+  expression; its label is the source text of that expression with runs of
+  whitespace collapsed to one space and surrounding whitespace removed. The
+  value renders as `{label = value, ...}` in entry order; `?{}` renders as `{}`,
+  and a trailing comma is allowed.
 
 ### 2.3 Names and tokens
 
@@ -63,11 +66,14 @@ number using test names beginning with `spec`.
   `&name` with no arguments, except for keywords.
 - Identifiers start with an ASCII letter or `_` and continue with ASCII letters,
   digits or `_`.
-- Keywords are `if`, `else`, `true`, `false`, `nil` and `self`.
+- Keywords are `if`, `else`, `true`, `false`, `nil` and `self`. Words such as
+  `is`, `and`, `then` and `as` are contextual identifiers recognized by condition
+  and pattern syntax, not lexical keywords; `env` is not a keyword either.
 - Operators and punctuation are `(`, `)`, `{`, `}`, `[`, `]`, `,`, `;`, `:`,
   `.`, `=`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, `%`, `!`,
   `&&`, `||`, `$`, `^`, `?`, `->`, `=>`, `<-`, `.=` and the augmented assignment
-  tokens `+=`, `-=`, `*=`, `/=`, `%=`. `@{` and `#{` are single tokens.
+  tokens `+=`, `-=`, `*=`, `/=`, `%=`. `@{` and `#{` are single tokens; a `..`
+  pattern marker is two consecutive `.` tokens.
 - `<=` is the loop-label marker at the start of a statement and the comparison
   operator inside expressions; `<-` starts a continuation statement.
 - Lexical errors are syntax errors. Input that ends while a token, string,
@@ -243,54 +249,83 @@ the body in the frame opened on the receiver.
 ### 5.3 Control flow and UCS conditionals
 
 - Blocks `{ ... }` remain ordinary statement blocks. `if` is an expression.
-- A condition is a chain of condition atoms joined by `and`:
-  - an ordinary expression, tested by Frost truthiness;
-  - `expr is pattern`, which matches against a pattern (see below);
-  - `expr is $x` is an irrefutable capture usable as a binding, and `expr is _`
-    evaluates the expression for its effects without binding.
-- `if cond then then_expr [else else_expr]` evaluates its condition chain. If
-  it holds, the then branch runs; otherwise the else branch runs, or the current
+  Every `then` and `else` clause carries an expression; an empty body is a
+  syntax error.
+- A condition is a chain of condition atoms joined by `and`, evaluated left to
+  right. An atom is either:
+  - an ordinary expression, tested by truthiness; or
+  - `expr is pattern`, which evaluates `expr` once and matches the result
+    against `pattern`.
+  Captures from a successful atom extend the environment for later atoms and for
+  the branch body. `expr is $x` is an irrefutable capture usable as a binding;
+  `expr is _` evaluates the expression for its effects without binding. A failed
+  atom fails the branch; it leaks no captures, and later atoms are not evaluated.
+- `if cond then then_expr [else else_expr]` evaluates its condition chain. If it
+  holds, the then branch runs; otherwise the else branch runs, or the current
   subject when no `else` is written.
-- A branch block `if { branch; ... } [else expr]`, and a pattern block
-  `if scrutinee is { pattern-branch; ... } [else expr]`, tries branches in order.
-  `else` is always written outside the braces of the split it belongs to.
-  Branches are `condition then expr` and `pattern then expr`; temporary bindings
-  are written with `expr is $x` rather than as standalone clauses inside the
-  branch block. Every `then` / `else` clause carries an expression.
+- A branch block `if { branch; ... } [else expr]` tries branches in order. A
+  pattern block `if scrutinee is { pattern-branch; ... } [else expr]` evaluates
+  its scrutinee once and tries pattern branches in order. `else` is always
+  written outside the braces of the split it belongs to. Branch forms are
+  `condition then expr` (a condition chain may use `is` and nested splits) and
+  `pattern [and condition-chain] then expr`; a pattern branch binds its pattern
+  captures before evaluating its conditions and body. Temporary bindings are
+  written with `expr is $x` rather than as standalone clauses inside the branch
+  block.
 - `and { ... }` is a nested term split and `expr is { ... }` is a nested pattern
   split. `if`, `is`, and `and` are split points and nest arbitrarily: a nested
   split can appear wherever a condition chain reaches its tail, inside term or
-  pattern branch blocks alike. If a nested split has no `else` and no branch
-  matches, evaluation falls through to the next branch of the enclosing split.
-  A nested split with `else` is full and absorbs fallthrough.
+  pattern branch blocks alike. A nested pattern split evaluates its scrutinee
+  once after the preceding conditions succeed. A nested split's optional `else`
+  follows its own closing brace; if it has no `else` and no branch matches,
+  evaluation falls through to the next branch of the enclosing split. A nested
+  split with `else` is full and absorbs fallthrough.
+- `if?` keeps its matching branch inline and uses the rest of the enclosing block
+  as fallback: `if? <condition> then inline; rest`, `if? { ... }; rest`, and
+  `if? scrutinee is { ... }; rest` are accepted. Every `if?` branch contains
+  `then expr`; `then` and its expression are mandatory, and `if?` does not take
+  an `else`.
+- `if! <condition> else fallback; rest` keeps the failure branch inline and runs
+  `rest` on success with condition captures in scope; the `else fallback` clause
+  may be omitted as `if! <condition>; rest`, which answers the current subject
+  when the condition fails. Its condition is a single condition chain; nested
+  splits are not allowed in an `if!` condition. Both flat forms are
+  statement-only; a written `else` always carries an expression.
+- The outermost `if` with no matching branch and no `else` answers the current
+  subject. Nested splits without `else` are transparent failures: they let the
+  enclosing split continue trying its next branch.
 - Pattern captures are bound only on the success path; a failed branch or
   condition chain leaks no bindings. Literal, vector and map patterns are pure
   structural checks and MUST NOT invoke hooks such as `key`, `str`, or `get`.
   Env patterns evaluate their field expressions as ordinary code.
-- Patterns are: `_`; `$x` or `&f` capture; `p as $x`; literals (`nil`, booleans,
-  numbers, strings); vector patterns `@{}` / `@{ p, ... }` with at most one
-  `..` or `..$rest` between fixed prefix and suffix patterns (without `..`, the
-  length must match exactly; `..$rest` binds the middle items as a vector);
-  map patterns `#{ literal-key: p, ... }` with optional `..` for extra keys
-  (without `..`, the key set must match exactly); and env patterns
-  `{ expr = pattern, ... }`. `$x` abbreviates `$x = $x` and `&f` abbreviates
-  `&f = &f`. Fields are checked left to right: each `expr` is evaluated in a
-  frame on the matched value (which may call methods or hooks) and its result is
-  matched against `pattern`. Env patterns are always partial: extra bindings are
-  ignored. An undefined name or other evaluation error is reported, not treated
-  as a mismatch; captures are bound only after all fields match.
-- The outermost `if` with no matching branch and no `else` answers the current
-  subject. Nested `and { ... }` splits without `else` are transparent failures:
-  they let the enclosing split continue trying its next branch.
-- `if?` keeps its matching branch inline and uses the rest of the enclosing block
-  as fallback: `if? <condition> then inline; rest`, `if? { ... }; rest`, and
-  `if? scrutinee is { ... }; rest` are accepted. Every `if?` branch contains
-  `then expr`; `then` and its expression are mandatory. `if! <condition> else
-  fallback; rest` keeps the failure branch inline and runs `rest` on success with
-  condition captures in scope; the `else fallback` clause may be omitted as
-  `if! <condition>; rest`, which answers the current subject when the condition
-  fails. Both forms are statement-only; a written `else` always carries an
-  expression.
+- Patterns are:
+  - `_`, which matches any value without binding;
+  - `$x` and `&f` captures, which match any value and bind it in the named slot;
+  - `p as $x`, which matches `p` and also binds the whole value to `$x`;
+  - literals: `nil`, booleans, numbers (including negative numbers) and strings;
+  - vector patterns `@{}` / `@{ p, ... }` with at most one `..` or `..$rest`
+    between fixed prefix and suffix patterns. Without `..`, the length MUST equal
+    the number of patterns. With `..` or `..$rest`, the number of items MUST be
+    at least the prefix plus suffix count; `..$rest` binds the middle items as a
+    new vector, and `..` ignores them;
+  - map patterns `#{ literal-key: p, ... }` with optional `..` for extra keys.
+    A key is a literal `nil`, boolean, number or string and is matched by the
+    pure text form of section 3.2 (`nil`, `true`/`false`, the number text, or the
+    string itself). Without `..`, the key set MUST match exactly;
+  - env patterns `{ expr = pattern, ... }`. `$x` abbreviates `$x = $x` and `&f`
+    abbreviates `&f = &f`. An env pattern has at least one field and no `..`: it
+    is always partial, and extra bindings of the matched value are ignored.
+    Fields are checked left to right. Let `v` be the matched value; each field's
+    `expr` is evaluated in the frame that `v.{ expr }` would open (the value's
+    scope overlay, `v` as subject, the caller's ambient, and the shared builtin
+    fallback), and the result is matched against `pattern`. Evaluation errors,
+    including an undefined name, are runtime errors and MUST NOT be treated as
+    mismatches. Field expressions may call methods and hooks. Captures are bound
+    only after all fields match and do not affect the evaluation of later field
+    expressions; a mismatch stops the remaining fields.
+  A `{` after `is` begins an env pattern when its contents use env-field syntax
+  (`expr = pattern`, commas, or a single `$x` / `&f` shorthand) and otherwise
+  begins a pattern branch block; `{}` is an empty branch block.
 - Function calls in tail position MUST be evaluated without growing the host
   call stack, including branches of these conditionals.
 
@@ -390,8 +425,9 @@ same way; their right-hand sides read the starting frame/subject.
   scope. Its free names and `self` resolve in that captured value, not in the
   call site. A lambda written after a dot (`$e.{ ... -> body }`) closes over the
   receiver `$e`.
-- A trailing block after a call is appended as a lambda argument. The
-  continuation form `$x, $y <- f(a); rest` is sugar for
+- A trailing block after a name or dot call is appended as a lambda argument. A
+  block with an arrow header is that lambda; a plain block becomes a
+  zero-argument lambda. The continuation form `$x, $y <- f(a); rest` is sugar for
   `f(a) { $x, $y -> rest }`; the bare `<- f(a); rest` uses a zero-parameter
   lambda. The rest of the block runs when and as often as the call invokes that
   lambda.
@@ -486,7 +522,9 @@ uses `IncompleteInput` to decide whether to keep reading.
 Runtime errors include, at least: undefined names, calling a non-callable
 value, wrong argument shapes where a builtin requires a shape, invalid types,
 index/slice bounds where checked, division by zero, invalid comparisons, cyclic
-comparison keys, duplicate named arguments, and resource-limit failures.
+comparison keys, duplicate named arguments, and resource-limit failures. Env
+pattern field evaluation that reaches an undefined name or another evaluation
+error is a runtime error (section 5.3).
 
 An implementation MAY enforce documented limits on collection sizes, traversal
 depth, rendering depth and stack usage, but MUST report exceeding them as a

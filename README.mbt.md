@@ -1,11 +1,11 @@
 # Frost
 
 Frost is a small expression-oriented language with dynamic typing, immutable
-persistent data, and first-class scopes. Every value is a payload plus an
-optional scope overlay: a dot block extends a value's scope without changing its
-payload, and any callable is simply a value whose scope carries `&call`. A named
-function runs in its caller's frame, while reading it as a value wraps it in a
-callable value over the current scope.
+persistent data, first-class scopes, and UCS-style conditional pattern matching.
+Every value is a payload plus an optional scope overlay: a dot block extends a
+value's scope without changing its payload, and any callable is simply a value
+whose scope carries `&call`. A plain function runs in its caller's frame, while
+reading it as a value wraps it in a callable value over the current scope.
 
 Frost is implemented as a tree-walking interpreter in
 [MoonBit](https://www.moonbitlang.com/). The lexer and recursive-descent parser
@@ -66,9 +66,9 @@ fact($n) = if $n <= 1 then 1 else $n * fact($n - 1);
 ```
 
 `$numbers = ...` extends the environment. Builtins return new values, so
-`$counts` still lacks `"three"`. A trailing block after a call is a zero-argument
-lambda, so `$numbers.map { ... }` passes it as the callback. `fact(...)` calls
-the function bound by the definition.
+`$counts` still lacks `"three"`. A trailing `{ ... }` block after a name or dot
+call is appended as the call's last argument; a block with no `->` header is a
+zero-argument lambda. `fact(...)` calls the function bound by the definition.
 
 ## Language
 
@@ -90,7 +90,7 @@ the quotes interpolates. `@{...}` is a vector literal, `#{...}` a map literal, a
 | `number` | `42`, `3.5`, `1e3` | IEEE-754 double, printed without a trailing `.0`. |
 | `string` | `"hello"` | Unicode text; `length` counts code points. |
 | `vector` | `@{1, 2, 3}` | Persistent indexed sequence. |
-| `map` | `#{"a": 1}` | Persistent map with string keys. |
+| `map` | `#{"a": 1}` | Persistent map whose keys are normalized to strings. |
 | `env` | `{ $x = 1 }`, `{}`, `{ $x -> $x + 1 }` | A pure scope value; prints as `<env>`. Every value can carry fields and a `&call` field, so a lambda or escaped function has its payload's type. |
 
 A value's text is meant for a reader: strings are unquoted and collections use
@@ -159,7 +159,7 @@ the statement started in, and the write is applied when the element's turn
 comes.
 
 ```frost
-$p = { $x = 1, $xs = @{1, 2} };
+$p = { $x = 1; $xs = @{1, 2} };
 $p.$x = 2;
 $p.$xs.[0] += 10;
 > @{$p.$x, $p.$xs.[0]}; // @{2, 11}
@@ -185,9 +185,9 @@ $xs = @{1, 2};
 > $xs.{[0] = 9};              // @{9, 2}
 > $xs.{[0] = 9, [1] = 8};     // @{9, 8}
 > $xs.{[0] = [1], [1] = [0]}; // @{2, 1}: both values read the old subject
-> $ys = @{1, 2, 3};
-|> { $ys.[0] = $ys.[2], $ys.[2] = $ys.[0]; $ys }; // @{3, 2, 1}
-|> 1.{ .2; self };             // 2: `.e` is sugar for `self = e`
+$ys = @{1, 2, 3};
+> { $ys.[0] = $ys.[2], $ys.[2] = $ys.[0]; $ys }; // @{3, 2, 1}
+> 1.{ .2; self };             // 2: `.e` is sugar for `self = e`
 ```
 
 `> expr` prints `expr` and answers `self`, like `println`. It is a statement
@@ -314,8 +314,9 @@ $e = { $x = 10 };
 > g(5); // 15: the dot lambda closed over $e
 ```
 
-A trailing block after a call is a zero-argument lambda appended to the
-arguments. `$x, $y <- f(a); rest` is `f(a) { $x, $y -> rest }`; the bare
+A trailing block after a call is appended as the call's last argument. A block
+with an arrow header is that lambda; a plain block becomes a zero-argument
+lambda. `$x, $y <- f(a); rest` is `f(a) { $x, $y -> rest }`; the bare
 `<- f(a); rest` is `f(a) { rest }`. The rest is a closure scope of its own and
 runs when the call runs it.
 
@@ -416,9 +417,9 @@ $p = { $k = 2; key = $k };
 
 ### Control flow
 
-A block remains an ordinary statement block. `if` is an expression; the
+A block `{ ... }` is an ordinary statement block. `if` is an expression; the
 UCS-style form writes conditions without parentheses and marks branches with
-`then` / `else`:
+`then` / `else`, both of which carry an expression:
 
 ```frost
 classify($n) = if $n < 0 then "negative" else if $n == 0 then "zero" else "positive";
@@ -428,8 +429,8 @@ classify($n) = if $n < 0 then "negative" else if $n == 0 then "zero" else "posit
 > 1.{ if true then self }; // 1: `then` always carries an expression
 ```
 
-A multi-way branch block writes guarded branches in braces; `else` is written
-outside its braces:
+A branch block tries guarded conditions in order; `else` sits after its closing
+brace:
 
 ```frost
 describe($n) = if {
@@ -440,52 +441,77 @@ describe($n) = if {
 > 1.{ if { true then self } else 5 }; // 1
 ```
 
-Conditions can match structurally with `is`:
+`is` introduces a pattern. A pattern block splits one scrutinee over several
+patterns, and each branch may add further conditions with `and`:
 
 ```frost
-if $x is { @{} then 0; @{ $only } and $only > 0 then $only } else nil
-if $x is @{ $a, $b } then $a + $b else 0
+sum_or_zero($xs) = if $xs is @{ $a, $b } then $a + $b else 0;
+single_positive($xs) = if $xs is { @{} then 0; @{ $only } and $only > 0 then $only } else nil;
+> @{sum_or_zero(@{1, 2}), sum_or_zero(@{1}), single_positive(@{5}), single_positive(@{0})};
+// @{3, 0, 5, nil}
 ```
 
-Patterns are `_`, `$x` / `&f` captures, `p as $x`, scalar literals, vector
-patterns `@{}` / `@{ ... }` / `@{ ..., ..$rest }` / `@{ $a, ..$rest, $b }`, map
-patterns `#{ key: pattern }` (exact keys) or `#{ key: pattern, .. }` (extra keys
-allowed), and env patterns `{ expr = pattern, ... }`. A vector pattern allows at
-most one `..` or `..$rest` between a fixed prefix and a fixed suffix; `..$rest`
-binds the middle items as a vector.
+Patterns are:
 
-Env patterns are always partial and ignore extra bindings. Each field is
-checked left to right: `expr` is evaluated in a frame on the matched value and
-the result matched against `pattern`; `$x` abbreviates `$x = $x` and `&f`
-abbreviates `&f = &f`. Evaluation uses ordinary Frost rules, so field
-expressions may call methods or hooks, and an undefined name or other error is
-reported instead of counting as a mismatch:
+- `_`, which matches anything without binding, and `$x` / `&f`, which match
+  anything and bind the value to that name slot; `p as $x` matches `p` and also
+  binds the whole value to `$x`;
+- literal patterns: `nil`, booleans, numbers (including negative numbers) and
+  strings;
+- vector patterns `@{}` / `@{ p, ... }`: without `..` the length must equal the
+  number of patterns; with at most one `..` or `..$rest` between a fixed prefix
+  and fixed suffix, the value must have at least that many items and `..$rest`
+  binds the middle items as a new vector;
+- map patterns `#{ key: p, ... }`: keys are literal `nil`, booleans, numbers or
+  strings; without `..` the key set must match exactly, while `..` allows extra
+  entries;
+- env patterns `{ expr = pattern, ... }`: there is no `..`, because an env may
+  carry any bindings and is never matched exhaustively.
+
+Env patterns are always partial. Fields are checked from left to right: each
+`expr` is evaluated in a frame on the matched value (the same frame a dot form
+opens on it, including the shared builtin fallback) and its result is matched
+against `pattern`. `$x` abbreviates `$x = $x` and `&f` abbreviates `&f = &f`.
+Extra env bindings are ignored. Evaluation uses ordinary Frost rules, so field
+expressions may call methods or hooks, and an undefined name or other evaluation
+error is reported as a runtime error rather than treated as a mismatch. Captures
+are bound only after all fields match; earlier captures do not affect later field
+expressions, and a failed field stops evaluation of the remaining fields.
 
 ```frost
 $point = { $x = 2; $y = 3 };
 if $point is { $x, $y = $n, $x + $y = 5 } then $n else 0
+
+$box = { $value = 10; scale($k) = $value * $k };
+if $box is { $value, &scale } then scale(2) else 0
 ```
 
 Literal, vector and map patterns are pure structural checks and never call hooks.
+A `{ ... }` after `is` is an env pattern when it contains env fields or shorthand
+names, and a pattern branch block otherwise.
 
-Condition chains use `and`, and captures flow to the right and into the selected
-branch. `expr is $x` binds any value; `expr is _` evaluates for its effects.
+Conditions are joined by `and`, and captures flow to the right and into the
+selected branch. `expr is $x` binds any value; `expr is _` evaluates for its
+effects. `if`, `is`, and `and` are all split points and may nest arbitrarily:
 `and { ... }` is a nested term split and `expr is { ... }` is a nested pattern
-split; `if`, `is`, and `and` are split points and nest arbitrarily. Without an
-`else`, failure of a nested split falls back to the next outer branch; an `else`
-after its closing brace makes the inner split absorb the fallback.
+split. A nested split's `else` follows its own closing brace; without an `else`,
+failure falls through to the next branch of the enclosing split.
 
 ```frost
 if @{1, 2} is @{ $a, ..$rest } and $a + 1 is $n and $n > 0 then $n else 0
 if @{0} is {
   @{ $a } and { $a > 0 then "positive" } else "zero"
 } else "other"
+parity($n) = if {
+  $n < 0 then "negative";
+  $n % 2 is { 0 then "even"; _ then "odd" }
+};
+> @{parity(-1), parity(0), parity(3)}; // @{negative, even, odd}
 ```
 
-An `if` with no matching branch and no `else` answers `self`.
-`if?` keeps the matching branch inline and uses the rest of the enclosing block
-as the fallback; `if!` keeps the else branch inline and uses the rest as the
-matching branch:
+An `if` with no matching branch and no `else` answers `self`. `if?` keeps the
+matching branch inline and uses the rest of the enclosing block as fallback;
+`if!` writes the failure branch inline and runs the rest on success:
 
 ```frost
 describe($n) = {
@@ -506,9 +532,12 @@ sign($n) = {
 ```
 
 `if?` and `if!` are statement-only and share `is` / `and` conditions with `if`.
-Every `if?` branch has a `then` expression; `if! cond; rest` omits the `else`
-fallback and answers `self` when the condition fails. Loops are recursive
-functions with the call in tail position.
+Every `if?` branch has a `then` expression and `if?` does not take an `else`.
+`if!` takes a single condition chain (no nested splits) with an optional
+`else fallback` before the `;`; an omitted fallback answers `self` when the
+condition fails. Captures from a successful `if!` condition remain in scope in
+the rest of the block. Loops are recursive functions with the call in tail
+position.
 
 ### Envs and hooks
 
@@ -581,6 +610,16 @@ $name = "Frost";
 > "hello "($name)"!";             // hello Frost!
 > "n = "(1 + 1);                 // n = 2
 > "a"(1)"b"(2);                  // a1b2
+```
+
+`?{ ... }` is a labelled interpolation: each comma-separated expression is
+written with its source text as a label, with runs of whitespace collapsed to one
+space and outer whitespace removed. `?{}` is the empty labelled string.
+
+```frost
+$name = "Frost";
+> ?{ 1 + 2 };         // {1 + 2 = 3}
+> ?{ $name, 1 + 1 };  // {$name = Frost, 1 + 1 = 2}
 ```
 
 ### Errors
@@ -661,7 +700,7 @@ limit, and an env without one renders as `<env>`.
 | `$m.length`, `$m.is_empty` | 0 | Number of entries; whether there are none. |
 | `$m.get($k)` | 1 | Value for key `$k`, or `nil`. `$m.[$k]` is sugar. |
 | `$m.set($k, $v)` | 2 | New map with `$k` bound to `$v`. |
-| `$m.remove($k)` | 1 | New map without `$k`. |
+| `$m.remove($k)` | 1 | New map without key `$k`. |
 | `$m.merge($other)` | 1 | New map with `$other`'s entries taking precedence. |
 | `$m.contains($k)` | 1 | Whether the map has key `$k`. |
 | `$m.keys`, `$m.values` | 0 | Keys as strings / values, in key order. |
@@ -705,8 +744,17 @@ stay separate. It also desugars lambda literals to the env block `{ call(...) =
 ... }`, while definitions stay function literals. Lowering turns every call into
 one `CCall`, every ambient read or call into `CAmbientRef`/`CAmbientCall`, every
 index read into `get`, every write under a dot into the forms that rebuild the
-value, and an `f(...) => body` loop into a `let` that defines the function and
-calls it.
+value, every pattern into a core pattern (with env field expressions lowered to
+core nodes), and an `f(...) => body` loop into a `let` that defines the function
+and calls it.
+
+UCS splits lower to `CoreUcs`: a term split (`if { ... }` / `and { ... }`), a
+pattern split (`scrutinee is { ... }`), and nested splits in branch tails
+(`CTailNested`, which carries a whole `CoreUcs` and so nests term and pattern
+splits freely). At run time, literal, vector and map patterns are matched
+structurally; an env pattern builds a frame on the matched value and evaluates
+each field expression in it from left to right, binding captures only after all
+fields match.
 
 Statements become expressions: `$x = e; rest` is a `CLet`, a binding list becomes
 a `CPrepare` that evaluates all right-hand sides in the outer frame into slots the
@@ -734,14 +782,14 @@ already-evaluated arguments to tail calls, so recursion stays flat.
 | File | Purpose |
 | --- | --- |
 | `token.mbt` | Lexer: tokens, positions, escapes, comments. |
-| `ast.mbt` | Syntax tree: calls, bindings, subject, indexes, dot forms, loop forms. |
-| `parser.mbt` | Recursive-descent parser for the precedence ladder. |
-| `lower.mbt` | Lowers syntax to core IR: `CCall`, dot writes, let forms, prepared values, a loop's definition and call. |
-| `ir.mbt` | Core IR: an expression tree with `CWith`, `CLet`, `CPrepare`, `CEnvValue`, `CPrepared`, `CSelfRef`. |
+| `ast.mbt` | Syntax tree: calls, bindings, subject, indexes, dot forms, loop forms, UCS splits and patterns. |
+| `parser.mbt` | Recursive-descent parser for the precedence ladder, UCS splits and patterns. |
+| `lower.mbt` | Lowers syntax to core IR: `CCall`, dot writes, let forms, prepared values, a loop's definition and call, patterns and UCS splits. |
+| `ir.mbt` | Core IR: an expression tree with `CWith`, `CLet`, `CPrepare`, `CEnvValue`, `CPrepared`, `CSelfRef`, `CUcs` and `CorePattern`. |
 | `position.mbt` | Line and column of a diagnostic. |
 | `value.mbt` | Runtime values, display, map keys, host `Eq`/`Show`. |
 | `env.mbt` | Immutable frame: own names, subject table, ambient, subject, prepared slots. |
-| `eval.mbt` | Evaluator, application, operators, dot frames, trampoline. |
+| `eval.mbt` | Evaluator, application, operators, dot frames, pattern matching, UCS splits, trampoline. |
 | `builtins.mbt` | Builtin functions and their initial table. |
 | `error.mbt` | `FrostError`, messages and source snippets. |
 | `cmd/main/main.mbt` | CLI: script, `-e`, standard input and REPL. |
@@ -817,6 +865,11 @@ the source line and caret.
   statement discards its call's answer, so a builtin answering `self` does not
   materialize the frame's scope for it. A string map key is handed through as
   itself.
+- The reference interpreter enforces these limits: `make`, `makei` and `range`
+  create at most 1,000,000 items; structural equality/ordering and `key` chains
+  stop at comparison depth 100; rendering an env through its own `str` stops at
+  depth 64. Exceeding a limit raises a runtime error instead of overflowing the
+  host stack.
 
 ## Development
 
