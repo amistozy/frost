@@ -510,13 +510,26 @@ fn eval_core(
       }
     CUnary(Neg, operand) => {
       let value = eval_operand(interp, env, operand)
-      guard value.payload is PNumber(number) else {
-        raise eval_error(
-          node.pos,
-          "`-` expects a number, got \{value.type_name()}",
-        )
+      match value.payload {
+        PNumber(number) => Value::number(-number)
+        _ => {
+          guard eval_env_hook(
+              interp,
+              env,
+              "&neg",
+              value,
+              empty_arguments,
+              node.pos,
+            )
+            is Some(result) else {
+            raise eval_error(
+              node.pos,
+              "`-` expects a number or a `neg` hook, got \{value.type_name()}",
+            )
+          }
+          result
+        }
       }
-      Value::number(-number)
     }
     CUnary(Not, operand) =>
       Value::boolean(!eval_operand(interp, env, operand).is_truthy())
@@ -1354,6 +1367,22 @@ fn add_error(left : Value, right : Value, position : Position) -> FrostError {
 }
 
 ///|
+/// Call the hook `name` a value brings in its scope, if any, with the value as
+/// receiver and `arguments` in a frame on it. `None` means the value has no
+/// such hook.
+fn eval_env_hook(
+  interp : Interpreter,
+  caller : Env,
+  name : String,
+  value : Value,
+  arguments : Array[Value],
+  position : Position,
+) -> Value? raise FrostError {
+  guard value.hook(name) is Some(function) else { return None }
+  Some(interp.call_env_function(caller, value, function, arguments, position))
+}
+
+///|
 /// An arithmetic operator's fallback: the hook the value on the left brings under
 /// `name` — its scope's `add`, `sub`, `mul`, `div` or `mod` — called with the
 /// right operand, in a frame on that value. `None` when the left side brings no
@@ -1366,8 +1395,7 @@ fn eval_env_operator(
   right : Value,
   position : Position,
 ) -> Value? raise FrostError {
-  guard left.hook(name) is Some(function) else { return None }
-  Some(interp.call_env_function(caller, left, function, [right], position))
+  eval_env_hook(interp, caller, name, left, [right], position)
 }
 
 ///|

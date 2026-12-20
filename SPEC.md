@@ -222,7 +222,11 @@ the body in the frame opened on the receiver.
   asked for the corresponding hook (`add`, `sub`, `mul`, `div`, `mod`) and the
   hook runs in a frame on that left value. If no hook exists, the operator
   reports a runtime error.
-- Unary `-` requires a number. Unary `!` returns the negation of truthiness.
+- Unary `-` negates a number directly. For any other value, the value's scope is
+  asked for its `neg` hook, called with no arguments in a frame on that value;
+  if no such hook exists, `-` reports a runtime error. A numeric payload keeps
+  its built-in behavior even when it carries a scope.
+- Unary `!` returns the negation of truthiness.
 
 ### 5.2 Equality, ordering and short-circuit
 
@@ -408,8 +412,9 @@ A scope may bind hooks that extend a value:
 
 - `str` renders the value when displayed/printed;
 - `key` supplies an equality/ordering key for an environment;
-- `add`, `sub`, `mul`, `div`, `mod` implement arithmetic fallbacks using the
-  value as the left operand;
+- `add`, `sub`, `mul`, `div`, `mod` implement binary arithmetic fallbacks using
+  the value as the left operand; `neg` implements unary `-` using the value as
+  the receiver;
 - `call` makes a value callable when accessed through `&call`;
 - `get` and `set` provide indexed reads and writes for a frame's subject.
 

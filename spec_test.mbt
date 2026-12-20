@@ -159,6 +159,18 @@ test "spec 5 expressions and operators" {
   )
   assert_true(spec_runtime_error("1 / 0").contains("division by zero"))
   assert_true(spec_runtime_error("1 % 0").contains("division by zero"))
+  assert_eq(spec_run("-3"), "=> -3")
+  assert_eq(spec_run("$p = { $x = 2; neg = -$x }; -$p"), "=> -2")
+  assert_eq(
+    spec_run("$v = { $x = 1; neg = { $x = -$x } }; $n = -$v; $n.$x"),
+    "=> -1",
+  )
+  assert_eq(spec_run("$n = 1.{ neg = 99 }; -$n"), "=> -1")
+  assert_true(
+    spec_runtime_error("-\"a\"").contains(
+      "`-` expects a number or a `neg` hook",
+    ),
+  )
 }
 
 ///|

@@ -396,13 +396,15 @@ right associative.
   require numbers. Division by zero is an error.
 - A pair the arithmetic operators cannot use asks the **left** value for `add`,
   `sub`, `mul`, `div` or `mod`, in a frame on it.
+- Unary `-` negates a number directly; any other value is asked for its `neg`
+  hook, called in a frame on that value.
 - `==` and `!=` read an env's `key` on both sides, then compare structurally.
   Functions and keyless envs are never equal; a cyclic `key` chain is reported.
 - `<`, `<=`, `>`, `>=` order every data value by type rank (`nil`, bool, number,
   string, vector, map), then by contents in shortlex order. Envs take part
   through `key`; functions, keyless envs and NaN are reported.
-- `&&` and `||` short-circuit and return an operand. `!` negates truthiness;
-  unary `-` negates a number. `[i]` is `get(i)`.
+- `&&` and `||` short-circuit and return an operand. `!` negates truthiness.
+  `[i]` is `get(i)`.
 
 ```frost
 > @{1 + 2, 2 * 3, 10 / 4, 10 % 4}; // @{3, 6, 2.5, 2}
@@ -482,13 +484,14 @@ $moved = $point.shifted(10, 20);
 ```
 
 An env can answer its own text, arithmetic and comparison: `str` is its
-rendering, `add`/`sub`/`mul`/`div`/`mod` the operator fallbacks, and `key` its
-place in equality and order. `key` may be any data value; an env key is followed
-through its own `key`. A map key is the env's text, never its `key`.
+rendering, `add`/`sub`/`mul`/`div`/`mod` the binary operator fallbacks, `neg`
+the unary negation hook, and `key` its place in equality and order. `key` may be
+any data value; an env key is followed through its own `key`. A map key is the
+env's text, never its `key`.
 
 ```frost
-$p = { $x = 1; str = "p("($x)")"; add($o) = $x + $o; key = $x };
-> @{$p, $p + 1, $p == 1, $p < 2}; // @{p(1), 2, true, true}
+$p = { $x = 1; str = "p("($x)")"; add($o) = $x + $o; neg = -$x; key = $x };
+> @{$p, $p + 1, -$p, $p == 1, $p < 2}; // @{p(1), 2, -1, true, true}
 ```
 
 A dot block on an env derives a new env, and a method can be overridden:
