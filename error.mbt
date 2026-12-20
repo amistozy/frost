@@ -70,11 +70,9 @@ pub fn FrostError::render(self : FrostError, source : String) -> String {
     SyntaxError(position, _) | RuntimeError(position, _) => position
     IncompleteInput(_) => return text
   }
-  if snippet(source, position) is Some(rendered) {
-    "\{text}\n\{rendered}"
-  } else {
-    text
-  }
+  snippet(source, position)
+  .map(rendered => "\{text}\n\{rendered}")
+  .unwrap_or(text)
 }
 
 ///|

@@ -1797,6 +1797,33 @@ fn pair_buffer(interp : Interpreter, at : Int32) -> Array[Value] {
 }
 
 ///|
+/// Acquire the reusable buffer for a one- or two-value dot form at the current
+/// nesting depth.
+#inline
+fn acquire_dot_buffer(interp : Interpreter, count : Int32) -> Array[Value] {
+  if count == 1 {
+    let at = interp.single_depth
+    interp.single_depth += 1
+    single_buffer(interp, at)
+  } else {
+    let at = interp.pair_depth
+    interp.pair_depth += 1
+    pair_buffer(interp, at)
+  }
+}
+
+///|
+/// Release the depth taken by a one- or two-value dot form.
+#inline
+fn release_dot_buffer(interp : Interpreter, count : Int32) -> Unit {
+  if count == 1 {
+    interp.single_depth -= 1
+  } else {
+    interp.pair_depth -= 1
+  }
+}
+
+///|
 /// Evaluate the values a dot form wrote beside its receiver, left to right, in the
 /// frame the form is written in. The array becomes the slot the block reads them
 /// from.
@@ -1840,32 +1867,14 @@ fn eval_with(
     return eval_core(interp, with_env(env, receiver), body)
   }
   let count = value_nodes.length()
-  let single = count == 1
-  let pair = count == 2
-  let buffer_at = if single {
-    let at = interp.single_depth
-    interp.single_depth += 1
-    at
-  } else if pair {
-    let at = interp.pair_depth
-    interp.pair_depth += 1
-    at
-  } else {
-    -1
-  }
-  defer (if single {
-    interp.single_depth -= 1
-  } else if pair {
-    interp.pair_depth -= 1
-  })
-  let values = if single {
-    let slot = single_buffer(interp, buffer_at)
+  let reusable = count == 1 || count == 2
+  defer (if reusable { release_dot_buffer(interp, count) })
+  let values = if reusable {
+    let slot = acquire_dot_buffer(interp, count)
     slot[0] = eval_operand(interp, env, value_nodes[0])
-    slot
-  } else if pair {
-    let slot = pair_buffer(interp, buffer_at)
-    slot[0] = eval_operand(interp, env, value_nodes[0])
-    slot[1] = eval_operand(interp, env, value_nodes[1])
+    if count == 2 {
+      slot[1] = eval_operand(interp, env, value_nodes[1])
+    }
     slot
   } else {
     eval_values(interp, env, value_nodes)
@@ -1910,32 +1919,14 @@ fn eval_with_tail(
     return eval_core_tail(interp, with_env(env, receiver), body)
   }
   let count = value_nodes.length()
-  let single = count == 1
-  let pair = count == 2
-  let buffer_at = if single {
-    let at = interp.single_depth
-    interp.single_depth += 1
-    at
-  } else if pair {
-    let at = interp.pair_depth
-    interp.pair_depth += 1
-    at
-  } else {
-    -1
-  }
-  defer (if single {
-    interp.single_depth -= 1
-  } else if pair {
-    interp.pair_depth -= 1
-  })
-  let values = if single {
-    let slot = single_buffer(interp, buffer_at)
+  let reusable = count == 1 || count == 2
+  defer (if reusable { release_dot_buffer(interp, count) })
+  let values = if reusable {
+    let slot = acquire_dot_buffer(interp, count)
     slot[0] = eval_operand(interp, env, value_nodes[0])
-    slot
-  } else if pair {
-    let slot = pair_buffer(interp, buffer_at)
-    slot[0] = eval_operand(interp, env, value_nodes[0])
-    slot[1] = eval_operand(interp, env, value_nodes[1])
+    if count == 2 {
+      slot[1] = eval_operand(interp, env, value_nodes[1])
+    }
     slot
   } else {
     eval_values(interp, env, value_nodes)
@@ -1948,7 +1939,7 @@ fn eval_with_tail(
     DotApply => {
       // The call record may alias a reusable slot; detach it before the
       // deferred cleanup lets another form reuse the slot.
-      if single || pair {
+      if reusable {
         let record = interp.call
         let detached : Array[Value] = []
         for value in record.arguments {

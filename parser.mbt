@@ -1634,8 +1634,7 @@ fn label_text(src : StringView, start : Int32, end : Int32) -> String {
   let builder = StringBuilder()
   let mut wrote = false
   let mut pending = false
-  for index in start..<end {
-    let c = src[index]
+  for c in src[start:end] {
     if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
       if wrote {
         pending = true
@@ -1645,7 +1644,7 @@ fn label_text(src : StringView, start : Int32, end : Int32) -> String {
         builder.write_char(' ')
         pending = false
       }
-      builder.write_char(c.to_char().unwrap_or('?'))
+      builder.write_char(c)
       wrote = true
     }
   }

@@ -772,8 +772,8 @@ fn lower_tail_supplied(
       )
       let first = values.length()
       let end = after_receiver + tail_values.length()
-      for index in after_receiver..<end {
-        values.push(supplied[index])
+      for node in supplied[after_receiver:end] {
+        values.push(node)
       }
       let body = lower_tail_body(body, first)
       (
