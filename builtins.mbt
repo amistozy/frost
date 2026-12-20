@@ -683,6 +683,33 @@ fn[A] sort_values(
 }
 
 ///|
+/// Whether `value` is a number with a place in the order: NaN has none.
+#inline
+fn is_ordered_number(value : Value) -> Bool {
+  value.payload is PNumber(number) && number == number
+}
+
+///|
+/// Compare two values that passed `is_ordered_number`.
+#inline
+fn compare_ordered_numbers(left : Value, right : Value) -> Int32 {
+  match (left.payload, right.payload) {
+    (PNumber(a), PNumber(b)) => if a < b { -1 } else if a > b { 1 } else { 0 }
+    _ => abort("only ordered numbers compare here")
+  }
+}
+
+///|
+/// Compare entries whose keys passed `is_ordered_number`.
+#inline
+fn compare_ordered_entries(
+  left : (Value, Value),
+  right : (Value, Value),
+) -> Int32 {
+  compare_ordered_numbers(left.0, right.0)
+}
+
+///|
 /// `sort` puts a vector in the order `<` reads, so the two cannot disagree:
 /// `nil` first, then a bool, a number, a string, a vector and a map, and within
 /// one type by contents. A value with no place in that order — a function, an env
@@ -692,29 +719,9 @@ fn builtin_sort(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   expect_no_arguments(call, "sort")
   let items = expect_vector(receiver, "sort", pos).to_array()
-  let numeric = items
-    .iter()
-    .all(item => {
-      match item.payload {
-        PNumber(number) => number == number
-        _ => false
-      }
-    })
-  if numeric {
+  if items.iter().all(is_ordered_number) {
     let view = items.mut_view()
-    view.stable_sort_by((left, right) => {
-      match (left.payload, right.payload) {
-        (PNumber(a), PNumber(b)) =>
-          if a < b {
-            -1
-          } else if a > b {
-            1
-          } else {
-            0
-          }
-        _ => 0
-      }
-    })
+    view.stable_sort_by(compare_ordered_numbers)
   } else {
     let compare : (Value, Value) -> Int32 raise FrostError = (left, right) => {
       compare_values(interp, caller, left, right, "sort", pos, 0)
@@ -742,27 +749,14 @@ fn builtin_sort_by(call : BuiltinCall) -> Value raise FrostError {
   for item in items {
     call_arguments[0] = item
     let key = call_function(interp, caller, function, call_arguments, pos)
-    match key.payload {
-      PNumber(number) => if number != number { numeric = false }
-      _ => numeric = false
+    if numeric && !is_ordered_number(key) {
+      numeric = false
     }
     entries.push((key, item))
   }
   if numeric {
     let view = entries.mut_view()
-    view.stable_sort_by((left, right) => {
-      match (left.0.payload, right.0.payload) {
-        (PNumber(a), PNumber(b)) =>
-          if a < b {
-            -1
-          } else if a > b {
-            1
-          } else {
-            0
-          }
-        _ => 0
-      }
-    })
+    view.stable_sort_by(compare_ordered_entries)
   } else {
     let compare : ((Value, Value), (Value, Value)) -> Int32 raise FrostError = (
       left,

@@ -437,8 +437,7 @@ fn eval_core(
       let slots : Array[Value] = Array(capacity=inputs.length())
       let prepared_env = env.with_prepare(slots)
       for node in inputs {
-        let value = eval_core(interp, prepared_env, node)
-        slots.push(value)
+        slots.push(eval_core(interp, prepared_env, node))
       }
       eval_core(interp, prepared_env, body)
     }
@@ -770,8 +769,7 @@ fn eval_core_tail(
       let slots : Array[Value] = Array(capacity=inputs.length())
       let prepared_env = env.with_prepare(slots)
       for node in inputs {
-        let value = eval_core(interp, prepared_env, node)
-        slots.push(value)
+        slots.push(eval_core(interp, prepared_env, node))
       }
       eval_core_tail(interp, prepared_env, body)
     }
@@ -983,13 +981,12 @@ fn call_function(
   record.callee = function
   record.arguments = arguments
   record.names = None
-  if count == 1 {
-    record.inline_count = 1
+  if count == 1 || count == 2 {
+    record.inline_count = count
     record.arg0 = arguments[0]
-  } else if count == 2 {
-    record.inline_count = 2
-    record.arg0 = arguments[0]
-    record.arg1 = arguments[1]
+    if count == 2 {
+      record.arg1 = arguments[1]
+    }
   } else {
     record.inline_count = -1
   }
@@ -1497,32 +1494,39 @@ fn values_equal_at(
     (PNumber(a), PNumber(b)) => a == b
     (PString(a), PString(b)) => a == b
     (PVector(a), PVector(b)) => {
-      let count = a.length()
-      if count != b.length() {
+      if a.length() != b.length() {
         return false
       }
-      for index in 0..<count {
-        let same = values_equal_at(
+      a
+      .iter()
+      .zip(b.iter())
+      .all(pair => {
+        let (left_item, right_item) = pair
+        values_equal_at(
           interp,
           caller,
-          a[index],
-          b[index],
+          left_item,
+          right_item,
           position,
           depth + 1,
         )
-        if !same {
-          return false
-        }
-      }
-      true
+      })
     }
     (PMap(a), PMap(b)) => {
       if a.length() != b.length() {
         return false
       }
-      for key, value in a {
-        guard b.get(key) is Some(other) else { return false }
-        if !values_equal_at(interp, caller, value, other, position, depth + 1) {
+      for pair in a.iter().zip(b.iter()) {
+        let ((left_key, left_value), (right_key, right_value)) = pair
+        if left_key != right_key ||
+          !values_equal_at(
+            interp,
+            caller,
+            left_value,
+            right_value,
+            position,
+            depth + 1,
+          ) {
           return false
         }
       }
@@ -1633,12 +1637,13 @@ fn compare_values(
       if count != b.length() {
         return if count < b.length() { -1 } else { 1 }
       }
-      for index in 0..<count {
+      for pair in a.iter().zip(b.iter()) {
+        let (left_item, right_item) = pair
         let order = compare_values(
           interp,
           caller,
-          a[index],
-          b[index],
+          left_item,
+          right_item,
           label,
           position,
           depth + 1,
@@ -1656,18 +1661,17 @@ fn compare_values(
       if count != b.length() {
         return if count < b.length() { -1 } else { 1 }
       }
-      let left_keys = a.keys().collect()
-      let right_keys = b.keys().collect()
-      for index in 0..<count {
-        let key_order = left_keys[index].compare(right_keys[index])
+      for pair in a.iter().zip(b.iter()) {
+        let ((left_key, left_value), (right_key, right_value)) = pair
+        let key_order = left_key.compare(right_key)
         if key_order != 0 {
           return key_order
         }
         let value_order = compare_values(
           interp,
           caller,
-          a.get(left_keys[index]).unwrap(),
-          b.get(right_keys[index]).unwrap(),
+          left_value,
+          right_value,
           label,
           position,
           depth + 1,
@@ -1808,11 +1812,7 @@ fn eval_values(
   } else if count == 1 {
     [eval_operand(interp, env, nodes[0])]
   } else {
-    let values : Array[Value] = Array(capacity=count)
-    for node in nodes {
-      values.push(eval_operand(interp, env, node))
-    }
-    values
+    nodes.map(node => eval_operand(interp, env, node))
   }
 }
 
