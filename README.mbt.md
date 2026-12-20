@@ -737,12 +737,13 @@ the source line and caret.
   allocation-free.
 - A dot call whose body is one call resolves the callee once. A `Pure` builtin
   runs without a frame; other methods run in the frame the dot opens, and the
-  fast lookup mirrors `with_env`. A dot form with one written value reuses a
-  depth-indexed one-element buffer. Conditions compare scalars directly without
-  building a boolean value, and binary/dot operands take fast paths through
-  `eval_operand`.
-- `sort` and `sort_by` use the standard library's stable sort, saving the first
-  error a comparison raises and raising it once the sort returns.
+  fast lookup mirrors `with_env`. Dot forms with one or two written values reuse
+  depth-indexed buffers, and callbacks pass one- or two-argument calls in the
+  call record. Conditions compare scalars directly without building a boolean
+  value, and binary/dot operands take fast paths through `eval_operand`.
+- `sort` and `sort_by` use the standard library's stable sort, with a direct
+  numeric comparator when all keys are numbers; otherwise the first error a
+  comparison raises is saved and raised once the sort returns.
 - `fold` and `each` call their callbacks through one reusable argument array, and
   `print`/`println` write straight into the interpreter's buffer. An expression
   statement discards its call's answer, so a builtin answering `self` does not

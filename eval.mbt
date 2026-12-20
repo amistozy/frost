@@ -39,6 +39,10 @@ struct Interpreter {
   single_buffers : Array[Array[Value]]
   /// How many single-value dot forms are currently active.
   mut single_depth : Int32
+  /// Two-element buffers for active two-value dot forms, indexed the same way.
+  pair_buffers : Array[Array[Value]]
+  /// How many two-value dot forms are currently active.
+  mut pair_depth : Int32
 }
 
 ///|
@@ -54,6 +58,8 @@ pub fn Interpreter::new() -> Interpreter {
     render_depth: 0,
     single_buffers: [],
     single_depth: 0,
+    pair_buffers: [],
+    pair_depth: 0,
   }
 }
 
@@ -213,7 +219,7 @@ fn Interpreter::write_text(
     PScope => builder.write_string("<env>")
     PNil => builder.write_string("nil")
     PBool(value) => builder.write_string(if value { "true" } else { "false" })
-    PNumber(number) => builder.write_string(number.to_string())
+    PNumber(number) => builder.write_object(number)
     _ => value.write_text(builder)
   }
 }
@@ -962,6 +968,7 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
 /// Call a Frost function from inside a builtin — the callback `map`, `filter`,
 /// `fold` and `makei` run — which has no receiver. It fills the record and runs
 /// `apply`, so a callback costs what a call the program wrote costs.
+#inline
 fn call_function(
   interp : Interpreter,
   caller : Env,
@@ -970,12 +977,22 @@ fn call_function(
   pos : Position,
 ) -> Value raise FrostError {
   let record = interp.call
+  let count = arguments.length()
   record.env = caller
   record.receiver = None
   record.callee = function
   record.arguments = arguments
   record.names = None
-  record.inline_count = -1
+  if count == 1 {
+    record.inline_count = 1
+    record.arg0 = arguments[0]
+  } else if count == 2 {
+    record.inline_count = 2
+    record.arg0 = arguments[0]
+    record.arg1 = arguments[1]
+  } else {
+    record.inline_count = -1
+  }
   record.position = pos
   record.discard = false
   apply(interp)
@@ -1756,11 +1773,23 @@ fn prepared_value(interp : Interpreter, env : Env, index : Int32) -> Value {
 ///|
 /// The reusable one-element buffer for an active single-value dot form, indexed
 /// by nesting depth. The pool grows only when a form nests deeper than before.
+#inline
 fn single_buffer(interp : Interpreter, at : Int32) -> Array[Value] {
   while interp.single_buffers.length() <= at {
     interp.single_buffers.push([Value::nil()])
   }
   interp.single_buffers[at]
+}
+
+///|
+/// The reusable two-element buffer for an active two-value dot form, indexed by
+/// nesting depth.
+#inline
+fn pair_buffer(interp : Interpreter, at : Int32) -> Array[Value] {
+  while interp.pair_buffers.length() <= at {
+    interp.pair_buffers.push([Value::nil(), Value::nil()])
+  }
+  interp.pair_buffers[at]
 }
 
 ///|
@@ -1799,18 +1828,44 @@ fn eval_with(
   body : CoreNode,
 ) -> Value raise FrostError {
   let receiver = eval_operand(interp, env, receiver_node)
-  let single = value_nodes.length() == 1
-  let single_at = if single {
+  if value_nodes.is_empty() {
+    if body.core is CVarRef(name) {
+      return dot_name(interp, receiver, name, body.pos)
+    }
+    match dot_call(interp, env, receiver, empty_arguments, body) {
+      DotDone => return interp.call.dot_result
+      DotApply => return apply(interp)
+      DotNotCall => ()
+    }
+    return eval_core(interp, with_env(env, receiver), body)
+  }
+  let count = value_nodes.length()
+  let single = count == 1
+  let pair = count == 2
+  let buffer_at = if single {
     let at = interp.single_depth
     interp.single_depth += 1
+    at
+  } else if pair {
+    let at = interp.pair_depth
+    interp.pair_depth += 1
     at
   } else {
     -1
   }
-  defer (if single { interp.single_depth -= 1 })
+  defer (if single {
+    interp.single_depth -= 1
+  } else if pair {
+    interp.pair_depth -= 1
+  })
   let values = if single {
-    let slot = single_buffer(interp, single_at)
+    let slot = single_buffer(interp, buffer_at)
     slot[0] = eval_operand(interp, env, value_nodes[0])
+    slot
+  } else if pair {
+    let slot = pair_buffer(interp, buffer_at)
+    slot[0] = eval_operand(interp, env, value_nodes[0])
+    slot[1] = eval_operand(interp, env, value_nodes[1])
     slot
   } else {
     eval_values(interp, env, value_nodes)
@@ -1824,9 +1879,6 @@ fn eval_with(
     DotNotCall => ()
   }
   let frame = with_env(env, receiver)
-  if values.is_empty() {
-    return eval_core(interp, frame, body)
-  }
   let saved = interp.prepared
   interp.prepared = values
   defer {
@@ -1846,19 +1898,69 @@ fn eval_with_tail(
   body : CoreNode,
 ) -> Value? raise FrostError {
   let receiver = eval_operand(interp, env, receiver_node)
-  let values = eval_values(interp, env, value_nodes)
+  if value_nodes.is_empty() {
+    if body.core is CVarRef(name) {
+      return Some(dot_name(interp, receiver, name, body.pos))
+    }
+    match dot_call(interp, env, receiver, empty_arguments, body) {
+      DotDone => return Some(interp.call.dot_result)
+      DotApply => return None
+      DotNotCall => ()
+    }
+    return eval_core_tail(interp, with_env(env, receiver), body)
+  }
+  let count = value_nodes.length()
+  let single = count == 1
+  let pair = count == 2
+  let buffer_at = if single {
+    let at = interp.single_depth
+    interp.single_depth += 1
+    at
+  } else if pair {
+    let at = interp.pair_depth
+    interp.pair_depth += 1
+    at
+  } else {
+    -1
+  }
+  defer (if single {
+    interp.single_depth -= 1
+  } else if pair {
+    interp.pair_depth -= 1
+  })
+  let values = if single {
+    let slot = single_buffer(interp, buffer_at)
+    slot[0] = eval_operand(interp, env, value_nodes[0])
+    slot
+  } else if pair {
+    let slot = pair_buffer(interp, buffer_at)
+    slot[0] = eval_operand(interp, env, value_nodes[0])
+    slot[1] = eval_operand(interp, env, value_nodes[1])
+    slot
+  } else {
+    eval_values(interp, env, value_nodes)
+  }
   if body.core is CVarRef(name) {
     return Some(dot_name(interp, receiver, name, body.pos))
   }
   match dot_call(interp, env, receiver, values, body) {
     DotDone => return Some(interp.call.dot_result)
-    DotApply => return None
+    DotApply => {
+      // The call record may alias a reusable slot; detach it before the
+      // deferred cleanup lets another form reuse the slot.
+      if single || pair {
+        let record = interp.call
+        let detached : Array[Value] = []
+        for value in record.arguments {
+          detached.push(value)
+        }
+        record.arguments = detached
+      }
+      return None
+    }
     DotNotCall => ()
   }
   let frame = with_env(env, receiver)
-  if values.is_empty() {
-    return eval_core_tail(interp, frame, body)
-  }
   let saved = interp.prepared
   interp.prepared = values
   defer {
@@ -1878,10 +1980,9 @@ fn dot_name(
   name : String,
   pos : Position,
 ) -> Value raise FrostError {
-  let base = subject_environment(receiver)
   let value = name_or_error(lookup_in_frame(interp, receiver, name), name, pos)
   if value.is_function() {
-    receiver.with_call(base, value)
+    receiver.with_call(subject_environment(receiver), value)
   } else {
     value
   }
@@ -1894,6 +1995,16 @@ fn dot_name(
 fn prepared_in_order(arguments : Array[Arg[CoreNode]], count : Int32) -> Bool {
   if count != arguments.length() {
     return false
+  }
+  if count == 0 {
+    return true
+  }
+  if count == 1 {
+    return arguments[0].value.core is CPrepared(0)
+  }
+  if count == 2 {
+    return arguments[0].value.core is CPrepared(0) &&
+      arguments[1].value.core is CPrepared(1)
   }
   for index, argument in arguments {
     guard argument.value.core is CPrepared(at) && at == index else {
@@ -1965,6 +2076,8 @@ fn dot_call(
     false
   } else if arguments.length() == 1 {
     arguments[0].name is Some(_)
+  } else if arguments.length() == 2 {
+    arguments[0].name is Some(_) || arguments[1].name is Some(_)
   } else {
     arguments.iter().any(argument => argument.name is Some(_))
   }

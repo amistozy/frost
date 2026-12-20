@@ -240,7 +240,7 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
   match self.payload {
     PNil => builder.write_string("nil")
     PBool(value) => builder.write_string(if value { "true" } else { "false" })
-    PNumber(value) => builder.write_string(value.to_string())
+    PNumber(value) => builder.write_object(value)
     PString(text) => builder.write_string(text)
     PVector(items) => {
       builder.write_string("@{")

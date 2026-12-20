@@ -692,10 +692,35 @@ fn builtin_sort(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   expect_no_arguments(call, "sort")
   let items = expect_vector(receiver, "sort", pos).to_array()
-  let compare : (Value, Value) -> Int32 raise FrostError = (left, right) => {
-    compare_values(interp, caller, left, right, "sort", pos, 0)
+  let numeric = items
+    .iter()
+    .all(item => {
+      match item.payload {
+        PNumber(number) => number == number
+        _ => false
+      }
+    })
+  if numeric {
+    let view = items.mut_view()
+    view.stable_sort_by((left, right) => {
+      match (left.payload, right.payload) {
+        (PNumber(a), PNumber(b)) =>
+          if a < b {
+            -1
+          } else if a > b {
+            1
+          } else {
+            0
+          }
+        _ => 0
+      }
+    })
+  } else {
+    let compare : (Value, Value) -> Int32 raise FrostError = (left, right) => {
+      compare_values(interp, caller, left, right, "sort", pos, 0)
+    }
+    sort_values(items, compare)
   }
-  sort_values(items, compare)
   Value::vector(@vector.from_array(items))
 }
 
@@ -713,16 +738,38 @@ fn builtin_sort_by(call : BuiltinCall) -> Value raise FrostError {
   let function = arguments[0]
   let call_arguments : Array[Value] = [Value::nil()]
   let entries : Array[(Value, Value)] = Array(capacity=items.length())
+  let mut numeric = true
   for item in items {
     call_arguments[0] = item
     let key = call_function(interp, caller, function, call_arguments, pos)
+    match key.payload {
+      PNumber(number) => if number != number { numeric = false }
+      _ => numeric = false
+    }
     entries.push((key, item))
   }
-  let compare : ((Value, Value), (Value, Value)) -> Int32 raise FrostError = (
-    left,
-    right,
-  ) => compare_values(interp, caller, left.0, right.0, "sort_by", pos, 0)
-  sort_values(entries, compare)
+  if numeric {
+    let view = entries.mut_view()
+    view.stable_sort_by((left, right) => {
+      match (left.0.payload, right.0.payload) {
+        (PNumber(a), PNumber(b)) =>
+          if a < b {
+            -1
+          } else if a > b {
+            1
+          } else {
+            0
+          }
+        _ => 0
+      }
+    })
+  } else {
+    let compare : ((Value, Value), (Value, Value)) -> Int32 raise FrostError = (
+      left,
+      right,
+    ) => compare_values(interp, caller, left.0, right.0, "sort_by", pos, 0)
+    sort_values(entries, compare)
+  }
   Value::vector(@vector.from_array(entries.map(entry => entry.1)))
 }
 
