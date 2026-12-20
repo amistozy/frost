@@ -391,7 +391,7 @@ test "string builtins" {
 ///|
 test "numeric helpers and range" {
   assert_eq(run("@{range(-2, 2), range(3, 1)}"), "=> @{@{-2, -1, 0, 1}, @{}}")
-  assert_eq(run("@{(-3).abs, (2).min(5), (2).max(5)}"), "=> @{3, 2, 5}")
+  assert_eq(run("@{(-3).abs, 2.min(5), 2.max(5)}"), "=> @{3, 2, 5}")
 }
 
 ///|

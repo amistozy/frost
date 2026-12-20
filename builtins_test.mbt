@@ -183,20 +183,20 @@ test "make, makei, singleton and range build vectors" {
 
 ///|
 test "number methods wrap Double" {
-  assert_eq(run("(2).min(3)"), "=> 2")
-  assert_eq(run("(2).max(3)"), "=> 3")
-  assert_eq(run("(5).clamp(1, 3)"), "=> 3")
+  assert_eq(run("2.min(3)"), "=> 2")
+  assert_eq(run("2.max(3)"), "=> 3")
+  assert_eq(run("5.clamp(1, 3)"), "=> 3")
   assert_eq(run("(-5).clamp(1, 3)"), "=> 1")
   assert_eq(run("(-3).abs"), "=> 3")
   assert_eq(run("3.abs"), "=> 3")
-  assert_eq(run("(3.2).ceil"), "=> 4")
-  assert_eq(run("(3.8).floor"), "=> 3")
-  assert_eq(run("(2.6).round"), "=> 3")
-  assert_eq(run("(2.9).trunc"), "=> 2")
-  assert_eq(run("(9).sqrt"), "=> 3")
+  assert_eq(run("3.2.ceil"), "=> 4")
+  assert_eq(run("3.8.floor"), "=> 3")
+  assert_eq(run("2.6.round"), "=> 3")
+  assert_eq(run("2.9.trunc"), "=> 2")
+  assert_eq(run("9.sqrt"), "=> 3")
   assert_eq(run("(-2).signum"), "=> -1")
   assert_eq(
-    run("@{(1).is_nan, \"nan\".parse_number.is_nan, (1).is_finite}"),
+    run("@{1.is_nan, \"nan\".parse_number.is_nan, 1.is_finite}"),
     "=> @{false, true, true}",
   )
   assert_eq(run("(1e308 * 10).is_inf"), "=> true")
@@ -220,7 +220,7 @@ test "a builtin rejects the wrong number of arguments" {
     runtime_error_of("make(1)").contains("`make` expects 2 argument(s), got 1"),
   )
   assert_true(
-    runtime_error_of("(1).min").contains("`min` expects 1 argument(s), got 0"),
+    runtime_error_of("1.min").contains("`min` expects 1 argument(s), got 0"),
   )
   assert_true(
     runtime_error_of("singleton(1, 2)").contains("expects 1 argument(s), got 2"),

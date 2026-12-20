@@ -383,8 +383,8 @@ test "spec 9 map and number builtins" {
     "=> #{b: 2}",
   )
   assert_eq(spec_run("#{\"a\": 1}.merge(#{\"a\": 3})"), "=> #{a: 3}")
-  assert_eq(spec_run("(2).min(3)"), "=> 2")
-  assert_eq(spec_run("(2).max(3)"), "=> 3")
-  assert_eq(spec_run("(3.2).ceil"), "=> 4")
-  assert_eq(spec_run("(1).is_finite"), "=> true")
+  assert_eq(spec_run("2.min(3)"), "=> 2")
+  assert_eq(spec_run("2.max(3)"), "=> 3")
+  assert_eq(spec_run("3.2.ceil"), "=> 4")
+  assert_eq(spec_run("1.is_finite"), "=> true")
 }
