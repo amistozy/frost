@@ -256,7 +256,7 @@ the body in the frame opened on the receiver.
   `else` is always written outside the braces of the split it belongs to.
   Branches are `condition then expr` and `pattern then expr`; temporary bindings
   are written with `expr is $x` rather than as standalone clauses inside the
-  branch block. An omitted `then` expression answers the current subject.
+  branch block. Every `then` / `else` clause carries an expression.
 - `and { ... }` is a nested split. If the nested split has no `else` and no
   branch matches, evaluation falls through to the next branch of the enclosing
   split. A nested split with `else` is full and absorbs fallthrough.
@@ -271,10 +271,13 @@ the body in the frame opened on the receiver.
   `no branch matched`.
 - `if?` keeps its matching branch inline and uses the rest of the enclosing block
   as fallback: `if? <condition> then inline; rest`, `if? { ... }; rest`, and
-  `if? scrutinee is { ... }; rest` are accepted. `if! <condition> else fallback;
-  rest` keeps the failure branch inline and runs `rest` on success with condition
-  captures in scope. Both are statement-only; an omitted inline branch
-  (`then;` / `else;`) answers the current subject.
+  `if? scrutinee is { ... }; rest` are accepted. Every `if?` branch contains
+  `then expr`; `then` and its expression are mandatory. `if! <condition> else
+  fallback; rest` keeps the failure branch inline and runs `rest` on success with
+  condition captures in scope; the `else fallback` clause may be omitted as
+  `if! <condition>; rest`, which answers the current subject when the condition
+  fails. Both forms are statement-only; a written `else` always carries an
+  expression.
 - Legacy parenthesized `if (condition) then_expr else else_expr` and
   `if?`/`if!` parenthesized forms remain accepted.
 - Function calls in tail position MUST be evaluated without growing the host

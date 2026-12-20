@@ -426,8 +426,7 @@ classify($n) = if $n < 0 then "negative" else if $n == 0 then "zero" else "posit
 // @{negative, zero, positive}
 > if (false) "yes"; // legacy parenthesized form still accepted; missing else answers self
 > if false then "yes"; // <env>: plain boolean `if` without else answers self
-> 1.{ if true then }; // 1: an empty branch answers self
-> if false then else 2; // 2
+> 1.{ if true then self }; // 1: `then` always carries an expression
 ```
 
 A multi-way branch block writes guarded branches in braces; `else` is written
@@ -439,7 +438,7 @@ describe($n) = if {
   $n == 0 then "zero"
 } else "positive";
 > @{describe(-1), describe(0), describe(1)}; // @{negative, zero, positive}
-> 1.{ if { true then; } else 5 }; // 1
+> 1.{ if { true then self } else 5 }; // 1
 ```
 
 Conditions can match structurally with `is`:
@@ -486,13 +485,15 @@ sign($n) = {
 };
 > @{describe(-1), describe(0), describe(1)}; // @{negative, zero, positive}
 > @{sign(-1), sign(1)}; // @{negative, non-negative}
-> 1.{ if? true then; 2 }; // 1
-> 1.{ if! false else; 2 }; // 1
+> 1.{ if? true then self; 2 }; // 1
+> 1.{ if! false; 2 }; // 1
 ```
 
 `if?` and `if!` are statement-only and share `is` / `and` conditions with `if`.
-Legacy parenthesized `if (cond) ...`, `if? (cond) ...` and `if! (cond) ...`
-remain accepted. Loops are recursive functions with the call in tail position.
+Every `if?` branch has a `then` expression; `if! cond; rest` omits the `else`
+fallback and answers `self` when the condition fails. Legacy parenthesized
+`if (cond) ...`, `if? (cond) ...` and `if! (cond) ...` remain accepted. Loops are
+recursive functions with the call in tail position.
 
 ### Envs and hooks
 

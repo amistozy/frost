@@ -27,10 +27,7 @@ test "UCS term and pattern if expressions" {
   assert_eq(run("if nil is nil then 1 else 0"), "=> 1")
   assert_eq(run("if \"a\" is \"a\" then 1 else 0"), "=> 1")
   assert_eq(run("if 1 is \"1\" then 1 else 0"), "=> 0")
-  assert_eq(run("1.{ if { true then; } else 5 }"), "=> 1")
-  assert_eq(run("1.{ if true then }"), "=> 1")
-  assert_eq(run("if true then else 2"), "=> <env>")
-  assert_eq(run("if false then else 2"), "=> 2")
+  assert_eq(run("1.{ if { true then self } else 5 }"), "=> 1")
 }
 
 ///|
@@ -128,8 +125,8 @@ test "flat if? and if! with UCS conditions" {
   assert_eq(run("if? { false then 1; true then 2 }; 3"), "=> 2")
   assert_eq(run("if? @{1} is { @{} then 0; @{ $a } then $a + 1 }; 9"), "=> 2")
   assert_eq(run("if? @{1} is @{ $a, $b } then $a; 7"), "=> 7")
-  assert_eq(run("1.{ if? true then; 2 }"), "=> 1")
-  assert_eq(run("1.{ if? false then; 2 }"), "=> 2")
+  assert_eq(run("1.{ if? true then self; 2 }"), "=> 1")
+  assert_eq(run("1.{ if? false then self; 2 }"), "=> 2")
   assert_eq(run("if? true then { $x = 2; $x + 1 }; 0"), "=> 3")
   assert_eq(run("if? false then { $x = 2; $x + 1 }; 0"), "=> 0")
   assert_eq(run("if? true then 1; if? true then 2; 3"), "=> 1")
@@ -139,8 +136,9 @@ test "flat if? and if! with UCS conditions" {
   assert_eq(run("if! false else \"bad\"; 7"), "=> bad")
   assert_eq(run("if! @{1} is @{ $a } else \"bad\"; $a + 1"), "=> 2")
   assert_eq(run("if! @{1} is @{ $a, $b } else \"bad\"; $a"), "=> bad")
-  assert_eq(run("1.{ if! true else; 2 }"), "=> 2")
-  assert_eq(run("1.{ if! false else; 2 }"), "=> 1")
+  assert_eq(run("1.{ if! true; 2 }"), "=> 2")
+  assert_eq(run("1.{ if! false; 2 }"), "=> 1")
+  assert_eq(run("if! false; 7"), "=> <env>")
   assert_eq(run("if! 1 > 0 and 2 > 1 else \"bad\"; 8"), "=> 8")
   assert_eq(run("if! 1 > 0 and 2 < 1 else \"bad\"; 8"), "=> bad")
   assert_eq(
@@ -180,6 +178,24 @@ test "UCS legacy forms and syntax errors" {
   assert_eq(run("if! (true) { 1 }; 2"), "=> 2")
   assert_true(
     syntax_error_of("if? true { 1 }; 2").contains("`then` after a condition"),
+  )
+  assert_true(
+    syntax_error_of("if? true; 2").contains("`then` after a condition"),
+  )
+  assert_true(
+    syntax_error_of("if? true then; 2").contains(
+      "expected an expression after `then`",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if! false else; 2").contains(
+      "expected an expression after `else`",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if { true then } else 2").contains(
+      "expected an expression after `then`",
+    ),
   )
   assert_true(
     syntax_error_of("if { true then 1; else 2 }").contains(

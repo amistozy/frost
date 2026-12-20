@@ -1536,11 +1536,15 @@ fn Parser::parse_flat_if_head(self : Parser) -> FlatIfHead raise FrostError {
     FlatQuestion(ucs, token.position())
   } else {
     let atoms = self.parse_bang_condition()
-    self.expect(Else, "`else` after `if!` condition")
-    let fallback : Node = if self.check(Semicolon) {
+    let fallback : Node = if self.check(Else) {
+      self.advance()
+      self.parse_required_branch_body("`else`")
+    } else if self.check(Semicolon) {
       { expr: SelfRef, pos: token.position(), }
+    } else if self.check(Eof) {
+      raise self.incomplete("expected `else` or `;` after `if!` condition")
     } else {
-      self.parse_expression()
+      raise self.error("expected `else` or `;` after `if!` condition")
     }
     self.expect(Semicolon, "`;` after `if!` condition or fallback")
     FlatBang(atoms, fallback, token.position())
@@ -1824,17 +1828,17 @@ fn Parser::finish_split_else(
 }
 
 ///|
-fn Parser::parse_optional_branch_body(
+fn Parser::parse_required_branch_body(
   self : Parser,
-  pos : Position,
+  what : String,
 ) -> Node raise FrostError {
-  if self.check(Semicolon) || self.check(RBrace) || self.check(Else) {
-    { expr: SelfRef, pos, }
-  } else if self.check(Eof) {
-    raise self.incomplete("expected an expression after `then`")
-  } else {
-    self.parse_expression()
+  if self.check(Eof) {
+    raise self.incomplete("expected an expression after \{what}")
   }
+  if self.check(Semicolon) || self.check(RBrace) || self.check(Else) {
+    raise self.error("expected an expression after \{what}")
+  }
+  self.parse_expression()
 }
 
 ///|
@@ -1877,8 +1881,8 @@ fn Parser::parse_condition_tail(
     self.advance()
     atoms.push(self.parse_condition_atom())
   }
-  let token = self.expect_word("then", "`then` after a condition")
-  UcsResult(self.parse_optional_branch_body(token.position()))
+  ignore(self.expect_word("then", "`then` after a condition"))
+  UcsResult(self.parse_required_branch_body("`then`"))
 }
 
 ///|
