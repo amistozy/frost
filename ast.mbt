@@ -384,10 +384,11 @@ priv enum CondAtom {
 
 ///|
 /// How a UCS branch continues once its condition atoms succeed: return an
-/// expression, or run a nested split.
+/// expression, or run a nested split (a term split after `and`, or a pattern
+/// split after `is`).
 priv enum UcsTail {
   UcsResult(Node)
-  UcsNested(UcsSplit)
+  UcsNested(UcsExpr)
 }
 
 ///|

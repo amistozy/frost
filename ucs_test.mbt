@@ -242,6 +242,46 @@ test "UCS condition chains and nested and splits" {
 }
 
 ///|
+test "UCS nested pattern splits" {
+  assert_eq(
+    run("if { false then 1; 42 is 43 then 2; 67 is { 1 then 3; 67 then 4; }; }"),
+    "=> 4",
+  )
+  assert_eq(run("if true and 67 is { 1 then 3; 67 then 4 }"), "=> 4")
+  assert_eq(run("if { 67 is { 1 then 3; 2 then 4 }; true then 9 }"), "=> 9")
+  assert_eq(run("if { 67 is { 1 then 3; 2 then 4 } else 5 }"), "=> 5")
+  assert_eq(
+    run(
+      "if @{1, 2} is { @{ $a, $b } and $a + $b is { 3 then \"yes\"; 4 then \"no\" } }",
+    ),
+    "=> yes",
+  )
+  assert_eq(run("if? true and 67 is { 67 then \"hit\" }; \"miss\""), "=> hit")
+  assert_eq(
+    run("if { true and { false then 1; 67 is { 67 then 4 } } }"),
+    "=> 4",
+  )
+  assert_eq(
+    run(
+      "$p = { $x = 1; $y = 2 }; if $p is { $x, $y } and $x + $y is { 3 then \"three\"; 4 then \"four\" }",
+    ),
+    "=> three",
+  )
+  assert_eq(
+    run(
+      "$p = { $x = 1; $y = 2 }; if @{0} is @{ $z } and $p is { $x, $y } then $x + $y else 0",
+    ),
+    "=> 3",
+  )
+  assert_eq(
+    run(
+      "$p = { $x = 1; $y = 2 }; if @{0} is @{ $z } and $p is { $x } then $x else 0",
+    ),
+    "=> 1",
+  )
+}
+
+///|
 test "flat if? and if! with UCS conditions" {
   assert_eq(run("if? true then \"a\"; \"b\""), "=> a")
   assert_eq(run("if? false then \"a\"; \"b\""), "=> b")
@@ -372,6 +412,11 @@ test "UCS syntax errors" {
   assert_true(
     syntax_error_of("if @{ { } } is @{ { } } then 1 else 0").contains(
       "an env pattern needs at least one field",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if! false and 1 is { 1 then 2 } else 3; 4").contains(
+      "`if!` takes one condition chain; write nested branches with `if`",
     ),
   )
 }

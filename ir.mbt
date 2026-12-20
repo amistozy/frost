@@ -127,7 +127,7 @@ priv enum CoreCond {
 /// What a UCS branch does after its condition atoms succeed.
 priv enum CoreTail {
   CTailResult(CoreNode)
-  CTailNested(CoreSplit)
+  CTailNested(CoreUcs)
 }
 
 ///|

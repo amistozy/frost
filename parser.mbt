@@ -1770,28 +1770,38 @@ fn Parser::parse_required_branch_body(
 }
 
 ///|
-fn Parser::finish_condition_atom(
-  self : Parser,
-  expression : Node,
-) -> CondAtom raise FrostError {
-  if self.check_word("is") {
-    self.advance()
-    CondIs(expression, self.parse_pattern())
-  } else {
-    CondTerm(expression)
-  }
+/// One condition unit: a plain condition atom, or a nested pattern split when
+/// `is { ... }` opens a pattern branch block in a condition chain.
+priv enum ConditionPart {
+  ConditionAtom(CondAtom)
+  ConditionNested(UcsExpr)
 }
 
 ///|
-fn Parser::parse_condition_atom(self : Parser) -> CondAtom raise FrostError {
-  let expression = self.parse_expression()
-  self.finish_condition_atom(expression)
+/// Parse one condition unit from an already parsed expression. After `is`, a
+/// `{ ... }` that is not an env pattern opens a nested pattern branch block,
+/// which ends the enclosing branch's condition chain; its optional `else`
+/// follows its closing brace.
+fn Parser::parse_condition_unit(
+  self : Parser,
+  expression : Node,
+) -> ConditionPart raise FrostError {
+  if self.check_word("is") {
+    self.advance()
+    if self.check(LBrace) && !self.looks_like_env_pattern() {
+      let split = self.parse_pattern_branch_block()
+      let split = self.finish_split_else(split)
+      return ConditionNested(UcsPatternSplit(expression, split))
+    }
+    return ConditionAtom(CondIs(expression, self.parse_pattern()))
+  }
+  ConditionAtom(CondTerm(expression))
 }
 
 ///|
 /// Parse the `and ...` continuation of a branch, then its `then` result or a
-/// nested `and { ... }` split. A nested split's optional `else` follows its own
-/// closing brace.
+/// nested split: `and { ... }` is a term split and `... is { ... }` is a pattern
+/// split. A nested split's optional `else` follows its own closing brace.
 fn Parser::parse_condition_tail(
   self : Parser,
   atoms : Array[CondAtom],
@@ -1804,10 +1814,14 @@ fn Parser::parse_condition_tail(
       self.advance()
       let split = self.parse_term_branch_block()
       let split = self.finish_split_else(split)
-      return UcsNested(split)
+      return UcsNested(UcsTermSplit(split))
     }
     self.advance()
-    atoms.push(self.parse_condition_atom())
+    let expression = self.parse_expression()
+    match self.parse_condition_unit(expression) {
+      ConditionAtom(atom) => atoms.push(atom)
+      ConditionNested(nested) => return UcsNested(nested)
+    }
   }
   ignore(self.expect_word("then", "`then` after a condition"))
   UcsResult(self.parse_required_branch_body("`then`"))
@@ -1817,7 +1831,15 @@ fn Parser::parse_condition_tail(
 fn Parser::parse_bang_condition(
   self : Parser,
 ) -> Array[CondAtom] raise FrostError {
-  let atoms : Array[CondAtom] = [self.parse_condition_atom()]
+  let atoms : Array[CondAtom] = []
+  let first = self.parse_expression()
+  match self.parse_condition_unit(first) {
+    ConditionAtom(atom) => atoms.push(atom)
+    ConditionNested(_) =>
+      raise self.error(
+        "`if!` takes one condition chain; write nested branches with `if`",
+      )
+  }
   for ;; {
     if !self.check_word("and") {
       break
@@ -1828,7 +1850,14 @@ fn Parser::parse_bang_condition(
         "`if!` takes one condition chain; write nested branches with `if`",
       )
     }
-    atoms.push(self.parse_condition_atom())
+    let expression = self.parse_expression()
+    match self.parse_condition_unit(expression) {
+      ConditionAtom(atom) => atoms.push(atom)
+      ConditionNested(_) =>
+        raise self.error(
+          "`if!` takes one condition chain; write nested branches with `if`",
+        )
+    }
   }
   atoms
 }
@@ -1848,8 +1877,14 @@ fn Parser::parse_term_branch_block(self : Parser) -> UcsSplit raise FrostError {
     }
     let pos = self.current().position()
     let expression = self.parse_expression()
-    let atoms : Array[CondAtom] = [self.finish_condition_atom(expression)]
-    let tail = self.parse_condition_tail(atoms)
+    let atoms : Array[CondAtom] = []
+    let tail = match self.parse_condition_unit(expression) {
+      ConditionAtom(atom) => {
+        atoms.push(atom)
+        self.parse_condition_tail(atoms)
+      }
+      ConditionNested(nested) => UcsNested(nested)
+    }
     let branch : UcsBranch = { kind: UcsTermBranch(atoms, tail), pos, }
     branches.push(branch)
     if self.check(Semicolon) {

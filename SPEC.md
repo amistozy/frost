@@ -257,9 +257,12 @@ the body in the frame opened on the receiver.
   Branches are `condition then expr` and `pattern then expr`; temporary bindings
   are written with `expr is $x` rather than as standalone clauses inside the
   branch block. Every `then` / `else` clause carries an expression.
-- `and { ... }` is a nested split. If the nested split has no `else` and no
-  branch matches, evaluation falls through to the next branch of the enclosing
-  split. A nested split with `else` is full and absorbs fallthrough.
+- `and { ... }` is a nested term split and `expr is { ... }` is a nested pattern
+  split. `if`, `is`, and `and` are split points and nest arbitrarily: a nested
+  split can appear wherever a condition chain reaches its tail, inside term or
+  pattern branch blocks alike. If a nested split has no `else` and no branch
+  matches, evaluation falls through to the next branch of the enclosing split.
+  A nested split with `else` is full and absorbs fallthrough.
 - Pattern captures are bound only on the success path; a failed branch or
   condition chain leaks no bindings. Literal, vector and map patterns are pure
   structural checks and MUST NOT invoke hooks such as `key`, `str`, or `get`.

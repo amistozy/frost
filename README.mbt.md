@@ -470,15 +470,17 @@ Literal, vector and map patterns are pure structural checks and never call hooks
 
 Condition chains use `and`, and captures flow to the right and into the selected
 branch. `expr is $x` binds any value; `expr is _` evaluates for its effects.
-`and { ... }` is a nested split: without an `else`, failure falls back to the
-next outer branch; an `else` after its closing brace makes the inner split absorb
-the fallback.
+`and { ... }` is a nested term split and `expr is { ... }` is a nested pattern
+split; `if`, `is`, and `and` are split points and nest arbitrarily. Without an
+`else`, failure of a nested split falls back to the next outer branch; an `else`
+after its closing brace makes the inner split absorb the fallback.
 
 ```frost
 if @{1, 2} is @{ $a, ..$rest } and $a + 1 is $n and $n > 0 then $n else 0
 if @{0} is {
   @{ $a } and { $a > 0 then "positive" } else "zero"
 } else "other"
+if { false then 1; 67 is { 1 then 3; 67 then 4 } }
 ```
 
 An `if` with no matching branch and no `else` answers `self`.

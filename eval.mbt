@@ -2379,8 +2379,7 @@ fn eval_ucs_branch(
   }
   match tail {
     CTailResult(node) => eval_ucs_node(interp, branch_env, node, tail_position)
-    CTailNested(inner) =>
-      eval_ucs_split(interp, branch_env, inner, None, tail_position)
+    CTailNested(inner) => eval_ucs(interp, branch_env, inner, tail_position)
   }
 }
 

@@ -1097,6 +1097,6 @@ fn lower_cond_atom(atom : CondAtom) -> CoreCond {
 fn lower_ucs_tail(tail : UcsTail) -> CoreTail {
   match tail {
     UcsResult(node) => CTailResult(lower_node(node))
-    UcsNested(split) => CTailNested(lower_ucs_split(split))
+    UcsNested(nested) => CTailNested(lower_ucs(nested))
   }
 }
