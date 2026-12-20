@@ -500,14 +500,6 @@ fn eval_core(
     }
     CWith(receiver_node, value_nodes, body) =>
       eval_with(interp, env, receiver_node, value_nodes, body)
-    CIf(condition, then_branch, else_branch) =>
-      if eval_condition(interp, env, condition) {
-        eval_core(interp, env, then_branch)
-      } else if else_branch is Some(branch) {
-        eval_core(interp, env, branch)
-      } else {
-        env.subject_value()
-      }
     CUcs(ucs) =>
       match eval_ucs(interp, env, ucs, false) {
         UcsDone(value) => value
@@ -803,14 +795,6 @@ fn eval_core_tail(
       eval_ambient_call(interp, env, name, argument_nodes, node.pos)
       None
     }
-    CIf(condition, then_branch, else_branch) =>
-      if eval_condition(interp, env, condition) {
-        eval_core_tail(interp, env, then_branch)
-      } else if else_branch is Some(branch) {
-        eval_core_tail(interp, env, branch)
-      } else {
-        Some(env.subject_value())
-      }
     CUcs(ucs) =>
       match eval_ucs(interp, env, ucs, true) {
         UcsDone(value) => Some(value)

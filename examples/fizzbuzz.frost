@@ -2,11 +2,11 @@
 // Run with: moon run cmd/main -- examples/fizzbuzz.frost
 
 label($i) = {
-  if ($i % 15 == 0) {
+  if $i % 15 == 0 then {
     "FizzBuzz"
-  } else if ($i % 3 == 0) {
+  } else if $i % 3 == 0 then {
     "Fizz"
-  } else if ($i % 5 == 0) {
+  } else if $i % 5 == 0 then {
     "Buzz"
   } else {
     $i.str
@@ -14,7 +14,7 @@ label($i) = {
 };
 
 loop($i) = {
-  if ($i <= 15) {
+  if $i <= 15 then {
     > label($i);
     loop($i + 1)
   } else {

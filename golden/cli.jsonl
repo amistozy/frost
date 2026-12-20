@@ -18,7 +18,7 @@
 {"src":"f($a, $b = 10) = $a + $b; @{f(1), f(1, 2), f($b = 5, $a = 1)}","out":"@{11, 3, 6}\n"}
 {"src":"apply(&g, $x) = g($x); double($x) = $x * 2; apply(&double, 3)","out":"6\n"}
 {"src":"f = { $x -> $x }; f(1).type","out":"env\n"}
-{"src":"sum($n, $acc = 0) = if ($n == 0) $acc else sum($n - 1, $acc + $n); sum(1000)","out":"500500\n"}
+{"src":"sum($n, $acc = 0) = if $n == 0 then $acc else sum($n - 1, $acc + $n); sum(1000)","out":"500500\n"}
 {"src":"double($x) = $x * 2; @{1, 2, 3}.map(&double)","out":"@{2, 4, 6}\n"}
 {"src":"@{1, 2, 3}.map { $x -> $x * 2 }","out":"@{2, 4, 6}\n"}
 {"src":"@{1, 2, 3}.fold(0) { $acc, $x -> $acc + $x }","out":"6\n"}
@@ -116,6 +116,6 @@
 {"src":"$xs = { get($i) = @{7}, set($i, $v) = @{9} }; $xs.{[0].[0] += 1}","out":"@{9}\n"}
 {"src":"@{1, 2}.{ $y = 1; self = self; $z = 2 }.$y","out":"1\n"}
 {"src":"@{1, 2}.{ $y = 1; @{3, 4}.{ $z = 2 } }.$y","err":"undefined name `$y`"}
-{"src":"$x = 0; .{ $x += 1; if (false) { $y += 1 } }; $x","out":"1\n"}
-{"src":"$x = 1; .if (true) { $x = 2 }; $x","out":"2\n"}
+{"src":"$x = 0; .{ $x += 1; if false then { $y += 1 } }; $x","out":"1\n"}
+{"src":"$x = 1; .if true then { $x = 2 }; $x","out":"2\n"}
 {"src":"@{1, 2}.each { $x -> $x }","out":"@{1, 2}\n"}

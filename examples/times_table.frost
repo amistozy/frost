@@ -3,10 +3,10 @@
 // Run with: moon run cmd/main -- examples/times_table.frost
 
 <= outer($i = 1);
-if! ($i <= 9);
+if! $i <= 9;
 
 <= inner($j = 1);
-if? ($j <= $i) {
+if? $j <= $i then {
   print $ ""($j)"*"($i)"="($i * $j)" ";
   inner($j + 1);
 };

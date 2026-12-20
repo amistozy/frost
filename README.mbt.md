@@ -61,7 +61,7 @@ $counts = #{"one": 1, "two": 2};
 $with_three = $counts.set("three", 3);
 > @{$counts.["three"], $with_three.["three"]}; // @{nil, 3}
 
-fact($n) = if ($n <= 1) 1 else $n * fact($n - 1);
+fact($n) = if $n <= 1 then 1 else $n * fact($n - 1);
 > fact(6); // 720
 ```
 
@@ -215,7 +215,7 @@ $x = 1;
 > { $x = 2; $x }; // 2: the block's own $x
 > $x;             // 1: the block's scope stayed in the block
 $t = 0;
-.{ $t += 1; if (false) { $y += 1 } };
+.{ $t += 1; if false then { $y += 1 } };
 > $t; // 1: the explicit .e threads the update out as a side effect
 ```
 
@@ -255,7 +255,7 @@ the body; a recursive call that leaves a parameter out carries the caller's
 current value for that name.
 
 ```frost
-> f($i = 3, $acc = 0) => { if ($i == 0) $acc else { $acc += $i; f($i - 1) } }; // 6
+> f($i = 3, $acc = 0) => { if $i == 0 then $acc else { $acc += $i; f($i - 1) } }; // 6
 $i = 2;
 > @{f($i) => $i * 10, f => 7}; // @{20, 7}
 ```
@@ -268,7 +268,7 @@ must start a statement; in an expression `<=` is still the comparison operator.
 ```frost
 <= sum_to($n = 10, $acc = 0);
 $acc += $n;
-if ($n == 0) $acc else sum_to($n - 1) // 55
+if $n == 0 then $acc else sum_to($n - 1) // 55
 ```
 
 | Spelling | Meaning |
@@ -331,7 +331,7 @@ A call in tail position does not grow the host stack, whether it calls a
 definition or a callable value.
 
 ```frost
-sum($n, $acc = 0) = if ($n == 0) $acc else sum($n - 1, $acc + $n);
+sum($n, $acc = 0) = if $n == 0 then $acc else sum($n - 1, $acc + $n);
 > sum(100000); // 5000050000
 ```
 
@@ -424,7 +424,6 @@ UCS-style form writes conditions without parentheses and marks branches with
 classify($n) = if $n < 0 then "negative" else if $n == 0 then "zero" else "positive";
 > @{classify(-1), classify(0), classify(1)};
 // @{negative, zero, positive}
-> if (false) "yes"; // legacy parenthesized form still accepted; missing else answers self
 > if false then "yes"; // <env>: plain boolean `if` without else answers self
 > 1.{ if true then self }; // 1: `then` always carries an expression
 ```
@@ -491,9 +490,8 @@ sign($n) = {
 
 `if?` and `if!` are statement-only and share `is` / `and` conditions with `if`.
 Every `if?` branch has a `then` expression; `if! cond; rest` omits the `else`
-fallback and answers `self` when the condition fails. Legacy parenthesized
-`if (cond) ...`, `if? (cond) ...` and `if! (cond) ...` remain accepted. Loops are
-recursive functions with the call in tail position.
+fallback and answers `self` when the condition fails. Loops are recursive
+functions with the call in tail position.
 
 ### Envs and hooks
 

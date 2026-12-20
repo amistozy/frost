@@ -71,12 +71,12 @@ test "spec 3 values truthiness and persistence" {
     ),
     "=> @{nil, bool, number, string, vector, map, env, env}",
   )
-  assert_eq(spec_run("if (nil) 1 else 2"), "=> 2")
-  assert_eq(spec_run("if (false) 1 else 2"), "=> 2")
-  assert_eq(spec_run("if (0) 1 else 2"), "=> 1")
-  assert_eq(spec_run("if (\"\") 1 else 2"), "=> 1")
-  assert_eq(spec_run("if (@{}) 1 else 2"), "=> 1")
-  assert_eq(spec_run("if (#{}) 1 else 2"), "=> 1")
+  assert_eq(spec_run("if nil then 1 else 2"), "=> 2")
+  assert_eq(spec_run("if false then 1 else 2"), "=> 2")
+  assert_eq(spec_run("if 0 then 1 else 2"), "=> 1")
+  assert_eq(spec_run("if \"\" then 1 else 2"), "=> 1")
+  assert_eq(spec_run("if @{} then 1 else 2"), "=> 1")
+  assert_eq(spec_run("if #{} then 1 else 2"), "=> 1")
   assert_eq(
     spec_run("$xs = @{1, 2}; $ys = $xs.push(3); @{$xs, $ys}"),
     "=> @{@{1, 2}, @{1, 2, 3}}",
@@ -252,7 +252,7 @@ test "spec 7 functions parameters and dynamic scope" {
   )
   assert_eq(
     spec_run(
-      "sum($n, $acc = 0) = if ($n == 0) $acc else sum($n - 1, $acc + $n); sum(100000)",
+      "sum($n, $acc = 0) = if $n == 0 then $acc else sum($n - 1, $acc + $n); sum(100000)",
     ),
     "=> 5000050000",
   )
@@ -282,24 +282,24 @@ test "spec 8 dot forms and path wiring" {
 
 ///|
 test "spec 9 control flow and blocks" {
-  assert_eq(spec_run("if (false) \"yes\""), "=> <env>")
-  assert_eq(spec_run("1.{ if? (true); 2 }"), "=> 1")
-  assert_eq(spec_run("1.{ if! (false); 2 }"), "=> 1")
+  assert_eq(spec_run("if false then \"yes\""), "=> <env>")
+  assert_eq(spec_run("1.{ if? true then self; 2 }"), "=> 1")
+  assert_eq(spec_run("1.{ if! false; 2 }"), "=> 1")
   assert_eq(
     spec_run(
-      "describe($n) = { if? ($n < 0) { \"negative\" }; if? ($n == 0) { \"zero\" }; \"positive\" }; @{describe(-1), describe(0), describe(1)}",
+      "describe($n) = { if? $n < 0 then { \"negative\" }; if? $n == 0 then { \"zero\" }; \"positive\" }; @{describe(-1), describe(0), describe(1)}",
     ),
     "=> @{negative, zero, positive}",
   )
   assert_eq(
     spec_run(
-      "sum_to($n, $acc = 0) = if ($n == 0) $acc else sum_to($n - 1, $acc + $n); sum_to(10)",
+      "sum_to($n, $acc = 0) = if $n == 0 then $acc else sum_to($n - 1, $acc + $n); sum_to(10)",
     ),
     "=> 55",
   )
   assert_eq(
     spec_run(
-      "<= sum_to($n = 10, $acc = 0); $acc += $n; if ($n == 0) $acc else sum_to($n - 1)",
+      "<= sum_to($n = 10, $acc = 0); $acc += $n; if $n == 0 then $acc else sum_to($n - 1)",
     ),
     "=> 55",
   )

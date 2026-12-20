@@ -56,7 +56,6 @@ priv enum CoreExpr {
   /// A call of the named value; an env callee dispatches to its `&call` field.
   CCall(String, Array[Arg[CoreNode]])
   CWith(CoreNode, Array[CoreNode], CoreNode)
-  CIf(CoreNode, CoreNode, CoreNode?)
   /// A UCS conditional split lowered from `if`/`if?`/`if!` branches. The
   /// evaluator tries branches in order, binding pattern captures only for the
   /// success path of the branch that matched.

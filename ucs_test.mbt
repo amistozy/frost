@@ -172,10 +172,18 @@ test "UCS pattern matching does not call hooks" {
 }
 
 ///|
-test "UCS legacy forms and syntax errors" {
-  assert_eq(run("if (false) 1 else 2"), "=> 2")
-  assert_eq(run("if? (false) { 1 }; 2"), "=> 2")
-  assert_eq(run("if! (true) { 1 }; 2"), "=> 2")
+test "UCS syntax errors" {
+  assert_true(
+    syntax_error_of("if (false) 1 else 2").contains("`then` after a condition"),
+  )
+  assert_true(
+    syntax_error_of("if? (false) { 1 }; 2").contains("`then` after a condition"),
+  )
+  assert_true(
+    syntax_error_of("if! (true) { 1 }; 2").contains(
+      "expected `else` or `;` after `if!` condition",
+    ),
+  )
   assert_true(
     syntax_error_of("if? true { 1 }; 2").contains("`then` after a condition"),
   )

@@ -1416,20 +1416,7 @@ fn Parser::parse_map_literal(self : Parser) -> Node raise FrostError {
 ///|
 fn Parser::parse_if(self : Parser) -> Node raise FrostError {
   let start = self.expect_token(If, "`if`")
-  if self.check(LParen) {
-    // Legacy parenthesized form: `if (cond) then_expr [else else_expr]`.
-    self.advance()
-    let condition = self.parse_expression()
-    self.expect(RParen, "`)` after `if` condition")
-    let then_branch = self.parse_expression()
-    let else_branch = if self.check(Else) {
-      self.advance()
-      Some(self.parse_expression())
-    } else {
-      None
-    }
-    { expr: If(condition, then_branch, else_branch), pos: start.position(), }
-  } else if self.check(LBrace) {
+  if self.check(LBrace) {
     let split = self.parse_term_branch_block()
     let split = self.finish_split_else(split)
     { expr: Ucs(UcsTermSplit(split)), pos: start.position(), }
@@ -1495,11 +1482,9 @@ fn Parser::looks_like_flat_if(self : Parser) -> Bool {
 }
 
 ///|
-/// The head of a flat `if` statement: `if? ($cond) then_expr; rest`,
-/// `if! ($cond) else_expr; rest`, or the same forms with the inline branch
-/// omitted. It reads the condition and the optional inline branch, consumes the
-/// `;`, and leaves the rest of the block to the caller. The flag says whether
-/// the rest is the `then` branch (`if!`) or the `else` branch (`if?`).
+/// The head of a flat `if?`/`if!` statement. It reads the branch clauses and
+/// consumes the `;`; the caller supplies the rest of the block as the other
+/// branch.
 fn Parser::parse_flat_if_head(self : Parser) -> FlatIfHead raise FrostError {
   let token = self.current()
   self.advance()
@@ -1511,19 +1496,6 @@ fn Parser::parse_flat_if_head(self : Parser) -> FlatIfHead raise FrostError {
     false
   } else {
     abort("a flat `if` starts with `if?` or `if!`")
-  }
-  if self.check(LParen) {
-    // Legacy parenthesized flat forms.
-    self.advance()
-    let condition = self.parse_expression()
-    self.expect(RParen, "`)` after `if?` or `if!` condition")
-    let inline : Node? = if self.check(Semicolon) {
-      None
-    } else {
-      Some(self.parse_expression())
-    }
-    self.expect(Semicolon, "`;` after the `if?` or `if!` condition or branch")
-    return FlatLegacy(!is_question, condition, inline, token.position())
   }
   if is_question {
     let ucs = self.parse_question_head(token.position())
@@ -1552,27 +1524,6 @@ fn Parser::parse_flat_if_head(self : Parser) -> FlatIfHead raise FrostError {
 }
 
 ///|
-/// Build the `if` expression a flat branch statement stands for. When the inline
-/// branch is omitted, the branch it names answers `self`, just like an ordinary
-/// `if` whose `else` branch is left out.
-fn flat_if_expr(
-  rest_is_then : Bool,
-  condition : Node,
-  inline : Node?,
-  rest : Node,
-  pos : Position,
-) -> Expr {
-  if rest_is_then {
-    Expr::If(condition, rest, inline)
-  } else {
-    let then_branch = if inline is Some(branch) {
-      branch
-    } else {
-      { expr: SelfRef, pos, }
-    }
-    Expr::If(condition, then_branch, Some(rest))
-  }
-}
 
 ///|
 /// `f($i = 10, $acc = 0) => body`: the definition form written with `=>` instead
@@ -1732,7 +1683,6 @@ fn label_text(src : StringView, start : Int32, end : Int32) -> String {
 /// The parsed head of a flat `if?`/`if!` statement. The caller supplies the rest
 /// of the enclosing block and turns it into the other branch.
 priv enum FlatIfHead {
-  FlatLegacy(Bool, Node, Node?, Position)
   FlatQuestion(UcsExpr, Position)
   FlatBang(Array[CondAtom], Node, Position)
 }
@@ -1764,10 +1714,6 @@ fn plain_term_condition(atoms : Array[CondAtom]) -> Bool {
 ///|
 fn finish_flat_if(head : FlatIfHead, rest : Node) -> Node {
   match head {
-    FlatLegacy(rest_is_then, condition, inline, pos) => {
-      let expr = flat_if_expr(rest_is_then, condition, inline, rest, pos)
-      { expr, pos, }
-    }
     FlatQuestion(ucs, pos) => {
       let ucs = attach_ucs_else(ucs, rest)
       { expr: Ucs(ucs), pos, }

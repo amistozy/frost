@@ -108,9 +108,12 @@ test "each walks a collection for what the callback does" {
   // the callback answers a value, nil or something else.
   assert_eq(run("@{1, 2, 3}.each { $x -> $x }"), "=> @{1, 2, 3}")
   assert_eq(run("$sum = 0; @{1, 2, 3}.each { $x -> $sum += $x }; $sum"), "=> 0")
-  assert_eq(run("@{1, 2}.each { $x -> if ($x == 2) nil else 1 }"), "=> @{1, 2}")
   assert_eq(
-    run("@{1, 2}.each { $x -> if ($x == 1) nil else self }"),
+    run("@{1, 2}.each { $x -> if $x == 2 then nil else 1 }"),
+    "=> @{1, 2}",
+  )
+  assert_eq(
+    run("@{1, 2}.each { $x -> if $x == 1 then nil else self }"),
     "=> @{1, 2}",
   )
   // The walk is an ordinary expression statement, so it does not change the

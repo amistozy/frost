@@ -14,7 +14,7 @@ $stream = {
     tail = from($n + 1);
   };
   take($k, $acc = @{}) =
-    if ($k <= 0) $acc else
+    if $k <= 0 then $acc else
     tail.take($k - 1, $acc.push(head));
 };
 

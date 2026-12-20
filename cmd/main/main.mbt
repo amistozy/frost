@@ -40,7 +40,7 @@ fn usage() -> String {
     $|  v.[i]                     read one element of v: get(i) in that frame
     $|  v.{ stmt; expr }          run a block with self = v
     $|  self, self = v            the subject: read it, or open a frame on v
-    $|  if (cond) a else b        conditional expression
+    $|  if cond then a else b        conditional expression
     $|  @{1, 2, 3}                immutable vector
     $|  $xs.[0]                   sugar for $xs.get(0)
     $|  [0]                       sugar for get(0): reads the current subject

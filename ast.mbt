@@ -91,11 +91,6 @@ priv enum Expr {
   /// binding, so this node only says where the read goes; lowering replaces it
   /// with the read of the last step.
   PathRef
-  /// Legacy parenthesized `if (cond) then_expr else else_expr`; the legacy
-  /// parenthesized `if?`/`if!` statements also lower to this node, with the rest
-  /// of the block as the branch their marker names. New UCS-style conditionals
-  /// use `Ucs` instead.
-  If(Node, Node, Node?)
   /// A UCS-style conditional split: a term split or a pattern split over one
   /// scrutinee. `if` with a branch block, `if?` and `if!` lower to this form.
   Ucs(UcsExpr)

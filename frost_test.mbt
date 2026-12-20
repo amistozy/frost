@@ -91,7 +91,7 @@ test "plain functions are dynamically scoped" {
   )
   assert_eq(
     run(
-      "even($n) = if ($n == 0) true else odd($n - 1); odd($n) = if ($n == 0) false else even($n - 1); even(10)",
+      "even($n) = if $n == 0 then true else odd($n - 1); odd($n) = if $n == 0 then false else even($n - 1); even(10)",
     ),
     "=> true",
   )
@@ -122,7 +122,7 @@ test "block expressions" {
   assert_eq(run("{ f($x) = $x + 1; f(2) }"), "=> 3")
   assert_eq(run("f = { 1 }; f"), "=> 1")
   assert_eq(run("f($a) = { $x = $a + 1; $x * 2 }; f(3)"), "=> 8")
-  assert_eq(run("if (true) { 1 } else { 2 }"), "=> 1")
+  assert_eq(run("if true then { 1 } else { 2 }"), "=> 1")
 }
 
 ///|
@@ -142,7 +142,7 @@ test "block arguments and trailing lambdas" {
   assert_eq(run("id($x) = $x; id({ 41 + 1 })"), "=> 42")
   assert_eq(run("id($x) = $x; id(@{{ 1 }}).type"), "=> vector")
   assert_eq(run("$x = { 41 + 1 }; $x"), "=> 42")
-  assert_eq(run("if (true) { 41 + 1 } else 0"), "=> 42")
+  assert_eq(run("if true then { 41 + 1 } else 0"), "=> 42")
 }
 
 ///|
@@ -173,7 +173,7 @@ test "multiple trailing lambdas" {
 ///|
 test "recursion and higher order builtins" {
   assert_eq(
-    run("fact($n) = if ($n <= 1) 1 else $n * fact($n - 1); fact(5)"),
+    run("fact($n) = if $n <= 1 then 1 else $n * fact($n - 1); fact(5)"),
     "=> 120",
   )
   assert_eq(run("@{1, 2, 3}.map { $x -> $x * 2 }"), "=> @{2, 4, 6}")
@@ -183,10 +183,10 @@ test "recursion and higher order builtins" {
 
 ///|
 test "truthiness" {
-  assert_eq(run("if (nil) 1 else 2"), "=> 2")
-  assert_eq(run("if (false) 1 else 2"), "=> 2")
-  assert_eq(run("if (0) 1 else 2"), "=> 1")
-  assert_eq(run("if (@{}) 1 else 2"), "=> 1")
+  assert_eq(run("if nil then 1 else 2"), "=> 2")
+  assert_eq(run("if false then 1 else 2"), "=> 2")
+  assert_eq(run("if 0 then 1 else 2"), "=> 1")
+  assert_eq(run("if @{} then 1 else 2"), "=> 1")
   assert_eq(run("nil || 5"), "=> 5")
   assert_eq(run("0 && 5"), "=> 5")
 }
@@ -293,17 +293,17 @@ test "lexical details" {
 ///|
 test "bindings and recursion" {
   assert_eq(run("{ $x = 1; $y = 2; $x + $y }"), "=> 3")
-  assert_eq(run("if (1 < 2) \"yes\" else \"no\""), "=> yes")
-  assert_eq(run("if (1 > 2) \"yes\""), "=> <env>")
+  assert_eq(run("if 1 < 2 then \"yes\" else \"no\""), "=> yes")
+  assert_eq(run("if 1 > 2 then \"yes\""), "=> <env>")
   assert_eq(
-    run("sum($n) = if ($n <= 0) 0 else $n + sum($n - 1); sum(10)"),
+    run("sum($n) = if $n <= 0 then 0 else $n + sum($n - 1); sum(10)"),
     "=> 55",
   )
   assert_eq(
-    run("{ fact($n) = if ($n <= 1) 1 else $n * fact($n - 1); fact(5) }"),
+    run("{ fact($n) = if $n <= 1 then 1 else $n * fact($n - 1); fact(5) }"),
     "=> 120",
   )
-  assert_eq(run("1 + if (true) 10 else 20"), "=> 11")
+  assert_eq(run("1 + if true then 10 else 20"), "=> 11")
 }
 
 ///|
@@ -354,7 +354,7 @@ test "an escaping function becomes a callable value over the current scope" {
   )
   assert_eq(run("f($x) = $x * 2; &g = &f; @{&g, g(3)}"), "=> @{<env>, 6}")
   assert_eq(
-    run("fact($n) = if ($n <= 1) 1 else $n * fact($n - 1); &g = &fact; g(5)"),
+    run("fact($n) = if $n <= 1 then 1 else $n * fact($n - 1); &g = &fact; g(5)"),
     "=> 120",
   )
   assert_eq(
@@ -704,13 +704,13 @@ test "the dollar operator applies to the rest of the expression" {
 test "tail calls do not grow the stack" {
   assert_eq(
     run(
-      "sum($n, $acc = 0) = if ($n == 0) $acc else sum($n - 1, $acc + $n); sum(100000)",
+      "sum($n, $acc = 0) = if $n == 0 then $acc else sum($n - 1, $acc + $n); sum(100000)",
     ),
     "=> 5000050000",
   )
   assert_eq(
     run(
-      "even($n) = if ($n == 0) true else odd($n - 1); odd($n) = if ($n == 0) false else even($n - 1); even(100001)",
+      "even($n) = if $n == 0 then true else odd($n - 1); odd($n) = if $n == 0 then false else even($n - 1); even(100001)",
     ),
     "=> false",
   )
@@ -719,16 +719,18 @@ test "tail calls do not grow the stack" {
     "=> true",
   )
   assert_eq(
-    run("loop($n) = { $m = $n; if ($m == 0) 0 else loop($m - 1) }; loop(50000)"),
+    run(
+      "loop($n) = { $m = $n; if $m == 0 then 0 else loop($m - 1) }; loop(50000)",
+    ),
     "=> 0",
   )
   assert_eq(
-    run("$e = { f($n) = if ($n == 0) 0 else f($n - 1) }; $e.f(50000)"),
+    run("$e = { f($n) = if $n == 0 then 0 else f($n - 1) }; $e.f(50000)"),
     "=> 0",
   )
-  assert_eq(run("g($x) = if ($x == 0) 0 else g $ $x - 1; g(50000)"), "=> 0")
+  assert_eq(run("g($x) = if $x == 0 then 0 else g $ $x - 1; g(50000)"), "=> 0")
   assert_eq(
-    run("fib($n) = if ($n <= 1) $n else fib($n - 1) + fib($n - 2); fib(15)"),
+    run("fib($n) = if $n <= 1 then $n else fib($n - 1) + fib($n - 2); fib(15)"),
     "=> 610",
   )
 }
@@ -801,7 +803,7 @@ test "an env is the environment a block built" {
   // A keyless env keys as the builtin `&str` renders it.
   assert_eq(run("$e = {}; #{ $e: 1 }.keys"), "=> @{<env>}")
   // Every value other than `false` and `nil` is truthy, an env included.
-  assert_eq(run("if ({}) 1 else 2"), "=> 1")
+  assert_eq(run("if ({}) then 1 else 2"), "=> 1")
 }
 
 ///|
@@ -845,7 +847,9 @@ test "an env reads its own names before the caller's" {
   // caller's environment captured when it entered the ambient.
   assert_eq(run("$x = 7; $e = { m = ^helper }; helper = $x; $e.m"), "=> 7")
   assert_eq(
-    run("$e = { $n = 3; f($k) = if ($k == 0) $n else f($k - 1) }; $e.f(5000)"),
+    run(
+      "$e = { $n = 3; f($k) = if $k == 0 then $n else f($k - 1) }; $e.f(5000)",
+    ),
     "=> 3",
   )
   assert_true(
@@ -993,7 +997,7 @@ test "a function name holds the reference" {
   assert_eq(run("f($a, $b) = @{$a, $b}; f(1, 2)"), "=> @{1, 2}")
   // A call is a name, so a chosen function has to be given one first.
   assert_true(
-    syntax_error_of("g($a) = $a; (if (true) &g else &g)(1)").contains(
+    syntax_error_of("g($a) = $a; (if true then &g else &g)(1)").contains(
       "cannot call an expression",
     ),
   )
@@ -1010,7 +1014,10 @@ test "a function name holds the reference" {
   // A function field is read with `&`; a bare name after a dot is a call.
   assert_eq(run("foo = { bar = 42 }; @{foo.bar, foo.&bar}"), "=> @{42, <env>}")
   // A call in tail position is a tail call.
-  assert_eq(run("go($n) = if ($n == 0) 0 else go($n - 1); go(100000)"), "=> 0")
+  assert_eq(
+    run("go($n) = if $n == 0 then 0 else go($n - 1); go(100000)"),
+    "=> 0",
+  )
 }
 
 ///|
@@ -1214,7 +1221,7 @@ test "a body ends in a tail call whatever it ends in" {
   // The statements before the last one run first.
   assert_eq(run("f = { println(\"a\"); println(\"b\"); 3 }; f"), "a\nb\n=> 3")
   // An `if` without `else` keeps the subject when it is not taken.
-  assert_eq(run("f($x) = if ($x) 1; @{f(true), f(false)}"), "=> @{1, <env>}")
+  assert_eq(run("f($x) = if $x then 1; @{f(true), f(false)}"), "=> @{1, <env>}")
   // `&&` and `||` hand back an operand, in tail position too.
   assert_eq(run("f($x) = $x && 2; @{f(nil), f(1)}"), "=> @{nil, 2}")
   assert_eq(run("f($x) = $x || 2; @{f(nil), f(1)}"), "=> @{2, 1}")
@@ -1407,7 +1414,7 @@ test "a builtin is in the program's table" {
   // The program's frame is the table the builtins live in, and a call extends
   // the caller's table, so a builtin is reachable at any depth.
   assert_eq(
-    run("f($n) = if ($n == 0) println(\"done\") else f($n - 1); f(5)"),
+    run("f($n) = if $n == 0 then println(\"done\") else f($n - 1); f(5)"),
     "done\n=> <env>",
   )
   // An env value is the table its block ran in, builtins included: a builtin
@@ -2321,42 +2328,42 @@ test "an env answers a map key with its &str" {
 ///|
 test "flat `if?` and `if!` take the rest of the block as one branch" {
   // `if?` keeps then inline; the rest of the block is the else branch.
-  assert_eq(run("if? (true) { 1 }; 2"), "=> 1")
-  assert_eq(run("if? (false) { 1 }; 2"), "=> 2")
+  assert_eq(run("if? true then { 1 }; 2"), "=> 1")
+  assert_eq(run("if? false then { 1 }; 2"), "=> 2")
   // `if!` keeps else inline; the rest of the block is the then branch.
-  assert_eq(run("if! (true) { 1 }; 2"), "=> 2")
-  assert_eq(run("if! (false) { 1 }; 2"), "=> 1")
+  assert_eq(run("if! true else { 1 }; 2"), "=> 2")
+  assert_eq(run("if! false else { 1 }; 2"), "=> 1")
   // Both the inline and rest branches may hold several statements.
-  assert_eq(run("if? (false) { 0 }; $x = 2; $x + 1"), "=> 3")
-  assert_eq(run("if! (true) { 0 }; $x = 2; $x + 1"), "=> 3")
-  assert_eq(run("if? (true) { $x = 2; $x + 1 }; 0"), "=> 3")
-  assert_eq(run("if! (false) { $x = 2; $x + 1 }; 0"), "=> 3")
+  assert_eq(run("if? false then { 0 }; $x = 2; $x + 1"), "=> 3")
+  assert_eq(run("if! true else { 0 }; $x = 2; $x + 1"), "=> 3")
+  assert_eq(run("if? true then { $x = 2; $x + 1 }; 0"), "=> 3")
+  assert_eq(run("if! false else { $x = 2; $x + 1 }; 0"), "=> 3")
   // A branch may be one expression, and flat conditionals work in blocks.
-  assert_eq(run("if? (true) 1; 2"), "=> 1")
-  assert_eq(run("{ $base = 1; if! (false) { $base + 1 }; 0 }"), "=> 2")
+  assert_eq(run("if? true then 1; 2"), "=> 1")
+  assert_eq(run("{ $base = 1; if! false else { $base + 1 }; 0 }"), "=> 2")
   // Chaining puts the next flat conditional in the rest branch.
-  assert_eq(run("if? (false) { 1 }; if? (true) { 2 }; 3"), "=> 2")
-  assert_eq(run("if? (false) { 1 }; if? (false) { 2 }; 3"), "=> 3")
+  assert_eq(run("if? false then { 1 }; if? true then { 2 }; 3"), "=> 2")
+  assert_eq(run("if? false then { 1 }; if? false then { 2 }; 3"), "=> 3")
   // Ordinary if expressions stay expressions, and the flat form is statement-only.
-  assert_eq(run("if (false) 1 else 2"), "=> 2")
-  assert_true(syntax_error_of("$x = 1 + if? (true) 1; 2").contains("`(`"))
+  assert_eq(run("if false then 1 else 2"), "=> 2")
   assert_true(
-    syntax_error_of("if? (true) { 1 } 2").contains(
-      "`;` after the `if?` or `if!` condition or branch",
-    ),
+    syntax_error_of("$x = 1 + if? true then 1; 2").contains("expected"),
+  )
+  assert_true(
+    syntax_error_of("if? true then { 1 } 2").contains("`;` after `if?` header"),
   )
   // Omitting the inline branch answers self, like a missing else branch.
-  assert_eq(run("if? (true); 2"), "=> <env>")
-  assert_eq(run("if? (false); 2"), "=> 2")
-  assert_eq(run("if! (true); 2"), "=> 2")
-  assert_eq(run("if! (false); 2"), "=> <env>")
-  assert_eq(run("1.{ if? (true); 2 }"), "=> 1")
-  assert_eq(run("1.{ if? (false); 2 }"), "=> 2")
-  assert_eq(run("1.{ if! (true); 2 }"), "=> 2")
-  assert_eq(run("1.{ if! (false); 2 }"), "=> 1")
-  assert_eq(run("if? (true); error(\"boom\")"), "=> <env>")
-  assert_eq(run("if! (true); $x = 2; $x + 1"), "=> 3")
-  assert_eq(run("if? (false); $x = 2; $x + 1"), "=> 3")
+  assert_eq(run("if? true then self; 2"), "=> <env>")
+  assert_eq(run("if? false then self; 2"), "=> 2")
+  assert_eq(run("if! true; 2"), "=> 2")
+  assert_eq(run("if! false; 2"), "=> <env>")
+  assert_eq(run("1.{ if? true then self; 2 }"), "=> 1")
+  assert_eq(run("1.{ if? false then self; 2 }"), "=> 2")
+  assert_eq(run("1.{ if! true; 2 }"), "=> 2")
+  assert_eq(run("1.{ if! false; 2 }"), "=> 1")
+  assert_eq(run("if? true then self; error(\"boom\")"), "=> <env>")
+  assert_eq(run("if! true; $x = 2; $x + 1"), "=> 3")
+  assert_eq(run("if? false then self; $x = 2; $x + 1"), "=> 3")
   assert_true(
     syntax_error_of("if? true { 1 }; 2").contains("`then` after a condition"),
   )
@@ -2370,7 +2377,9 @@ test "a `<=` label takes the rest of the block as a loop body" {
   assert_eq(run("<= f; 41 + 1"), "=> 42")
   assert_eq(run("<= f($x = (1 + 2)); $x"), "=> 3")
   assert_eq(
-    run("<= f($i = 3, $acc = 0); $acc += $i; if ($i == 0) $acc else f($i - 1)"),
+    run(
+      "<= f($i = 3, $acc = 0); $acc += $i; if $i == 0 then $acc else f($i - 1)",
+    ),
     "=> 6",
   )
   assert_eq(run("<= f($x = 2); $y = $x * 2; $y + 1"), "=> 5")
@@ -2412,27 +2421,27 @@ test "a `=>` loop carries the values a call leaves out" {
   // `f($i - 1)` sends a new `$i` and leaves `$acc` as it is.
   assert_eq(
     run(
-      "f($i = 3, $acc = 0) => if ($i == 0) $acc else { $acc += $i; f($i - 1) }",
+      "f($i = 3, $acc = 0) => if $i == 0 then $acc else { $acc += $i; f($i - 1) }",
     ),
     "=> 6",
   )
   // A parameter may be rebound before a bare call, or named in the call.
   assert_eq(
-    run("f($i = 3) => if ($i == 0) \"done\" else { $i -= 1; f }"),
+    run("f($i = 3) => if $i == 0 then \"done\" else { $i -= 1; f }"),
     "=> done",
   )
   assert_eq(
-    run("f($i = 3) => if ($i == 0) \"done\" else f($i = $i - 1)"),
+    run("f($i = 3) => if $i == 0 then \"done\" else f($i = $i - 1)"),
     "=> done",
   )
   // A call that writes every argument is an ordinary call.
   assert_eq(
-    run("f($i = 3, $acc = 0) => if ($i == 0) $acc else f($i - 1, $acc + 1)"),
+    run("f($i = 3, $acc = 0) => if $i == 0 then $acc else f($i - 1, $acc + 1)"),
     "=> 3",
   )
   // The tail call stays flat, so the loop is iterative.
   assert_eq(
-    run("f($i = 100000) => if ($i == 0) \"done\" else f($i - 1)"),
+    run("f($i = 100000) => if $i == 0 then \"done\" else f($i - 1)"),
     "=> done",
   )
 }
@@ -2446,10 +2455,10 @@ test "print and a missing else answer the subject" {
   assert_eq(run("@{1, 2}.{ [0] = 9; println(\"x\") }"), "x\n=> @{9, 2}")
   assert_eq(run("1.{ print(\"x\") }"), "x=> 1")
   // The same holds for an `if` whose condition chose no branch.
-  assert_eq(run("1.{ if (false) 42 }"), "=> 1")
-  assert_eq(run("@{1, 2}.{ [0] = 9; if (false) 1 }"), "=> @{9, 2}")
-  assert_eq(run("f($x) = if ($x) 1; f(false).$x"), "=> false")
-  assert_eq(run("{ $y = 2; if (false) 3 }.$y"), "=> 2")
+  assert_eq(run("1.{ if false then 42 }"), "=> 1")
+  assert_eq(run("@{1, 2}.{ [0] = 9; if false then 1 }"), "=> @{9, 2}")
+  assert_eq(run("f($x) = if $x then 1; f(false).$x"), "=> false")
+  assert_eq(run("{ $y = 2; if false then 3 }.$y"), "=> 2")
 }
 
 ///|
@@ -2593,21 +2602,21 @@ test "explicit .e threads values as the subject" {
   // An expression statement only evaluates for its value and effects; it does
   // not change the subject. A leading `.e` is sugar for `self = e` and threads
   // the value, so an env it answers updates the environment for what follows.
-  assert_eq(run("{ $x = 1; .if (true) { $x = 2 }; $x }"), "=> 2")
-  assert_eq(run("{ $x = 1; .if (true) { $x = 2 }; $x; $x }"), "=> 2")
-  assert_eq(run("{ $x = 1; .if (true) { $x = 2 }; $x; $z = 3 }.$x"), "=> 2")
+  assert_eq(run("{ $x = 1; .if true then { $x = 2 }; $x }"), "=> 2")
+  assert_eq(run("{ $x = 1; .if true then { $x = 2 }; $x; $x }"), "=> 2")
+  assert_eq(run("{ $x = 1; .if true then { $x = 2 }; $x; $z = 3 }.$x"), "=> 2")
   assert_eq(run("$x = 0; .{ $x = 1 }; $x"), "=> 1")
   assert_eq(run("$x = 1; .{ $x = 2 }; $x"), "=> 2")
   // A block that ends in an expression answers its value, not its environment.
   assert_eq(run("$x = 1; .{ $x = 2; $x }; ^$x"), "=> 1")
   // The earlier update is not lost when the last statement produces no branch
   // or a print.
-  assert_eq(run("$x = 0; .{ $x += 1; if (false) { $y += 1 } }; $x"), "=> 1")
+  assert_eq(run("$x = 0; .{ $x += 1; if false then { $y += 1 } }; $x"), "=> 1")
   assert_eq(run("$x = 0; .{ $x += 1; println(\"hi\") }; $x"), "hi\n=> 1")
   // Plain expression statements do not change the subject: neither a branch nor
   // a nested block threads its environment unless written with `.e`.
   assert_eq(run("$x = 0; { $x = 1 }; $x"), "=> 0")
-  assert_eq(run("$x = 0; if (true) { $x = 1 }; $x"), "=> 0")
+  assert_eq(run("$x = 0; if true then { $x = 1 }; $x"), "=> 0")
   assert_eq(run("$x = 1; { $x = 2; $x }; $x"), "=> 1")
   assert_eq(run("$e = { $x = 1 }; $e.{ 5; $x }"), "=> 1")
   assert_eq(run("1.{ 2; self }"), "=> 1")
@@ -2618,8 +2627,8 @@ test "explicit .e threads values as the subject" {
   // An env assigned as a value is a value, not a side effect on this frame.
   assert_eq(run("$x = 1; $e = { $x = 2 }; $x"), "=> 1")
   // `if` without `else` answers self, so a false condition changes nothing.
-  assert_eq(run("$x = 1; .if (false) { $x = 2 }; $x"), "=> 1")
-  assert_eq(run("$x = 0; .if (true) { $x = 1 }; $x"), "=> 1")
+  assert_eq(run("$x = 1; .if false then { $x = 2 }; $x"), "=> 1")
+  assert_eq(run("$x = 0; .if true then { $x = 1 }; $x"), "=> 1")
 }
 
 ///|
@@ -2772,15 +2781,15 @@ test "comparisons cover nil and env keys" {
     run("@{nil < nil, nil <= nil, nil > nil, nil >= nil}"),
     "=> @{false, true, false, true}",
   )
-  assert_eq(run("if (1 != 2) 1 else 2"), "=> 1")
-  assert_eq(run("if (2 >= 2) 1 else 2"), "=> 1")
+  assert_eq(run("if 1 != 2 then 1 else 2"), "=> 1")
+  assert_eq(run("if 2 >= 2 then 1 else 2"), "=> 1")
   assert_eq(run("@{nil} == @{nil}"), "=> true")
   assert_eq(run("@{nil} < @{nil}"), "=> false")
   assert_eq(
     run("@{true > false, false < true, true <= true}"),
     "=> @{true, true, true}",
   )
-  assert_eq(run("if (1 + 1) 2 else 3"), "=> 2")
+  assert_eq(run("if 1 + 1 then 2 else 3"), "=> 2")
   assert_eq(run("@{true} == @{true}"), "=> true")
   assert_eq(run("@{false} == @{true}"), "=> false")
   assert_eq(run("@{false} < @{true}"), "=> true")
@@ -2809,7 +2818,7 @@ test "comparisons cover nil and env keys" {
 
 ///|
 test "comparison depth bounds nested collections" {
-  let prelude = "wrap($n) = if ($n == 0) 0 else @{wrap($n - 1)}; $a = wrap(101); $b = wrap(101); "
+  let prelude = "wrap($n) = if $n == 0 then 0 else @{wrap($n - 1)}; $a = wrap(101); $b = wrap(101); "
   assert_true(
     runtime_error_of(prelude + "$a == $b").contains(
       "comparison is nested too deeply",

@@ -10,7 +10,7 @@ fn bench_source(b : @bench.T, source : String) -> Unit {
 /// --release` runs them; they are not part of the test suite.
 test "calls" (b : @bench.T) {
   bench_source(
-    b, "sum($n, $acc) = if ($n == 0) $acc else sum($n - 1, $acc + $n); sum(2000, 0)",
+    b, "sum($n, $acc) = if $n == 0 then $acc else sum($n - 1, $acc + $n); sum(2000, 0)",
   )
 }
 
@@ -23,7 +23,7 @@ test "higher order builtins" (b : @bench.T) {
 test "method calls" (b : @bench.T) {
   let source =
     #|$xs = range(0, 2000);
-    #|loop($n, $acc) = if ($n == 0) $acc else loop($n - 1, $acc + $xs.length);
+    #|loop($n, $acc) = if $n == 0 then $acc else loop($n - 1, $acc + $xs.length);
     #|loop(2000, 0)
   bench_source(b, source)
 }
@@ -32,7 +32,7 @@ test "method calls" (b : @bench.T) {
 test "method calls with arguments" (b : @bench.T) {
   let source =
     #|$xs = range(0, 2000);
-    #|loop($n, $acc) = if ($n == 0) $acc else loop($n - 1, $acc + $xs.get($n - 1));
+    #|loop($n, $acc) = if $n == 0 then $acc else loop($n - 1, $acc + $xs.get($n - 1));
     #|loop(2000, 0)
   bench_source(b, source)
 }
@@ -42,7 +42,7 @@ test "method calls with arguments" (b : @bench.T) {
 test "field reads" (b : @bench.T) {
   let source =
     #|$e = { $x = 1 };
-    #|loop($n, $acc) = if ($n == 0) $acc else loop($n - 1, $acc + $e.$x);
+    #|loop($n, $acc) = if $n == 0 then $acc else loop($n - 1, $acc + $e.$x);
     #|loop(2000, 0)
   bench_source(b, source)
 }
@@ -53,7 +53,7 @@ test "field reads" (b : @bench.T) {
 test "map reads" (b : @bench.T) {
   let source =
     #|$m = #{"a": 1, "b": 2};
-    #|loop($n, $acc) = if ($n == 0) $acc else loop($n - 1, $acc + $m.get("a"));
+    #|loop($n, $acc) = if $n == 0 then $acc else loop($n - 1, $acc + $m.get("a"));
     #|loop(2000, 0)
   bench_source(b, source)
 }

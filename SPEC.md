@@ -278,8 +278,6 @@ the body in the frame opened on the receiver.
   `if! <condition>; rest`, which answers the current subject when the condition
   fails. Both forms are statement-only; a written `else` always carries an
   expression.
-- Legacy parenthesized `if (condition) then_expr else else_expr` and
-  `if?`/`if!` parenthesized forms remain accepted.
 - Function calls in tail position MUST be evaluated without growing the host
   call stack, including branches of these conditionals.
 
