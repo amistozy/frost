@@ -694,7 +694,7 @@ fn is_ordered_number(value : Value) -> Bool {
 #inline
 fn compare_ordered_numbers(left : Value, right : Value) -> Int32 {
   match (left.payload, right.payload) {
-    (PNumber(a), PNumber(b)) => if a < b { -1 } else if a > b { 1 } else { 0 }
+    (PNumber(a), PNumber(b)) => a.compare(b)
     _ => abort("only ordered numbers compare here")
   }
 }
