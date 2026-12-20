@@ -424,7 +424,7 @@ UCS-style form writes conditions without parentheses and marks branches with
 classify($n) = if $n < 0 then "negative" else if $n == 0 then "zero" else "positive";
 > @{classify(-1), classify(0), classify(1)};
 // @{negative, zero, positive}
-> if false then "yes"; // <env>: plain boolean `if` without else answers self
+> if false then "yes"; // <env>: an `if` without else answers self
 > 1.{ if true then self }; // 1: `then` always carries an expression
 ```
 
@@ -465,7 +465,7 @@ if @{0} is {
 } else "other"
 ```
 
-A branch block with no matching branch and no `else` raises `no branch matched`.
+An `if` with no matching branch and no `else` answers `self`.
 `if?` keeps the matching branch inline and uses the rest of the enclosing block
 as the fallback; `if!` keeps the else branch inline and uses the rest as the
 matching branch:

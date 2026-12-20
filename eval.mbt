@@ -504,7 +504,7 @@ fn eval_core(
       match eval_ucs(interp, env, ucs, false) {
         UcsDone(value) => value
         UcsDeferred => abort("a non-tail conditional deferred a call")
-        UcsMiss => raise eval_error(node.pos, "no branch matched")
+        UcsMiss => env.subject_value()
       }
     CUnary(Neg, operand) => {
       let value = eval_operand(interp, env, operand)
@@ -799,7 +799,7 @@ fn eval_core_tail(
       match eval_ucs(interp, env, ucs, true) {
         UcsDone(value) => Some(value)
         UcsDeferred => None
-        UcsMiss => raise eval_error(node.pos, "no branch matched")
+        UcsMiss => Some(env.subject_value())
       }
     CAnd(left_node, right_node) => {
       let left = eval_operand(interp, env, left_node)
@@ -2135,7 +2135,8 @@ fn dot_call(
 
 ///|
 /// The result of trying a UCS split: a value, a deferred tail call, or a
-/// fallthrough with no matching branch and no default branch.
+/// fallthrough with no matching branch and no default branch. The outermost
+/// `CUcs` converts `UcsMiss` into the current subject.
 priv enum UcsOutcome {
   UcsDone(Value)
   UcsDeferred

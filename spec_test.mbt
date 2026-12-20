@@ -401,7 +401,5 @@ test "spec 5.3 UCS conditionals and patterns" {
   )
   assert_eq(spec_run("if? @{1} is @{ $a } then $a + 1; 0"), "=> 2")
   assert_eq(spec_run("if! @{1} is @{ $a, $b } else \"bad\"; $a"), "=> bad")
-  assert_true(
-    spec_runtime_error("if { false then 1 }").contains("no branch matched"),
-  )
+  assert_eq(spec_run("if { false then 1 }"), "=> <env>")
 }

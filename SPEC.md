@@ -250,7 +250,7 @@ the body in the frame opened on the receiver.
     evaluates the expression for its effects without binding.
 - `if cond then then_expr [else else_expr]` evaluates its condition chain. If
   it holds, the then branch runs; otherwise the else branch runs, or the current
-  subject when no `else` is written on a plain single-branch boolean `if`.
+  subject when no `else` is written.
 - A branch block `if { branch; ... } [else expr]`, and a pattern block
   `if scrutinee is { pattern-branch; ... } [else expr]`, tries branches in order.
   `else` is always written outside the braces of the split it belongs to.
@@ -267,8 +267,9 @@ the body in the frame opened on the receiver.
   numbers, strings); vector patterns `@{}` / `@{ p, ... }` with optional final
   `..` or `..$rest`; and map patterns `#{ literal-key: p, ... }` with optional
   `..` for extra keys (without `..`, the key set must match exactly).
-- A split with no matching branch and no default branch raises a runtime error
-  `no branch matched`.
+- The outermost `if` with no matching branch and no `else` answers the current
+  subject. Nested `and { ... }` splits without `else` are transparent failures:
+  they let the enclosing split continue trying its next branch.
 - `if?` keeps its matching branch inline and uses the rest of the enclosing block
   as fallback: `if? <condition> then inline; rest`, `if? { ... }; rest`, and
   `if? scrutinee is { ... }; rest` are accepted. Every `if?` branch contains

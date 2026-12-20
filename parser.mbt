@@ -1457,14 +1457,6 @@ fn Parser::parse_if(self : Parser) -> Node raise FrostError {
         pos: start.position(),
       }
       let split = self.finish_split_else(split)
-      let split = if split.else_branch is None &&
-        tail is UcsResult(_) &&
-        plain_term_condition(atoms) {
-        let fallback : Node = { expr: SelfRef, pos: start.position(), }
-        with_split_else(split, Some(fallback))
-      } else {
-        split
-      }
       { expr: Ucs(UcsTermSplit(split)), pos: start.position(), }
     }
   }
@@ -1699,16 +1691,6 @@ fn attach_ucs_else(ucs : UcsExpr, fallback : Node) -> UcsExpr {
     UcsPatternSplit(scrutinee, split) =>
       UcsPatternSplit(scrutinee, with_split_else(split, Some(fallback)))
   }
-}
-
-///|
-fn plain_term_condition(atoms : Array[CondAtom]) -> Bool {
-  for atom in atoms {
-    if atom is CondIs(_, _) {
-      return false
-    }
-  }
-  true
 }
 
 ///|

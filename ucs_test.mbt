@@ -15,11 +15,12 @@ test "UCS term and pattern if expressions" {
     "=> 3",
   )
   assert_eq(run("if @{1} is @{ $a, $b } then $a else 0"), "=> 0")
-  assert_true(
-    runtime_error_of("if { false then 1 }").contains("no branch matched"),
-  )
-  assert_true(
-    runtime_error_of("if @{1} is @{} then 1").contains("no branch matched"),
+  assert_eq(run("if { false then 1 }"), "=> <env>")
+  assert_eq(run("1.{ if { false then 1 } }"), "=> 1")
+  assert_eq(run("if @{1} is @{} then 1"), "=> <env>")
+  assert_eq(
+    run("1.{ if @{0} is { @{ $a } and { $a > 0 then \"big\" } } }"),
+    "=> 1",
   )
   assert_eq(run("if 2 is 2 then \"two\" else \"no\""), "=> two")
   assert_eq(run("if -3 is -3 then \"neg\" else \"no\""), "=> neg")
