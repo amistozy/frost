@@ -892,16 +892,8 @@ fn builtin_join(call : BuiltinCall) -> Value raise FrostError {
   let arguments = expect_arguments(call, "join", 1)
   let items = expect_vector(receiver, "join", pos)
   let separator = expect_string(arguments[0], "join", pos)
-  // One pass over the vector into the result, instead of an array of the
-  // pieces and a second pass to join them.
-  let builder = StringBuilder()
-  items.eachi((index, item) => {
-    if index > 0 {
-      builder.write_string(separator)
-    }
-    builder.write_string(expect_string(item, "join", pos))
-  })
-  Value::string(builder.to_string())
+  let parts = items.map(item => expect_string(item, "join", pos))
+  Value::string(parts.iter().join(separator.to_string_view()))
 }
 
 ///|

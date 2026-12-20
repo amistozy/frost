@@ -1153,8 +1153,9 @@ fn bind_named_arguments(
   let bound : Array[Bool] = Array::make(params.length(), false)
   let positionals : Array[Value] = []
   let named : Array[String] = []
-  for index, value in values {
-    if names[index] is Some(parameter) {
+  for pair in values.iter().zip(names.iter()) {
+    let (value, name) = pair
+    if name is Some(parameter) {
       if named.contains(parameter) {
         raise eval_error(position, "argument `\{parameter}` is given twice")
       }
