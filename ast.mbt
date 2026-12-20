@@ -330,10 +330,13 @@ fn append_argument(expression : Node, argument : Arg[Node]) -> Node {
 }
 
 ///|
-/// A pattern in a UCS condition. Patterns are pure structural matches: they
-/// inspect payloads directly and never call hooks.
+/// A pattern in a UCS condition. Literal, vector and map patterns are pure
+/// structural checks; an env pattern evaluates its field expressions in a frame
+/// on the matched value and matches their results, which may call methods or
+/// hooks.
 priv enum Pattern {
   PWild
+  /// A capture binds a value name (`$x`) or an `&` name (`&f`).
   PCapture(String)
   PAlias(Pattern, String)
   PNil
@@ -347,6 +350,9 @@ priv enum Pattern {
   /// Map patterns: literal keys and a flag saying whether `..` allows extra
   /// entries. Without `..`, the key set must match exactly.
   PMap(Array[(PatternKey, Pattern)], Bool)
+  /// Env patterns: `expr = pattern` fields checked left to right. Each `expr`
+  /// is evaluated in a frame on the matched value; extra env fields are ignored.
+  PEnv(Array[(Node, Pattern)])
 }
 
 ///|

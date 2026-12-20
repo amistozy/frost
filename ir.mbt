@@ -100,10 +100,27 @@ priv struct CoreParam {
 ///|
 
 ///|
+/// One lowered pattern. Static patterns keep their structure; an env pattern's
+/// field expressions are lowered to core nodes that run in a frame on the
+/// matched value.
+priv enum CorePattern {
+  CPWild
+  CPCapture(String)
+  CPAlias(CorePattern, String)
+  CPNil
+  CPBool(Bool)
+  CPNumber(Double)
+  CPString(String)
+  CPVector(Array[CorePattern], VectorRest, Array[CorePattern])
+  CPMap(Array[(PatternKey, CorePattern)], Bool)
+  CPEnv(Array[(CoreNode, CorePattern)])
+}
+
+///|
 /// One condition atom of a lowered UCS branch.
 priv enum CoreCond {
   CCondTerm(CoreNode)
-  CCondIs(CoreNode, Pattern)
+  CCondIs(CoreNode, CorePattern)
 }
 
 ///|
@@ -117,7 +134,7 @@ priv enum CoreTail {
 /// One lowered branch with the position its clause starts at.
 priv enum CoreBranchKind {
   CTermBranch(Array[CoreCond], CoreTail)
-  CPatternBranch(Pattern, Array[CoreCond], CoreTail)
+  CPatternBranch(CorePattern, Array[CoreCond], CoreTail)
 }
 
 ///|

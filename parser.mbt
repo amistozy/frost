@@ -1424,7 +1424,7 @@ fn Parser::parse_if(self : Parser) -> Node raise FrostError {
     let first = self.parse_expression()
     if self.check_word("is") {
       self.advance()
-      if self.check(LBrace) {
+      if self.check(LBrace) && !self.looks_like_env_pattern() {
         let split = self.parse_pattern_branch_block()
         let split = self.finish_split_else(split)
         { expr: Ucs(UcsPatternSplit(first, split)), pos: start.position(), }
@@ -1914,7 +1914,7 @@ fn Parser::parse_question_head(
   let first = self.parse_expression()
   if self.check_word("is") {
     self.advance()
-    if self.check(LBrace) {
+    if self.check(LBrace) && !self.looks_like_env_pattern() {
       let split = self.parse_pattern_branch_block()
       return UcsPatternSplit(first, split)
     }
@@ -1937,6 +1937,107 @@ fn Parser::parse_question_head(
 }
 
 ///|
+/// Whether the `{` at the current token starts an env pattern rather than a
+/// pattern branch block. Env fields are comma-separated `expr = pattern` entries
+/// or `$x` / `&f` shorthands; branch blocks use `then` and semicolons. Scanning
+/// skips nested brackets so `=` inside a call or literal does not count.
+fn Parser::looks_like_env_pattern(self : Parser) -> Bool {
+  let mut index = self.pos + 1
+  let mut parens = 0
+  let mut brackets = 0
+  let mut braces = 0
+  let mut saw_top = false
+  let mut single_name = false
+  for ;; {
+    let kind = self.tokens[index].kind
+    if kind is Eof {
+      break
+    }
+    if parens == 0 && brackets == 0 && braces == 0 {
+      match kind {
+        RBrace => break
+        Eq | Comma => return true
+        DollarName(_) | AmpName(_) =>
+          if saw_top {
+            single_name = false
+          } else {
+            saw_top = true
+            single_name = true
+          }
+        _ => {
+          saw_top = true
+          single_name = false
+        }
+      }
+    }
+    match kind {
+      LParen => parens += 1
+      RParen => if parens > 0 { parens -= 1 }
+      LBracket => brackets += 1
+      RBracket => if brackets > 0 { brackets -= 1 }
+      LBrace | AtBrace | HashBrace => braces += 1
+      RBrace => if braces > 0 { braces -= 1 }
+      _ => ()
+    }
+    index += 1
+  }
+  saw_top && single_name
+}
+
+///|
+/// An env pattern: comma-separated fields `expr = pattern`, or the shorthands
+/// `$x` and `&f` for `$x = $x` and `&f = &f`. Fields are checked left to right,
+/// each expression evaluated in a frame on the matched value; extra env bindings
+/// are ignored.
+fn Parser::parse_env_pattern(self : Parser) -> Pattern raise FrostError {
+  self.expect(LBrace, "`{`")
+  let fields : Array[(Node, Pattern)] = []
+  while !self.check(RBrace) {
+    if self.check(Eof) {
+      raise self.incomplete("unclosed env pattern; expected `}`")
+    }
+    if self.check(Comma) {
+      raise self.error("expected a field in an env pattern")
+    }
+    let token = self.current()
+    let shorthand = match token.kind {
+      DollarName(_) | AmpName(_) =>
+        self.next_kind() is Comma || self.next_kind() is RBrace
+      _ => false
+    }
+    let field : (Node, Pattern) = if shorthand {
+      self.advance()
+      let name = match token.kind {
+        DollarName(name) => "$\{name}"
+        AmpName(name) => "&\{name}"
+        _ => abort("a shorthand env field is a name")
+      }
+      let node = { expr: VarRef(name), pos: token.position(), }
+      (node, PCapture(name))
+    } else {
+      let expr = self.parse_expression()
+      self.expect(Eq, "`=` after an env field expression")
+      let pattern = self.parse_pattern()
+      (expr, pattern)
+    }
+    fields.push(field)
+    if self.check(Comma) {
+      self.advance()
+    } else if !self.check(RBrace) {
+      if self.check(Eof) {
+        raise self.incomplete("unclosed env pattern; expected `}`")
+      }
+      raise self.error("expected `,` or `}` in an env pattern")
+    }
+  }
+  if fields.length() == 0 {
+    raise self.error("an env pattern needs at least one field")
+  }
+  self.expect(RBrace, "`}`")
+  PEnv(fields)
+}
+
+///|
 fn Parser::parse_pattern_primary(self : Parser) -> Pattern raise FrostError {
   let token = self.current()
   match token.kind {
@@ -1947,6 +2048,10 @@ fn Parser::parse_pattern_primary(self : Parser) -> Pattern raise FrostError {
     DollarName(name) => {
       self.advance()
       PCapture("$\{name}")
+    }
+    AmpName(name) => {
+      self.advance()
+      PCapture("&\{name}")
     }
     True => {
       self.advance()
@@ -1980,6 +2085,7 @@ fn Parser::parse_pattern_primary(self : Parser) -> Pattern raise FrostError {
     }
     AtBrace => self.parse_vector_pattern()
     HashBrace => self.parse_map_pattern()
+    LBrace => self.parse_env_pattern()
     Eof => raise self.incomplete("expected a pattern, found end of input")
     _ => raise self.error("expected a pattern, found \{token.kind.describe()}")
   }

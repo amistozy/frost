@@ -245,7 +245,7 @@ the body in the frame opened on the receiver.
 - Blocks `{ ... }` remain ordinary statement blocks. `if` is an expression.
 - A condition is a chain of condition atoms joined by `and`:
   - an ordinary expression, tested by Frost truthiness;
-  - `expr is pattern`, which matches structurally;
+  - `expr is pattern`, which matches against a pattern (see below);
   - `expr is $x` is an irrefutable capture usable as a binding, and `expr is _`
     evaluates the expression for its effects without binding.
 - `if cond then then_expr [else else_expr]` evaluates its condition chain. If
@@ -261,14 +261,21 @@ the body in the frame opened on the receiver.
   branch matches, evaluation falls through to the next branch of the enclosing
   split. A nested split with `else` is full and absorbs fallthrough.
 - Pattern captures are bound only on the success path; a failed branch or
-  condition chain leaks no bindings. Pattern matching is structural and MUST NOT
-  invoke hooks such as `key`, `str`, or `get`.
-- Patterns are: `_`; `$x` capture; `p as $x`; literals (`nil`, booleans,
+  condition chain leaks no bindings. Literal, vector and map patterns are pure
+  structural checks and MUST NOT invoke hooks such as `key`, `str`, or `get`.
+  Env patterns evaluate their field expressions as ordinary code.
+- Patterns are: `_`; `$x` or `&f` capture; `p as $x`; literals (`nil`, booleans,
   numbers, strings); vector patterns `@{}` / `@{ p, ... }` with at most one
   `..` or `..$rest` between fixed prefix and suffix patterns (without `..`, the
-  length must match exactly; `..$rest` binds the middle items as a vector); and
+  length must match exactly; `..$rest` binds the middle items as a vector);
   map patterns `#{ literal-key: p, ... }` with optional `..` for extra keys
-  (without `..`, the key set must match exactly).
+  (without `..`, the key set must match exactly); and env patterns
+  `{ expr = pattern, ... }`. `$x` abbreviates `$x = $x` and `&f` abbreviates
+  `&f = &f`. Fields are checked left to right: each `expr` is evaluated in a
+  frame on the matched value (which may call methods or hooks) and its result is
+  matched against `pattern`. Env patterns are always partial: extra bindings are
+  ignored. An undefined name or other evaluation error is reported, not treated
+  as a mismatch; captures are bound only after all fields match.
 - The outermost `if` with no matching branch and no `else` answers the current
   subject. Nested `and { ... }` splits without `else` are transparent failures:
   they let the enclosing split continue trying its next branch.

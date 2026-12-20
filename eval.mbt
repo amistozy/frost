@@ -2144,8 +2144,9 @@ priv enum UcsOutcome {
 }
 
 ///|
-/// The map key text a literal pattern key stands for. Pattern matching is pure,
-/// so this uses the same text form as display for scalar literals, without hooks.
+/// The map key text a literal pattern key stands for. Literal, vector and map
+/// patterns are pure, so this uses the same text form as display for scalar
+/// literals, without hooks.
 fn pattern_key_text(key : PatternKey) -> String {
   match key {
     PatternKeyNil => "nil"
@@ -2157,43 +2158,48 @@ fn pattern_key_text(key : PatternKey) -> String {
 
 ///|
 /// Match `value` against `pattern`, appending captures to `bindings` only on the
-/// success path that the caller keeps. A failed match is discarded by its caller
-/// together with any captures it already collected.
+/// success path that the caller keeps. Static patterns inspect payloads without
+/// running code; an env pattern evaluates its field expressions in a frame on the
+/// matched value, which may call methods or hooks and raise a runtime error. A
+/// failed match is discarded by its caller together with any captures it already
+/// collected.
 fn match_pattern(
-  pattern : Pattern,
+  interp : Interpreter,
+  env : Env,
+  pattern : CorePattern,
   value : Value,
   bindings : Array[(String, Value)],
-) -> Bool {
+) -> Bool raise FrostError {
   match pattern {
-    PWild => true
-    PCapture(name) => {
+    CPWild => true
+    CPCapture(name) => {
       bindings.push((name, value))
       true
     }
-    PAlias(inner, name) =>
-      if match_pattern(inner, value, bindings) {
+    CPAlias(inner, name) =>
+      if match_pattern(interp, env, inner, value, bindings) {
         bindings.push((name, value))
         true
       } else {
         false
       }
-    PNil => value.payload is PNil
-    PBool(expected) =>
+    CPNil => value.payload is PNil
+    CPBool(expected) =>
       match value.payload {
         PBool(actual) => actual == expected
         _ => false
       }
-    PNumber(expected) =>
+    CPNumber(expected) =>
       match value.payload {
         PNumber(actual) => actual == expected
         _ => false
       }
-    PString(expected) =>
+    CPString(expected) =>
       match value.payload {
         PString(actual) => actual == expected
         _ => false
       }
-    PVector(prefix, rest, suffix) =>
+    CPVector(prefix, rest, suffix) =>
       match value.payload {
         PVector(items) => {
           let prefix_count = prefix.length()
@@ -2206,7 +2212,9 @@ fn match_pattern(
             item_count >= fixed_count
           }
           if long_enough &&
-            match_pattern_slice(prefix, items, 0, prefix_count, bindings) {
+            match_pattern_slice(
+              interp, env, prefix, items, 0, prefix_count, bindings,
+            ) {
             let suffix_start = item_count - suffix_count
             if rest is VectorRestCapture(name) {
               bindings.push(
@@ -2214,7 +2222,7 @@ fn match_pattern(
               )
             }
             match_pattern_slice(
-              suffix, items, suffix_start, suffix_count, bindings,
+              interp, env, suffix, items, suffix_start, suffix_count, bindings,
             )
           } else {
             false
@@ -2222,7 +2230,7 @@ fn match_pattern(
         }
         _ => false
       }
-    PMap(entries, open) =>
+    CPMap(entries, open) =>
       match value.payload {
         PMap(table) =>
           if !open && table.length() != entries.length() {
@@ -2233,7 +2241,7 @@ fn match_pattern(
               let (key, subpattern) = entry
               match table.get(pattern_key_text(key)) {
                 Some(found) =>
-                  if !match_pattern(subpattern, found, bindings) {
+                  if !match_pattern(interp, env, subpattern, found, bindings) {
                     matched = false
                     break
                   }
@@ -2247,6 +2255,17 @@ fn match_pattern(
           }
         _ => false
       }
+    CPEnv(fields) => {
+      let frame = with_env(env, value)
+      for field in fields {
+        let (expr, subpattern) = field
+        let field_value = eval_operand(interp, frame, expr)
+        if !match_pattern(interp, env, subpattern, field_value, bindings) {
+          return false
+        }
+      }
+      true
+    }
   }
 }
 
@@ -2255,16 +2274,18 @@ fn match_pattern(
 /// captures to `bindings`. Vector patterns use it for both their fixed prefix
 /// and their fixed suffix.
 fn match_pattern_slice(
-  patterns : Array[Pattern],
+  interp : Interpreter,
+  env : Env,
+  patterns : Array[CorePattern],
   items : @vector.Vector[Value],
   start : Int32,
   count : Int32,
   bindings : Array[(String, Value)],
-) -> Bool {
+) -> Bool raise FrostError {
   for index in 0..<count {
     match items.get(start + index) {
       Some(item) =>
-        if !match_pattern(patterns[index], item, bindings) {
+        if !match_pattern(interp, env, patterns[index], item, bindings) {
           return false
         }
       None => return false
@@ -2304,7 +2325,7 @@ fn eval_ucs_atoms(
       CCondIs(expression, pattern) => {
         let value = eval_operand(interp, current, expression)
         let bindings : Array[(String, Value)] = []
-        if !match_pattern(pattern, value, bindings) {
+        if !match_pattern(interp, current, pattern, value, bindings) {
           return None
         }
         current = bind_pattern_bindings(current, bindings)
@@ -2340,7 +2361,7 @@ fn eval_ucs_node(
 fn eval_ucs_branch(
   interp : Interpreter,
   env : Env,
-  matched : (Pattern, Value)?,
+  matched : (CorePattern, Value)?,
   atoms : Array[CoreCond],
   tail : CoreTail,
   tail_position : Bool,
@@ -2348,7 +2369,7 @@ fn eval_ucs_branch(
   let mut current = env
   if matched is Some((pattern, value)) {
     let bindings : Array[(String, Value)] = []
-    if !match_pattern(pattern, value, bindings) {
+    if !match_pattern(interp, current, pattern, value, bindings) {
       return UcsMiss
     }
     current = bind_pattern_bindings(current, bindings)

@@ -91,6 +91,104 @@ test "UCS vector, map and alias patterns" {
 }
 
 ///|
+test "UCS env patterns" {
+  assert_eq(
+    run("$p = { $x = 1; $y = 2 }; if $p is { $x, $y } then $x + $y else 0"),
+    "=> 3",
+  )
+  assert_eq(
+    run(
+      "$p = { $x = 1; $y = 2 }; if $p is { $x = $a, $y = @{ $n } } then $a else 0",
+    ),
+    "=> 0",
+  )
+  assert_eq(
+    run(
+      "$p = { $x = 2; $y = 3 }; if $p is { $x + $y = 5 } then \"yes\" else \"no\"",
+    ),
+    "=> yes",
+  )
+  assert_eq(
+    run(
+      "$p = { $x = 2; $y = 3 }; if $p is { $x + $y = $s, $x * $y = 6 } then $s else 0",
+    ),
+    "=> 5",
+  )
+  assert_eq(
+    run(
+      "$box = { $value = 10; scale($k) = $value * $k }; if $box is { $value, &scale } then scale(2) else 0",
+    ),
+    "=> 20",
+  )
+  assert_eq(
+    run(
+      "$box = { $value = 10; scale($k) = $value * $k }; if $box is { &scale = &compute } then compute(3) else 0",
+    ),
+    "=> 30",
+  )
+  assert_eq(
+    run("$p = { $x = 1; $y = 2; &f = 3 }; if $p is { $y } then $y else 0"),
+    "=> 2",
+  )
+  assert_eq(
+    run("$p = { $a = 1; $b = 2 }; if $p is { $a = $b, $b = 2 } then $b else 0"),
+    "=> 1",
+  )
+  assert_eq(
+    run(
+      "$k = 10; $p = { $x = 2 }; if $p is { $x = $v, ^$k + $x = 12 } then $v else 0",
+    ),
+    "=> 2",
+  )
+  assert_eq(run("$n = 1.{ $x = 2 }; if $n is { $x } then $x else 0"), "=> 2")
+  assert_eq(
+    run(
+      "$p = { $x = 1 }; if $p is { $x = $v } as $whole then @{$v, $whole.$x} else 0",
+    ),
+    "=> @{1, 1}",
+  )
+  assert_eq(
+    run(
+      "$p = { $x = 1; $y = 2 }; if @{ $p } is @{ { $x, $y } } then $x + $y else 0",
+    ),
+    "=> 3",
+  )
+  assert_eq(
+    run("$p = { $x = 1 }; if $p is { { $x = 1 } then \"one\" } else \"no\""),
+    "=> one",
+  )
+  assert_eq(
+    run("$p = { $x = 1 }; if? $p is { $x = 1 } then \"one\"; \"no\""),
+    "=> one",
+  )
+  assert_eq(
+    run("$p = { $x = 1 }; if! $p is { $x = $v } else \"bad\"; $v + 1"),
+    "=> 2",
+  )
+  assert_eq(
+    run("$p = { $x = 1 }; $x = 9; if $p is { $x = $a, $x = 2 } then $a else $x"),
+    "=> 9",
+  )
+  assert_eq(
+    run(
+      "$p = { $x = 1; str = { error(\"str\") }; key = { error(\"key\") }; get = { error(\"get\") } }; if $p is { $x } then $x else 0",
+    ),
+    "=> 1",
+  )
+  assert_eq(
+    run(
+      "$p = { $x = 1 }; if $p is { println(\"a\") = _, $x = 2, println(\"b\") = _ } then 1 else 2",
+    ),
+    "a\n=> 2",
+  )
+  assert_true(
+    runtime_error_of("$e = {}; if $e is { $missing = 1 } then 1 else 0").contains(
+      "undefined name `$missing`",
+    ),
+  )
+}
+
+///|
 test "UCS condition chains and nested and splits" {
   assert_eq(
     run(
@@ -259,6 +357,21 @@ test "UCS syntax errors" {
   assert_true(
     syntax_error_of("if @{} is @{ ..$a, $b, ..$c } then 1 else 0").contains(
       "at most one `..` is allowed in a vector pattern",
+    ),
+  )
+  assert_true(
+    syntax_error_of("$p = { $x = 1 }; if $p is { $x = } then 1 else 0").contains(
+      "expected a pattern",
+    ),
+  )
+  assert_true(
+    syntax_error_of("$p = { $x = 1 }; if $p is { $x = 1 $y = 2 } then 1 else 0").contains(
+      "expected `,` or `}` in an env pattern",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if @{ { } } is @{ { } } then 1 else 0").contains(
+      "an env pattern needs at least one field",
     ),
   )
 }

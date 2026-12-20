@@ -1021,9 +1021,41 @@ fn prepare_path_inputs(
 }
 
 ///|
+/// Lower a pattern; env field expressions become core nodes, while the rest of
+/// the pattern structure is kept for the evaluator to match.
+fn lower_pattern(pattern : Pattern) -> CorePattern {
+  match pattern {
+    PWild => CPWild
+    PCapture(name) => CPCapture(name)
+    PAlias(inner, name) => CPAlias(lower_pattern(inner), name)
+    PNil => CPNil
+    PBool(value) => CPBool(value)
+    PNumber(value) => CPNumber(value)
+    PString(value) => CPString(value)
+    PVector(prefix, rest, suffix) =>
+      CPVector(prefix.map(lower_pattern), rest, suffix.map(lower_pattern))
+    PMap(entries, open) =>
+      CPMap(
+        entries.map(entry => {
+          let (key, inner) = entry
+          (key, lower_pattern(inner))
+        }),
+        open,
+      )
+    PEnv(fields) =>
+      CPEnv(
+        fields.map(field => {
+          let (expr, inner) = field
+          (lower_node(expr), lower_pattern(inner))
+        }),
+      )
+  }
+}
+
+///|
 /// Lower a UCS conditional split to the core form. Conditions, branch results
-/// and defaults are ordinary lowered expressions; pattern captures stay as pure
-/// patterns until the evaluator matches them.
+/// and defaults are ordinary lowered expressions; patterns stay as patterns
+/// until the evaluator matches them.
 fn lower_ucs(ucs : UcsExpr) -> CoreUcs {
   match ucs {
     UcsTermSplit(split) => CTermSplit(lower_ucs_split(split))
@@ -1040,7 +1072,7 @@ fn lower_ucs_split(split : UcsSplit) -> CoreSplit {
         CTermBranch(atoms.map(lower_cond_atom), lower_ucs_tail(tail))
       UcsPatternBranch(pattern, atoms, tail) =>
         CPatternBranch(
-          pattern,
+          lower_pattern(pattern),
           atoms.map(lower_cond_atom),
           lower_ucs_tail(tail),
         )
@@ -1057,7 +1089,7 @@ fn lower_ucs_split(split : UcsSplit) -> CoreSplit {
 fn lower_cond_atom(atom : CondAtom) -> CoreCond {
   match atom {
     CondTerm(node) => CCondTerm(lower_node(node))
-    CondIs(node, pattern) => CCondIs(lower_node(node), pattern)
+    CondIs(node, pattern) => CCondIs(lower_node(node), lower_pattern(pattern))
   }
 }
 

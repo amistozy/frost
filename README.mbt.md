@@ -447,12 +447,26 @@ if $x is { @{} then 0; @{ $only } and $only > 0 then $only } else nil
 if $x is @{ $a, $b } then $a + $b else 0
 ```
 
-Patterns are `_`, `$x` captures, `p as $x`, scalar literals, vector patterns
-`@{}` / `@{ ... }` / `@{ ..., ..$rest }` / `@{ $a, ..$rest, $b }`, and map
+Patterns are `_`, `$x` / `&f` captures, `p as $x`, scalar literals, vector
+patterns `@{}` / `@{ ... }` / `@{ ..., ..$rest }` / `@{ $a, ..$rest, $b }`, map
 patterns `#{ key: pattern }` (exact keys) or `#{ key: pattern, .. }` (extra keys
-allowed). A vector pattern allows at most one `..` or `..$rest` between a fixed
-prefix and a fixed suffix; `..$rest` binds the middle items as a vector. Pattern
-matching is pure structural and never calls hooks.
+allowed), and env patterns `{ expr = pattern, ... }`. A vector pattern allows at
+most one `..` or `..$rest` between a fixed prefix and a fixed suffix; `..$rest`
+binds the middle items as a vector.
+
+Env patterns are always partial and ignore extra bindings. Each field is
+checked left to right: `expr` is evaluated in a frame on the matched value and
+the result matched against `pattern`; `$x` abbreviates `$x = $x` and `&f`
+abbreviates `&f = &f`. Evaluation uses ordinary Frost rules, so field
+expressions may call methods or hooks, and an undefined name or other error is
+reported instead of counting as a mismatch:
+
+```frost
+$point = { $x = 2; $y = 3 };
+if $point is { $x, $y = $n, $x + $y = 5 } then $n else 0
+```
+
+Literal, vector and map patterns are pure structural checks and never call hooks.
 
 Condition chains use `and`, and captures flow to the right and into the selected
 branch. `expr is $x` binds any value; `expr is _` evaluates for its effects.

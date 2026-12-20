@@ -117,3 +117,12 @@ priority($ticket) = {
   priority(#{ "type": "bug" }),
   priority(#{ "type": "task" })
 };
+
+// 8. Env patterns: every field evaluates an expression in a frame on the env
+//    and matches its result; `$x` / `&f` are shorthands for `$x = $x` and
+//    `&f = &f`. Extra bindings are ignored.
+$point = { $x = 2; $y = 3 };
+> if $point is { $x, $y = $n, $x + $y = 5 } then @{$x, $n} else 0;
+
+$box = { $value = 10; scale($k) = $value * $k };
+> if $box is { &scale } then scale(2) else 0;

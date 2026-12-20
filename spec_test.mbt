@@ -401,5 +401,22 @@ test "spec 5.3 UCS conditionals and patterns" {
   )
   assert_eq(spec_run("if? @{1} is @{ $a } then $a + 1; 0"), "=> 2")
   assert_eq(spec_run("if! @{1} is @{ $a, $b } else \"bad\"; $a"), "=> bad")
+  assert_eq(
+    spec_run(
+      "$p = { $x = 2; $y = 3 }; if $p is { $x, $y = $n, $x + $y = 5 } then $n else 0",
+    ),
+    "=> 3",
+  )
+  assert_eq(
+    spec_run(
+      "$b = { $v = 2; times($k) = $v * $k }; if $b is { &times = &mul } then mul(3) else 0",
+    ),
+    "=> 6",
+  )
+  assert_true(
+    spec_runtime_error("$p = {}; if $p is { $missing = 1 } then 1 else 0").contains(
+      "undefined name `$missing`",
+    ),
+  )
   assert_eq(spec_run("if { false then 1 }"), "=> <env>")
 }
