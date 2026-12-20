@@ -23,7 +23,7 @@
 {"src":"@{1, 2, 3}.map { $x -> $x * 2 }","out":"@{2, 4, 6}\n"}
 {"src":"@{1, 2, 3}.fold(0) { $acc, $x -> $acc + $x }","out":"6\n"}
 {"src":"println(@{1, 2}.length)","out":"2\n<env>\n"}
-{"src":"\"abc\".upper","out":"ABC\n"}
+{"src":"\"abc\".to_upper","out":"ABC\n"}
 {"src":"1.{ add($b) = self + $b; add(2) }","out":"3\n"}
 {"src":"2.{ self * 10 + 1 }","out":"21\n"}
 {"src":"#{\"a\": 1, \"b\": 2}.keys","out":"@{a, b}\n"}

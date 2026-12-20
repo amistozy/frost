@@ -94,18 +94,35 @@ fn method_builtins() -> Array[BuiltinEntry] {
     ("contains", Pure, builtin_contains),
     ("set", Pure, builtin_set),
     ("remove", Pure, builtin_remove),
+    ("merge", Pure, builtin_merge),
     ("keys", Pure, builtin_keys),
     ("values", Pure, builtin_values),
     ("split", Pure, builtin_split),
     ("join", Pure, builtin_join),
     ("trim", Pure, builtin_trim),
-    ("upper", Pure, builtin_upper),
-    ("lower", Pure, builtin_lower),
-    ("substring", Pure, builtin_substring),
-    ("starts_with", Pure, builtin_starts_with),
-    ("ends_with", Pure, builtin_ends_with),
+    ("trim_start", Pure, builtin_trim_start),
+    ("trim_end", Pure, builtin_trim_end),
+    ("to_upper", Pure, builtin_to_upper),
+    ("to_lower", Pure, builtin_to_lower),
+    ("has_prefix", Pure, builtin_has_prefix),
+    ("has_suffix", Pure, builtin_has_suffix),
+    ("replace", Pure, builtin_replace),
+    ("replace_all", Pure, builtin_replace_all),
+    ("repeat", Pure, builtin_repeat),
     ("parse_number", Pure, builtin_parse_number),
     ("abs", Pure, builtin_abs),
+    ("ceil", Pure, builtin_ceil),
+    ("floor", Pure, builtin_floor),
+    ("round", Pure, builtin_round),
+    ("trunc", Pure, builtin_trunc),
+    ("sqrt", Pure, builtin_sqrt),
+    ("signum", Pure, builtin_signum),
+    ("is_nan", Pure, builtin_is_nan),
+    ("is_inf", Pure, builtin_is_inf),
+    ("is_finite", Pure, builtin_is_finite),
+    ("min", Pure, builtin_min),
+    ("max", Pure, builtin_max),
+    ("clamp", Pure, builtin_clamp),
   ]
 }
 
@@ -123,8 +140,6 @@ fn plain_builtins() -> Array[BuiltinEntry] {
     ("makei", Callback, builtin_makei),
     ("singleton", Pure, builtin_singleton),
     ("range", Pure, builtin_range),
-    ("min", Pure, builtin_min),
-    ("max", Pure, builtin_max),
     ("assert", Pure, builtin_assert),
     ("error", Pure, builtin_error),
   ]
@@ -266,14 +281,12 @@ fn expect_string(
 
 ///|
 /// The substring between two code-point indices, which the caller has already
-/// checked are ordered and in bounds. A slice is taken in UTF-16 code units;
-/// the offset scan skips a surrogate pair as one character, so the whole string
-/// never has to be copied into an array. A bounds-checked `None` only means
-/// "the end of the string".
+/// checked are ordered and in bounds. `offset_of_nth_char` maps each code-point
+/// index to a UTF-16 code-unit offset and `clamped_view` takes the slice.
 fn char_slice(text : String, start : Int32, end : Int32) -> String {
   let start_offset = text.offset_of_nth_char(start).unwrap_or(text.length())
   let end_offset = text.offset_of_nth_char(end).unwrap_or(text.length())
-  text[start_offset:end_offset].to_owned()
+  text.clamped_view(start=start_offset, end=end_offset).to_owned()
 }
 
 ///|
@@ -422,12 +435,10 @@ fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
   match receiver.payload {
     PString(text) => {
       let index = expect_integer(arguments[0], "get", pos)
-      let length = text.char_length()
-      if index < 0 || index >= length {
-        Value::nil()
-      } else {
-        Value::string(char_slice(text, index, index + 1))
-      }
+      text
+      .get_char(index)
+      .map(char => Value::string(char.to_string()))
+      .unwrap_or(Value::nil())
     }
     PVector(items) => {
       let index = expect_integer(arguments[0], "get", pos)
@@ -563,7 +574,11 @@ fn builtin_rev(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
   let receiver = receiver_of(call)
   expect_no_arguments(call, "rev")
-  Value::vector(expect_vector(receiver, "rev", pos).rev())
+  match receiver.payload {
+    PVector(items) => Value::vector(items.rev())
+    PString(text) => Value::string(text.rev())
+    _ => raise type_error("rev", "a vector or string", receiver, pos)
+  }
 }
 
 ///|
@@ -620,19 +635,35 @@ fn builtin_map(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "map", 1)
-  let items = expect_vector(receiver, "map", pos)
-  expect_function(arguments[0], "map", pos)
-  let function = arguments[0]
-  // One argument array for the whole run: `apply` finishes with it before the
-  // next element, so the slot can be rewritten instead of allocating an array
-  // per element.
-  let call_arguments : Array[Value] = [Value::nil()]
-  Value::vector(
-    items.map(item => {
-      call_arguments[0] = item
-      call_function(interp, caller, function, call_arguments, pos)
-    }),
-  )
+  match receiver.payload {
+    PVector(items) => {
+      expect_function(arguments[0], "map", pos)
+      let function = arguments[0]
+      // One argument array for the whole run: `apply` finishes with it before
+      // the next element, so the slot can be rewritten instead of allocating an
+      // array per element.
+      let call_arguments : Array[Value] = [Value::nil()]
+      Value::vector(
+        items.map(item => {
+          call_arguments[0] = item
+          call_function(interp, caller, function, call_arguments, pos)
+        }),
+      )
+    }
+    PMap(entries) => {
+      expect_function(arguments[0], "map", pos)
+      let function = arguments[0]
+      let call_arguments : Array[Value] = [Value::nil(), Value::nil()]
+      Value::map(
+        entries.map((key, value) => {
+          call_arguments[0] = Value::string(key)
+          call_arguments[1] = value
+          call_function(interp, caller, function, call_arguments, pos)
+        }),
+      )
+    }
+    _ => raise type_error("map", "a vector or map", receiver, pos)
+  }
 }
 
 ///|
@@ -640,16 +671,32 @@ fn builtin_filter(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "filter", 1)
-  let items = expect_vector(receiver, "filter", pos)
-  expect_function(arguments[0], "filter", pos)
-  let function = arguments[0]
-  let call_arguments : Array[Value] = [Value::nil()]
-  Value::vector(
-    items.filter(item => {
-      call_arguments[0] = item
-      call_function(interp, caller, function, call_arguments, pos).is_truthy()
-    }),
-  )
+  match receiver.payload {
+    PVector(items) => {
+      expect_function(arguments[0], "filter", pos)
+      let function = arguments[0]
+      let call_arguments : Array[Value] = [Value::nil()]
+      Value::vector(
+        items.filter(item => {
+          call_arguments[0] = item
+          call_function(interp, caller, function, call_arguments, pos).is_truthy()
+        }),
+      )
+    }
+    PMap(entries) => {
+      expect_function(arguments[0], "filter", pos)
+      let function = arguments[0]
+      let call_arguments : Array[Value] = [Value::nil(), Value::nil()]
+      Value::map(
+        entries.filter((key, value) => {
+          call_arguments[0] = Value::string(key)
+          call_arguments[1] = value
+          call_function(interp, caller, function, call_arguments, pos).is_truthy()
+        }),
+      )
+    }
+    _ => raise type_error("filter", "a vector or map", receiver, pos)
+  }
 }
 
 ///|
@@ -877,8 +924,8 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
 }
 
 ///|
-/// `set` updates one place in a collection: an index of a vector or a key of
-/// a map, like the standard library's `Vector::set` and `SortedMap::insert`.
+/// `set` updates one place in a collection: an index of a vector or a key of a
+/// map, wrapping `Vector::set` and the immutable `SortedMap::insert`.
 fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let receiver = receiver_of(call)
@@ -900,6 +947,16 @@ fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
     }
     _ => raise type_error("set", "a vector or map", receiver, pos)
   }
+}
+
+///|
+fn builtin_merge(call : BuiltinCall) -> Value raise FrostError {
+  let { pos, .. } = call
+  let receiver = receiver_of(call)
+  let arguments = expect_arguments(call, "merge", 1)
+  let entries = expect_map(receiver, "merge", pos)
+  let other = expect_map(arguments[0], "merge", pos)
+  Value::map(entries.merge(other))
 }
 
 ///|
@@ -940,9 +997,6 @@ fn builtin_split(call : BuiltinCall) -> Value raise FrostError {
   let arguments = expect_arguments(call, "split", 1)
   let text = expect_string(receiver, "split", pos)
   let separator = expect_string(arguments[0], "split", pos)
-  if separator.is_empty() {
-    raise eval_error(pos, "`split` needs a non-empty separator")
-  }
   let parts = text
     .split(separator.to_string_view())
     .map(part => Value::string(part.to_owned()))
@@ -965,62 +1019,97 @@ fn builtin_trim(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
   let receiver = receiver_of(call)
   expect_no_arguments(call, "trim")
-  let text = expect_string(receiver, "trim", pos)
-  Value::string(text.trim().to_owned())
+  Value::string(expect_string(receiver, "trim", pos).trim().to_owned())
 }
 
 ///|
-fn builtin_upper(call : BuiltinCall) -> Value raise FrostError {
+fn builtin_trim_start(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
   let receiver = receiver_of(call)
-  expect_no_arguments(call, "upper")
-  Value::string(expect_string(receiver, "upper", pos).to_upper())
+  expect_no_arguments(call, "trim_start")
+  Value::string(
+    expect_string(receiver, "trim_start", pos).trim_start().to_owned(),
+  )
 }
 
 ///|
-fn builtin_lower(call : BuiltinCall) -> Value raise FrostError {
+fn builtin_trim_end(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
   let receiver = receiver_of(call)
-  expect_no_arguments(call, "lower")
-  Value::string(expect_string(receiver, "lower", pos).to_lower())
+  expect_no_arguments(call, "trim_end")
+  Value::string(expect_string(receiver, "trim_end", pos).trim_end().to_owned())
 }
 
 ///|
-fn builtin_substring(call : BuiltinCall) -> Value raise FrostError {
+fn builtin_to_upper(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
   let receiver = receiver_of(call)
-  let arguments = expect_arguments(call, "substring", 2)
-  let text = expect_string(receiver, "substring", pos)
-  let start = expect_index(arguments[0], "substring", pos)
-  let end = expect_index(arguments[1], "substring", pos)
-  let length = text.char_length()
-  if start > end || end > length {
-    raise eval_error(
-      pos,
-      "`substring` range \{start}..\{end} is out of bounds for length \{length}",
-    )
-  }
-  Value::string(char_slice(text, start, end))
+  expect_no_arguments(call, "to_upper")
+  Value::string(expect_string(receiver, "to_upper", pos).to_upper())
 }
 
 ///|
-fn builtin_starts_with(call : BuiltinCall) -> Value raise FrostError {
+fn builtin_to_lower(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
   let receiver = receiver_of(call)
-  let arguments = expect_arguments(call, "starts_with", 1)
-  let text = expect_string(receiver, "starts_with", pos)
-  let prefix = expect_string(arguments[0], "starts_with", pos)
+  expect_no_arguments(call, "to_lower")
+  Value::string(expect_string(receiver, "to_lower", pos).to_lower())
+}
+
+///|
+fn builtin_has_prefix(call : BuiltinCall) -> Value raise FrostError {
+  let { pos, .. } = call
+  let receiver = receiver_of(call)
+  let arguments = expect_arguments(call, "has_prefix", 1)
+  let text = expect_string(receiver, "has_prefix", pos)
+  let prefix = expect_string(arguments[0], "has_prefix", pos)
   Value::boolean(text.has_prefix(prefix.to_string_view()))
 }
 
 ///|
-fn builtin_ends_with(call : BuiltinCall) -> Value raise FrostError {
+fn builtin_has_suffix(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
   let receiver = receiver_of(call)
-  let arguments = expect_arguments(call, "ends_with", 1)
-  let text = expect_string(receiver, "ends_with", pos)
-  let suffix = expect_string(arguments[0], "ends_with", pos)
+  let arguments = expect_arguments(call, "has_suffix", 1)
+  let text = expect_string(receiver, "has_suffix", pos)
+  let suffix = expect_string(arguments[0], "has_suffix", pos)
   Value::boolean(text.has_suffix(suffix.to_string_view()))
+}
+
+///|
+fn builtin_replace(call : BuiltinCall) -> Value raise FrostError {
+  let { pos, .. } = call
+  let receiver = receiver_of(call)
+  let arguments = expect_arguments(call, "replace", 2)
+  let text = expect_string(receiver, "replace", pos)
+  let old = expect_string(arguments[0], "replace", pos)
+  let replacement = expect_string(arguments[1], "replace", pos)
+  Value::string(
+    text.replace(old=old.to_string_view(), new=replacement.to_string_view()),
+  )
+}
+
+///|
+fn builtin_replace_all(call : BuiltinCall) -> Value raise FrostError {
+  let { pos, .. } = call
+  let receiver = receiver_of(call)
+  let arguments = expect_arguments(call, "replace_all", 2)
+  let text = expect_string(receiver, "replace_all", pos)
+  let old = expect_string(arguments[0], "replace_all", pos)
+  let replacement = expect_string(arguments[1], "replace_all", pos)
+  Value::string(
+    text.replace_all(old=old.to_string_view(), new=replacement.to_string_view()),
+  )
+}
+
+///|
+fn builtin_repeat(call : BuiltinCall) -> Value raise FrostError {
+  let { pos, .. } = call
+  let receiver = receiver_of(call)
+  let arguments = expect_arguments(call, "repeat", 1)
+  let text = expect_string(receiver, "repeat", pos)
+  let count = expect_index(arguments[0], "repeat", pos)
+  Value::string(text.repeat(count))
 }
 
 ///|
@@ -1042,21 +1131,106 @@ fn builtin_abs(call : BuiltinCall) -> Value raise FrostError {
 }
 
 ///|
+fn builtin_ceil(call : BuiltinCall) -> Value raise FrostError {
+  let { pos, .. } = call
+  let receiver = receiver_of(call)
+  expect_no_arguments(call, "ceil")
+  Value::number(expect_number(receiver, "ceil", pos).ceil())
+}
+
+///|
+fn builtin_floor(call : BuiltinCall) -> Value raise FrostError {
+  let { pos, .. } = call
+  let receiver = receiver_of(call)
+  expect_no_arguments(call, "floor")
+  Value::number(expect_number(receiver, "floor", pos).floor())
+}
+
+///|
+fn builtin_round(call : BuiltinCall) -> Value raise FrostError {
+  let { pos, .. } = call
+  let receiver = receiver_of(call)
+  expect_no_arguments(call, "round")
+  Value::number(expect_number(receiver, "round", pos).round())
+}
+
+///|
+fn builtin_trunc(call : BuiltinCall) -> Value raise FrostError {
+  let { pos, .. } = call
+  let receiver = receiver_of(call)
+  expect_no_arguments(call, "trunc")
+  Value::number(expect_number(receiver, "trunc", pos).trunc())
+}
+
+///|
+fn builtin_sqrt(call : BuiltinCall) -> Value raise FrostError {
+  let { pos, .. } = call
+  let receiver = receiver_of(call)
+  expect_no_arguments(call, "sqrt")
+  Value::number(expect_number(receiver, "sqrt", pos).sqrt())
+}
+
+///|
+fn builtin_signum(call : BuiltinCall) -> Value raise FrostError {
+  let { pos, .. } = call
+  let receiver = receiver_of(call)
+  expect_no_arguments(call, "signum")
+  Value::number(expect_number(receiver, "signum", pos).signum())
+}
+
+///|
+fn builtin_is_nan(call : BuiltinCall) -> Value raise FrostError {
+  let { pos, .. } = call
+  let receiver = receiver_of(call)
+  expect_no_arguments(call, "is_nan")
+  Value::boolean(expect_number(receiver, "is_nan", pos).is_nan())
+}
+
+///|
+fn builtin_is_inf(call : BuiltinCall) -> Value raise FrostError {
+  let { pos, .. } = call
+  let receiver = receiver_of(call)
+  expect_no_arguments(call, "is_inf")
+  Value::boolean(expect_number(receiver, "is_inf", pos).is_inf())
+}
+
+///|
+fn builtin_is_finite(call : BuiltinCall) -> Value raise FrostError {
+  let { pos, .. } = call
+  let receiver = receiver_of(call)
+  expect_no_arguments(call, "is_finite")
+  Value::boolean(expect_number(receiver, "is_finite", pos).is_finite())
+}
+
+///|
 fn builtin_min(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = expect_arguments(call, "min", 2)
-  let first = expect_number(arguments[0], "min", pos)
-  let second = expect_number(arguments[1], "min", pos)
-  Value::number(if first < second { first } else { second })
+  let receiver = receiver_of(call)
+  let arguments = expect_arguments(call, "min", 1)
+  let first = expect_number(receiver, "min", pos)
+  let second = expect_number(arguments[0], "min", pos)
+  Value::number(first.min(second))
 }
 
 ///|
 fn builtin_max(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
-  let arguments = expect_arguments(call, "max", 2)
-  let first = expect_number(arguments[0], "max", pos)
-  let second = expect_number(arguments[1], "max", pos)
-  Value::number(if first > second { first } else { second })
+  let receiver = receiver_of(call)
+  let arguments = expect_arguments(call, "max", 1)
+  let first = expect_number(receiver, "max", pos)
+  let second = expect_number(arguments[0], "max", pos)
+  Value::number(first.max(second))
+}
+
+///|
+fn builtin_clamp(call : BuiltinCall) -> Value raise FrostError {
+  let { pos, .. } = call
+  let receiver = receiver_of(call)
+  let arguments = expect_arguments(call, "clamp", 2)
+  let number = expect_number(receiver, "clamp", pos)
+  let low = expect_number(arguments[0], "clamp", pos)
+  let high = expect_number(arguments[1], "clamp", pos)
+  Value::number(number.clamp(min=low, max=high))
 }
 
 ///|

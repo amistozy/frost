@@ -27,7 +27,7 @@ test "slice, take and drop cut a vector" {
 }
 
 ///|
-test "set patches one place and leaves the receiver" {
+test "set patches a vector or a map" {
   assert_eq(run("@{1, 2}.set(0, 9)"), "=> @{9, 2}")
   assert_eq(
     run("$xs = @{1, 2}; $ys = $xs.set(0, 9); @{$xs, $ys}"),
@@ -78,6 +78,15 @@ test "a map hands out its keys and values" {
     run("#{\"a\": 1}.fold(\"\", { $text, $key, $_ -> $text + $key })"),
     "=> a",
   )
+  assert_eq(
+    run("#{\"a\": 1, \"b\": 2}.map { $key, $value -> $value * 2 }"),
+    "=> #{a: 2, b: 4}",
+  )
+  assert_eq(
+    run("#{\"a\": 1, \"b\": 2}.filter { $key, $value -> $value > 1 }"),
+    "=> #{b: 2}",
+  )
+  assert_eq(run("#{\"a\": 1}.merge(#{\"a\": 3, \"b\": 2})"), "=> #{a: 3, b: 2}")
 }
 
 ///|
@@ -130,27 +139,31 @@ test "strings split, join, trim and change case" {
   assert_eq(run("\"a,b\".split(\",\")"), "=> @{a, b}")
   assert_eq(run("\"abc\".split(\"b\")"), "=> @{a, c}")
   assert_eq(run("\"abc\".split(\"z\")"), "=> @{abc}")
+  assert_eq(run("\"a😀b\".split(\"\")"), "=> @{a, 😀, b}")
+  assert_eq(run("\"a\".split(\"\")"), "=> @{a}")
   assert_eq(run("@{\"a\", \"b\"}.join(\"-\")"), "=> a-b")
   assert_eq(run("@{}.join(\"-\")"), "=> ")
   assert_eq(run("\"  x  \".trim"), "=> x")
-  assert_eq(run("\"aB\".upper"), "=> AB")
-  assert_eq(run("\"Ab\".lower"), "=> ab")
+  assert_eq(run("\"  x\".trim_start"), "=> x")
+  assert_eq(run("\"x  \".trim_end"), "=> x")
+  assert_eq(run("\"aB\".to_upper"), "=> AB")
+  assert_eq(run("\"Ab\".to_lower"), "=> ab")
 }
 
 ///|
-test "substring counts characters, not code units" {
-  assert_eq(run("\"abcdef\".substring(1, 4)"), "=> bcd")
-  assert_eq(run("\"abc\".substring(0, 0)"), "=> ")
-  assert_eq(run("\"abc\".substring(3, 3)"), "=> ")
-  assert_eq(run("\"héllo\".substring(1, 2)"), "=> é")
+test "string slice counts characters, not code units" {
+  assert_eq(run("\"abcdef\".slice(1, 4)"), "=> bcd")
+  assert_eq(run("\"abc\".slice(0, 0)"), "=> ")
+  assert_eq(run("\"abc\".slice(3, 3)"), "=> ")
+  assert_eq(run("\"héllo\".slice(1, 2)"), "=> é")
 }
 
 ///|
-test "starts_with, ends_with and parse_number" {
-  assert_eq(run("\"hello\".starts_with(\"he\")"), "=> true")
-  assert_eq(run("\"hello\".starts_with(\"lo\")"), "=> false")
-  assert_eq(run("\"hello\".ends_with(\"lo\")"), "=> true")
-  assert_eq(run("\"hello\".ends_with(\"he\")"), "=> false")
+test "has_prefix, has_suffix and parse_number" {
+  assert_eq(run("\"hello\".has_prefix(\"he\")"), "=> true")
+  assert_eq(run("\"hello\".has_prefix(\"lo\")"), "=> false")
+  assert_eq(run("\"hello\".has_suffix(\"lo\")"), "=> true")
+  assert_eq(run("\"hello\".has_suffix(\"he\")"), "=> false")
   assert_eq(run("\"42\".parse_number"), "=> 42")
   assert_eq(run("\" 2.5 \".parse_number"), "=> 2.5")
   assert_eq(run("\"x\".parse_number"), "=> nil")
@@ -169,11 +182,24 @@ test "make, makei, singleton and range build vectors" {
 }
 
 ///|
-test "min, max and abs work on numbers" {
-  assert_eq(run("min(2, 3)"), "=> 2")
-  assert_eq(run("max(2, 3)"), "=> 3")
+test "number methods wrap Double" {
+  assert_eq(run("(2).min(3)"), "=> 2")
+  assert_eq(run("(2).max(3)"), "=> 3")
+  assert_eq(run("(5).clamp(1, 3)"), "=> 3")
+  assert_eq(run("(-5).clamp(1, 3)"), "=> 1")
   assert_eq(run("(-3).abs"), "=> 3")
   assert_eq(run("3.abs"), "=> 3")
+  assert_eq(run("(3.2).ceil"), "=> 4")
+  assert_eq(run("(3.8).floor"), "=> 3")
+  assert_eq(run("(2.6).round"), "=> 3")
+  assert_eq(run("(2.9).trunc"), "=> 2")
+  assert_eq(run("(9).sqrt"), "=> 3")
+  assert_eq(run("(-2).signum"), "=> -1")
+  assert_eq(
+    run("@{(1).is_nan, \"nan\".parse_number.is_nan, (1).is_finite}"),
+    "=> @{false, true, true}",
+  )
+  assert_eq(run("(1e308 * 10).is_inf"), "=> true")
 }
 
 ///|
@@ -194,7 +220,7 @@ test "a builtin rejects the wrong number of arguments" {
     runtime_error_of("make(1)").contains("`make` expects 2 argument(s), got 1"),
   )
   assert_true(
-    runtime_error_of("min(1)").contains("`min` expects 2 argument(s), got 1"),
+    runtime_error_of("(1).min").contains("`min` expects 1 argument(s), got 0"),
   )
   assert_true(
     runtime_error_of("singleton(1, 2)").contains("expects 1 argument(s), got 2"),
@@ -306,8 +332,8 @@ test "a builtin rejects an index it cannot use" {
     ),
   )
   assert_true(
-    runtime_error_of("\"abc\".substring(0, 5)").contains(
-      "`substring` range 0..5 is out of",
+    runtime_error_of("\"abc\".slice(0, 5)").contains(
+      "`slice` range 0..5 is out of bounds for a string of length 3",
     ),
   )
 }
@@ -341,10 +367,7 @@ test "a keyless env keys as <env>, wherever a key is taken" {
 }
 
 ///|
-test "split needs a separator and fold a collection" {
-  assert_true(
-    runtime_error_of("\"a\".split(\"\")").contains("non-empty separator"),
-  )
+test "fold and contains reject wrong receivers" {
   assert_true(
     runtime_error_of("1.fold(0, { $a -> $a })").contains(
       "`fold` expects a vector or map, got number",
@@ -507,6 +530,25 @@ test "strings index, slice, take, drop and concat in code points" {
   assert_true(
     runtime_error_of("1.slice(0, 1)").contains(
       "`slice` expects a vector or string, got number",
+    ),
+  )
+}
+
+///|
+test "string reverse, replace and repeat" {
+  assert_eq(run("\"a😀b\".rev"), "=> b😀a")
+  assert_eq(run("\"abab\".replace(\"a\", \"x\")"), "=> xbab")
+  assert_eq(run("\"abab\".replace_all(\"a\", \"x\")"), "=> xbxb")
+  assert_eq(run("\"ab\".repeat(3)"), "=> ababab")
+  assert_eq(run("\"ab\".repeat(0)"), "=> ")
+  assert_true(
+    runtime_error_of("\"ab\".repeat(-1)").contains(
+      "`repeat` expects a non-negative index, got -1",
+    ),
+  )
+  assert_true(
+    runtime_error_of("1.repeat(2)").contains(
+      "`repeat` expects a string, got number",
     ),
   )
 }

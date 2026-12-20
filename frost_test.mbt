@@ -371,16 +371,16 @@ test "an escaping function becomes a callable value over the current scope" {
 ///|
 test "string builtins" {
   assert_eq(run("\"你好\".length"), "=> 2")
-  assert_eq(run("\"你好世界\".substring(1, 3)"), "=> 好世")
+  assert_eq(run("\"你好世界\".slice(1, 3)"), "=> 好世")
   // A surrogate pair is one code point, one character for `length`, and one
-  // unit for `substring`, so the slice never splits it.
-  assert_eq(run("\"a🤣b\".substring(1, 2)"), "=> 🤣")
-  assert_eq(run("@{\"\".substring(0, 0), \"ab\".substring(1, 1)}"), "=> @{, }")
+  // unit for `slice`, so the slice never splits it.
+  assert_eq(run("\"a🤣b\".slice(1, 2)"), "=> 🤣")
+  assert_eq(run("@{\"\".slice(0, 0), \"ab\".slice(1, 1)}"), "=> @{, }")
   assert_eq(run("\"a,b,c\".split(\",\").join(\"-\")"), "=> a-b-c")
   assert_eq(run("\"  hi  \".trim"), "=> hi")
-  assert_eq(run("@{\"aBc\".upper, \"aBc\".lower}"), "=> @{ABC, abc}")
-  assert_eq(run("\"frost\".starts_with(\"fr\")"), "=> true")
-  assert_eq(run("\"frost\".ends_with(\"st\")"), "=> true")
+  assert_eq(run("@{\"aBc\".to_upper, \"aBc\".to_lower}"), "=> @{ABC, abc}")
+  assert_eq(run("\"frost\".has_prefix(\"fr\")"), "=> true")
+  assert_eq(run("\"frost\".has_suffix(\"st\")"), "=> true")
   assert_eq(
     run("@{\"2.5\".parse_number, \" 7 \".parse_number, \"x\".parse_number}"),
     "=> @{2.5, 7, nil}",
@@ -391,7 +391,7 @@ test "string builtins" {
 ///|
 test "numeric helpers and range" {
   assert_eq(run("@{range(-2, 2), range(3, 1)}"), "=> @{@{-2, -1, 0, 1}, @{}}")
-  assert_eq(run("@{(-3).abs, min(2, 5), max(2, 5)}"), "=> @{3, 2, 5}")
+  assert_eq(run("@{(-3).abs, (2).min(5), (2).max(5)}"), "=> @{3, 2, 5}")
 }
 
 ///|
@@ -585,7 +585,7 @@ test "values print and compare through the standard traits" {
 ///|
 test "a dot makes the receiver the subject" {
   assert_eq(run("@{1, 2, 3}.map { $x -> $x * 2 }"), "=> @{2, 4, 6}")
-  assert_eq(run("\"abc\".upper"), "=> ABC")
+  assert_eq(run("\"abc\".to_upper"), "=> ABC")
   assert_eq(run("@{1, 2}.length"), "=> 2")
   assert_eq(run("#{\"a\": 1}.get(\"a\")"), "=> 1")
   assert_eq(run("@{1, 2}.concat(@{3}).rev"), "=> @{3, 2, 1}")
@@ -616,7 +616,7 @@ test "a dot makes the receiver the subject" {
   assert_eq(run("@{self.type, self.{ $x = 1 }.$x}"), "=> @{env, 1}")
   assert_true(
     runtime_error_of("&f = &map; f({ $x -> $x })").contains(
-      "`map` expects a vector, got env",
+      "`map` expects a vector or map, got env",
     ),
   )
 }
@@ -931,7 +931,7 @@ test "a dot reads a builtin method before a binding" {
 test "a dot block on a value has it as its subject" {
   assert_eq(run("2.{ self * 10 + 1 }"), "=> 21")
   assert_eq(run("@{1, 2, 3}.{ map { $x -> $x * 2 } }"), "=> @{2, 4, 6}")
-  assert_eq(run("\"abc\".{ upper }"), "=> ABC")
+  assert_eq(run("\"abc\".{ to_upper }"), "=> ABC")
   // The body reads caller names explicitly through the ambient prefix.
   assert_eq(run("$n = 3; $n.{ self + ^$n }"), "=> 6")
   // A block that ends in a name binding returns the same value with the bound

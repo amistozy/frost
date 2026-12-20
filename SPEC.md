@@ -400,16 +400,18 @@ The standard environment provides at least these names and contracts:
 - Vectors: `get`, `set`, `push`, `pop`, `peek`, `concat`, `slice`, `take`,
   `drop`, `rev`, `map`, `filter`, `fold`, `each`, `sort`, `sort_by`, `contains`,
   `make`, `makei`, `singleton`, and `range`.
-- Maps: `get`, `set`, `remove`, `keys`, `values`, `contains`, `is_empty`,
-  `length`, `each`, `fold`, and `map`; keys are normalized as in section 3.2 and
-  iterate in sorted order.
-- Strings: `length`, `get`, `slice`, `take`, `drop`, `concat`, `split`, `join`,
-  `trim`, `upper`, `lower`, `substring`, `starts_with`, `ends_with`, `contains`,
-  `parse_number`. String lengths, indices and slices count code points; `get`
-  answers a one-character string or `nil`, `slice` and `substring` require an
-  in-bounds range, `take`/`drop` clip, and `concat` (like `+`) concatenates two
+- Maps: `get`, `set`, `remove`, `merge`, `keys`, `values`, `contains`,
+  `is_empty`, `length`, `each`, `fold`, `map`, and `filter`; keys are normalized
+  as in section 3.2 and iterate in sorted order.
+- Strings: `length`, `get`, `slice`, `take`, `drop`, `rev`, `concat`, `split`,
+  `join`, `trim`, `trim_start`, `trim_end`, `to_upper`, `to_lower`, `has_prefix`,
+  `has_suffix`, `replace`, `replace_all`, `repeat`, `contains`, `parse_number`.
+  String lengths, indices and slices count code points; `get` answers a
+  one-character string or `nil`, `slice` requires an in-bounds range,
+  `take`/`drop` clip, `rev` reverses, and `concat` (like `+`) concatenates two
   strings.
-- Numbers: arithmetic, `abs`, `min`, `max`, `make`, `makei`, `range`.
+- Numbers: arithmetic, `abs`, `ceil`, `floor`, `round`, `trunc`, `sqrt`,
+  `signum`, `is_nan`, `is_inf`, `is_finite`, `min`, `max`, and `clamp`.
 
 A scope may bind hooks that extend a value:
 

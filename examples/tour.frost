@@ -74,7 +74,7 @@ greet($name, $greeting = "Hello") = $greeting + ", " + $name;
 > @{1, 2, 3}.map { $x -> $x * 2 };
 > greet($greeting = "Hi", $name = "Frost");
 > @{3, 1, 2}.rev;
-> "frost".upper;
+> "frost".to_upper;
 
 // A plain function call is dynamic: `f` reads `$x` from the caller's frame, so
 // it sees the local `$x` bound inside `g`'s body.

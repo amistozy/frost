@@ -505,8 +505,8 @@ $child = $base.{ step = "child" };
 
 ### Strings, vectors and maps
 
-`get` is forgiving: a missing index or key is `nil`. `slice`, `set` and
-`substring` check their bounds; `take` and `drop` clip to the vector.
+`get` is forgiving: a missing index or key is `nil`. `slice` and `set` check
+their bounds; `take` and `drop` clip.
 
 ```frost
 > @{"你好".length, "a,b,c".split(",").join("-")}; // @{2, a-b-c}
@@ -553,9 +553,11 @@ to keep reading multi-line input.
 ## Builtins
 
 Method builtins read a subject as `self`; the usual spelling is a dot
-(`$xs.push($x)`, `$m.set("k", 1)`, `"a".upper`). A plain call uses the subject of
-the frame that wrote it. Ten more take no subject: `print`, `println`, `assert`,
-`error`, `min`, `max`, `range`, `make`, `makei` and `singleton`.
+(`$xs.push($x)`, `$m.set("k", 1)`, `"a".to_upper`). A plain call uses the
+subject of the frame that wrote it. Eight more take no subject: `print`,
+`println`, `assert`, `error`, `range`, `make`, `makei` and `singleton`. Most
+methods are thin wrappers over the MoonBit standard library method of the same
+name.
 
 A builtin is a function under an `&` name. A dot on an ordinary value starts
 from the builtin table, so a local `length($xs) = 99` does not change
@@ -608,10 +610,12 @@ limit, and an env without one renders as `<env>`.
 | `$m.get($k)` | 1 | Value for key `$k`, or `nil`. `$m.[$k]` is sugar. |
 | `$m.set($k, $v)` | 2 | New map with `$k` bound to `$v`. |
 | `$m.remove($k)` | 1 | New map without `$k`. |
+| `$m.merge($other)` | 1 | New map with `$other`'s entries taking precedence. |
 | `$m.contains($k)` | 1 | Whether the map has key `$k`. |
 | `$m.keys`, `$m.values` | 0 | Keys as strings / values, in key order. |
 | `$m.fold($init, &f)` | 2 | Left fold with `f($acc, $key, $value)`. |
 | `$m.each(&f)` | 1 | Call `f($key, $value)` on each entry, in key order; answers the map itself. |
+| `$m.map(&f)`, `$m.filter(&f)` | 1 | Map entries with `f($key, $value)` / keep entries where `f` is truthy. |
 
 ### Strings
 
@@ -621,21 +625,26 @@ limit, and an env without one renders as `<env>`.
 | `$s.get($i)` | 1 | Code point at `$i` as a one-character string, or `nil` if out of range. |
 | `$s.slice($start, $end)` | 2 | Code-point slice `[$start, $end)`; out of range is an error. |
 | `$s.take($n)`, `$s.drop($n)` | 1 | First `$n` / all but the first `$n` code points, clipped. |
+| `$s.rev` | 0 | Reverse a string. |
 | `$s.concat($t)` | 1 | Concatenate strings (also `$s + $t`). |
 | `$s.contains($needle)` | 1 | Whether `$s` contains `$needle`. |
-| `$s.split($sep)` | 1 | Split on a non-empty separator. |
+| `$s.split($sep)` | 1 | Split on `$sep`; an empty separator splits into code points. |
 | `$xs.join($sep)` | 1 | Join a vector of strings. |
-| `$s.trim`, `$s.upper`, `$s.lower` | 0 | Strip whitespace / change case. |
-| `$s.substring($start, $end)` | 2 | Code-point slice `[$start, $end)`; out of range is an error. |
-| `$s.starts_with($p)`, `$s.ends_with($p)` | 1 | Prefix / suffix test. |
+| `$s.trim`, `$s.trim_start`, `$s.trim_end` | 0 | Strip surrounding / leading / trailing whitespace. |
+| `$s.to_upper`, `$s.to_lower` | 0 | Change case. |
+| `$s.has_prefix($p)`, `$s.has_suffix($p)` | 1 | Prefix / suffix test. |
+| `$s.replace($old, $new)`, `$s.replace_all($old, $new)` | 2 | Replace the first / every occurrence. |
+| `$s.repeat($n)` | 1 | Repeat `$n` times; a negative `$n` is an error. |
 | `$s.parse_number` | 0 | Parse a number, ignoring surrounding whitespace; `nil` on failure. |
 
 ### Numbers
 
 | Call | Arguments | Description |
 | --- | --- | --- |
-| `$n.abs` | 0 | Absolute value. |
-| `min($a, $b)`, `max($a, $b)` | 2 | Smaller / larger of two numbers. |
+| `$n.abs`, `$n.ceil`, `$n.floor`, `$n.round`, `$n.trunc`, `$n.sqrt`, `$n.signum` | 0 | Numeric unary methods. |
+| `$n.is_nan`, `$n.is_inf`, `$n.is_finite` | 0 | Numeric predicates. |
+| `$n.min($other)`, `$n.max($other)` | 1 | Smaller / larger of two numbers. |
+| `$n.clamp($low, $high)` | 2 | Clamp `$n` into `[$low, $high]`. |
 
 ## Implementation
 

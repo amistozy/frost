@@ -359,9 +359,32 @@ test "spec 9 string builtins" {
   assert_eq(spec_run("\"héllo\".take(2)"), "=> hé")
   assert_eq(spec_run("\"héllo\".drop(2)"), "=> llo")
   assert_eq(spec_run("\"ab\".concat(\"cd\")"), "=> abcd")
+  assert_eq(spec_run("\"héllo\".rev"), "=> olléh")
+  assert_eq(spec_run("\"aB\".to_upper"), "=> AB")
+  assert_eq(spec_run("\"abc\".has_prefix(\"ab\")"), "=> true")
+  assert_eq(spec_run("\"ab\".repeat(2)"), "=> abab")
+  assert_eq(spec_run("\"aba\".replace_all(\"a\", \"x\")"), "=> xbx")
   assert_true(
     spec_runtime_error("\"abc\".slice(0, 4)").contains(
       "`slice` range 0..4 is out of bounds for a string of length 3",
     ),
   )
+}
+
+///|
+test "spec 9 map and number builtins" {
+  assert_eq(spec_run("#{\"a\": 1}.set(\"b\", 2)"), "=> #{a: 1, b: 2}")
+  assert_eq(
+    spec_run("#{\"a\": 1, \"b\": 2}.map { $key, $value -> $value * 2 }"),
+    "=> #{a: 2, b: 4}",
+  )
+  assert_eq(
+    spec_run("#{\"a\": 1, \"b\": 2}.filter { $key, $value -> $value > 1 }"),
+    "=> #{b: 2}",
+  )
+  assert_eq(spec_run("#{\"a\": 1}.merge(#{\"a\": 3})"), "=> #{a: 3}")
+  assert_eq(spec_run("(2).min(3)"), "=> 2")
+  assert_eq(spec_run("(2).max(3)"), "=> 3")
+  assert_eq(spec_run("(3.2).ceil"), "=> 4")
+  assert_eq(spec_run("(1).is_finite"), "=> true")
 }
