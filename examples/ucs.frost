@@ -1,40 +1,42 @@
-// UCS-style conditionals over ordinary Frost data: maps as records, vector
-// patterns with rest bindings, and flat condition chains.
+// UCS-style conditionals over ordinary Frost data: envs as records, maps for
+// dynamic lookup, vector patterns with rest bindings, and flat condition chains.
 // Run with: moon run cmd/main -- examples/ucs.frost
 
-// 1. One condition chain: destructure an order, look up the catalog entry, and
-//    check stock. Captures flow to the right and into the then branch.
+// 1. One condition chain: destructure an order env, look up the catalog entry
+//    (a map, because the sku is dynamic), and check stock. Captures flow to the
+//    right and into the then branch.
 line_total($order, $catalog) =
-  if $order is #{ "sku": $sku, "qty": $qty, .. }
-    and $catalog.get($sku) is #{ "price": $price, "stock": $stock, .. }
+  if $order is { $sku, $qty }
+    and $catalog.contains($sku)
+    and $catalog.get($sku) is { $price, $stock }
     and $stock >= $qty
     then $price * $qty
     else 0;
 
 $catalog = #{
-  "tea": #{ "price": 12, "stock": 3 },
-  "cup": #{ "price": 4, "stock": 10 }
+  "tea": { $price = 12; $stock = 3 },
+  "cup": { $price = 4; $stock = 10 }
 };
 > @{
-  line_total(#{ "sku": "tea", "qty": 2 }, $catalog),
-  line_total(#{ "sku": "tea", "qty": 5 }, $catalog),
-  line_total(#{ "sku": "mug", "qty": 1 }, $catalog)
+  line_total({ $sku = "tea"; $qty = 2 }, $catalog),
+  line_total({ $sku = "tea"; $qty = 5 }, $catalog),
+  line_total({ $sku = "mug"; $qty = 1 }, $catalog)
 };
 
-// 2. A pattern branch block splits record-like maps by shape; `..` allows
-//    extra fields on the user map.
+// 2. A pattern branch block splits user envs by shape; extra fields like `$age`
+//    are ignored automatically.
 describe_user($user) =
   if $user is {
-    #{ "name": $name, "role": "admin", .. } then "admin: " + $name;
-    #{ "name": $name, "role": "guest", .. } then $name + " (guest)";
-    #{ "name": $name, .. } then $name
-  } else "anonymous";
+    { $name, $role = "admin" } then "admin: " + $name;
+    { $name, $role = "guest" } then $name + " (guest)";
+    { $name, $role = "member" } then $name
+  } else "other";
 
 > @{
-  describe_user(#{ "name": "Ada", "role": "admin", "age": 36 }),
-  describe_user(#{ "name": "Grace", "role": "guest" }),
-  describe_user(#{ "name": "Lin" }),
-  describe_user(#{ "role": "admin" })
+  describe_user({ $name = "Ada"; $role = "admin"; $age = 36 }),
+  describe_user({ $name = "Grace"; $role = "guest" }),
+  describe_user({ $name = "Lin"; $role = "member" }),
+  describe_user({ $name = "Sam"; $role = "owner" })
 };
 
 // 3. Parsing keeps string operations and pattern tests in one flat chain.
@@ -55,39 +57,38 @@ parse_address($text) =
 };
 
 // 4. A nested split shares the outer pattern; when neither nested branch
-//    matches, the outer block falls through to the generic file branch.
+//    matches, the outer block falls through to the generic file branch. Fields
+//    stop at the first mismatch, so the `$size` check never runs for a dir.
 describe_entry($entry) =
   if $entry is {
-    #{ "kind": "file", "size": $size, .. } and {
+    { $kind = "file", $size } and {
       $size == 0 then "empty file";
       $size > 1000000 then "large file"
     };
-    #{ "kind": "file", .. } then "file";
-    #{ "kind": "dir", "children": $children, .. } and $children.is_empty then "empty dir";
-    #{ "kind": "dir", .. } then "dir"
+    { $kind = "file" } then "file";
+    { $kind = "dir", $children } and $children.is_empty then "empty dir";
+    { $kind = "dir" } then "dir"
   } else "unknown";
 
 > @{
-  describe_entry(#{ "kind": "file", "size": 0 }),
-  describe_entry(#{ "kind": "file", "size": 2048 }),
-  describe_entry(#{ "kind": "file", "size": 9000000 }),
-  describe_entry(#{ "kind": "dir", "children": @{} }),
-  describe_entry(#{ "kind": "dir", "children": @{ "a" } }),
-  describe_entry(nil)
+  describe_entry({ $kind = "file"; $size = 0 }),
+  describe_entry({ $kind = "file"; $size = 2048 }),
+  describe_entry({ $kind = "file"; $size = 9000000 }),
+  describe_entry({ $kind = "dir"; $children = @{} }),
+  describe_entry({ $kind = "dir"; $children = @{ "a" } }),
+  describe_entry({ $kind = "link"; $target = "a" })
 };
 
 // 5. `if!` guards keep the happy path flat; captures remain in scope for the
 //    rest of the block.
 format_user($user) = {
-  if! $user is #{ "name": $name, .. } else "anonymous";
-  if! $user is #{ "email": $email, .. } else $name;
+  if! $user is { $name, $email, $role = "verified" } else "unverified";
   $name + " <" + $email + ">"
 };
 
 > @{
-  format_user(#{ "name": "Ada", "email": "ada@example.com" }),
-  format_user(#{ "name": "Ada" }),
-  format_user(#{})
+  format_user({ $name = "Ada"; $email = "ada@example.com"; $role = "verified" }),
+  format_user({ $name = "Grace"; $email = "grace@example.com"; $role = "guest" })
 };
 
 // 6. Merging sorted vectors with vector rest patterns.
@@ -107,15 +108,15 @@ merge_sorted($xs, $ys) =
 
 // 7. `if?` tests branches inline; the rest of the block is the fallback.
 priority($ticket) = {
-  if? $ticket is #{ "severity": "critical", .. } then "P0";
-  if? $ticket is #{ "type": "bug", .. } then "P1";
+  if? $ticket is { $severity = "critical" } then "P0";
+  if? $ticket is { $type = "bug" } then "P1";
   "P2"
 };
 
 > @{
-  priority(#{ "type": "bug", "severity": "critical" }),
-  priority(#{ "type": "bug" }),
-  priority(#{ "type": "task" })
+  priority({ $type = "bug"; $severity = "critical" }),
+  priority({ $type = "bug"; $severity = "low" }),
+  priority({ $type = "task"; $severity = "low" })
 };
 
 // 8. Env patterns: every field evaluates an expression in a frame on the env
