@@ -117,11 +117,10 @@ fn Parser::parse_program_body(self : Parser) -> Array[Stmt] raise FrostError {
       return statements
     }
     if self.looks_like_flat_if() {
-      let (rest_is_then, condition, inline, pos) = self.parse_flat_if_head()
+      let head = self.parse_flat_if_head()
       let at = self.current()
       let rest = { expr: Block(self.parse_program_body()), pos: at.position(), }
-      let expr = flat_if_expr(rest_is_then, condition, inline, rest, pos)
-      statements.push(Stmt::Eval({ expr, pos, }))
+      statements.push(Stmt::Eval(finish_flat_if(head, rest)))
       return statements
     }
     statements.push(self.parse_statement())
@@ -811,10 +810,9 @@ fn Parser::parse_block_body(
       return { expr: Block(statements), pos: start.position(), }
     }
     if self.looks_like_flat_if() {
-      let (rest_is_then, condition, inline, pos) = self.parse_flat_if_head()
+      let head = self.parse_flat_if_head()
       let rest = self.parse_block_body(self.current())
-      let expr = flat_if_expr(rest_is_then, condition, inline, rest, pos)
-      statements.push(Stmt::Eval({ expr, pos, }))
+      statements.push(Stmt::Eval(finish_flat_if(head, rest)))
       return { expr: Block(statements), pos: start.position(), }
     }
     statements.push(self.parse_statement())
@@ -1418,17 +1416,71 @@ fn Parser::parse_map_literal(self : Parser) -> Node raise FrostError {
 ///|
 fn Parser::parse_if(self : Parser) -> Node raise FrostError {
   let start = self.expect_token(If, "`if`")
-  self.expect(LParen, "`(` after `if`")
-  let condition = self.parse_expression()
-  self.expect(RParen, "`)` after `if` condition")
-  let then_branch = self.parse_expression()
-  let else_branch = if self.check(Else) {
+  if self.check(LParen) {
+    // Legacy parenthesized form: `if (cond) then_expr [else else_expr]`.
     self.advance()
-    Some(self.parse_expression())
+    let condition = self.parse_expression()
+    self.expect(RParen, "`)` after `if` condition")
+    let then_branch = self.parse_expression()
+    let else_branch = if self.check(Else) {
+      self.advance()
+      Some(self.parse_expression())
+    } else {
+      None
+    }
+    { expr: If(condition, then_branch, else_branch), pos: start.position(), }
+  } else if self.check(LBrace) {
+    let split = self.parse_term_branch_block()
+    let split = self.finish_split_else(split)
+    { expr: Ucs(UcsTermSplit(split)), pos: start.position(), }
   } else {
-    None
+    let first = self.parse_expression()
+    if self.check_word("is") {
+      self.advance()
+      if self.check(LBrace) {
+        let split = self.parse_pattern_branch_block()
+        let split = self.finish_split_else(split)
+        { expr: Ucs(UcsPatternSplit(first, split)), pos: start.position(), }
+      } else {
+        let pattern = self.parse_pattern()
+        let atoms : Array[CondAtom] = []
+        let tail = self.parse_condition_tail(atoms)
+        let branch : UcsBranch = {
+          kind: UcsPatternBranch(pattern, atoms, tail),
+          pos: start.position(),
+        }
+        let split : UcsSplit = {
+          branches: [branch],
+          else_branch: None,
+          pos: start.position(),
+        }
+        let split = self.finish_split_else(split)
+        { expr: Ucs(UcsPatternSplit(first, split)), pos: start.position(), }
+      }
+    } else {
+      let atoms : Array[CondAtom] = [CondTerm(first)]
+      let tail = self.parse_condition_tail(atoms)
+      let branch : UcsBranch = {
+        kind: UcsTermBranch(atoms, tail),
+        pos: start.position(),
+      }
+      let split : UcsSplit = {
+        branches: [branch],
+        else_branch: None,
+        pos: start.position(),
+      }
+      let split = self.finish_split_else(split)
+      let split = if split.else_branch is None &&
+        tail is UcsResult(_) &&
+        plain_term_condition(atoms) {
+        let fallback : Node = { expr: SelfRef, pos: start.position(), }
+        with_split_else(split, Some(fallback))
+      } else {
+        split
+      }
+      { expr: Ucs(UcsTermSplit(split)), pos: start.position(), }
+    }
   }
-  { expr: If(condition, then_branch, else_branch), pos: start.position(), }
 }
 
 ///|
@@ -1448,30 +1500,51 @@ fn Parser::looks_like_flat_if(self : Parser) -> Bool {
 /// omitted. It reads the condition and the optional inline branch, consumes the
 /// `;`, and leaves the rest of the block to the caller. The flag says whether
 /// the rest is the `then` branch (`if!`) or the `else` branch (`if?`).
-fn Parser::parse_flat_if_head(
-  self : Parser,
-) -> (Bool, Node, Node?, Position) raise FrostError {
+fn Parser::parse_flat_if_head(self : Parser) -> FlatIfHead raise FrostError {
   let token = self.current()
   self.advance()
-  let rest_is_then = if self.check(Question) {
-    self.advance()
-    false
-  } else if self.check(Bang) {
+  let is_question = if self.check(Question) {
     self.advance()
     true
+  } else if self.check(Bang) {
+    self.advance()
+    false
   } else {
     abort("a flat `if` starts with `if?` or `if!`")
   }
-  self.expect(LParen, "`(` after `if?` or `if!`")
-  let condition = self.parse_expression()
-  self.expect(RParen, "`)` after `if?` or `if!` condition")
-  let inline : Node? = if self.check(Semicolon) {
-    None
-  } else {
-    Some(self.parse_expression())
+  if self.check(LParen) {
+    // Legacy parenthesized flat forms.
+    self.advance()
+    let condition = self.parse_expression()
+    self.expect(RParen, "`)` after `if?` or `if!` condition")
+    let inline : Node? = if self.check(Semicolon) {
+      None
+    } else {
+      Some(self.parse_expression())
+    }
+    self.expect(Semicolon, "`;` after the `if?` or `if!` condition or branch")
+    return FlatLegacy(!is_question, condition, inline, token.position())
   }
-  self.expect(Semicolon, "`;` after the `if?` or `if!` condition or branch")
-  (rest_is_then, condition, inline, token.position())
+  if is_question {
+    let ucs = self.parse_question_head(token.position())
+    if self.check(Else) {
+      raise self.error(
+        "`if?` uses the rest of the block as its fallback; use `if` with `else`",
+      )
+    }
+    self.expect(Semicolon, "`;` after `if?` header")
+    FlatQuestion(ucs, token.position())
+  } else {
+    let atoms = self.parse_bang_condition()
+    self.expect(Else, "`else` after `if!` condition")
+    let fallback : Node = if self.check(Semicolon) {
+      { expr: SelfRef, pos: token.position(), }
+    } else {
+      self.parse_expression()
+    }
+    self.expect(Semicolon, "`;` after `if!` condition or fallback")
+    FlatBang(atoms, fallback, token.position())
+  }
 }
 
 ///|
@@ -1649,4 +1722,490 @@ fn label_text(src : StringView, start : Int32, end : Int32) -> String {
     }
   }
   builder.to_string()
+}
+
+///|
+/// The parsed head of a flat `if?`/`if!` statement. The caller supplies the rest
+/// of the enclosing block and turns it into the other branch.
+priv enum FlatIfHead {
+  FlatLegacy(Bool, Node, Node?, Position)
+  FlatQuestion(UcsExpr, Position)
+  FlatBang(Array[CondAtom], Node, Position)
+}
+
+///|
+fn with_split_else(split : UcsSplit, fallback : Node?) -> UcsSplit {
+  { branches: split.branches, else_branch: fallback, pos: split.pos, }
+}
+
+///|
+fn attach_ucs_else(ucs : UcsExpr, fallback : Node) -> UcsExpr {
+  match ucs {
+    UcsTermSplit(split) => UcsTermSplit(with_split_else(split, Some(fallback)))
+    UcsPatternSplit(scrutinee, split) =>
+      UcsPatternSplit(scrutinee, with_split_else(split, Some(fallback)))
+  }
+}
+
+///|
+fn plain_term_condition(atoms : Array[CondAtom]) -> Bool {
+  for atom in atoms {
+    if atom is CondIs(_, _) {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn finish_flat_if(head : FlatIfHead, rest : Node) -> Node {
+  match head {
+    FlatLegacy(rest_is_then, condition, inline, pos) => {
+      let expr = flat_if_expr(rest_is_then, condition, inline, rest, pos)
+      { expr, pos, }
+    }
+    FlatQuestion(ucs, pos) => {
+      let ucs = attach_ucs_else(ucs, rest)
+      { expr: Ucs(ucs), pos, }
+    }
+    FlatBang(atoms, fallback, pos) => {
+      let branch : UcsBranch = {
+        kind: UcsTermBranch(atoms, UcsResult(rest)),
+        pos,
+      }
+      let split : UcsSplit = {
+        branches: [branch],
+        else_branch: Some(fallback),
+        pos,
+      }
+      { expr: Ucs(UcsTermSplit(split)), pos, }
+    }
+  }
+}
+
+///|
+fn Parser::check_word(self : Parser, word : String) -> Bool {
+  match self.current().kind {
+    Ident(found) => found == word
+    _ => false
+  }
+}
+
+///|
+fn Parser::expect_word(
+  self : Parser,
+  word : String,
+  what : String,
+) -> Token raise FrostError {
+  let token = self.current()
+  match token.kind {
+    Ident(found) if found == word => self.advance_token()
+    Eof => raise self.incomplete("expected \{what}, found end of input")
+    _ => raise self.error("expected \{what}, found \{token.kind.describe()}")
+  }
+}
+
+///|
+fn Parser::at_dot_dot(self : Parser) -> Bool {
+  self.check(Dot) && self.next_kind() is Dot
+}
+
+///|
+fn Parser::finish_split_else(
+  self : Parser,
+  split : UcsSplit,
+) -> UcsSplit raise FrostError {
+  if self.check(Else) {
+    self.advance()
+    with_split_else(split, Some(self.parse_expression()))
+  } else {
+    split
+  }
+}
+
+///|
+fn Parser::parse_optional_branch_body(
+  self : Parser,
+  pos : Position,
+) -> Node raise FrostError {
+  if self.check(Semicolon) || self.check(RBrace) || self.check(Else) {
+    { expr: SelfRef, pos, }
+  } else if self.check(Eof) {
+    raise self.incomplete("expected an expression after `then`")
+  } else {
+    self.parse_expression()
+  }
+}
+
+///|
+fn Parser::finish_condition_atom(
+  self : Parser,
+  expression : Node,
+) -> CondAtom raise FrostError {
+  if self.check_word("is") {
+    self.advance()
+    CondIs(expression, self.parse_pattern())
+  } else {
+    CondTerm(expression)
+  }
+}
+
+///|
+fn Parser::parse_condition_atom(self : Parser) -> CondAtom raise FrostError {
+  let expression = self.parse_expression()
+  self.finish_condition_atom(expression)
+}
+
+///|
+/// Parse the `and ...` continuation of a branch, then its `then` result or a
+/// nested `and { ... }` split. A nested split's optional `else` follows its own
+/// closing brace.
+fn Parser::parse_condition_tail(
+  self : Parser,
+  atoms : Array[CondAtom],
+) -> UcsTail raise FrostError {
+  for ;; {
+    if !self.check_word("and") {
+      break
+    }
+    if self.next_kind() is LBrace {
+      self.advance()
+      let split = self.parse_term_branch_block()
+      let split = self.finish_split_else(split)
+      return UcsNested(split)
+    }
+    self.advance()
+    atoms.push(self.parse_condition_atom())
+  }
+  let token = self.expect_word("then", "`then` after a condition")
+  UcsResult(self.parse_optional_branch_body(token.position()))
+}
+
+///|
+fn Parser::parse_bang_condition(
+  self : Parser,
+) -> Array[CondAtom] raise FrostError {
+  let atoms : Array[CondAtom] = [self.parse_condition_atom()]
+  for ;; {
+    if !self.check_word("and") {
+      break
+    }
+    self.advance()
+    if self.check(LBrace) {
+      raise self.error(
+        "`if!` takes one condition chain; write nested branches with `if`",
+      )
+    }
+    atoms.push(self.parse_condition_atom())
+  }
+  atoms
+}
+
+///|
+fn Parser::parse_term_branch_block(self : Parser) -> UcsSplit raise FrostError {
+  let start = self.expect_token(LBrace, "`{`")
+  let branches : Array[UcsBranch] = []
+  while !self.check(RBrace) {
+    if self.check(Eof) {
+      raise self.incomplete("unclosed branch block; expected `}`")
+    }
+    if self.check(Else) {
+      raise self.error(
+        "`else` belongs after the closing `}` of its branch block",
+      )
+    }
+    let pos = self.current().position()
+    let expression = self.parse_expression()
+    let atoms : Array[CondAtom] = [self.finish_condition_atom(expression)]
+    let tail = self.parse_condition_tail(atoms)
+    let branch : UcsBranch = { kind: UcsTermBranch(atoms, tail), pos, }
+    branches.push(branch)
+    if self.check(Semicolon) {
+      self.advance()
+    } else if !self.check(RBrace) {
+      if self.check(Eof) {
+        raise self.incomplete("unclosed branch block; expected `}`")
+      }
+      raise self.error("expected `;` or `}` in branch block")
+    }
+  }
+  self.expect(RBrace, "`}`")
+  { branches, else_branch: None, pos: start.position(), }
+}
+
+///|
+fn Parser::parse_pattern_branch_block(
+  self : Parser,
+) -> UcsSplit raise FrostError {
+  let start = self.expect_token(LBrace, "`{`")
+  let branches : Array[UcsBranch] = []
+  while !self.check(RBrace) {
+    if self.check(Eof) {
+      raise self.incomplete("unclosed pattern branch block; expected `}`")
+    }
+    if self.check(Else) {
+      raise self.error(
+        "`else` belongs after the closing `}` of its branch block",
+      )
+    }
+    let pos = self.current().position()
+    let pattern = self.parse_pattern()
+    let atoms : Array[CondAtom] = []
+    let tail = self.parse_condition_tail(atoms)
+    let branch : UcsBranch = {
+      kind: UcsPatternBranch(pattern, atoms, tail),
+      pos,
+    }
+    branches.push(branch)
+    if self.check(Semicolon) {
+      self.advance()
+    } else if !self.check(RBrace) {
+      if self.check(Eof) {
+        raise self.incomplete("unclosed pattern branch block; expected `}`")
+      }
+      raise self.error("expected `;` or `}` in pattern branch block")
+    }
+  }
+  self.expect(RBrace, "`}`")
+  { branches, else_branch: None, pos: start.position(), }
+}
+
+///|
+fn Parser::parse_question_head(
+  self : Parser,
+  pos : Position,
+) -> UcsExpr raise FrostError {
+  if self.check(LBrace) {
+    let split = self.parse_term_branch_block()
+    return UcsTermSplit(split)
+  }
+  let first = self.parse_expression()
+  if self.check_word("is") {
+    self.advance()
+    if self.check(LBrace) {
+      let split = self.parse_pattern_branch_block()
+      return UcsPatternSplit(first, split)
+    }
+    let pattern = self.parse_pattern()
+    let atoms : Array[CondAtom] = []
+    let tail = self.parse_condition_tail(atoms)
+    let branch : UcsBranch = {
+      kind: UcsPatternBranch(pattern, atoms, tail),
+      pos,
+    }
+    let split : UcsSplit = { branches: [branch], else_branch: None, pos, }
+    UcsPatternSplit(first, split)
+  } else {
+    let atoms : Array[CondAtom] = [CondTerm(first)]
+    let tail = self.parse_condition_tail(atoms)
+    let branch : UcsBranch = { kind: UcsTermBranch(atoms, tail), pos, }
+    let split : UcsSplit = { branches: [branch], else_branch: None, pos, }
+    UcsTermSplit(split)
+  }
+}
+
+///|
+fn Parser::parse_pattern_primary(self : Parser) -> Pattern raise FrostError {
+  let token = self.current()
+  match token.kind {
+    Ident(name) if name == wildcard_param => {
+      self.advance()
+      PWild
+    }
+    DollarName(name) => {
+      self.advance()
+      PCapture("$\{name}")
+    }
+    True => {
+      self.advance()
+      PBool(true)
+    }
+    False => {
+      self.advance()
+      PBool(false)
+    }
+    Nil => {
+      self.advance()
+      PNil
+    }
+    Str(text) => {
+      self.advance()
+      PString(text)
+    }
+    Number(value) => {
+      self.advance()
+      PNumber(value)
+    }
+    Minus => {
+      self.advance()
+      match self.current().kind {
+        Number(value) => {
+          self.advance()
+          PNumber(-value)
+        }
+        _ => raise self.error("expected a number after `-` in a pattern")
+      }
+    }
+    AtBrace => self.parse_vector_pattern()
+    HashBrace => self.parse_map_pattern()
+    Eof => raise self.incomplete("expected a pattern, found end of input")
+    _ => raise self.error("expected a pattern, found \{token.kind.describe()}")
+  }
+}
+
+///|
+fn Parser::parse_pattern(self : Parser) -> Pattern raise FrostError {
+  let mut pattern = self.parse_pattern_primary()
+  for ;; {
+    if !self.check_word("as") {
+      break
+    }
+    self.advance()
+    let token = self.current()
+    match token.kind {
+      DollarName(name) => {
+        self.advance()
+        pattern = PAlias(pattern, "$\{name}")
+      }
+      _ =>
+        raise self.error(
+          "expected a `$` name after `as`, found \{token.kind.describe()}",
+        )
+    }
+  }
+  pattern
+}
+
+///|
+fn Parser::parse_vector_pattern(self : Parser) -> Pattern raise FrostError {
+  self.expect(AtBrace, "`@{`")
+  let patterns : Array[Pattern] = []
+  let mut rest = VectorRestNone
+  while !self.check(RBrace) {
+    if self.check(Eof) {
+      raise self.incomplete("unclosed vector pattern; expected `}`")
+    }
+    if self.at_dot_dot() {
+      self.advance()
+      self.advance()
+      let token = self.current()
+      match token.kind {
+        DollarName(name) => {
+          self.advance()
+          rest = VectorRestCapture("$\{name}")
+        }
+        Ident(name) if name == wildcard_param => {
+          self.advance()
+          rest = VectorRestIgnore
+        }
+        _ => rest = VectorRestIgnore
+      }
+      if self.check(Comma) {
+        self.advance()
+      }
+      if !self.check(RBrace) {
+        if self.check(Eof) {
+          raise self.incomplete("unclosed vector pattern; expected `}`")
+        }
+        raise self.error("`..` must be the last item in a vector pattern")
+      }
+      break
+    }
+    patterns.push(self.parse_pattern())
+    if self.check(Comma) {
+      self.advance()
+    } else if !self.check(RBrace) {
+      if self.check(Eof) {
+        raise self.incomplete("unclosed vector pattern; expected `}`")
+      }
+      raise self.error("expected `,` or `}` in vector pattern")
+    }
+  }
+  self.expect(RBrace, "`}`")
+  PVector(patterns, rest)
+}
+
+///|
+fn Parser::parse_pattern_key(self : Parser) -> PatternKey raise FrostError {
+  let token = self.current()
+  match token.kind {
+    Nil => {
+      self.advance()
+      PatternKeyNil
+    }
+    True => {
+      self.advance()
+      PatternKeyBool(true)
+    }
+    False => {
+      self.advance()
+      PatternKeyBool(false)
+    }
+    Number(value) => {
+      self.advance()
+      PatternKeyNumber(value)
+    }
+    Str(text) => {
+      self.advance()
+      PatternKeyString(text)
+    }
+    Minus => {
+      self.advance()
+      match self.current().kind {
+        Number(value) => {
+          self.advance()
+          PatternKeyNumber(-value)
+        }
+        _ =>
+          raise self.error("expected a number after `-` in a map pattern key")
+      }
+    }
+    Eof =>
+      raise self.incomplete("expected a map pattern key, found end of input")
+    _ =>
+      raise self.error(
+        "expected a literal map key, found \{token.kind.describe()}",
+      )
+  }
+}
+
+///|
+fn Parser::parse_map_pattern(self : Parser) -> Pattern raise FrostError {
+  self.expect(HashBrace, "`#{`")
+  let entries : Array[(PatternKey, Pattern)] = []
+  let mut open = false
+  while !self.check(RBrace) {
+    if self.check(Eof) {
+      raise self.incomplete("unclosed map pattern; expected `}`")
+    }
+    if self.at_dot_dot() {
+      self.advance()
+      self.advance()
+      open = true
+      if self.check(Comma) {
+        self.advance()
+      }
+      if !self.check(RBrace) {
+        if self.check(Eof) {
+          raise self.incomplete("unclosed map pattern; expected `}`")
+        }
+        raise self.error("`..` must be the last item in a map pattern")
+      }
+      break
+    }
+    let key = self.parse_pattern_key()
+    self.expect(Colon, "`:` between a map pattern key and pattern")
+    let subpattern = self.parse_pattern()
+    entries.push((key, subpattern))
+    if self.check(Comma) {
+      self.advance()
+    } else if !self.check(RBrace) {
+      if self.check(Eof) {
+        raise self.incomplete("unclosed map pattern; expected `}`")
+      }
+      raise self.error("expected `,` or `}` in map pattern")
+    }
+  }
+  self.expect(RBrace, "`}`")
+  PMap(entries, open)
 }

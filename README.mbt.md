@@ -416,47 +416,83 @@ $p = { $k = 2; key = $k };
 
 ### Control flow
 
-`if` is an expression; a branch that is not taken answers `self`. A branch that
-is taken keeps the value and scope it built; write `.if (...)` (or
-`self = if (...)`) to thread it out as a side effect. Loops are recursive
-functions with the call in tail position.
+A block remains an ordinary statement block. `if` is an expression; the
+UCS-style form writes conditions without parentheses and marks branches with
+`then` / `else`:
 
 ```frost
-classify($n) = if ($n < 0) "negative" else if ($n == 0) "zero" else "positive";
+classify($n) = if $n < 0 then "negative" else if $n == 0 then "zero" else "positive";
 > @{classify(-1), classify(0), classify(1)};
 // @{negative, zero, positive}
-> if (false) "yes"; // <env>: a missing else answers self
-$flag = 0;
-.if (true) { $flag = 1 };
-> $flag; // 1: the explicit .e threads the branch's environment out
-sum_to($n, $acc = 0) = if ($n == 0) $acc else sum_to($n - 1, $acc + $n);
-> sum_to(10); // 55
+> if (false) "yes"; // legacy parenthesized form still accepted; missing else answers self
+> if false then "yes"; // <env>: plain boolean `if` without else answers self
+> 1.{ if true then }; // 1: an empty branch answers self
+> if false then else 2; // 2
 ```
 
-A flat conditional puts one branch in the `if` header and leaves the other as the
-rest of the block. `if?` keeps the `then` branch inline and makes the rest the
-`else` branch; `if!` is its reverse and keeps the `else` branch inline. The inline
-branch is an ordinary expression, usually a `{ ... }` block when it holds several
-statements, and it ends with `;` before the rest. It may be omitted altogether:
-`if? ($cond); rest` answers `self` when the condition is true and otherwise runs
-`rest`; `if! ($cond); rest` runs `rest` when the condition is true and otherwise
-answers `self`, like an `if` without an `else` branch.
+A multi-way branch block writes guarded branches in braces; `else` is written
+outside its braces:
+
+```frost
+describe($n) = if {
+  $n < 0 then "negative";
+  $n == 0 then "zero"
+} else "positive";
+> @{describe(-1), describe(0), describe(1)}; // @{negative, zero, positive}
+> 1.{ if { true then; } else 5 }; // 1
+```
+
+Conditions can match structurally with `is`:
+
+```frost
+if $x is { @{} then 0; @{ $only } and $only > 0 then $only } else nil
+if $x is @{ $a, $b } then $a + $b else 0
+```
+
+Patterns are `_`, `$x` captures, `p as $x`, scalar literals, vector patterns
+`@{}` / `@{ ... }` / `@{ ..., ..$rest }`, and map patterns `#{ key: pattern }`
+(exact keys) or `#{ key: pattern, .. }` (extra keys allowed). Pattern matching
+is pure structural and never calls hooks.
+
+Condition chains use `and`, and captures flow to the right and into the selected
+branch. `expr is $x` binds any value; `expr is _` evaluates for its effects.
+`and { ... }` is a nested split: without an `else`, failure falls back to the
+next outer branch; an `else` after its closing brace makes the inner split absorb
+the fallback.
+
+```frost
+if @{1, 2} is @{ $a, ..$rest } and $a + 1 is $n and $n > 0 then $n else 0
+if @{0} is {
+  @{ $a } and { $a > 0 then "positive" } else "zero"
+} else "other"
+```
+
+A branch block with no matching branch and no `else` raises `no branch matched`.
+`if?` keeps the matching branch inline and uses the rest of the enclosing block
+as the fallback; `if!` keeps the else branch inline and uses the rest as the
+matching branch:
 
 ```frost
 describe($n) = {
-  if? ($n < 0) { "negative" };
-  if? ($n == 0) { "zero" };
+  if? {
+    $n < 0 then "negative";
+    $n == 0 then "zero"
+  };
   "positive"
 };
-> @{describe(-1), describe(0), describe(1)}; // @{negative, zero, positive}
 sign($n) = {
-  if! ($n < 0) { "non-negative" };
+  if! $n < 0 else "non-negative";
   "negative"
 };
+> @{describe(-1), describe(0), describe(1)}; // @{negative, zero, positive}
 > @{sign(-1), sign(1)}; // @{negative, non-negative}
-> 1.{ if? (true); 2 }; // 1
-> 1.{ if! (false); 2 }; // 1
+> 1.{ if? true then; 2 }; // 1
+> 1.{ if! false else; 2 }; // 1
 ```
+
+`if?` and `if!` are statement-only and share `is` / `and` conditions with `if`.
+Legacy parenthesized `if (cond) ...`, `if? (cond) ...` and `if! (cond) ...`
+remain accepted. Loops are recursive functions with the call in tail position.
 
 ### Envs and hooks
 

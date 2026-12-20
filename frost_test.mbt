@@ -2358,7 +2358,7 @@ test "flat `if?` and `if!` take the rest of the block as one branch" {
   assert_eq(run("if! (true); $x = 2; $x + 1"), "=> 3")
   assert_eq(run("if? (false); $x = 2; $x + 1"), "=> 3")
   assert_true(
-    syntax_error_of("if? true { 1 }; 2").contains("`(` after `if?` or `if!`"),
+    syntax_error_of("if? true { 1 }; 2").contains("`then` after a condition"),
   )
 }
 

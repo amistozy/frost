@@ -57,6 +57,10 @@ priv enum CoreExpr {
   CCall(String, Array[Arg[CoreNode]])
   CWith(CoreNode, Array[CoreNode], CoreNode)
   CIf(CoreNode, CoreNode, CoreNode?)
+  /// A UCS conditional split lowered from `if`/`if?`/`if!` branches. The
+  /// evaluator tries branches in order, binding pattern captures only for the
+  /// success path of the branch that matched.
+  CUcs(CoreUcs)
   /// `$x = value; body`, or `value; body` when the name is absent: the value is
   /// evaluated for its effects and `body` runs in the same frame.
   CLet(String?, CoreNode, CoreNode)
@@ -95,3 +99,44 @@ priv struct CoreParam {
 }
 
 ///|
+
+///|
+/// One condition atom of a lowered UCS branch.
+priv enum CoreCond {
+  CCondTerm(CoreNode)
+  CCondIs(CoreNode, Pattern)
+}
+
+///|
+/// What a UCS branch does after its condition atoms succeed.
+priv enum CoreTail {
+  CTailResult(CoreNode)
+  CTailNested(CoreSplit)
+}
+
+///|
+/// One lowered branch with the position its clause starts at.
+priv enum CoreBranchKind {
+  CTermBranch(Array[CoreCond], CoreTail)
+  CPatternBranch(Pattern, Array[CoreCond], CoreTail)
+}
+
+///|
+/// One lowered branch.
+priv struct CoreBranch {
+  kind : CoreBranchKind
+}
+
+///|
+/// A lowered split: branches in order plus an optional default branch.
+priv struct CoreSplit {
+  branches : Array[CoreBranch]
+  else_branch : CoreNode?
+}
+
+///|
+/// A lowered top-level UCS expression.
+priv enum CoreUcs {
+  CTermSplit(CoreSplit)
+  CPatternSplit(CoreNode, CoreSplit)
+}

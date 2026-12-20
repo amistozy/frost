@@ -240,16 +240,45 @@ the body in the frame opened on the receiver.
 - `[i]` reads `get(i)` in the current frame. A leading `.e` in a statement is
   sugar for `self = e`.
 
-### 5.3 Control flow
+### 5.3 Control flow and UCS conditionals
 
-- `if (condition) then_expr else else_expr` is an expression. Only the selected
-  branch is evaluated. If the condition is falsy and no `else` branch is
-  written, the expression answers the current subject.
-- `if? (condition) inline; rest` treats `rest` as the `else` branch and
-  `inline` as the `then` branch; `if!` swaps them. An omitted inline branch
-  answers the current subject when it is selected.
+- Blocks `{ ... }` remain ordinary statement blocks. `if` is an expression.
+- A condition is a chain of condition atoms joined by `and`:
+  - an ordinary expression, tested by Frost truthiness;
+  - `expr is pattern`, which matches structurally;
+  - `expr is $x` is an irrefutable capture usable as a binding, and `expr is _`
+    evaluates the expression for its effects without binding.
+- `if cond then then_expr [else else_expr]` evaluates its condition chain. If
+  it holds, the then branch runs; otherwise the else branch runs, or the current
+  subject when no `else` is written on a plain single-branch boolean `if`.
+- A branch block `if { branch; ... } [else expr]`, and a pattern block
+  `if scrutinee is { pattern-branch; ... } [else expr]`, tries branches in order.
+  `else` is always written outside the braces of the split it belongs to.
+  Branches are `condition then expr` and `pattern then expr`; temporary bindings
+  are written with `expr is $x` rather than as standalone clauses inside the
+  branch block. An omitted `then` expression answers the current subject.
+- `and { ... }` is a nested split. If the nested split has no `else` and no
+  branch matches, evaluation falls through to the next branch of the enclosing
+  split. A nested split with `else` is full and absorbs fallthrough.
+- Pattern captures are bound only on the success path; a failed branch or
+  condition chain leaks no bindings. Pattern matching is structural and MUST NOT
+  invoke hooks such as `key`, `str`, or `get`.
+- Patterns are: `_`; `$x` capture; `p as $x`; literals (`nil`, booleans,
+  numbers, strings); vector patterns `@{}` / `@{ p, ... }` with optional final
+  `..` or `..$rest`; and map patterns `#{ literal-key: p, ... }` with optional
+  `..` for extra keys (without `..`, the key set must match exactly).
+- A split with no matching branch and no default branch raises a runtime error
+  `no branch matched`.
+- `if?` keeps its matching branch inline and uses the rest of the enclosing block
+  as fallback: `if? <condition> then inline; rest`, `if? { ... }; rest`, and
+  `if? scrutinee is { ... }; rest` are accepted. `if! <condition> else fallback;
+  rest` keeps the failure branch inline and runs `rest` on success with condition
+  captures in scope. Both are statement-only; an omitted inline branch
+  (`then;` / `else;`) answers the current subject.
+- Legacy parenthesized `if (condition) then_expr else else_expr` and
+  `if?`/`if!` parenthesized forms remain accepted.
 - Function calls in tail position MUST be evaluated without growing the host
-  call stack.
+  call stack, including branches of these conditionals.
 
 ## 6. Bindings and Statements
 

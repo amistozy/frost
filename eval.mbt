@@ -508,6 +508,12 @@ fn eval_core(
       } else {
         env.subject_value()
       }
+    CUcs(ucs) =>
+      match eval_ucs(interp, env, ucs, false) {
+        UcsDone(value) => value
+        UcsDeferred => abort("a non-tail conditional deferred a call")
+        UcsMiss => raise eval_error(node.pos, "no branch matched")
+      }
     CUnary(Neg, operand) => {
       let value = eval_operand(interp, env, operand)
       match value.payload {
@@ -804,6 +810,12 @@ fn eval_core_tail(
         eval_core_tail(interp, env, branch)
       } else {
         Some(env.subject_value())
+      }
+    CUcs(ucs) =>
+      match eval_ucs(interp, env, ucs, true) {
+        UcsDone(value) => Some(value)
+        UcsDeferred => None
+        UcsMiss => raise eval_error(node.pos, "no branch matched")
       }
     CAnd(left_node, right_node) => {
       let left = eval_operand(interp, env, left_node)
@@ -2135,4 +2147,285 @@ fn dot_call(
   record.position = body.pos
   record.discard = false
   DotApply
+}
+
+///|
+/// The result of trying a UCS split: a value, a deferred tail call, or a
+/// fallthrough with no matching branch and no default branch.
+priv enum UcsOutcome {
+  UcsDone(Value)
+  UcsDeferred
+  UcsMiss
+}
+
+///|
+/// The map key text a literal pattern key stands for. Pattern matching is pure,
+/// so this uses the same text form as display for scalar literals, without hooks.
+fn pattern_key_text(key : PatternKey) -> String {
+  match key {
+    PatternKeyNil => "nil"
+    PatternKeyBool(value) => if value { "true" } else { "false" }
+    PatternKeyNumber(value) => value.to_string()
+    PatternKeyString(value) => value
+  }
+}
+
+///|
+/// Match `value` against `pattern`, appending captures to `bindings` only on the
+/// success path that the caller keeps. A failed match is discarded by its caller
+/// together with any captures it already collected.
+fn match_pattern(
+  pattern : Pattern,
+  value : Value,
+  bindings : Array[(String, Value)],
+) -> Bool {
+  match pattern {
+    PWild => true
+    PCapture(name) => {
+      bindings.push((name, value))
+      true
+    }
+    PAlias(inner, name) =>
+      if match_pattern(inner, value, bindings) {
+        bindings.push((name, value))
+        true
+      } else {
+        false
+      }
+    PNil => value.payload is PNil
+    PBool(expected) =>
+      match value.payload {
+        PBool(actual) => actual == expected
+        _ => false
+      }
+    PNumber(expected) =>
+      match value.payload {
+        PNumber(actual) => actual == expected
+        _ => false
+      }
+    PString(expected) =>
+      match value.payload {
+        PString(actual) => actual == expected
+        _ => false
+      }
+    PVector(patterns, rest) =>
+      match value.payload {
+        PVector(items) => {
+          let count = patterns.length()
+          let item_count = items.length()
+          match rest {
+            VectorRestNone =>
+              item_count == count &&
+              match_pattern_prefix(patterns, items, count, bindings)
+            VectorRestIgnore =>
+              item_count >= count &&
+              match_pattern_prefix(patterns, items, count, bindings)
+            VectorRestCapture(name) =>
+              if item_count < count {
+                false
+              } else if match_pattern_prefix(patterns, items, count, bindings) {
+                bindings.push(
+                  (name, Value::vector(items.slice(count, item_count))),
+                )
+                true
+              } else {
+                false
+              }
+          }
+        }
+        _ => false
+      }
+    PMap(entries, open) =>
+      match value.payload {
+        PMap(table) =>
+          if !open && table.length() != entries.length() {
+            false
+          } else {
+            let mut matched = true
+            for entry in entries {
+              let (key, subpattern) = entry
+              match table.get(pattern_key_text(key)) {
+                Some(found) =>
+                  if !match_pattern(subpattern, found, bindings) {
+                    matched = false
+                    break
+                  }
+                None => {
+                  matched = false
+                  break
+                }
+              }
+            }
+            matched
+          }
+        _ => false
+      }
+  }
+}
+
+///|
+/// Match the fixed prefix of a vector pattern against the leading items.
+fn match_pattern_prefix(
+  patterns : Array[Pattern],
+  items : @vector.Vector[Value],
+  count : Int32,
+  bindings : Array[(String, Value)],
+) -> Bool {
+  for index in 0..<count {
+    match items.get(index) {
+      Some(item) =>
+        if !match_pattern(patterns[index], item, bindings) {
+          return false
+        }
+      None => return false
+    }
+  }
+  true
+}
+
+///|
+/// Extend `env` with captures in order; a later duplicate name shadows an earlier
+/// one just like a binding.
+fn bind_pattern_bindings(env : Env, bindings : Array[(String, Value)]) -> Env {
+  let mut result = env
+  for binding in bindings {
+    let (name, value) = binding
+    result = result.bind(name, value)
+  }
+  result
+}
+
+///|
+/// Evaluate the condition atoms of one branch left to right. Pattern captures
+/// extend the environment for later atoms and the branch body; `None` means the
+/// chain failed and its bindings are discarded.
+fn eval_ucs_atoms(
+  interp : Interpreter,
+  env : Env,
+  atoms : Array[CoreCond],
+) -> Env? raise FrostError {
+  let mut current = env
+  for atom in atoms {
+    match atom {
+      CCondTerm(node) =>
+        if !eval_condition(interp, current, node) {
+          return None
+        }
+      CCondIs(expression, pattern) => {
+        let value = eval_operand(interp, current, expression)
+        let bindings : Array[(String, Value)] = []
+        if !match_pattern(pattern, value, bindings) {
+          return None
+        }
+        current = bind_pattern_bindings(current, bindings)
+      }
+    }
+  }
+  Some(current)
+}
+
+///|
+/// Evaluate a branch result or default node. In tail position a call is left in
+/// the interpreter record for the trampoline; otherwise it is applied here.
+fn eval_ucs_node(
+  interp : Interpreter,
+  env : Env,
+  node : CoreNode,
+  tail_position : Bool,
+) -> UcsOutcome raise FrostError {
+  if tail_position {
+    match eval_core_tail(interp, env, node) {
+      Some(value) => UcsDone(value)
+      None => UcsDeferred
+    }
+  } else {
+    UcsDone(eval_core(interp, env, node))
+  }
+}
+
+///|
+/// Try one branch: bind its pattern capture (if any), then its condition atoms,
+/// then either return the branch expression or evaluate its nested split. A miss
+/// returns `UcsMiss` so the caller can try the next branch with the original env.
+fn eval_ucs_branch(
+  interp : Interpreter,
+  env : Env,
+  matched : (Pattern, Value)?,
+  atoms : Array[CoreCond],
+  tail : CoreTail,
+  tail_position : Bool,
+) -> UcsOutcome raise FrostError {
+  let mut current = env
+  if matched is Some((pattern, value)) {
+    let bindings : Array[(String, Value)] = []
+    if !match_pattern(pattern, value, bindings) {
+      return UcsMiss
+    }
+    current = bind_pattern_bindings(current, bindings)
+  }
+  guard eval_ucs_atoms(interp, current, atoms) is Some(branch_env) else {
+    return UcsMiss
+  }
+  match tail {
+    CTailResult(node) => eval_ucs_node(interp, branch_env, node, tail_position)
+    CTailNested(inner) =>
+      eval_ucs_split(interp, branch_env, inner, None, tail_position)
+  }
+}
+
+///|
+/// Evaluate branches in order; when none matches, evaluate the default branch in
+/// the original environment, or answer `UcsMiss` when there is no default.
+fn eval_ucs_split(
+  interp : Interpreter,
+  env : Env,
+  split : CoreSplit,
+  scrutinee : Value?,
+  tail_position : Bool,
+) -> UcsOutcome raise FrostError {
+  for branch in split.branches {
+    let outcome = match branch.kind {
+      CTermBranch(atoms, tail) =>
+        eval_ucs_branch(interp, env, None, atoms, tail, tail_position)
+      CPatternBranch(pattern, atoms, tail) => {
+        guard scrutinee is Some(value) else {
+          abort("a pattern branch belongs to a pattern split")
+        }
+        eval_ucs_branch(
+          interp,
+          env,
+          Some((pattern, value)),
+          atoms,
+          tail,
+          tail_position,
+        )
+      }
+    }
+    if outcome is UcsMiss {
+      continue
+    }
+    return outcome
+  }
+  match split.else_branch {
+    Some(node) => eval_ucs_node(interp, env, node, tail_position)
+    None => UcsMiss
+  }
+}
+
+///|
+/// Evaluate a top-level UCS conditional. A pattern split evaluates its scrutinee
+/// once; its branches share that value.
+fn eval_ucs(
+  interp : Interpreter,
+  env : Env,
+  ucs : CoreUcs,
+  tail_position : Bool,
+) -> UcsOutcome raise FrostError {
+  match ucs {
+    CTermSplit(split) => eval_ucs_split(interp, env, split, None, tail_position)
+    CPatternSplit(scrutinee, split) => {
+      let value = eval_operand(interp, env, scrutinee)
+      eval_ucs_split(interp, env, split, Some(value), tail_position)
+    }
+  }
 }

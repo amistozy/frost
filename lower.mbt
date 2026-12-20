@@ -391,6 +391,7 @@ fn lower_expr(expr : Expr) -> CoreExpr {
         lower_node(then_branch),
         else_branch.map(lower_node),
       )
+    Ucs(ucs) => CUcs(lower_ucs(ucs))
     Block(_) => abort("a block is lowered by lower_node")
     Unary(op, operand) => CUnary(op, lower_node(operand))
     Binary(op, left, right) => CBin(op, lower_node(left), lower_node(right))
@@ -1023,4 +1024,53 @@ fn prepare_path_inputs(
     }
   }
   { base, steps, leading_rank, step_ranks, final_rank, inputs, }
+}
+
+///|
+/// Lower a UCS conditional split to the core form. Conditions, branch results
+/// and defaults are ordinary lowered expressions; pattern captures stay as pure
+/// patterns until the evaluator matches them.
+fn lower_ucs(ucs : UcsExpr) -> CoreUcs {
+  match ucs {
+    UcsTermSplit(split) => CTermSplit(lower_ucs_split(split))
+    UcsPatternSplit(scrutinee, split) =>
+      CPatternSplit(lower_node(scrutinee), lower_ucs_split(split))
+  }
+}
+
+///|
+fn lower_ucs_split(split : UcsSplit) -> CoreSplit {
+  let branches = split.branches.map(branch => {
+    let kind = match branch.kind {
+      UcsTermBranch(atoms, tail) =>
+        CTermBranch(atoms.map(lower_cond_atom), lower_ucs_tail(tail))
+      UcsPatternBranch(pattern, atoms, tail) =>
+        CPatternBranch(
+          pattern,
+          atoms.map(lower_cond_atom),
+          lower_ucs_tail(tail),
+        )
+    }
+    ignore(branch.pos)
+    let lowered : CoreBranch = { kind, }
+    lowered
+  })
+  ignore(split.pos)
+  { branches, else_branch: split.else_branch.map(lower_node), }
+}
+
+///|
+fn lower_cond_atom(atom : CondAtom) -> CoreCond {
+  match atom {
+    CondTerm(node) => CCondTerm(lower_node(node))
+    CondIs(node, pattern) => CCondIs(lower_node(node), pattern)
+  }
+}
+
+///|
+fn lower_ucs_tail(tail : UcsTail) -> CoreTail {
+  match tail {
+    UcsResult(node) => CTailResult(lower_node(node))
+    UcsNested(split) => CTailNested(lower_ucs_split(split))
+  }
 }

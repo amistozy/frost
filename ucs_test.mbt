@@ -1,0 +1,219 @@
+// Blackbox tests for the UCS-style conditional syntax: `if`/`if?`/`if!`
+// sections, condition chains and structural patterns.
+
+///|
+test "UCS term and pattern if expressions" {
+  assert_eq(run("if 1 < 2 then \"yes\" else \"no\""), "=> yes")
+  assert_eq(run("if 1 > 2 then \"yes\" else \"no\""), "=> no")
+  assert_eq(run("if false then 1"), "=> <env>")
+  assert_eq(run("if true then 4"), "=> 4")
+  assert_eq(run("if { false then 1; true then 2 } else 3"), "=> 2")
+  assert_eq(run("if { false then 1; false then 2 } else 3"), "=> 3")
+  assert_eq(run("if @{1, 2} is @{ $a, $b } then $a + $b else 0"), "=> 3")
+  assert_eq(
+    run("if @{1, 2} is { @{} then 0; @{ $a, $b } then $a + $b } else 9"),
+    "=> 3",
+  )
+  assert_eq(run("if @{1} is @{ $a, $b } then $a else 0"), "=> 0")
+  assert_true(
+    runtime_error_of("if { false then 1 }").contains("no branch matched"),
+  )
+  assert_true(
+    runtime_error_of("if @{1} is @{} then 1").contains("no branch matched"),
+  )
+  assert_eq(run("if 2 is 2 then \"two\" else \"no\""), "=> two")
+  assert_eq(run("if -3 is -3 then \"neg\" else \"no\""), "=> neg")
+  assert_eq(run("if true is true then 1 else 0"), "=> 1")
+  assert_eq(run("if nil is nil then 1 else 0"), "=> 1")
+  assert_eq(run("if \"a\" is \"a\" then 1 else 0"), "=> 1")
+  assert_eq(run("if 1 is \"1\" then 1 else 0"), "=> 0")
+  assert_eq(run("1.{ if { true then; } else 5 }"), "=> 1")
+  assert_eq(run("1.{ if true then }"), "=> 1")
+  assert_eq(run("if true then else 2"), "=> <env>")
+  assert_eq(run("if false then else 2"), "=> 2")
+}
+
+///|
+test "UCS vector, map and alias patterns" {
+  assert_eq(run("if @{} is @{} then \"empty\" else \"no\""), "=> empty")
+  assert_eq(
+    run("if @{1, 2} is @{ $a, ..$rest } then @{$a, $rest} else 0"),
+    "=> @{1, @{2}}",
+  )
+  assert_eq(
+    run("if @{1} is @{ $a, ..$rest } then @{$a, $rest} else 0"),
+    "=> @{1, @{}}",
+  )
+  assert_eq(run("if @{1, 2} is @{ $a, .. } then $a else 0"), "=> 1")
+  assert_eq(run("if @{} is @{ .. } then \"any\" else 0"), "=> any")
+  assert_eq(
+    run("if @{1, 2} is @{ $a, $b } as $whole then @{$whole, $a, $b} else 0"),
+    "=> @{@{1, 2}, 1, 2}",
+  )
+  assert_eq(run("if @{1} is @{ 1 as $x } then $x else 0"), "=> 1")
+  assert_eq(run("if #{\"a\": 1} is #{ \"a\": $x } then $x else 0"), "=> 1")
+  assert_eq(
+    run("if #{\"a\": 1, \"b\": 2} is #{ \"a\": $x, .. } then $x else 0"),
+    "=> 1",
+  )
+  assert_eq(
+    run("if #{\"a\": 1, \"b\": 2} is #{ \"a\": $x } then $x else 0"),
+    "=> 0",
+  )
+  assert_eq(
+    run("if #{\"a\": 1, \"1\": 9} is #{ \"a\": $x, 1: 9 } then $x else 0"),
+    "=> 1",
+  )
+  assert_eq(run("if #{} is #{} then 1 else 0"), "=> 1")
+}
+
+///|
+test "UCS condition chains and nested and splits" {
+  assert_eq(
+    run(
+      "if @{1, 2} is @{ $a, ..$rest } and $a > 0 and $a + 1 is $n then $n else 0",
+    ),
+    "=> 2",
+  )
+  assert_eq(
+    run("if @{1, 2} is @{ $a, ..$rest } and $a > 5 then 1 else 2"),
+    "=> 2",
+  )
+  assert_eq(run("if 3 is $x as $y then @{$x, $y} else 0"), "=> @{3, 3}")
+  assert_eq(run("if { 1 < 2 and 2 < 3 then \"ok\" } else \"no\""), "=> ok")
+  assert_eq(run("if { 1 < 2 and 2 > 3 then \"ok\" } else \"no\""), "=> no")
+  assert_eq(
+    run(
+      "if @{1} is { @{ $a } and $a > 0 then \"pos\"; @{ $a } and $a < 0 then \"neg\" } else \"other\"",
+    ),
+    "=> pos",
+  )
+  assert_eq(
+    run(
+      "if @{1} is { @{ $a } and { $a > 0 then \"pos\" } else \"zero\"; @{} then \"empty\" } else \"other\"",
+    ),
+    "=> pos",
+  )
+  assert_eq(
+    run(
+      "if @{0} is { @{ $a } and { $a > 0 then \"pos\" } else \"zero\"; @{ .. } then \"fallback\" } else \"other\"",
+    ),
+    "=> zero",
+  )
+  assert_eq(
+    run(
+      "if @{0} is { @{ $a } and { $a > 0 then \"pos\" }; @{ .. } then \"fallback\" } else \"other\"",
+    ),
+    "=> fallback",
+  )
+  assert_eq(
+    run(
+      "if @{1} is { @{ $a } and { $a > 1 then \"big\"; $a == 1 then \"one\" } else \"zero\" } else \"other\"",
+    ),
+    "=> one",
+  )
+  assert_eq(
+    run(
+      "$x = 9; if @{1} is { @{ $x } and $x > 5 then \"inner\"; @{ .. } then $x } else 0",
+    ),
+    "=> 9",
+  )
+}
+
+///|
+test "flat if? and if! with UCS conditions" {
+  assert_eq(run("if? true then \"a\"; \"b\""), "=> a")
+  assert_eq(run("if? false then \"a\"; \"b\""), "=> b")
+  assert_eq(run("if? { false then 1; false then 2 }; 3"), "=> 3")
+  assert_eq(run("if? { false then 1; true then 2 }; 3"), "=> 2")
+  assert_eq(run("if? @{1} is { @{} then 0; @{ $a } then $a + 1 }; 9"), "=> 2")
+  assert_eq(run("if? @{1} is @{ $a, $b } then $a; 7"), "=> 7")
+  assert_eq(run("1.{ if? true then; 2 }"), "=> 1")
+  assert_eq(run("1.{ if? false then; 2 }"), "=> 2")
+  assert_eq(run("if? true then { $x = 2; $x + 1 }; 0"), "=> 3")
+  assert_eq(run("if? false then { $x = 2; $x + 1 }; 0"), "=> 0")
+  assert_eq(run("if? true then 1; if? true then 2; 3"), "=> 1")
+  assert_eq(run("if? false then 1; if? true then 2; 3"), "=> 2")
+  assert_eq(run("$x = 5; if? @{1} is @{ $x, $y } then $x; $x"), "=> 5")
+  assert_eq(run("if! true else \"bad\"; 7"), "=> 7")
+  assert_eq(run("if! false else \"bad\"; 7"), "=> bad")
+  assert_eq(run("if! @{1} is @{ $a } else \"bad\"; $a + 1"), "=> 2")
+  assert_eq(run("if! @{1} is @{ $a, $b } else \"bad\"; $a"), "=> bad")
+  assert_eq(run("1.{ if! true else; 2 }"), "=> 2")
+  assert_eq(run("1.{ if! false else; 2 }"), "=> 1")
+  assert_eq(run("if! 1 > 0 and 2 > 1 else \"bad\"; 8"), "=> 8")
+  assert_eq(run("if! 1 > 0 and 2 < 1 else \"bad\"; 8"), "=> bad")
+  assert_eq(
+    run(
+      "if? @{0} is { @{ $a } and { $a > 0 then \"pos\" } else \"zero\" }; \"fallback\"",
+    ),
+    "=> zero",
+  )
+  assert_eq(
+    run(
+      "if? @{} is { @{ $a } and { $a > 0 then \"pos\" } else \"zero\" }; \"fallback\"",
+    ),
+    "=> fallback",
+  )
+}
+
+///|
+test "UCS pattern matching does not call hooks" {
+  assert_eq(
+    run(
+      "$p = { $x = 1; str = { error(\"str\") }; key = { error(\"key\") }; get = { error(\"get\") } }; if $p is $x then 1 else 0",
+    ),
+    "=> 1",
+  )
+  assert_eq(
+    run(
+      "$n = 1.{ str = { error(\"str\") }; key = { error(\"key\") } }; if $n is 1 then \"num\" else \"no\"",
+    ),
+    "=> num",
+  )
+}
+
+///|
+test "UCS legacy forms and syntax errors" {
+  assert_eq(run("if (false) 1 else 2"), "=> 2")
+  assert_eq(run("if? (false) { 1 }; 2"), "=> 2")
+  assert_eq(run("if! (true) { 1 }; 2"), "=> 2")
+  assert_true(
+    syntax_error_of("if? true { 1 }; 2").contains("`then` after a condition"),
+  )
+  assert_true(
+    syntax_error_of("if { true then 1; else 2 }").contains(
+      "`else` belongs after the closing `}`",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if $x is env { $x = 1 } then 1 else 0").contains(
+      "expected a pattern",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if? true then 1 else 2; 3").contains(
+      "`if?` uses the rest of the block as its fallback",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if #{} is #{ $x: 1 } then 1 else 0").contains(
+      "expected a literal map key",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if @{} is @{ ..$r, $a } then 1 else 0").contains(
+      "`..` must be the last item in a vector pattern",
+    ),
+  )
+}
+
+///|
+test "UCS branches keep tail calls flat" {
+  assert_eq(
+    run(
+      "down($n, $acc = 0) = if $n == 0 then $acc else down($n - 1, $acc + $n); down(10000)",
+    ),
+    "=> 50005000",
+  )
+}

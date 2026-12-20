@@ -91,10 +91,14 @@ priv enum Expr {
   /// binding, so this node only says where the read goes; lowering replaces it
   /// with the read of the last step.
   PathRef
-  /// `if (cond) then else else`. A flat `if?`/`if!` statement produces the same
-  /// node, with the rest of the block as the branch its marker names; an omitted
-  /// inline branch answers `self`, like a missing `else`.
+  /// Legacy parenthesized `if (cond) then_expr else else_expr`; the legacy
+  /// parenthesized `if?`/`if!` statements also lower to this node, with the rest
+  /// of the block as the branch their marker names. New UCS-style conditionals
+  /// use `Ucs` instead.
   If(Node, Node, Node?)
+  /// A UCS-style conditional split: a term split or a pattern split over one
+  /// scrutinee. `if` with a branch block, `if?` and `if!` lower to this form.
+  Ucs(UcsExpr)
   Block(Array[Stmt])
   Unary(UnOp, Node)
   Binary(BinOp, Node, Node)
@@ -328,4 +332,87 @@ fn append_argument(expression : Node, argument : Arg[Node]) -> Node {
     }
     _ => abort("only a call takes an argument")
   }
+}
+
+///|
+/// A pattern in a UCS condition. Patterns are pure structural matches: they
+/// inspect payloads directly and never call hooks.
+priv enum Pattern {
+  PWild
+  PCapture(String)
+  PAlias(Pattern, String)
+  PNil
+  PBool(Bool)
+  PNumber(Double)
+  PString(String)
+  /// Vector patterns; the rest marker may be absent, ignore extra items, or
+  /// capture them in a binding.
+  PVector(Array[Pattern], VectorRest)
+  /// Map patterns: literal keys and a flag saying whether `..` allows extra
+  /// entries. Without `..`, the key set must match exactly.
+  PMap(Array[(PatternKey, Pattern)], Bool)
+}
+
+///|
+/// What a vector pattern does after matching its fixed prefix.
+priv enum VectorRest {
+  VectorRestNone
+  VectorRestIgnore
+  VectorRestCapture(String)
+}
+
+///|
+/// A literal key in a map pattern. Keys use the same pure text form a map
+/// literal stores, without asking any hooks.
+priv enum PatternKey {
+  PatternKeyNil
+  PatternKeyBool(Bool)
+  PatternKeyNumber(Double)
+  PatternKeyString(String)
+}
+
+///|
+/// One atom of a UCS condition chain: an ordinary truthy expression or an
+/// `expr is pattern` test.
+priv enum CondAtom {
+  CondTerm(Node)
+  CondIs(Node, Pattern)
+}
+
+///|
+/// How a UCS branch continues once its condition atoms succeed: return an
+/// expression, or run a nested split.
+priv enum UcsTail {
+  UcsResult(Node)
+  UcsNested(UcsSplit)
+}
+
+///|
+/// One branch of a UCS split.
+priv enum UcsBranchKind {
+  UcsTermBranch(Array[CondAtom], UcsTail)
+  UcsPatternBranch(Pattern, Array[CondAtom], UcsTail)
+}
+
+///|
+/// One branch with the position its condition starts at.
+priv struct UcsBranch {
+  kind : UcsBranchKind
+  pos : Position
+}
+
+///|
+/// A sequence of branches plus an optional default branch outside its braces.
+priv struct UcsSplit {
+  branches : Array[UcsBranch]
+  else_branch : Node?
+  pos : Position
+}
+
+///|
+/// A top-level UCS expression: a term split, or a pattern split whose scrutinee
+/// is evaluated once before its pattern branches run.
+priv enum UcsExpr {
+  UcsTermSplit(UcsSplit)
+  UcsPatternSplit(Node, UcsSplit)
 }

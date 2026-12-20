@@ -388,3 +388,20 @@ test "spec 9 map and number builtins" {
   assert_eq(spec_run("3.2.ceil"), "=> 4")
   assert_eq(spec_run("1.is_finite"), "=> true")
 }
+
+///|
+test "spec 5.3 UCS conditionals and patterns" {
+  assert_eq(
+    spec_run("if { 1 < 0 then \"neg\"; 1 == 0 then \"zero\" } else \"pos\""),
+    "=> pos",
+  )
+  assert_eq(
+    spec_run("if @{1, 2} is @{ $a, ..$rest } and $a > 0 then $rest else @{}"),
+    "=> @{2}",
+  )
+  assert_eq(spec_run("if? @{1} is @{ $a } then $a + 1; 0"), "=> 2")
+  assert_eq(spec_run("if! @{1} is @{ $a, $b } else \"bad\"; $a"), "=> bad")
+  assert_true(
+    spec_runtime_error("if { false then 1 }").contains("no branch matched"),
+  )
+}
