@@ -767,7 +767,9 @@ moonx moonbit-community/moongrep -- lint
 `moon test --target all` runs on wasm, wasm-gc, JavaScript and native; `--release`
 enables optimisations. `moon info` updates `pkg.generated.mbti`. `bench.mbt` holds
 the hot-path benchmarks. `cmd/golden` replays `golden/cli.jsonl`, one CLI case
-per line.
+per line. The normative language specification is [SPEC.md](SPEC.md), and
+`spec_test.mbt` is its executable conformance suite; semantic changes should
+update both.
 
 The code follows the standard library's shape and `moon fmt` decides layout: one
 `///|` block per item, doc comments on public items, `guard … else` for early
