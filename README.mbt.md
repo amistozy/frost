@@ -1,14 +1,12 @@
 # Frost
 
 Frost is a small expression-oriented language with dynamic typing, immutable
-persistent data, first-class scopes, and UCS-style conditional pattern matching.
-Every value is a payload plus an optional scope overlay: a dot block extends a
-value's scope without changing its payload, and any callable is simply a value
-whose scope carries `&call`. A plain function runs in its caller's frame, while
-reading it as a value wraps it in a callable value over the current scope.
+persistent data, and first-class scopes. Its conditionals use UCS-style pattern
+matching: `if`, `is`, and `and` are split points that can nest freely, and every
+branch carries an expression.
 
 Frost is implemented as a tree-walking interpreter in
-[MoonBit](https://www.moonbitlang.com/). The lexer and recursive-descent parser
+[MoonBit](https://www.moonbitlang.com/): a lexer and recursive-descent parser
 build a syntax tree, lowering turns it into a small core IR, and an evaluator
 walks that IR with a tail-call trampoline. Vectors and maps are MoonBit's
 persistent `@immut/vector` and `@immut/sorted_map`.
