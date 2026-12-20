@@ -2193,29 +2193,31 @@ fn match_pattern(
         PString(actual) => actual == expected
         _ => false
       }
-    PVector(patterns, rest) =>
+    PVector(prefix, rest, suffix) =>
       match value.payload {
         PVector(items) => {
-          let count = patterns.length()
+          let prefix_count = prefix.length()
+          let suffix_count = suffix.length()
           let item_count = items.length()
-          match rest {
-            VectorRestNone =>
-              item_count == count &&
-              match_pattern_prefix(patterns, items, count, bindings)
-            VectorRestIgnore =>
-              item_count >= count &&
-              match_pattern_prefix(patterns, items, count, bindings)
-            VectorRestCapture(name) =>
-              if item_count < count {
-                false
-              } else if match_pattern_prefix(patterns, items, count, bindings) {
-                bindings.push(
-                  (name, Value::vector(items.slice(count, item_count))),
-                )
-                true
-              } else {
-                false
-              }
+          let fixed_count = prefix_count + suffix_count
+          let long_enough = if rest is VectorRestNone {
+            item_count == fixed_count
+          } else {
+            item_count >= fixed_count
+          }
+          if long_enough &&
+            match_pattern_slice(prefix, items, 0, prefix_count, bindings) {
+            let suffix_start = item_count - suffix_count
+            if rest is VectorRestCapture(name) {
+              bindings.push(
+                (name, Value::vector(items.slice(prefix_count, suffix_start))),
+              )
+            }
+            match_pattern_slice(
+              suffix, items, suffix_start, suffix_count, bindings,
+            )
+          } else {
+            false
           }
         }
         _ => false
@@ -2249,15 +2251,18 @@ fn match_pattern(
 }
 
 ///|
-/// Match the fixed prefix of a vector pattern against the leading items.
-fn match_pattern_prefix(
+/// Match `count` patterns against `items` starting at `start`, appending
+/// captures to `bindings`. Vector patterns use it for both their fixed prefix
+/// and their fixed suffix.
+fn match_pattern_slice(
   patterns : Array[Pattern],
   items : @vector.Vector[Value],
+  start : Int32,
   count : Int32,
   bindings : Array[(String, Value)],
 ) -> Bool {
   for index in 0..<count {
-    match items.get(index) {
+    match items.get(start + index) {
       Some(item) =>
         if !match_pattern(patterns[index], item, bindings) {
           return false

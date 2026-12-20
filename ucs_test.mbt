@@ -45,6 +45,31 @@ test "UCS vector, map and alias patterns" {
   assert_eq(run("if @{1, 2} is @{ $a, .. } then $a else 0"), "=> 1")
   assert_eq(run("if @{} is @{ .. } then \"any\" else 0"), "=> any")
   assert_eq(
+    run("if @{1, 2, 3, 4} is @{ $a, ..$mid, $d } then @{$a, $mid, $d} else 0"),
+    "=> @{1, @{2, 3}, 4}",
+  )
+  assert_eq(
+    run("if @{1, 2} is @{ $a, ..$mid, $b } then @{$a, $mid, $b} else 0"),
+    "=> @{1, @{}, 2}",
+  )
+  assert_eq(
+    run("if @{1} is @{ $a, ..$mid, $b } then @{$a, $mid, $b} else 0"),
+    "=> 0",
+  )
+  assert_eq(
+    run("if @{1, 2, 3} is @{ ..$pre, $last } then @{$pre, $last} else 0"),
+    "=> @{@{1, 2}, 3}",
+  )
+  assert_eq(
+    run("if @{1, 2, 3} is @{ $a, .., $b } then @{$a, $b} else 0"),
+    "=> @{1, 3}",
+  )
+  assert_eq(
+    run("if @{1, 2, 3} is @{ $a, ..$mid, 3 } then @{$a, $mid} else 0"),
+    "=> @{1, @{2}}",
+  )
+  assert_eq(run("$x = 9; if @{1, 2} is @{ $x, .., 3 } then $x else $x"), "=> 9")
+  assert_eq(
     run("if @{1, 2} is @{ $a, $b } as $whole then @{$whole, $a, $b} else 0"),
     "=> @{@{1, 2}, 1, 2}",
   )
@@ -227,8 +252,13 @@ test "UCS syntax errors" {
     ),
   )
   assert_true(
-    syntax_error_of("if @{} is @{ ..$r, $a } then 1 else 0").contains(
-      "`..` must be the last item in a vector pattern",
+    syntax_error_of("if @{} is @{ .., .. } then 1 else 0").contains(
+      "at most one `..` is allowed in a vector pattern",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if @{} is @{ ..$a, $b, ..$c } then 1 else 0").contains(
+      "at most one `..` is allowed in a vector pattern",
     ),
   )
 }

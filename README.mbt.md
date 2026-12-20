@@ -448,9 +448,11 @@ if $x is @{ $a, $b } then $a + $b else 0
 ```
 
 Patterns are `_`, `$x` captures, `p as $x`, scalar literals, vector patterns
-`@{}` / `@{ ... }` / `@{ ..., ..$rest }`, and map patterns `#{ key: pattern }`
-(exact keys) or `#{ key: pattern, .. }` (extra keys allowed). Pattern matching
-is pure structural and never calls hooks.
+`@{}` / `@{ ... }` / `@{ ..., ..$rest }` / `@{ $a, ..$rest, $b }`, and map
+patterns `#{ key: pattern }` (exact keys) or `#{ key: pattern, .. }` (extra keys
+allowed). A vector pattern allows at most one `..` or `..$rest` between a fixed
+prefix and a fixed suffix; `..$rest` binds the middle items as a vector. Pattern
+matching is pure structural and never calls hooks.
 
 Condition chains use `and`, and captures flow to the right and into the selected
 branch. `expr is $x` binds any value; `expr is _` evaluates for its effects.

@@ -264,9 +264,11 @@ the body in the frame opened on the receiver.
   condition chain leaks no bindings. Pattern matching is structural and MUST NOT
   invoke hooks such as `key`, `str`, or `get`.
 - Patterns are: `_`; `$x` capture; `p as $x`; literals (`nil`, booleans,
-  numbers, strings); vector patterns `@{}` / `@{ p, ... }` with optional final
-  `..` or `..$rest`; and map patterns `#{ literal-key: p, ... }` with optional
-  `..` for extra keys (without `..`, the key set must match exactly).
+  numbers, strings); vector patterns `@{}` / `@{ p, ... }` with at most one
+  `..` or `..$rest` between fixed prefix and suffix patterns (without `..`, the
+  length must match exactly; `..$rest` binds the middle items as a vector); and
+  map patterns `#{ literal-key: p, ... }` with optional `..` for extra keys
+  (without `..`, the key set must match exactly).
 - The outermost `if` with no matching branch and no `else` answers the current
   subject. Nested `and { ... }` splits without `else` are transparent failures:
   they let the enclosing split continue trying its next branch.

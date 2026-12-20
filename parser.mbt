@@ -2011,13 +2011,18 @@ fn Parser::parse_pattern(self : Parser) -> Pattern raise FrostError {
 ///|
 fn Parser::parse_vector_pattern(self : Parser) -> Pattern raise FrostError {
   self.expect(AtBrace, "`@{`")
-  let patterns : Array[Pattern] = []
+  let prefix : Array[Pattern] = []
+  let suffix : Array[Pattern] = []
   let mut rest = VectorRestNone
+  let mut has_rest = false
   while !self.check(RBrace) {
     if self.check(Eof) {
       raise self.incomplete("unclosed vector pattern; expected `}`")
     }
     if self.at_dot_dot() {
+      if has_rest {
+        raise self.error("at most one `..` is allowed in a vector pattern")
+      }
       self.advance()
       self.advance()
       let token = self.current()
@@ -2032,18 +2037,15 @@ fn Parser::parse_vector_pattern(self : Parser) -> Pattern raise FrostError {
         }
         _ => rest = VectorRestIgnore
       }
-      if self.check(Comma) {
-        self.advance()
+      has_rest = true
+    } else {
+      let pattern = self.parse_pattern()
+      if has_rest {
+        suffix.push(pattern)
+      } else {
+        prefix.push(pattern)
       }
-      if !self.check(RBrace) {
-        if self.check(Eof) {
-          raise self.incomplete("unclosed vector pattern; expected `}`")
-        }
-        raise self.error("`..` must be the last item in a vector pattern")
-      }
-      break
     }
-    patterns.push(self.parse_pattern())
     if self.check(Comma) {
       self.advance()
     } else if !self.check(RBrace) {
@@ -2054,7 +2056,7 @@ fn Parser::parse_vector_pattern(self : Parser) -> Pattern raise FrostError {
     }
   }
   self.expect(RBrace, "`}`")
-  PVector(patterns, rest)
+  PVector(prefix, rest, suffix)
 }
 
 ///|

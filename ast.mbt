@@ -340,16 +340,18 @@ priv enum Pattern {
   PBool(Bool)
   PNumber(Double)
   PString(String)
-  /// Vector patterns; the rest marker may be absent, ignore extra items, or
-  /// capture them in a binding.
-  PVector(Array[Pattern], VectorRest)
+  /// Vector patterns: fixed prefix patterns, a rest marker that is absent,
+  /// ignores the middle items, or captures them in a binding, and fixed suffix
+  /// patterns. Without a rest marker the length must equal the prefix count.
+  PVector(Array[Pattern], VectorRest, Array[Pattern])
   /// Map patterns: literal keys and a flag saying whether `..` allows extra
   /// entries. Without `..`, the key set must match exactly.
   PMap(Array[(PatternKey, Pattern)], Bool)
 }
 
 ///|
-/// What a vector pattern does after matching its fixed prefix.
+/// What a vector pattern does with the items between its fixed prefix and its
+/// fixed suffix.
 priv enum VectorRest {
   VectorRestNone
   VectorRestIgnore
