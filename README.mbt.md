@@ -480,7 +480,6 @@ if @{1, 2} is @{ $a, ..$rest } and $a + 1 is $n and $n > 0 then $n else 0
 if @{0} is {
   @{ $a } and { $a > 0 then "positive" } else "zero"
 } else "other"
-if { false then 1; 67 is { 1 then 3; 67 then 4 } }
 ```
 
 An `if` with no matching branch and no `else` answers `self`.
