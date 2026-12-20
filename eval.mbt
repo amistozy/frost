@@ -1867,7 +1867,7 @@ fn eval_with(
     return eval_core(interp, with_env(env, receiver), body)
   }
   let count = value_nodes.length()
-  let reusable = count == 1 || count == 2
+  let reusable = count <= 2
   defer (if reusable { release_dot_buffer(interp, count) })
   let values = if reusable {
     let slot = acquire_dot_buffer(interp, count)
@@ -1919,7 +1919,7 @@ fn eval_with_tail(
     return eval_core_tail(interp, with_env(env, receiver), body)
   }
   let count = value_nodes.length()
-  let reusable = count == 1 || count == 2
+  let reusable = count <= 2
   defer (if reusable { release_dot_buffer(interp, count) })
   let values = if reusable {
     let slot = acquire_dot_buffer(interp, count)

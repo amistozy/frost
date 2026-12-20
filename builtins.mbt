@@ -876,7 +876,7 @@ fn builtin_split(call : BuiltinCall) -> Value raise FrostError {
   let arguments = expect_arguments(call, "split", 1)
   let text = expect_string(receiver, "split", pos)
   let separator = expect_string(arguments[0], "split", pos)
-  if separator == "" {
+  if separator.is_empty() {
     raise eval_error(pos, "`split` needs a non-empty separator")
   }
   let parts = text

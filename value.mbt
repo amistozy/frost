@@ -214,8 +214,7 @@ pub fn Value::display(self : Value) -> String {
     // here without a builder, so a map key or a host display does not allocate
     // one for them.
     PNil => "nil"
-    PBool(true) => "true"
-    PBool(false) => "false"
+    PBool(value) => if value { "true" } else { "false" }
     PNumber(value) => value.to_string()
     // A string is its own text: hand it over instead of copying it.
     PString(text) => text

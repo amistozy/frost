@@ -143,10 +143,7 @@ fn TokenKind::describe(self : TokenKind) -> String {
 /// sigils are the only names the language has, so this is what a parameter list
 /// is made of.
 fn TokenKind::is_name(self : TokenKind) -> Bool {
-  match self {
-    DollarName(_) | AmpName(_) => true
-    _ => false
-  }
+  self is DollarName(_) || self is AmpName(_)
 }
 
 ///|

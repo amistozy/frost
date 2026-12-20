@@ -487,7 +487,7 @@ fn Parser::parse_path_binding(
 ) -> Binding raise FrostError {
   let op_pos = self.current().position()
   let steps = lhs.steps
-  let value = match steps[steps.length() - 1] {
+  let value = match steps.last().unwrap() {
     PathCall(_, name_pos) => {
       guard op is Assign else {
         raise syntax_at(
