@@ -99,7 +99,7 @@
           "match": "\\b(if|else|then)\\b"
         },
         {
-          "name": "keyword.operator.frost",
+          "name": "keyword.control.frost",
           "match": "(?<![A-Za-z0-9_$&])(and|is|as)\\b"
         },
         {
