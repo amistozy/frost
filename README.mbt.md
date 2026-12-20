@@ -487,8 +487,9 @@ if $box is { $value, &scale } then scale(2) else 0
 ```
 
 Literal, vector and map patterns are pure structural checks and never call hooks.
-A `{ ... }` after `is` is an env pattern when it contains env fields or shorthand
-names, and a pattern branch block otherwise.
+A `{ ... }` after `is` is an env pattern when it uses env-field syntax
+(`expr = pattern`, commas, or a lone `$x` / `&f` shorthand), and a pattern
+branch block otherwise.
 
 Conditions are joined by `and`, and captures flow to the right and into the
 selected branch. `expr is $x` binds any value; `expr is _` evaluates for its
