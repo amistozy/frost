@@ -282,6 +282,46 @@ test "UCS nested pattern splits" {
 }
 
 ///|
+test "UCS non-nil capture patterns" {
+  assert_eq(run("if 1 is !$x then $x else 0"), "=> 1")
+  assert_eq(run("if false is !$x then $x else 0"), "=> false")
+  assert_eq(run("if nil is !$x then $x else 0"), "=> 0")
+  assert_eq(run("if nil is !$x then 1 else 2"), "=> 2")
+  assert_eq(
+    run("$m = #{\"a\": 1}; if $m.[\"a\"] is !$value then $value else 0"),
+    "=> 1",
+  )
+  assert_eq(
+    run("$m = #{\"a\": nil}; if $m.[\"a\"] is !$value then $value else 0"),
+    "=> 0",
+  )
+  assert_eq(
+    run("$m = #{}; if $m.[\"a\"] is !$value then $value else 0"),
+    "=> 0",
+  )
+  assert_eq(run("if @{1, nil} is @{ $a, !$b } then 1 else 0"), "=> 0")
+  assert_eq(run("if @{1, 2} is @{ !$a, $b } then $a + $b else 0"), "=> 3")
+  assert_eq(
+    run("if 1 is !$x as $whole then @{$x, $whole} else 0"),
+    "=> @{1, 1}",
+  )
+  assert_eq(run("if nil is !$x as $whole then 1 else 2"), "=> 2")
+  assert_eq(run("$p = { $x = 1 }; if $p is { !$x } then $x else 0"), "=> 1")
+  assert_eq(run("$p = { $x = nil }; if $p is { !$x } then 1 else 2"), "=> 2")
+  assert_eq(run("$p = { $x = nil }; if $p is { $x } then 1 else 2"), "=> 1")
+  assert_eq(
+    run("$p = { $x = nil }; if $p is { $x = !$v } then 1 else 2"),
+    "=> 2",
+  )
+  assert_eq(
+    run("$p = { $x = 1 }; if $p is { $x = !$v } then $v else 0"),
+    "=> 1",
+  )
+  assert_eq(run("$p = { &f = 3 }; if $p is { !&f } then &f else 0"), "=> 3")
+  assert_eq(run("$p = { &f = nil }; if $p is { !&f } then 1 else 2"), "=> 2")
+}
+
+///|
 test "flat if? and if! with UCS conditions" {
   assert_eq(run("if? true then \"a\"; \"b\""), "=> a")
   assert_eq(run("if? false then \"a\"; \"b\""), "=> b")
@@ -417,6 +457,11 @@ test "UCS syntax errors" {
   assert_true(
     syntax_error_of("if! false and 1 is { 1 then 2 } else 3; 4").contains(
       "`if!` takes one condition chain; write nested branches with `if`",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if 1 is !_ then 1 else 0").contains(
+      "expected a variable pattern after `!`",
     ),
   )
 }

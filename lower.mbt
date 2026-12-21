@@ -1027,6 +1027,7 @@ fn lower_pattern(pattern : Pattern) -> CorePattern {
   match pattern {
     PWild => CPWild
     PCapture(name) => CPCapture(name)
+    PNonNilCapture(name) => CPNonNilCapture(name)
     PAlias(inner, name) => CPAlias(lower_pattern(inner), name)
     PNil => CPNil
     PBool(value) => CPBool(value)

@@ -338,6 +338,9 @@ priv enum Pattern {
   PWild
   /// A capture binds a value name (`$x`) or an `&` name (`&f`).
   PCapture(String)
+  /// A non-nil capture: `!$x` / `!&f` match only non-`nil` values and bind the
+  /// name in its slot.
+  PNonNilCapture(String)
   PAlias(Pattern, String)
   PNil
   PBool(Bool)

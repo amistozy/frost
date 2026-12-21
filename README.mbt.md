@@ -451,9 +451,10 @@ single_positive($xs) = if $xs is { @{} then 0; @{ $only } and $only > 0 then $on
 
 Patterns are:
 
-- `_`, which matches anything without binding, and `$x` / `&f`, which match
-  anything and bind the value to that name slot; `p as $x` matches `p` and also
-  binds the whole value to `$x`;
+- `_`, which matches anything without binding; `$x` / `&f`, which match any
+  value and bind it to that name slot; `!$x` / `!&f`, which match only non-`nil`
+  values and bind them (`false` still matches); and `p as $x`, which matches `p`
+  and also binds the whole value to `$x`;
 - literal patterns: `nil`, booleans, numbers (including negative numbers) and
   strings;
 - vector patterns `@{}` / `@{ p, ... }`: without `..` the length must equal the
@@ -469,8 +470,9 @@ Patterns are:
 Env patterns are always partial. Fields are checked from left to right: each
 `expr` is evaluated in a frame on the matched value (the same frame a dot form
 opens on it, including the shared builtin fallback) and its result is matched
-against `pattern`. `$x` abbreviates `$x = $x` and `&f` abbreviates `&f = &f`.
-Extra env bindings are ignored. Evaluation uses ordinary Frost rules, so field
+against `pattern`. `$x` abbreviates `$x = $x`, `!$x` abbreviates `$x = !$x`,
+and `&f` / `!&f` abbreviate `&f = &f` / `&f = !&f`. Extra env bindings are
+ignored. Evaluation uses ordinary Frost rules, so field
 expressions may call methods or hooks, and an undefined name or other evaluation
 error is reported as a runtime error rather than treated as a mismatch. Captures
 are bound only after all fields match; earlier captures do not affect later field
@@ -482,12 +484,15 @@ if $point is { $x, $y = $n, $x + $y = 5 } then $n else 0
 
 $box = { $value = 10; scale($k) = $value * $k };
 if $box is { $value, &scale } then scale(2) else 0
+
+$m = #{"a": 1};
+if $m.["a"] is !$value then $value else 0
 ```
 
 Literal, vector and map patterns are pure structural checks and never call hooks.
 A `{ ... }` after `is` is an env pattern when it uses env-field syntax
-(`expr = pattern`, commas, or a lone `$x` / `&f` shorthand), and a pattern
-branch block otherwise.
+(`expr = pattern`, commas, or a lone `$x` / `&f` / `!$x` / `!&f` shorthand), and
+a pattern branch block otherwise.
 
 Conditions are joined by `and`, and captures flow to the right and into the
 selected branch. `expr is $x` binds any value; `expr is _` evaluates for its

@@ -106,6 +106,7 @@ priv struct CoreParam {
 priv enum CorePattern {
   CPWild
   CPCapture(String)
+  CPNonNilCapture(String)
   CPAlias(CorePattern, String)
   CPNil
   CPBool(Bool)

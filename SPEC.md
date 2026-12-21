@@ -301,6 +301,8 @@ the body in the frame opened on the receiver.
 - Patterns are:
   - `_`, which matches any value without binding;
   - `$x` and `&f` captures, which match any value and bind it in the named slot;
+  - `!$x` and `!&f`, which match only non-`nil` values and bind them in the
+    named slot (`false` is non-`nil` and matches);
   - `p as $x`, which matches `p` and also binds the whole value to `$x`;
   - literals: `nil`, booleans, numbers (including negative numbers) and strings;
   - vector patterns `@{}` / `@{ p, ... }` with at most one `..` or `..$rest`
@@ -312,8 +314,9 @@ the body in the frame opened on the receiver.
     A key is a literal `nil`, boolean, number or string and is matched by the
     pure text form of section 3.2 (`nil`, `true`/`false`, the number text, or the
     string itself). Without `..`, the key set MUST match exactly;
-  - env patterns `{ expr = pattern, ... }`. `$x` abbreviates `$x = $x` and `&f`
-    abbreviates `&f = &f`. An env pattern has at least one field and no `..`: it
+  - env patterns `{ expr = pattern, ... }`. `$x` abbreviates `$x = $x`, `!$x`
+    abbreviates `$x = !$x`, and `&f` / `!&f` abbreviate `&f = &f` / `&f = !&f`.
+    An env pattern has at least one field and no `..`: it
     is always partial, and extra bindings of the matched value are ignored.
     Fields are checked left to right. Let `v` be the matched value; each field's
     `expr` is evaluated in the frame that `v.{ expr }` would open (the value's
@@ -324,8 +327,8 @@ the body in the frame opened on the receiver.
     only after all fields match and do not affect the evaluation of later field
     expressions; a mismatch stops the remaining fields.
   A `{` after `is` begins an env pattern when its contents use env-field syntax
-  (`expr = pattern`, commas, or a single `$x` / `&f` shorthand) and otherwise
-  begins a pattern branch block; `{}` is an empty branch block.
+  (`expr = pattern`, commas, or a single `$x` / `&f` / `!$x` / `!&f` shorthand)
+  and otherwise begins a pattern branch block; `{}` is an empty branch block.
 - Function calls in tail position MUST be evaluated without growing the host
   call stack, including branches of these conditionals.
 

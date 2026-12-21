@@ -2176,6 +2176,13 @@ fn match_pattern(
       bindings.push((name, value))
       true
     }
+    CPNonNilCapture(name) =>
+      if value.payload is PNil {
+        false
+      } else {
+        bindings.push((name, value))
+        true
+      }
     CPAlias(inner, name) =>
       if match_pattern(interp, env, inner, value, bindings) {
         bindings.push((name, value))

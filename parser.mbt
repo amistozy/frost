@@ -1981,8 +1981,10 @@ fn Parser::looks_like_env_pattern(self : Parser) -> Bool {
   let mut parens = 0
   let mut brackets = 0
   let mut braces = 0
-  let mut saw_top = false
-  let mut single_name = false
+  let mut top_count = 0
+  let mut first_is_name = false
+  let mut first_is_bang = false
+  let mut second_is_name = false
   for ;; {
     let kind = self.tokens[index].kind
     if kind is Eof {
@@ -1992,16 +1994,15 @@ fn Parser::looks_like_env_pattern(self : Parser) -> Bool {
       match kind {
         RBrace => break
         Eq | Comma => return true
-        DollarName(_) | AmpName(_) =>
-          if saw_top {
-            single_name = false
-          } else {
-            saw_top = true
-            single_name = true
-          }
         _ => {
-          saw_top = true
-          single_name = false
+          top_count += 1
+          let is_name = kind is DollarName(_) || kind is AmpName(_)
+          if top_count == 1 {
+            first_is_name = is_name
+            first_is_bang = kind is Bang
+          } else if top_count == 2 {
+            second_is_name = is_name
+          }
         }
       }
     }
@@ -2016,14 +2017,15 @@ fn Parser::looks_like_env_pattern(self : Parser) -> Bool {
     }
     index += 1
   }
-  saw_top && single_name
+  (top_count == 1 && first_is_name) ||
+  (top_count == 2 && first_is_bang && second_is_name)
 }
 
 ///|
 /// An env pattern: comma-separated fields `expr = pattern`, or the shorthands
-/// `$x` and `&f` for `$x = $x` and `&f = &f`. Fields are checked left to right,
-/// each expression evaluated in a frame on the matched value; extra env bindings
-/// are ignored.
+/// `$x` / `!$x` and `&f` / `!&f` for `$x = $x`, `$x = !$x`, `&f = &f` and
+/// `&f = !&f`. Fields are checked left to right, each expression evaluated in a
+/// frame on the matched value; extra env bindings are ignored.
 fn Parser::parse_env_pattern(self : Parser) -> Pattern raise FrostError {
   self.expect(LBrace, "`{`")
   let fields : Array[(Node, Pattern)] = []
@@ -2038,17 +2040,32 @@ fn Parser::parse_env_pattern(self : Parser) -> Pattern raise FrostError {
     let shorthand = match token.kind {
       DollarName(_) | AmpName(_) =>
         self.next_kind() is Comma || self.next_kind() is RBrace
+      Bang =>
+        (self.next_kind() is DollarName(_) || self.next_kind() is AmpName(_)) &&
+        (
+          self.tokens[self.pos + 2].kind is Comma ||
+          self.tokens[self.pos + 2].kind is RBrace
+        )
       _ => false
     }
     let field : (Node, Pattern) = if shorthand {
-      self.advance()
-      let name = match token.kind {
+      if token.kind is Bang {
+        self.advance()
+      }
+      let name_token = self.current()
+      let name = match name_token.kind {
         DollarName(name) => "$\{name}"
         AmpName(name) => "&\{name}"
         _ => abort("a shorthand env field is a name")
       }
-      let node = { expr: VarRef(name), pos: token.position(), }
-      (node, PCapture(name))
+      self.advance()
+      let node = { expr: VarRef(name), pos: name_token.position(), }
+      let pattern = if token.kind is Bang {
+        PNonNilCapture(name)
+      } else {
+        PCapture(name)
+      }
+      (node, pattern)
     } else {
       let expr = self.parse_expression()
       self.expect(Eq, "`=` after an env field expression")
@@ -2087,6 +2104,25 @@ fn Parser::parse_pattern_primary(self : Parser) -> Pattern raise FrostError {
     AmpName(name) => {
       self.advance()
       PCapture("&\{name}")
+    }
+    Bang => {
+      self.advance()
+      let name_token = self.current()
+      match name_token.kind {
+        DollarName(name) => {
+          self.advance()
+          PNonNilCapture("$\{name}")
+        }
+        AmpName(name) => {
+          self.advance()
+          PNonNilCapture("&\{name}")
+        }
+        Eof => raise self.incomplete("expected a variable pattern after `!`")
+        _ =>
+          raise self.error(
+            "expected a variable pattern after `!`, found \{name_token.kind.describe()}",
+          )
+      }
     }
     True => {
       self.advance()
