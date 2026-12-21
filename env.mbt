@@ -60,6 +60,7 @@ type AmbientTable = EnvTable
 /// its `&call` field there. Reading a plain function as a value wraps it in a
 /// callable value over the current payload and snapshot (its `own` over
 /// `bindings`).
+#unsafe_cycle_free
 priv struct Env {
   own : EnvTable
   bindings : EnvTable
@@ -220,11 +221,9 @@ fn Env::bound_table(self : Env) -> AmbientTable {
     }
   }
   let captured = self.snapshot()
-  let entries : AmbientTable = @sorted_map.from_iter(
-    self.own
-    .iter()
-    .map(entry => {
-      let (name, value) = entry
+  let pairs : Array[(String, Value)] = Array(capacity=self.own.length())
+  self.own.each((name, value) => {
+    pairs.push(
       (
         name,
         if value.is_function() {
@@ -232,9 +231,10 @@ fn Env::bound_table(self : Env) -> AmbientTable {
         } else {
           value
         },
-      )
-    }),
-  )
+      ),
+    )
+  })
+  let entries : AmbientTable = @sorted_map.SortedMap(pairs)
   if self.ambient.is_empty() {
     // Nothing to lay the frame's names over: they are the whole table, and an
     // immutable map can be shared instead of copied.

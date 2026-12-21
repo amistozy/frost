@@ -9,17 +9,36 @@ type EnvTable = @sorted_map.SortedMap[String, Value]
 let empty_env_table : EnvTable = @sorted_map.SortedMap::empty()
 
 ///|
+/// A private box around an imported container type, so the payload enum can be
+/// a value type: a value enum's inline fields must be concrete, and a one-field
+/// private enum is a concrete pointer to the abstract container.
+#unsafe_cycle_free
+priv enum VectorValue {
+  VectorValue(@vector.Vector[Value])
+}
+
+///|
+#unsafe_cycle_free
+priv enum MapValue {
+  MapValue(EnvTable)
+}
+
+///|
 /// What a value is: the data its operations, type and display describe.
 ///
 /// A value's scope is not part of this payload: attaching fields or methods
-/// leaves the payload — and therefore the value — unchanged.
+/// leaves the payload — and therefore the value — unchanged. The enum is a
+/// value type, so a `Value` block holds the tag and the payload inline instead
+/// of a second heap block per number.
+#valtype
+#unsafe_cycle_free
 priv enum Payload {
   PNil
   PBool(Bool)
   PNumber(Double)
   PString(String)
-  PVector(@vector.Vector[Value])
-  PMap(EnvTable)
+  PVector(VectorValue)
+  PMap(MapValue)
   /// A pure scope/namespace value: the payload of an environment value.
   PScope
   /// A plain function entry: a definition or a builtin.
@@ -38,6 +57,7 @@ priv enum Payload {
 /// `display` and `type_name`. The type is declared without `pub`, the way the
 /// standard library declares its own containers: another package sees the type
 /// name and the methods, not the fields.
+#unsafe_cycle_free
 struct Value {
   payload : Payload
   scope : EnvTable?
@@ -55,6 +75,7 @@ struct Value {
 /// arguments, so the frame a dot would open is unobservable and is not built;
 /// `Callback` calls a Frost function, which runs in that frame, so the builtin
 /// carries the caller's environment to make that call.
+#unsafe_cycle_free
 priv enum FuncKind {
   Plain(Array[CoreParam], CoreNode)
   Builtin(String, BuiltinShape, BuiltinFn)
@@ -97,8 +118,36 @@ fn Value::boolean(value : Bool) -> Value {
 }
 
 ///|
+
+///|
+/// The integral range whose numbers are shared as constants: the way a host
+/// runtime caches small integers, and equally unobservable here because Frost
+/// numbers are immutable and compare by value.
+const SMALL_NUMBER_MIN : Int32 = -16
+
+///|
+const SMALL_NUMBER_MAX : Int32 = 2048
+
+///|
+/// The shared values of the small integral numbers, built once.
+let small_numbers : Array[Value] = Array::makei(
+  SMALL_NUMBER_MAX - SMALL_NUMBER_MIN + 1,
+  index => {
+    payload: PNumber((SMALL_NUMBER_MIN + index).to_double()),
+    scope: None,
+  },
+)
+
+///|
 #inline
 fn Value::number(value : Double) -> Value {
+  if value >= SMALL_NUMBER_MIN.to_double() &&
+    value <= SMALL_NUMBER_MAX.to_double() {
+    let whole = value.to_int()
+    if whole.to_double() == value && !(value == 0.0 && 1.0 / value < 0.0) {
+      return small_numbers[whole - SMALL_NUMBER_MIN]
+    }
+  }
   { payload: PNumber(value), scope: None, }
 }
 
@@ -111,13 +160,13 @@ fn Value::string(value : String) -> Value {
 ///|
 #inline
 fn Value::vector(value : @vector.Vector[Value]) -> Value {
-  { payload: PVector(value), scope: None, }
+  { payload: PVector(VectorValue(value)), scope: None, }
 }
 
 ///|
 #inline
 fn Value::map(value : EnvTable) -> Value {
-  { payload: PMap(value), scope: None, }
+  { payload: PMap(MapValue(value)), scope: None, }
 }
 
 ///|
@@ -238,6 +287,46 @@ pub fn Value::display(self : Value) -> String {
 }
 
 ///|
+/// Write an unsigned integer in decimal, most significant digit first.
+fn write_digits(builder : StringBuilder, value : Int64) -> Unit {
+  if value == 0L {
+    builder.write_char('0')
+    return
+  }
+  let mut divisor : Int64 = 1_000_000_000L
+  while divisor > value {
+    divisor /= 10
+  }
+  let mut rest = value
+  while divisor > 0L {
+    let digit = rest / divisor
+    rest -= digit * divisor
+    builder.write_char(('0'.to_int() + digit.to_int()).unsafe_to_char())
+    divisor /= 10
+  }
+}
+
+///|
+/// Write a number the way `Double::to_string` writes it, taking the integer
+/// path directly into the builder for the 32-bit range so printing an integer
+/// does not build a temporary string first.
+fn write_number(builder : StringBuilder, number : Double) -> Unit {
+  if number >= -2147483648.0 && number <= 2147483647.0 {
+    let whole = number.to_int()
+    if whole.to_double() == number {
+      if whole < 0 {
+        builder.write_char('-')
+        write_digits(builder, -whole.to_int64())
+      } else {
+        write_digits(builder, whole.to_int64())
+      }
+      return
+    }
+  }
+  builder.write_object(number)
+}
+
+///|
 /// The same text `display` returns, written into a builder, so a host that
 /// already has a buffer — `print`, `println` — writes the value into it instead
 /// of building a string that is copied in afterwards. A collection hands the
@@ -250,9 +339,9 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
   match self.payload {
     PNil => builder.write_string("nil")
     PBool(value) => builder.write_string(if value { "true" } else { "false" })
-    PNumber(value) => builder.write_object(value)
+    PNumber(value) => write_number(builder, value)
     PString(text) => builder.write_string(text)
-    PVector(items) => {
+    PVector(VectorValue(items)) => {
       builder.write_string("@{")
       items.eachi((index, item) => {
         if index > 0 {
@@ -262,7 +351,7 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
       })
       builder.write_char('}')
     }
-    PMap(entries) => {
+    PMap(MapValue(entries)) => {
       builder.write_string("#{")
       entries.eachi((index, key, value) => {
         if index > 0 {
@@ -330,8 +419,8 @@ pub impl Eq for Value with fn equal(self, other) {
     (PBool(a), PBool(b)) => a == b
     (PNumber(a), PNumber(b)) => a == b
     (PString(a), PString(b)) => a == b
-    (PVector(a), PVector(b)) => a == b
-    (PMap(a), PMap(b)) => a == b
+    (PVector(VectorValue(a)), PVector(VectorValue(b))) => a == b
+    (PMap(MapValue(a)), PMap(MapValue(b))) => a == b
     _ => false
   }
 }

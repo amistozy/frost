@@ -548,7 +548,7 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
 /// Turn Frost source into tokens. The returned array always ends with `Eof`.
 fn tokenize(src : StringView) -> Array[Token] raise FrostError {
   let lexer = Lexer::new(src)
-  let tokens = []
+  let tokens : Array[Token] = Array(capacity=src.length() / 2 + 4)
   for ;; {
     lexer.skip_trivia()
     let line = lexer.line

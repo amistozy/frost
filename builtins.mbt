@@ -1,4 +1,65 @@
 ///|
+/// The arguments of one builtin call. Zero, one or two positional arguments
+/// live in the call record itself, the way a small plain call keeps its values,
+/// and a longer or named call carries its array; `length` and indexing read
+/// both shapes, so every builtin is written once.
+#valtype
+priv struct BuiltinArguments {
+  /// The number of inline arguments (one or two), or `-1` when `array` holds
+  /// them.
+  inline_count : Int32
+  arg0 : Value
+  arg1 : Value
+  array : Array[Value]
+}
+
+///|
+/// One or two positional arguments kept inline.
+#inline
+fn BuiltinArguments::small(
+  count : Int32,
+  arg0 : Value,
+  arg1 : Value,
+) -> BuiltinArguments {
+  { inline_count: count, arg0, arg1, array: empty_arguments, }
+}
+
+///|
+/// Any other argument list, already in an array.
+#inline
+fn BuiltinArguments::from_array(values : Array[Value]) -> BuiltinArguments {
+  { inline_count: -1, arg0: Value::nil(), arg1: Value::nil(), array: values, }
+}
+
+///|
+/// How many arguments the call wrote.
+#inline
+fn BuiltinArguments::length(self : BuiltinArguments) -> Int32 {
+  if self.inline_count >= 0 {
+    self.inline_count
+  } else {
+    self.array.length()
+  }
+}
+
+///|
+/// Read an argument; the caller has already checked the count, so the index is
+/// in range.
+#inline
+#alias("_[_]")
+fn BuiltinArguments::at(self : BuiltinArguments, index : Int32) -> Value {
+  if self.inline_count >= 0 {
+    if index == 0 {
+      self.arg0
+    } else {
+      self.arg1
+    }
+  } else {
+    self.array[index]
+  }
+}
+
+///|
 /// What a builtin receives: the interpreter for output, the caller's
 /// environment for callbacks, the arguments, and the position diagnostics
 /// point at. It is a value type, so passing it does not allocate a record.
@@ -8,7 +69,7 @@ priv struct BuiltinCall {
   caller : Env
   /// The value a dot called this builtin on, when the call came through one.
   receiver : Value?
-  arguments : Array[Value]
+  arguments : BuiltinArguments
   pos : Position
 }
 
@@ -31,7 +92,7 @@ fn call_builtin(
   interp : Interpreter,
   caller : Env,
   receiver : Value?,
-  arguments : Array[Value],
+  arguments : BuiltinArguments,
   pos : Position,
 ) -> Value raise FrostError {
   builtin({ interp, caller, receiver, arguments, pos, })
@@ -151,15 +212,20 @@ fn plain_builtins() -> Array[BuiltinEntry] {
 /// its subject, so `self` is that environment. The program's frame grows from
 /// there; this table never does.
 fn builtin_environment() -> EnvTable {
-  @sorted_map.from_iter(
-    method_builtins()
-    .iter()
-    .concat(plain_builtins().iter())
-    .map(entry => {
-      let (name, shape, body) = entry
-      ("&\{name}", Value::function(Builtin(name, shape, body)))
-    }),
+  let methods = method_builtins()
+  let plains = plain_builtins()
+  let entries : Array[(String, Value)] = Array(
+    capacity=methods.length() + plains.length(),
   )
+  for entry in methods {
+    let (name, shape, body) = entry
+    entries.push(("&\{name}", Value::function(Builtin(name, shape, body))))
+  }
+  for entry in plains {
+    let (name, shape, body) = entry
+    entries.push(("&\{name}", Value::function(Builtin(name, shape, body))))
+  }
+  @sorted_map.SortedMap(entries)
 }
 
 ///|
@@ -217,7 +283,7 @@ fn expect_arguments(
   call : BuiltinCall,
   name : StringView,
   expected : Int32,
-) -> Array[Value] raise FrostError {
+) -> BuiltinArguments raise FrostError {
   let count = call.arguments.length()
   if count != expected {
     arity_error(name, expected, count, call.pos)
@@ -233,7 +299,7 @@ fn expect_no_arguments(
   call : BuiltinCall,
   name : StringView,
 ) -> Unit raise FrostError {
-  if !call.arguments.is_empty() {
+  if call.arguments.length() != 0 {
     arity_error(name, 0, call.arguments.length(), call.pos)
   }
 }
@@ -245,7 +311,7 @@ fn expect_vector(
   name : StringView,
   pos : Position,
 ) -> @vector.Vector[Value] raise FrostError {
-  guard value.payload is PVector(items) else {
+  guard value.payload is PVector(VectorValue(items)) else {
     raise type_error(name, "a vector", value, pos)
   }
   items
@@ -281,7 +347,7 @@ fn expect_map(
   name : StringView,
   pos : Position,
 ) -> EnvTable raise FrostError {
-  guard value.payload is PMap(entries) else {
+  guard value.payload is PMap(MapValue(entries)) else {
     raise type_error(name, "a map", value, pos)
   }
   entries
@@ -368,17 +434,14 @@ fn builtin_print(call : BuiltinCall) -> Value raise FrostError {
 ///|
 fn builtin_println(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, arguments, pos, .. } = call
-  match arguments {
-    [] => interp.write("\n")
-    [value] => {
-      interp.print_value(caller, value, pos)
-      interp.write("\n")
-    }
-    _ =>
-      raise eval_error(
-        pos,
-        "`println` expects 0 or 1 argument(s), got \{arguments.length()}",
-      )
+  let count = arguments.length()
+  if count == 0 {
+    interp.write_char('\n')
+  } else if count == 1 {
+    interp.print_value(caller, arguments[0], pos)
+    interp.write_char('\n')
+  } else {
+    raise eval_error(pos, "`println` expects 0 or 1 argument(s), got \{count}")
   }
   Value::nil()
 }
@@ -404,8 +467,8 @@ fn builtin_length(call : BuiltinCall) -> Value raise FrostError {
   expect_no_arguments(call, "length")
   match receiver.payload {
     PString(text) => Value::number(text.char_length().to_double())
-    PVector(items) => Value::number(items.length().to_double())
-    PMap(entries) => Value::number(entries.length().to_double())
+    PVector(VectorValue(items)) => Value::number(items.length().to_double())
+    PMap(MapValue(entries)) => Value::number(entries.length().to_double())
     _ => raise type_error("length", "a string, vector or map", receiver, pos)
   }
 }
@@ -425,11 +488,11 @@ fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
       .map(char => Value::string(char.to_string()))
       .unwrap_or(Value::nil())
     }
-    PVector(items) => {
+    PVector(VectorValue(items)) => {
       let index = expect_integer(arguments[0], "get", pos)
       items.get(index).unwrap_or(Value::nil())
     }
-    PMap(entries) => {
+    PMap(MapValue(entries)) => {
       let key = map_key_of(interp, caller, arguments[0], pos)
       entries.get(key).unwrap_or(Value::nil())
     }
@@ -470,7 +533,7 @@ fn builtin_concat(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "concat", 1)
   match receiver.payload {
-    PVector(first) => {
+    PVector(VectorValue(first)) => {
       let second = expect_vector(arguments[0], "concat", pos)
       Value::vector(first.concat(second))
     }
@@ -488,7 +551,7 @@ fn builtin_slice(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "slice", 2)
   match receiver.payload {
-    PVector(items) => {
+    PVector(VectorValue(items)) => {
       let start = expect_integer(arguments[0], "slice", pos)
       let end = expect_integer(arguments[1], "slice", pos)
       if start < 0 || start > end || end > items.length() {
@@ -521,7 +584,7 @@ fn builtin_take(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "take", 1)
   match receiver.payload {
-    PVector(items) => {
+    PVector(VectorValue(items)) => {
       let count = expect_integer(arguments[0], "take", pos)
       Value::vector(items.take(count))
     }
@@ -540,7 +603,7 @@ fn builtin_drop(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "drop", 1)
   match receiver.payload {
-    PVector(items) => {
+    PVector(VectorValue(items)) => {
       let count = expect_integer(arguments[0], "drop", pos)
       Value::vector(items.drop(count))
     }
@@ -560,7 +623,7 @@ fn builtin_rev(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   expect_no_arguments(call, "rev")
   match receiver.payload {
-    PVector(items) => Value::vector(items.rev())
+    PVector(VectorValue(items)) => Value::vector(items.rev())
     PString(text) => Value::string(text.rev())
     _ => raise type_error("rev", "a vector or string", receiver, pos)
   }
@@ -573,8 +636,8 @@ fn builtin_is_empty(call : BuiltinCall) -> Value raise FrostError {
   expect_no_arguments(call, "is_empty")
   match receiver.payload {
     PString(text) => Value::boolean(text.is_empty())
-    PVector(items) => Value::boolean(items.is_empty())
-    PMap(entries) => Value::boolean(entries.is_empty())
+    PVector(VectorValue(items)) => Value::boolean(items.is_empty())
+    PMap(MapValue(entries)) => Value::boolean(entries.is_empty())
     _ => raise type_error("is_empty", "a string, vector or map", receiver, pos)
   }
 }
@@ -596,15 +659,11 @@ fn builtin_makei(call : BuiltinCall) -> Value raise FrostError {
   expect_function(arguments[1], "makei", pos)
   check_item_limit("makei", count.to_int64(), pos)
   let function = arguments[1]
+  let call_arguments : Array[Value] = [Value::nil()]
   Value::vector(
     @vector.makei(count, index => {
-      call_function(
-        interp,
-        caller,
-        function,
-        [Value::number(index.to_double())],
-        pos,
-      )
+      call_arguments[0] = Value::number(index.to_double())
+      call_function(interp, caller, function, call_arguments, pos)
     }),
   )
 }
@@ -621,7 +680,7 @@ fn builtin_map(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "map", 1)
   match receiver.payload {
-    PVector(items) => {
+    PVector(VectorValue(items)) => {
       expect_function(arguments[0], "map", pos)
       let function = arguments[0]
       // One argument array for the whole run: `apply` finishes with it before
@@ -635,7 +694,7 @@ fn builtin_map(call : BuiltinCall) -> Value raise FrostError {
         }),
       )
     }
-    PMap(entries) => {
+    PMap(MapValue(entries)) => {
       expect_function(arguments[0], "map", pos)
       let function = arguments[0]
       let call_arguments : Array[Value] = [Value::nil(), Value::nil()]
@@ -657,7 +716,7 @@ fn builtin_filter(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "filter", 1)
   match receiver.payload {
-    PVector(items) => {
+    PVector(VectorValue(items)) => {
       expect_function(arguments[0], "filter", pos)
       let function = arguments[0]
       let call_arguments : Array[Value] = [Value::nil()]
@@ -668,7 +727,7 @@ fn builtin_filter(call : BuiltinCall) -> Value raise FrostError {
         }),
       )
     }
-    PMap(entries) => {
+    PMap(MapValue(entries)) => {
       expect_function(arguments[0], "filter", pos)
       let function = arguments[0]
       let call_arguments : Array[Value] = [Value::nil(), Value::nil()]
@@ -693,7 +752,7 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
   expect_function(arguments[1], "fold", pos)
   let function = arguments[1]
   match receiver.payload {
-    PVector(items) => {
+    PVector(VectorValue(items)) => {
       let call_arguments : Array[Value] = [Value::nil(), Value::nil()]
       items.fold(init=initial, (accumulator, item) => {
         call_arguments[0] = accumulator
@@ -701,7 +760,7 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
         call_function(interp, caller, function, call_arguments, pos)
       })
     }
-    PMap(entries) => {
+    PMap(MapValue(entries)) => {
       let call_arguments : Array[Value] = [
         Value::nil(),
         Value::nil(),
@@ -730,14 +789,14 @@ fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
   expect_function(arguments[0], "each", pos)
   let function = arguments[0]
   match receiver.payload {
-    PVector(items) => {
+    PVector(VectorValue(items)) => {
       let call_arguments : Array[Value] = [Value::nil()]
       items.each(item => {
         call_arguments[0] = item
         ignore(call_function(interp, caller, function, call_arguments, pos))
       })
     }
-    PMap(entries) => {
+    PMap(MapValue(entries)) => {
       let call_arguments : Array[Value] = [Value::nil(), Value::nil()]
       entries.each((key, value) => {
         call_arguments[0] = Value::string(key)
@@ -859,7 +918,11 @@ fn builtin_sort_by(call : BuiltinCall) -> Value raise FrostError {
     ) => compare_values(interp, caller, left.0, right.0, "sort_by", pos, 0)
     sort_values(entries, compare)
   }
-  Value::vector(@vector.from_array(entries.map(entry => entry.1)))
+  let ordered : Array[Value] = Array(capacity=entries.length())
+  for entry in entries {
+    ordered.push(entry.1)
+  }
+  Value::vector(@vector.from_array(ordered))
 }
 
 ///|
@@ -882,7 +945,7 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "contains", 1)
   match receiver.payload {
-    PVector(items) => {
+    PVector(VectorValue(items)) => {
       // An env's `key` is what makes it equal, so the element it makes equal counts
       // here the way `==` counts it.
       let needle = arguments[0]
@@ -892,7 +955,7 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
         .any(item => values_equal(interp, caller, item, needle, pos)),
       )
     }
-    PMap(entries) => {
+    PMap(MapValue(entries)) => {
       let key = map_key_of(interp, caller, arguments[0], pos)
       Value::boolean(entries.contains(key))
     }
@@ -915,7 +978,7 @@ fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   let arguments = expect_arguments(call, "set", 2)
   match receiver.payload {
-    PVector(items) => {
+    PVector(VectorValue(items)) => {
       let index = expect_index(arguments[0], "set", pos)
       if index >= items.length() {
         raise eval_error(
@@ -925,7 +988,7 @@ fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
       }
       Value::vector(items.set(index, arguments[1]))
     }
-    PMap(entries) => {
+    PMap(MapValue(entries)) => {
       let key = map_key_of(interp, caller, arguments[0], pos)
       Value::map(entries.insert(key, arguments[1]))
     }
@@ -959,10 +1022,9 @@ fn builtin_keys(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   expect_no_arguments(call, "keys")
   let entries = expect_map(receiver, "keys", pos)
-  // The map's own key iterator feeds the vector directly.
-  Value::vector(
-    @vector.from_iter(entries.keys().map(key => Value::string(key))),
-  )
+  let keys : Array[Value] = Array(capacity=entries.length())
+  entries.each((key, _) => keys.push(Value::string(key)))
+  Value::vector(@vector.from_array(keys))
 }
 
 ///|
@@ -971,7 +1033,9 @@ fn builtin_values(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   expect_no_arguments(call, "values")
   let entries = expect_map(receiver, "values", pos)
-  Value::vector(@vector.from_iter(entries.values()))
+  let values : Array[Value] = Array(capacity=entries.length())
+  entries.each((_, value) => values.push(value))
+  Value::vector(@vector.from_array(values))
 }
 
 ///|
@@ -981,10 +1045,11 @@ fn builtin_split(call : BuiltinCall) -> Value raise FrostError {
   let arguments = expect_arguments(call, "split", 1)
   let text = expect_string(receiver, "split", pos)
   let separator = expect_string(arguments[0], "split", pos)
-  let parts = text
-    .split(separator.to_string_view())
-    .map(part => Value::string(part.to_owned()))
-  Value::vector(@vector.from_iter(parts))
+  let parts : Array[Value] = []
+  for part in text.split(separator.to_string_view()) {
+    parts.push(Value::string(part.to_owned()))
+  }
+  Value::vector(@vector.from_array(parts))
 }
 
 ///|
@@ -994,8 +1059,18 @@ fn builtin_join(call : BuiltinCall) -> Value raise FrostError {
   let arguments = expect_arguments(call, "join", 1)
   let items = expect_vector(receiver, "join", pos)
   let separator = expect_string(arguments[0], "join", pos)
-  let parts = items.map(item => expect_string(item, "join", pos))
-  Value::string(parts.iter().join(separator.to_string_view()))
+  let separator_view = separator.to_string_view()
+  let builder = StringBuilder()
+  let mut first = true
+  for item in items {
+    let part = expect_string(item, "join", pos)
+    if !first {
+      builder.write_stringview(separator_view)
+    }
+    first = false
+    builder.write_string(part)
+  }
+  Value::string(builder.to_string())
 }
 
 ///|

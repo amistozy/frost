@@ -900,15 +900,20 @@ the source line and caret.
   `bindings`, then the shared builtin table, then `nil`; `^` reads the ambient
   table directly and also defaults to `nil`. When a frame contributes its own names to a child frame's ambient, a
   bare function among them is wrapped into a callable value over that frame's
-  subject and snapshot.
+  subject and snapshot. The payload is a value-type enum inside the `Value`
+  block (with private boxes around the standard library's vector and map), so a
+  number, boolean or string value needs one heap block instead of two; small
+  integral numbers are shared constants.
 - Every subject switch rebuilds the frame around the receiver's scope; earlier own
   names sink into the ambient and the old subject's scope is forgotten.
 - A callable value opens its scope and invokes its `&call` field there. A plain
   function call extends the caller's frame with the parameters in `own` (dynamic
   scope); a default expression is the only part that needs a frame of its own.
   The trampoline keeps tail calls in constant stack space. One- and two-argument
-  positional plain calls keep their values in the call record instead of building
-  an argument array.
+  positional calls keep their values in the call record instead of building an
+  argument array, and builtins read an inline-or-array `BuiltinArguments` view
+  over the same small-call shape. A simple `if cond then a else b` lowers to a
+  direct `CIf` instead of walking the general conditional split.
 - Reading a function (`&f` or `$v.&f`) wraps a raw function entry into a callable
   value: the reader's payload, the current scope snapshot and `&call`. Environment
   tables themselves store raw function entries and data values.
@@ -931,9 +936,12 @@ the source line and caret.
 - `sort` and `sort_by` use the standard library's stable sort, with a direct
   numeric comparator when all keys are numbers; otherwise the first error a
   comparison raises is saved and raised once the sort returns.
-- `fold` and `each` call their callbacks through one reusable argument array, and
-  `print`/`println` write straight into the interpreter's buffer. A string map
-  key is handed through as itself.
+- `fold`, `each` and `makei` call their callbacks through one reusable argument
+  array, and `print`/`println` write straight into the interpreter's buffer;
+  integral numbers in the 32-bit range are written digit by digit from that
+  buffer instead of building a temporary string. A string map key is handed
+  through as itself, and `keys`/`values` build their result arrays at the map's
+  known length.
 - The reference interpreter enforces these limits: `make`, `makei` and `range`
   create at most 1,000,000 items; structural equality/ordering and `key` chains
   stop at comparison depth 100; rendering an env through its own `str` stops at

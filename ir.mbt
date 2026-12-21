@@ -74,6 +74,9 @@ priv enum CoreExpr {
   /// ending in name bindings, answers. The evaluator also records this frame so
   /// the top-level answer wrapper can read it back.
   CEnvValue
+  /// A simple `if` with one condition term and an else branch: the common shape
+  /// evaluates its condition directly instead of walking a split.
+  CIf(CoreNode, CoreNode, CoreNode)
   CUnary(UnOp, CoreNode)
   CBin(BinOp, CoreNode, CoreNode)
   CAnd(CoreNode, CoreNode)

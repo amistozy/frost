@@ -393,7 +393,16 @@ fn lower_expr(expr : Expr) -> CoreExpr {
       CWith(lower_node(receiver), values.map(lower_node), lower_node(body))
     Prepared(index) => CPrepared(index)
     PathRef => abort("a path read is lowered by the write it belongs to")
-    Ucs(ucs) => CUcs(lower_ucs(ucs))
+    Ucs(ucs) =>
+      match simple_if_parts(ucs) {
+        Some((condition, then_node, else_node)) =>
+          CIf(
+            lower_node(condition),
+            lower_node(then_node),
+            lower_node(else_node),
+          )
+        None => CUcs(lower_ucs(ucs))
+      }
     Block(_) => abort("a block is lowered by lower_node")
     Unary(op, operand) => CUnary(op, lower_node(operand))
     Binary(op, left, right) => CBin(op, lower_node(left), lower_node(right))
@@ -1068,6 +1077,21 @@ fn lower_pattern(pattern : Pattern) -> CorePattern {
         }),
       )
   }
+}
+
+///|
+/// The condition, then expression and else expression of a simple
+/// `if cond then a else b`, when the split is exactly that shape.
+fn simple_if_parts(ucs : UcsExpr) -> (Node, Node, Node)? {
+  guard ucs is UcsTermSplit(split) else { return None }
+  guard split.branches.length() == 1 else { return None }
+  guard split.else_branch is Some(else_node) else { return None }
+  guard split.branches[0].kind is UcsTermBranch(atoms, UcsResult(then_node)) else {
+    return None
+  }
+  guard atoms.length() == 1 else { return None }
+  guard atoms[0] is CondTerm(condition) else { return None }
+  Some((condition, then_node, else_node))
 }
 
 ///|

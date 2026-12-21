@@ -117,12 +117,10 @@ fn CallRecord::new() -> CallRecord {
 }
 
 ///|
-/// Append text produced by `print` / `println`. Keeping output in the
-/// interpreter makes evaluation deterministic and lets the CLI flush it at the
-/// right moment (and lets tests assert on it).
+/// Append one character, the newline `println` ends a line with.
 #inline
-fn Interpreter::write(self : Interpreter, text : String) -> Unit {
-  self.output.write_string(text)
+fn Interpreter::write_char(self : Interpreter, c : Char) -> Unit {
+  self.output.write_char(c)
 }
 
 ///|
@@ -190,7 +188,7 @@ fn Interpreter::write_text(
   }
   match value.payload {
     PString(text) => builder.write_string(text)
-    PVector(items) => {
+    PVector(VectorValue(items)) => {
       builder.write_string("@{")
       items.eachi((index, item) => {
         if index > 0 {
@@ -200,7 +198,7 @@ fn Interpreter::write_text(
       })
       builder.write_char('}')
     }
-    PMap(entries) => {
+    PMap(MapValue(entries)) => {
       builder.write_string("#{")
       entries.eachi((index, key, item) => {
         if index > 0 {
@@ -215,7 +213,7 @@ fn Interpreter::write_text(
     PScope => builder.write_string("<env>")
     PNil => builder.write_string("nil")
     PBool(value) => builder.write_string(if value { "true" } else { "false" })
-    PNumber(number) => builder.write_object(number)
+    PNumber(number) => write_number(builder, number)
     _ => value.write_text(builder)
   }
 }
@@ -433,7 +431,8 @@ fn eval_core(
           CVectorSpread(node) => {
             let spread = eval_core(interp, env, node)
             match spread.payload {
-              PVector(elements) => values.push_iter(elements.iter())
+              PVector(VectorValue(elements)) =>
+                values.push_iter(elements.iter())
               PNil => ()
               _ =>
                 raise eval_error(
@@ -477,6 +476,12 @@ fn eval_core(
     }
     CWith(receiver_node, value_nodes, body) =>
       eval_with(interp, env, receiver_node, value_nodes, body)
+    CIf(condition, then_node, else_node) =>
+      if eval_condition(interp, env, condition) {
+        eval_core(interp, env, then_node)
+      } else {
+        eval_core(interp, env, else_node)
+      }
     CUcs(ucs) =>
       match eval_ucs(interp, env, ucs, false) {
         UcsDone(value) => value
@@ -631,40 +636,59 @@ fn eval_call(
 ) -> Value? raise FrostError {
   let value = lookup_name(interp, env, name)
   let count = argument_nodes.length()
-  let inline = value.payload is PFunction(Plain(_, _)) &&
+  let small = (count == 1 && argument_nodes[0].name is None) ||
     (
-      (count == 1 && argument_nodes[0].name is None) ||
-      (
-        count == 2 &&
-        argument_nodes[0].name is None &&
-        argument_nodes[1].name is None
-      )
+      count == 2 &&
+      argument_nodes[0].name is None &&
+      argument_nodes[1].name is None
     )
-  if inline {
+  if small && value.payload is PFunction(_) {
     let arg0 = eval_operand(interp, env, argument_nodes[0].value)
     let arg1 = if count == 2 {
       eval_operand(interp, env, argument_nodes[1].value)
     } else {
       Value::nil()
     }
-    let record = interp.call
-    record.env = env
-    record.receiver = None
-    record.callee = value
-    record.arguments = empty_arguments
-    record.names = None
-    record.position = position
-    record.inline_count = count
-    record.arg0 = arg0
-    record.arg1 = arg1
-    None
+    match value.payload {
+      PFunction(Builtin(_, Pure, builtin)) =>
+        Some(
+          call_builtin(
+            builtin,
+            interp,
+            env,
+            None,
+            BuiltinArguments::small(count, arg0, arg1),
+            position,
+          ),
+        )
+      _ => {
+        let record = interp.call
+        record.env = env
+        record.receiver = None
+        record.callee = value
+        record.arguments = empty_arguments
+        record.names = None
+        record.position = position
+        record.inline_count = count
+        record.arg0 = arg0
+        record.arg1 = arg1
+        None
+      }
+    }
   } else {
     eval_arguments(interp, env, argument_nodes)
     let record = interp.call
     match value.payload {
       PFunction(Builtin(_, Pure, builtin)) if record.names is None =>
         Some(
-          call_builtin(builtin, interp, env, None, record.arguments, position),
+          call_builtin(
+            builtin,
+            interp,
+            env,
+            None,
+            BuiltinArguments::from_array(record.arguments),
+            position,
+          ),
         )
       _ => {
         record.env = env
@@ -754,6 +778,12 @@ fn eval_core_tail(
         UcsDone(value) => Some(value)
         UcsDeferred => None
         UcsMiss => Some(Value::nil())
+      }
+    CIf(condition, then_node, else_node) =>
+      if eval_condition(interp, env, condition) {
+        eval_core_tail(interp, env, then_node)
+      } else {
+        eval_core_tail(interp, env, else_node)
       }
     CAnd(left_node, right_node) => {
       let left = eval_operand(interp, env, left_node)
@@ -871,8 +901,13 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
             }
           }
         }
+        let arguments = if current_inline >= 0 {
+          BuiltinArguments::small(current_inline, current_arg0, current_arg1)
+        } else {
+          BuiltinArguments::from_array(current_arguments)
+        }
         return call_builtin(
-          builtin, interp, current_caller, current_self, current_arguments, current_position,
+          builtin, interp, current_caller, current_self, arguments, current_position,
         )
       }
       _ => {
@@ -968,8 +1003,22 @@ fn bind_positional_in_frame(
   params : Array[CoreParam],
   values : Array[Value],
 ) -> Env raise FrostError {
-  let mut own = own_start
   let count = values.length()
+  if params.length() == count {
+    if count == 1 && params[0].name != wildcard_param {
+      let own = own_start.insert(params[0].name, values[0])
+      return { own, bindings, ambient, subject, prepare: caller.prepare, }
+    }
+    if count == 2 &&
+      params[0].name != wildcard_param &&
+      params[1].name != wildcard_param {
+      let own = own_start
+        .insert(params[0].name, values[0])
+        .insert(params[1].name, values[1])
+      return { own, bindings, ambient, subject, prepare: caller.prepare, }
+    }
+  }
+  let mut own = own_start
   for index, param in params {
     if param.name == wildcard_param {
       continue
@@ -1012,6 +1061,32 @@ fn bind_small_arguments(
     value
   } else {
     caller.subject
+  }
+  if params.length() == count {
+    if count == 1 && params[0].name != wildcard_param {
+      let own = caller.own.insert(params[0].name, arg0)
+      return {
+        own,
+        bindings: caller.bindings,
+        ambient: caller.ambient,
+        subject: target_subject,
+        prepare: caller.prepare,
+      }
+    }
+    if count == 2 &&
+      params[0].name != wildcard_param &&
+      params[1].name != wildcard_param {
+      let own = caller.own
+        .insert(params[0].name, arg0)
+        .insert(params[1].name, arg1)
+      return {
+        own,
+        bindings: caller.bindings,
+        ambient: caller.ambient,
+        subject: target_subject,
+        prepare: caller.prepare,
+      }
+    }
   }
   let mut own = caller.own
   for index, param in params {
@@ -1168,7 +1243,8 @@ fn eval_binary(
       match (left.payload, right.payload) {
         (PNumber(a), PNumber(b)) => Value::number(a + b)
         (PString(a), PString(b)) => Value::string(a + b)
-        (PVector(a), PVector(b)) => Value::vector(a.concat(b))
+        (PVector(VectorValue(a)), PVector(VectorValue(b))) =>
+          Value::vector(a.concat(b))
         _ => {
           let fallback = eval_env_operator(
             interp, caller, "&add", left, right, position,
@@ -1466,7 +1542,7 @@ fn values_equal_at(
     (PBool(a), PBool(b)) => a == b
     (PNumber(a), PNumber(b)) => a == b
     (PString(a), PString(b)) => a == b
-    (PVector(a), PVector(b)) => {
+    (PVector(VectorValue(a)), PVector(VectorValue(b))) => {
       if a.length() != b.length() {
         return false
       }
@@ -1485,7 +1561,7 @@ fn values_equal_at(
         )
       })
     }
-    (PMap(a), PMap(b)) => {
+    (PMap(MapValue(a)), PMap(MapValue(b))) => {
       if a.length() != b.length() {
         return false
       }
@@ -1602,7 +1678,7 @@ fn compare_values(
     (PBool(a), PBool(b)) => if a == b { 0 } else if a { 1 } else { -1 }
     (PNumber(a), PNumber(b)) => compare_numbers(label, a, b, position)
     (PString(a), PString(b)) => a.compare(b)
-    (PVector(a), PVector(b)) => {
+    (PVector(VectorValue(a)), PVector(VectorValue(b))) => {
       // Shortlex, the way `Vector::compare` reads it: the shorter vector is
       // first whatever its elements are, and only equal lengths compare their
       // elements.
@@ -1626,7 +1702,7 @@ fn compare_values(
       }
       0
     }
-    (PMap(a), PMap(b)) => {
+    (PMap(MapValue(a)), PMap(MapValue(b))) => {
       // Shortlex, the way `SortedMap::compare` reads it: fewer entries first,
       // then entry by entry in key order, comparing the key and then the value.
       let count = a.length()
@@ -2079,7 +2155,7 @@ fn dot_call(
       interp,
       env,
       Some(receiver),
-      call_arguments,
+      BuiltinArguments::from_array(call_arguments),
       body.pos,
     )
     let record = interp.call
@@ -2203,7 +2279,7 @@ fn match_pattern(
       }
     CPVector(prefix, rest, suffix) =>
       match value.payload {
-        PVector(items) => {
+        PVector(VectorValue(items)) => {
           let prefix_count = prefix.length()
           let suffix_count = suffix.length()
           let item_count = items.length()
@@ -2232,7 +2308,7 @@ fn match_pattern(
       }
     CPMap(entries, open) =>
       match value.payload {
-        PMap(table) =>
+        PMap(MapValue(table)) =>
           if !open && table.length() != entries.length() {
             false
           } else {
