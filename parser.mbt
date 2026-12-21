@@ -1504,7 +1504,7 @@ fn Parser::parse_flat_if_head(self : Parser) -> FlatIfHead raise FrostError {
       self.advance()
       self.parse_required_branch_body("`else`")
     } else if self.check(Semicolon) {
-      { expr: SelfRef, pos: token.position(), }
+      { expr: NilLit, pos: token.position(), }
     } else if self.check(Eof) {
       raise self.incomplete("expected `else` or `;` after `if!` condition")
     } else {

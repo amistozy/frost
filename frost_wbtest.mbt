@@ -2297,3 +2297,30 @@ test "lower_prepared keeps a node that was not prepared" {
   }
   assert_eq(value.display(), "1")
 }
+
+///|
+test "nil never carries a scope" {
+  let scope = @sorted_map.from_iter([("x", Value::number(1.0))].iter())
+  let scoped = Value::nil().with_scope(scope)
+  assert_eq(scoped.type_name(), "env")
+  assert_eq(scoped.scope.unwrap().get("x").unwrap().display(), "1")
+  let callable = Value::nil().with_call(scope, Value::number(2.0))
+  assert_eq(callable.type_name(), "env")
+  assert_eq(callable.scope.unwrap().get("&call").unwrap().display(), "2")
+  // A nil subject is transparent in a frame switch and reads as an env when
+  // the frame has own names.
+  let outer = Env::new(empty_env_table, Value::number(3.0)).bind(
+    "$a",
+    Value::number(4.0),
+  )
+  let kept = with_env(outer, Value::nil())
+  assert_eq(kept.subject.display(), "3")
+  assert_eq(kept.lookup("$a").unwrap().display(), "4")
+  let switched = outer.with_subject(Value::nil())
+  assert_eq(switched.subject.display(), "3")
+  let bare = Env::new(empty_env_table, Value::nil())
+  assert_eq(bare.subject_value().type_name(), "nil")
+  let bound = bare.bind("$x", Value::number(1.0)).subject_value()
+  assert_eq(bound.type_name(), "env")
+  assert_eq(bound.scope.unwrap().get("$x").unwrap().display(), "1")
+}

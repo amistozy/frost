@@ -30,7 +30,8 @@ priv enum Payload {
 /// A first-class Frost value: a payload together with the optional scope
 /// overlay it carries. `scope = None` means no own names over the shared initial
 /// builtin table; a value extended by a dot block or a callable wrapper carries
-/// only its own names in that table.
+/// only its own names in that table. `nil` never carries a scope: attaching one
+/// to it produces an env value instead.
 ///
 /// The representation is deliberately hidden: user programs can only build
 /// values through the language, and library users inspect results through
@@ -138,19 +139,29 @@ fn Value::function(value : FuncKind) -> Value {
 }
 
 ///|
-/// The same payload with a new scope table.
+/// The same payload with a new scope table. `nil` cannot carry a scope, so
+/// attaching names to it produces a pure env with that scope instead.
 #inline
 fn Value::with_scope(self : Value, scope : EnvTable) -> Value {
-  { payload: self.payload, scope: Some(scope), }
+  if self.payload is PNil {
+    Value::env(scope)
+  } else {
+    { payload: self.payload, scope: Some(scope), }
+  }
 }
 
 ///|
 /// This value made callable by putting `function` under `&call` in its scope.
-/// The payload is untouched, so the result is still the same value with a call
-/// operation attached.
+/// The payload is untouched for non-`nil` values; a `nil` receiver becomes a
+/// callable pure env instead.
 #inline
 fn Value::with_call(self : Value, base : EnvTable, function : Value) -> Value {
-  { payload: self.payload, scope: Some(base.insert("&call", function)), }
+  let scope = base.insert("&call", function)
+  if self.payload is PNil {
+    Value::env(scope)
+  } else {
+    { payload: self.payload, scope: Some(scope), }
+  }
 }
 
 ///|

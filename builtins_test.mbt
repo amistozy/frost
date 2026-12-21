@@ -92,39 +92,35 @@ test "a map hands out its keys and values" {
 ///|
 test "each walks a collection for what the callback does" {
   // A vector hands the callback its element, in order; callback results are
-  // ignored and the walk answers the collection itself.
-  assert_eq(run("@{1, 2}.each { $x -> > $x }"), "1\n2\n=> @{1, 2}")
-  assert_eq(run("@{}.each { $x -> > $x }"), "=> @{}")
-  assert_eq(run("#{}.each { $key, $_ -> nil }"), "=> #{}")
+  // ignored and the walk answers nil.
+  assert_eq(run("@{1, 2}.each { $x -> > $x }"), "1\n2\n=> nil")
+  assert_eq(run("@{}.each { $x -> > $x }"), "=> nil")
+  assert_eq(run("#{}.each { $key, $_ -> nil }"), "=> nil")
   // A map hands it the key and the value, in key order.
   assert_eq(
     run("#{\"b\": 2, \"a\": 1}.each { $key, $_ -> > $key }"),
-    "a\nb\n=> #{a: 1, b: 2}",
+    "a\nb\n=> nil",
   )
-  assert_eq(run("#{\"a\": 1}.each { $_, $value -> > $value }"), "1\n=> #{a: 1}")
+  assert_eq(run("#{\"a\": 1}.each { $_, $value -> > $value }"), "1\n=> nil")
   // The continuation form reads like a loop: the rest is the callback.
-  assert_eq(run("$x <- @{1, 2}.each; > $x * 10"), "10\n20\n=> @{1, 2}")
-  // Callback results are ignored: the collection answers every call, whether
+  assert_eq(run("$x <- @{1, 2}.each; > $x * 10"), "10\n20\n=> nil")
+  // Callback results are ignored: the walk answers nil for every call, whether
   // the callback answers a value, nil or something else.
-  assert_eq(run("@{1, 2, 3}.each { $x -> $x }"), "=> @{1, 2, 3}")
+  assert_eq(run("@{1, 2, 3}.each { $x -> $x }"), "=> nil")
   assert_eq(run("$sum = 0; @{1, 2, 3}.each { $x -> $sum += $x }; $sum"), "=> 0")
-  assert_eq(
-    run("@{1, 2}.each { $x -> if $x == 2 then nil else 1 }"),
-    "=> @{1, 2}",
-  )
+  assert_eq(run("@{1, 2}.each { $x -> if $x == 2 then nil else 1 }"), "=> nil")
   assert_eq(
     run("@{1, 2}.each { $x -> if $x == 1 then nil else self }"),
-    "=> @{1, 2}",
+    "=> nil",
   )
-  // The walk is an ordinary expression statement, so it does not change the
-  // enclosing subject; a leading `.` threads the answered collection.
+  // The walk answers nil, so even a leading `.` switches nothing.
   assert_eq(
     run("$numbers = @{1, 2}; $numbers.each { $x -> > $x }; self.type"),
     "1\n2\n=> env",
   )
   assert_eq(
     run("$numbers = @{1, 2}; .$numbers.each { $x -> > $x }; self.type"),
-    "1\n2\n=> vector",
+    "1\n2\n=> env",
   )
   assert_true(
     runtime_error_of("1.each { $x -> $x }").contains(
@@ -207,8 +203,8 @@ test "number methods wrap Double" {
 
 ///|
 test "assert and error report through the runtime" {
-  assert_eq(run("assert(true, \"ok\")"), "=> <env>")
-  assert_eq(run("1.{ assert(true, \"ok\") }"), "=> 1")
+  assert_eq(run("assert(true, \"ok\")"), "=> nil")
+  assert_eq(run("1.{ assert(true, \"ok\") }"), "=> nil")
   assert_true(
     runtime_error_of("assert(false, \"nope\")").contains(
       "assertion failed: nope",

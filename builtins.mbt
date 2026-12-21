@@ -10,8 +10,6 @@ priv struct BuiltinCall {
   receiver : Value?
   arguments : Array[Value]
   pos : Position
-  /// Whether an expression statement discards this call's answer.
-  discard : Bool
 }
 
 ///|
@@ -35,9 +33,8 @@ fn call_builtin(
   receiver : Value?,
   arguments : Array[Value],
   pos : Position,
-  discard : Bool,
 ) -> Value raise FrostError {
-  builtin({ interp, caller, receiver, arguments, pos, discard, })
+  builtin({ interp, caller, receiver, arguments, pos, })
 }
 
 ///|
@@ -212,18 +209,6 @@ fn receiver_of(call : BuiltinCall) -> Value {
 }
 
 ///|
-/// The answer of a builtin that reports `self`. An expression statement discards
-/// that answer, so the frame's scope is not materialized for it.
-#inline
-fn answer_self(call : BuiltinCall) -> Value {
-  if call.discard {
-    Value::nil()
-  } else {
-    receiver_of(call)
-  }
-}
-
-///|
 /// The arguments a call wrote, after checking how many. A method call does not
 /// count its receiver: it is not in this array, so `$xs.get(1)` wrote one
 /// argument and `$xs.get` wrote none.
@@ -377,7 +362,7 @@ fn builtin_print(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let arguments = expect_arguments(call, "print", 1)
   interp.print_value(caller, arguments[0], pos)
-  answer_self(call)
+  Value::nil()
 }
 
 ///|
@@ -395,7 +380,7 @@ fn builtin_println(call : BuiltinCall) -> Value raise FrostError {
         "`println` expects 0 or 1 argument(s), got \{arguments.length()}",
       )
   }
-  answer_self(call)
+  Value::nil()
 }
 
 ///|
@@ -735,10 +720,9 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 /// Walk a collection for what the callback does: a vector hands it the element, a
-/// map its key and value in key order, and the answer is the collection itself
-/// because the walk builds nothing. `fold` is the one that accumulates, and the
-/// callback gets one argument array for the whole walk, the way `map` and `fold`
-/// do.
+/// map its key and value in key order. The walk builds nothing and answers nil;
+/// `fold` is the one that accumulates, and the callback gets one argument array
+/// for the whole walk, the way `map` and `fold` do.
 fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let receiver = receiver_of(call)
@@ -763,7 +747,7 @@ fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
     }
     _ => raise type_error("each", "a vector or map", receiver, pos)
   }
-  receiver
+  Value::nil()
 }
 
 ///|
@@ -1235,7 +1219,7 @@ fn builtin_clamp(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 /// Raise a runtime error when the condition is falsy; a passing assert answers
-/// `self`, so it leaves the subject unchanged.
+/// nil.
 fn builtin_assert(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let arguments = expect_arguments(call, "assert", 2)
@@ -1243,7 +1227,7 @@ fn builtin_assert(call : BuiltinCall) -> Value raise FrostError {
     let text = interp.display_in(caller, arguments[1], pos)
     raise eval_error(pos, "assertion failed: \{text}")
   }
-  answer_self(call)
+  Value::nil()
 }
 
 ///|

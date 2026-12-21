@@ -5,7 +5,7 @@
 test "UCS term and pattern if expressions" {
   assert_eq(run("if 1 < 2 then \"yes\" else \"no\""), "=> yes")
   assert_eq(run("if 1 > 2 then \"yes\" else \"no\""), "=> no")
-  assert_eq(run("if false then 1"), "=> <env>")
+  assert_eq(run("if false then 1"), "=> nil")
   assert_eq(run("if true then 4"), "=> 4")
   assert_eq(run("if { false then 1; true then 2 } else 3"), "=> 2")
   assert_eq(run("if { false then 1; false then 2 } else 3"), "=> 3")
@@ -15,12 +15,12 @@ test "UCS term and pattern if expressions" {
     "=> 3",
   )
   assert_eq(run("if @{1} is @{ $a, $b } then $a else 0"), "=> 0")
-  assert_eq(run("if { false then 1 }"), "=> <env>")
-  assert_eq(run("1.{ if { false then 1 } }"), "=> 1")
-  assert_eq(run("if @{1} is @{} then 1"), "=> <env>")
+  assert_eq(run("if { false then 1 }"), "=> nil")
+  assert_eq(run("1.{ if { false then 1 } }"), "=> nil")
+  assert_eq(run("if @{1} is @{} then 1"), "=> nil")
   assert_eq(
     run("1.{ if @{0} is { @{ $a } and { $a > 0 then \"big\" } } }"),
-    "=> 1",
+    "=> nil",
   )
   assert_eq(run("if 2 is 2 then \"two\" else \"no\""), "=> two")
   assert_eq(run("if -3 is -3 then \"neg\" else \"no\""), "=> neg")
@@ -348,8 +348,8 @@ test "flat if? and if! with UCS conditions" {
   assert_eq(run("if! @{1} is @{ $a } else \"bad\"; $a + 1"), "=> 2")
   assert_eq(run("if! @{1} is @{ $a, $b } else \"bad\"; $a"), "=> bad")
   assert_eq(run("1.{ if! true; 2 }"), "=> 2")
-  assert_eq(run("1.{ if! false; 2 }"), "=> 1")
-  assert_eq(run("if! false; 7"), "=> <env>")
+  assert_eq(run("1.{ if! false; 2 }"), "=> nil")
+  assert_eq(run("if! false; 7"), "=> nil")
   assert_eq(run("if! 1 > 0 and 2 > 1 else \"bad\"; 8"), "=> 8")
   assert_eq(run("if! 1 > 0 and 2 < 1 else \"bad\"; 8"), "=> bad")
   assert_eq(

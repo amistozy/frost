@@ -22,7 +22,7 @@
 {"src":"double($x) = $x * 2; @{1, 2, 3}.map(&double)","out":"@{2, 4, 6}\n"}
 {"src":"@{1, 2, 3}.map { $x -> $x * 2 }","out":"@{2, 4, 6}\n"}
 {"src":"@{1, 2, 3}.fold(0) { $acc, $x -> $acc + $x }","out":"6\n"}
-{"src":"println(@{1, 2}.length)","out":"2\n<env>\n"}
+{"src":"println(@{1, 2}.length)","out":"2\n"}
 {"src":"\"abc\".to_upper","out":"ABC\n"}
 {"src":"1.{ add($b) = self + $b; add(2) }","out":"3\n"}
 {"src":"2.{ self * 10 + 1 }","out":"21\n"}
@@ -89,7 +89,7 @@
 {"src":"?{1 + 1}","out":"{1 + 1 = 2}\n"}
 {"src":"$x = 1; $y = \"hi\"; ?{$x, $y}","out":"{$x = 1, $y = hi}\n"}
 {"src":"f($x, $y) = $x + $y; ?{f(1, 2)}","out":"{f(1, 2) = 3}\n"}
-{"src":"println(?{2 * 3})","out":"{2 * 3 = 6}\n<env>\n"}
+{"src":"println(?{2 * 3})","out":"{2 * 3 = 6}\n"}
 {"src":"?{}","out":"{}\n"}
 {"src":"?{1 2}","err":"expected `,` or `}` in a labelled list"}
 {"src":"$e = { $x = 1 }; $e.$x = 2; $e.$x","out":"2\n"}
@@ -106,8 +106,8 @@
 {"src":"$e = 1; $e.$x = 2","out":""}
 {"src":"42.$x","err":"undefined name `$x`"}
 {"src":"$e = {}; $e.$x += 1","err":"undefined name `$x`"}
-{"src":"> 1 + 1","out":"2\n<env>\n"}
-{"src":"$xs = @{1, 2}; > $xs.length","out":"2\n<env>\n"}
+{"src":"> 1 + 1","out":"2\n"}
+{"src":"$xs = @{1, 2}; > $xs.length","out":"2\n"}
 {"src":"$e = { &f = 1 }; $e.&f += 1; $e.&f","out":"2\n"}
 {"src":"$e = {}; $e.f(1) += 1","err":"cannot write a definition"}
 {"src":"@{@{1, 2}, @{3}}.{[0].[1] += 10}","out":"@{@{1, 12}, @{3}}\n"}
@@ -116,6 +116,10 @@
 {"src":"$xs = { get($i) = @{7}, set($i, $v) = @{9} }; $xs.{[0].[0] += 1}","out":"@{9}\n"}
 {"src":"@{1, 2}.{ $y = 1; self = self; $z = 2 }.$y","out":"1\n"}
 {"src":"@{1, 2}.{ $y = 1; @{3, 4}.{ $z = 2 } }.$y","err":"undefined name `$y`"}
-{"src":"$x = 0; .{ $x += 1; if false then { $y += 1 } }; $x","out":"1\n"}
+{"src":"$x = 0; .{ $x += 1; if false then { $y += 1 } }; $x","out":"0\n"}
 {"src":"$x = 1; .if true then { $x = 2 }; $x","out":"2\n"}
-{"src":"@{1, 2}.each { $x -> $x }","out":"@{1, 2}\n"}
+{"src":"@{1, 2}.each { $x -> $x }","out":""}
+{"src":"$n = nil; $n.$x = 1; $n.$x","out":"1\n"}
+{"src":"1.{ nil.{ self } }","out":"1\n"}
+{"src":"$x = 1; .if false then { $x += 1 }; > $x","out":"1\n"}
+{"src":"$x = 1; .if true then { $x += 1 }; > $x","out":"2\n"}

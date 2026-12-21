@@ -30,7 +30,7 @@ test "strings and output" {
   assert_eq(run("\"hi\".str"), "=> hi")
   assert_eq(run("println; 1"), "\n=> 1")
   assert_eq(
-    run("@{nil.type, 1.type, \"\".type, @{}.type, #{}.type, { -> 1 }.type}"),
+    run("@{nil, 1.type, \"\".type, @{}.type, #{}.type, { -> 1 }.type}"),
     "=> @{nil, number, string, vector, map, env}",
   )
 }
@@ -294,7 +294,7 @@ test "lexical details" {
 test "bindings and recursion" {
   assert_eq(run("{ $x = 1; $y = 2; $x + $y }"), "=> 3")
   assert_eq(run("if 1 < 2 then \"yes\" else \"no\""), "=> yes")
-  assert_eq(run("if 1 > 2 then \"yes\""), "=> <env>")
+  assert_eq(run("if 1 > 2 then \"yes\""), "=> nil")
   assert_eq(
     run("sum($n) = if $n <= 0 then 0 else $n + sum($n - 1); sum(10)"),
     "=> 55",
@@ -690,7 +690,7 @@ test "the dollar operator applies to the rest of the expression" {
   assert_eq(run("f($a) = $a; f $ 1 + 2 * 3"), "=> 7")
   assert_eq(
     run("println $ @{1, 2, 3}.map { $x -> $x + 1 }"),
-    "@{2, 3, 4}\n=> <env>",
+    "@{2, 3, 4}\n=> nil",
   )
   assert_eq(run("f(&g) = g(2); f $ { $x -> $x * 3 }"), "=> 6")
   assert_eq(run("f(&g) = g; f $ { -> 41 + 1 }"), "=> 42")
@@ -1142,11 +1142,15 @@ test "equality covers every pair of data values" {
 
 ///|
 test "type names every value the language has" {
+  // A dot on nil does not switch the subject, so `nil.type` reads the type of
+  // the current subject rather than a type of its own.
+  assert_eq(run("nil.type"), "=> env")
+  assert_eq(run("1.{ nil.type }"), "=> number")
   assert_eq(
     run(
-      "f($x) = $x; @{true.type, nil.type, { -> 1 }.type, {}.type, 1.type, &f.type, &map.type}",
+      "f($x) = $x; @{true.type, { -> 1 }.type, {}.type, 1.type, &f.type, &map.type}",
     ),
-    "=> @{bool, nil, env, env, number, env, env}",
+    "=> @{bool, env, env, number, env, env}",
   )
 }
 
@@ -1220,8 +1224,8 @@ test "a body ends in a tail call whatever it ends in" {
   assert_eq(run("f = { $a = 1, $b = 2 }; f"), "=> <env>")
   // The statements before the last one run first.
   assert_eq(run("f = { println(\"a\"); println(\"b\"); 3 }; f"), "a\nb\n=> 3")
-  // An `if` without `else` keeps the subject when it is not taken.
-  assert_eq(run("f($x) = if $x then 1; @{f(true), f(false)}"), "=> @{1, <env>}")
+  // An `if` without `else` answers nil when it is not taken.
+  assert_eq(run("f($x) = if $x then 1; @{f(true), f(false)}"), "=> @{1, nil}")
   // `&&` and `||` hand back an operand, in tail position too.
   assert_eq(run("f($x) = $x && 2; @{f(nil), f(1)}"), "=> @{nil, 2}")
   assert_eq(run("f($x) = $x || 2; @{f(nil), f(1)}"), "=> @{2, 1}")
@@ -1415,14 +1419,14 @@ test "a builtin is in the program's table" {
   // the caller's table, so a builtin is reachable at any depth.
   assert_eq(
     run("f($n) = if $n == 0 then println(\"done\") else f($n - 1); f(5)"),
-    "done\n=> <env>",
+    "done\n=> nil",
   )
   // An env value is the table its block ran in, builtins included: a builtin
   // rebound after the snapshot is not the one the snapshot holds.
-  assert_eq(run("$e = {}; $e.println(\"hi\")"), "hi\n=> <env>")
+  assert_eq(run("$e = {}; $e.println(\"hi\")"), "hi\n=> nil")
   assert_eq(
     run("$e = {}; &println = { $x -> 0 }; $e.println(\"hi\")"),
-    "hi\n=> <env>",
+    "hi\n=> nil",
   )
 }
 
@@ -1666,7 +1670,7 @@ test "a labelled list writes a record of the text and the value" {
   // A run of whitespace, a newline included, reads as one space.
   assert_eq(run("$x = 1; ?{\n  $x + 1\n}"), "=> {$x + 1 = 2}")
   // It is an ordinary string, so it composes, and the empty list is `{}`.
-  assert_eq(run("println(?{2 * 3})"), "{2 * 3 = 6}\n=> <env>")
+  assert_eq(run("println(?{2 * 3})"), "{2 * 3 = 6}\n=> nil")
   assert_eq(run("?{1} + \"!\""), "=> {1 = 1}!")
   assert_eq(run("?{}"), "=> {}")
   // The brackets take a comma-separated list, so a trailing comma is allowed and
@@ -1902,7 +1906,7 @@ test "an env describes itself with its own str" {
   // and a collection entry all use it, with the env as `self` and its names in
   // scope, the way `$e.str` calls it.
   assert_eq(run("$e = { str = \"custom\" }; \"x = \"($e)"), "=> x = custom")
-  assert_eq(run("$e = { str = \"custom\" }; println($e)"), "custom\n=> <env>")
+  assert_eq(run("$e = { str = \"custom\" }; println($e)"), "custom\n=> nil")
   assert_eq(run("$e = { str = \"custom\" }; @{$e}"), "=> @{custom}")
   assert_eq(run("$e = { str = \"custom\" }; ?{$e}"), "=> {$e = custom}")
   assert_eq(
@@ -2021,16 +2025,16 @@ test "a dot tail evaluates its values beside the statement" {
 ///|
 test "a `>` statement prints the expression after it" {
   // `> expr` is `println $ expr`, so everything after the `>` is one expression,
-  // and the statement answers what `println` answers: `self`.
-  assert_eq(run("> 1 + 2"), "3\n=> <env>")
-  assert_eq(run("$xs = @{1, 2}; > $xs"), "@{1, 2}\n=> <env>")
-  assert_eq(run("> { println(\"inner\"); 7 }"), "inner\n7\n=> <env>")
-  assert_eq(run("> 1; > 2"), "1\n2\n=> <env>")
+  // and the statement answers what `println` answers: nil.
+  assert_eq(run("> 1 + 2"), "3\n=> nil")
+  assert_eq(run("$xs = @{1, 2}; > $xs"), "@{1, 2}\n=> nil")
+  assert_eq(run("> { println(\"inner\"); 7 }"), "inner\n7\n=> nil")
+  assert_eq(run("> 1; > 2"), "1\n2\n=> nil")
   // The rest of the expression, `$` included, is the argument.
-  assert_eq(run("f($x) = $x * 2; > f $ 3"), "6\n=> <env>")
+  assert_eq(run("f($x) = $x * 2; > f $ 3"), "6\n=> nil")
   // It is a statement, so it runs wherever a statement does — a dot block too,
   // where the subject is the receiver.
-  assert_eq(run("1.{ > self + 1 }"), "2\n=> 1")
+  assert_eq(run("1.{ > self + 1 }"), "2\n=> nil")
   // It is a call of `&println` and nothing else, so a binding of that name wins.
   assert_eq(run("&println = { $x -> nil }; > 1"), "=> nil")
   // Outside a statement the token is still the comparison, and it cannot head an
@@ -2352,15 +2356,15 @@ test "flat `if?` and `if!` take the rest of the block as one branch" {
   assert_true(
     syntax_error_of("if? true then { 1 } 2").contains("`;` after `if?` header"),
   )
-  // Omitting the inline branch answers self, like a missing else branch.
+  // An omitted fallback answers nil, like a missing else branch.
   assert_eq(run("if? true then self; 2"), "=> <env>")
   assert_eq(run("if? false then self; 2"), "=> 2")
   assert_eq(run("if! true; 2"), "=> 2")
-  assert_eq(run("if! false; 2"), "=> <env>")
+  assert_eq(run("if! false; 2"), "=> nil")
   assert_eq(run("1.{ if? true then self; 2 }"), "=> 1")
   assert_eq(run("1.{ if? false then self; 2 }"), "=> 2")
   assert_eq(run("1.{ if! true; 2 }"), "=> 2")
-  assert_eq(run("1.{ if! false; 2 }"), "=> 1")
+  assert_eq(run("1.{ if! false; 2 }"), "=> nil")
   assert_eq(run("if? true then self; error(\"boom\")"), "=> <env>")
   assert_eq(run("if! true; $x = 2; $x + 1"), "=> 3")
   assert_eq(run("if? false then self; $x = 2; $x + 1"), "=> 3")
@@ -2447,18 +2451,19 @@ test "a `=>` loop carries the values a call leaves out" {
 }
 
 ///|
-test "print and a missing else answer the subject" {
-  // `print` and `println` write their argument and answer `self`, so a block
-  // that ends in one keeps what its earlier statements built.
-  assert_eq(run("print(\"a\")"), "a=> <env>")
-  assert_eq(run("@{1, 2}.{ [0] = 9; print(\"x\") }"), "x=> @{9, 2}")
-  assert_eq(run("@{1, 2}.{ [0] = 9; println(\"x\") }"), "x\n=> @{9, 2}")
-  assert_eq(run("1.{ print(\"x\") }"), "x=> 1")
-  // The same holds for an `if` whose condition chose no branch.
-  assert_eq(run("1.{ if false then 42 }"), "=> 1")
-  assert_eq(run("@{1, 2}.{ [0] = 9; if false then 1 }"), "=> @{9, 2}")
-  assert_eq(run("f($x) = if $x then 1; f(false).$x"), "=> false")
-  assert_eq(run("{ $y = 2; if false then 3 }.$y"), "=> 2")
+test "print and a missing else answer nil" {
+  // `print` and `println` write their argument and answer nil.
+  assert_eq(run("print(\"a\")"), "a=> nil")
+  assert_eq(run("@{1, 2}.{ [0] = 9; print(\"x\") }"), "x=> nil")
+  assert_eq(run("@{1, 2}.{ [0] = 9; println(\"x\") }"), "x\n=> nil")
+  assert_eq(run("1.{ print(\"x\") }"), "x=> nil")
+  // An `if` whose condition chose no branch answers nil too.
+  assert_eq(run("1.{ if false then 42 }"), "=> nil")
+  assert_eq(run("@{1, 2}.{ [0] = 9; if false then 1 }"), "=> nil")
+  assert_eq(run("f($x) = if $x then 1; @{f(true), f(false)}"), "=> @{1, nil}")
+  // The nil a missing branch answers is transparent, so a dot on it reads the
+  // frame that wrote the dot.
+  assert_eq(run("$y = 2; { if false then 3 }.$y"), "=> 2")
 }
 
 ///|
@@ -2609,10 +2614,10 @@ test "explicit .e threads values as the subject" {
   assert_eq(run("$x = 1; .{ $x = 2 }; $x"), "=> 2")
   // A block that ends in an expression answers its value, not its environment.
   assert_eq(run("$x = 1; .{ $x = 2; $x }; ^$x"), "=> 1")
-  // The earlier update is not lost when the last statement produces no branch
-  // or a print.
-  assert_eq(run("$x = 0; .{ $x += 1; if false then { $y += 1 } }; $x"), "=> 1")
-  assert_eq(run("$x = 0; .{ $x += 1; println(\"hi\") }; $x"), "hi\n=> 1")
+  // A block whose last statement answers nil (a missing branch or a print)
+  // leaves `self = nil` with nothing to switch to.
+  assert_eq(run("$x = 0; .{ $x += 1; if false then { $y += 1 } }; $x"), "=> 0")
+  assert_eq(run("$x = 0; .{ $x += 1; println(\"hi\") }; $x"), "hi\n=> 0")
   // Plain expression statements do not change the subject: neither a branch nor
   // a nested block threads its environment unless written with `.e`.
   assert_eq(run("$x = 0; { $x = 1 }; $x"), "=> 0")
@@ -2626,7 +2631,7 @@ test "explicit .e threads values as the subject" {
   assert_eq(run("@{1, 2}.{ .@{9, 8}; self }"), "=> @{9, 8}")
   // An env assigned as a value is a value, not a side effect on this frame.
   assert_eq(run("$x = 1; $e = { $x = 2 }; $x"), "=> 1")
-  // `if` without `else` answers self, so a false condition changes nothing.
+  // `if` without `else` answers nil, and `self = nil` changes nothing.
   assert_eq(run("$x = 1; .if false then { $x = 2 }; $x"), "=> 1")
   assert_eq(run("$x = 0; .if true then { $x = 1 }; $x"), "=> 1")
 }
@@ -2880,4 +2885,36 @@ test "a dot method rejects a named argument for a builtin" {
       "builtin `get` does not take the named argument `$i`",
     ),
   )
+}
+
+///|
+test "nil carries no scope and keeps the subject" {
+  // A dot on nil is transparent: the body runs in the current frame and the
+  // subject does not switch.
+  assert_eq(run("$x = 1; nil.{ $x }"), "=> 1")
+  assert_eq(run("1.{ nil.{ self } }"), "=> 1")
+  assert_eq(run("@{1, 2}.{ nil.[0] }"), "=> 1")
+  assert_eq(run("f($y) = $y + 1; nil.f(2)"), "=> 3")
+  assert_eq(run("1.{ nil.type }"), "=> number")
+  // Attaching names to nil answers an env instead of a scoped nil.
+  assert_eq(run("nil.{ $x = 1 }"), "=> <env>")
+  assert_eq(run("nil.{ $x = 1 }.$x"), "=> 1")
+  assert_eq(run("$n = nil; $n.$x = 1; $n"), "=> <env>")
+  assert_eq(run("$n = nil; $n.$x = 1; $n.$x"), "=> 1")
+  assert_eq(run("$n = nil; $n.$x = 1; $n.type"), "=> env")
+  assert_eq(run("$n = nil; $n.$x = 1; if $n is { $x } then $x else 0"), "=> 1")
+  assert_eq(run("$n = nil; $n.$x = 1; $n.$x += 1; $n.$x"), "=> 2")
+  assert_eq(run("$n = nil; $n.f($x) = $x * 2; $n.f(3)"), "=> 6")
+  // The binding stays in the dot block, not in the frame that wrote the dot.
+  assert_true(
+    runtime_error_of("$n = nil; $n.$x = 1; $x").contains("undefined name `$x`"),
+  )
+  // `self = nil` switches nothing, so the `.if` statement threads a taken
+  // branch and leaves the subject alone on a missing one.
+  assert_eq(run("$x = 1; self = nil; $x"), "=> 1")
+  assert_eq(run("1.{ self = nil; self }"), "=> 1")
+  assert_eq(run("$x = 1; .if false then { $x += 1 }; $x"), "=> 1")
+  assert_eq(run("$x = 1; .if true then { $x += 1 }; $x"), "=> 2")
+  assert_eq(run("$x = 1; .if false then { $x += 1 }; > $x"), "1\n=> nil")
+  assert_eq(run("$x = 1; .if true then { $x += 1 }; > $x"), "2\n=> nil")
 }

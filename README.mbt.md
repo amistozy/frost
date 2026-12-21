@@ -83,13 +83,13 @@ the quotes interpolates. `@{...}` is a vector literal, `#{...}` a map literal, a
 
 | Type | Examples | Notes |
 | --- | --- | --- |
-| `nil` | `nil` | The absent value: a missing `get`, an empty `pop`/`peek`, or a failed `parse_number`. |
+| `nil` | `nil` | The absent value: a missing `get`, an empty `pop`/`peek`, or a failed `parse_number`. Carries no scope; a dot on `nil` is transparent. |
 | `bool` | `true`, `false` | Only `false` and `nil` are falsy. |
 | `number` | `42`, `3.5`, `1e3` | IEEE-754 double, printed without a trailing `.0`. |
 | `string` | `"hello"` | Unicode text; `length` counts code points. |
 | `vector` | `@{1, 2, 3}` | Persistent indexed sequence. |
 | `map` | `#{"a": 1}` | Persistent map whose keys are normalized to strings. |
-| `env` | `{ $x = 1 }`, `{}`, `{ $x -> $x + 1 }` | A pure scope value; prints as `<env>`. Every value can carry fields and a `&call` field, so a lambda or escaped function has its payload's type. |
+| `env` | `{ $x = 1 }`, `{}`, `{ $x -> $x + 1 }` | A pure scope value; prints as `<env>`. Every value except `nil` can carry fields and a `&call` field, so a lambda or escaped function has its payload's type. |
 
 A value's text is meant for a reader: strings are unquoted and collections use
 their notation, so `@{1, "2"}` and `@{1, 2}` both print `@{1, 2}` but are not
@@ -175,6 +175,14 @@ a frame on the value, the way a dot does. A leading `.` is sugar for `self =`, s
   made after the switch does not capture them;
 - the previous subject's scope is forgotten.
 
+A `nil` receiver is transparent: a dot on `nil` opens no frame and keeps the
+current subject, so `nil.{ ... }`, `nil.name`, `nil.$x`, `nil.f(...)` and
+`nil.[i]` run their body in the current frame. `self = nil` switches nothing,
+and because `nil` carries no scope, attaching names through a transparent `nil`
+dot extends the current subject: at top level `$n = nil; $n.$x = 1` leaves `$n`
+as an env with `$x = 1`. This is what makes `.if cond then { $x += 1 }` thread
+the updated env when `cond` is true and leave `$x` unchanged when it is false.
+
 Index entries and path writes are applied in order, so they compose, and every
 right-hand side reads the old subject or starting frame.
 
@@ -186,9 +194,12 @@ $xs = @{1, 2};
 $ys = @{1, 2, 3};
 > { $ys.[0] = $ys.[2], $ys.[2] = $ys.[0]; $ys }; // @{3, 2, 1}
 > 1.{ .2; self };             // 2: `.e` is sugar for `self = e`
+$n = nil;
+$n.$x = 1;
+> $n.type;                     // env: attaching a name to nil gives an env
 ```
 
-`> expr` prints `expr` and answers `self`, like `println`. It is a statement
+`> expr` prints `expr` and answers `nil`, like `println`. It is a statement
 only; inside an expression `>` is the comparison.
 
 ### Blocks and scopes
@@ -205,16 +216,18 @@ A block answers:
   binds a name (or when it is empty); at top level this is an env value;
 - the subject when its last statement writes `self` or an index.
 
-`print`, `println`, and an `if` that chose no branch answer `self`, so a block
-ending in one answers the subject.
+`print`, `println`, `assert`, `each`, `> expr`, and an `if` (or an omitted
+`if!` fallback) that matches no branch answer `nil`, so a block ending in one
+answers `nil`.
 
 ```frost
 $x = 1;
 > { $x = 2; $x }; // 2: the block's own $x
 > $x;             // 1: the block's scope stayed in the block
-$t = 0;
-.{ $t += 1; if false then { $y += 1 } };
-> $t; // 1: the explicit .e threads the update out as a side effect
+.if false then { $x += 1 };
+> $x; // 1: a missing branch answers nil, and self = nil switches nothing
+.if $x == 1 then { $x += 1 };
+> $x; // 2: the branch answers the env carrying the update
 ```
 
 ### Functions and closures
@@ -369,8 +382,13 @@ A normal lookup tries `own`, then `bindings`, then the shared builtin table;
 names bound inside a block shadow the receiver's scope. The `ambient` is not part
 of normal lookup: read it explicitly with `^`, as in `$e.{ ^$later }`. The
 previous subject's table is forgotten, and the receiver is not passed as an
-argument. `self` is a keyword: it reads the frame's subject, or the environment
-an env subject has built, and no binding can shadow it. A block after a dot may
+argument. A dot on `nil` is transparent: it opens no frame, keeps the caller's
+subject and evaluates the body in the caller's frame, so `nil.type` asks the
+current subject's type and `nil.f()` calls a name from the current frame. A
+`nil` receiver carries no scope; attaching names through it extends the current
+subject instead. `self` is a keyword: it reads the frame's subject, or the
+environment an env subject has built, and no binding can shadow it. A block
+after a dot may
 be a lambda literal: `$e.{ $y -> body }` is the env block `{ call($y) = body }`
 evaluated in the frame on `$e`, so the closure sees `$e`'s names and `self`.
 
@@ -423,7 +441,7 @@ UCS-style form writes conditions without parentheses and marks branches with
 classify($n) = if $n < 0 then "negative" else if $n == 0 then "zero" else "positive";
 > @{classify(-1), classify(0), classify(1)};
 // @{negative, zero, positive}
-> if false then "yes"; // <env>: an `if` without else answers self
+> if false then "yes"; // nil: an `if` without else answers nil
 > 1.{ if true then self }; // 1: `then` always carries an expression
 ```
 
@@ -515,7 +533,7 @@ parity($n) = if {
 > @{parity(-1), parity(0), parity(3)}; // @{negative, even, odd}
 ```
 
-An `if` with no matching branch and no `else` answers `self`. `if?` keeps the
+An `if` with no matching branch and no `else` answers `nil`. `if?` keeps the
 matching branch inline and uses the rest of the enclosing block as fallback;
 `if!` writes the failure branch inline and runs the rest on success:
 
@@ -534,13 +552,13 @@ sign($n) = {
 > @{describe(-1), describe(0), describe(1)}; // @{negative, zero, positive}
 > @{sign(-1), sign(1)}; // @{negative, non-negative}
 > 1.{ if? true then self; 2 }; // 1
-> 1.{ if! false; 2 }; // 1
+> 1.{ if! false; 2 }; // nil
 ```
 
 `if?` and `if!` are statement-only and share `is` / `and` conditions with `if`.
 Every `if?` branch has a `then` expression and `if?` does not take an `else`.
 `if!` takes a single condition chain (no nested splits) with an optional
-`else fallback` before the `;`; an omitted fallback answers `self` when the
+`else fallback` before the `;`; an omitted fallback answers `nil` when the
 condition fails. Captures from a successful `if!` condition remain in scope in
 the rest of the block. Loops are recursive functions with the call in tail
 position.
@@ -549,10 +567,11 @@ position.
 
 A block that ends in a name binding answers the current value with its scope
 extended by those bindings; at top level the current value is the pure `env`
-payload, so `$e = { $x = 1 }` is a first-class scope. An env prints as `<env>`
-unless it binds its own `str`, and takes part in `==` and ordering through `key`.
-Any payload can carry fields and methods: `$x = 42; $y = $x.{ $z = 1 }` is still
-the number 42 with `$z` in its scope. A method is a function binding in the
+payload, so `$e = { $x = 1 }` is a first-class scope. `nil` carries no scope:
+attaching names to it through a transparent dot produces an env instead. An env
+prints as `<env>` unless it binds its own `str`, and takes part in `==` and
+ordering through `key`. Any non-`nil` payload can carry fields and methods:
+`$x = 42; $y = $x.{ $z = 1 }` is still the number 42 with `$z` in its scope. A method is a function binding in the
 value's scope; the dot frame makes the scope visible and binds `self` to the
 receiver. A value whose scope binds `&call` is callable: `&f = $e` then `f(...)`
 opens `$e`'s scope and invokes its `&call` field there. A named function member is
@@ -661,17 +680,19 @@ from the builtin table, so a local `length($xs) = 99` does not change
 `@{1, 2}.length`; an env receiver reads its own scope first. Reading a builtin
 through a dot binds that receiver: `$xs.&map` is `$xs.{ &call = &map }`, whose
 payload is still `$xs`. Callbacks may be definition functions, builtins, or
-callable values (including lambdas).
+callable values (including lambdas). `nil` carries no scope and has no methods
+of its own: a dot on `nil` is transparent, so `nil.type` and `nil.str` read the
+current subject and `nil.f()` calls `f` from the current frame.
 
 ### Output, types and errors
 
 | Call | Arguments | Description |
 | --- | --- | --- |
-| `print($v)` | 1 | Write the text of `$v`, without a newline; answers `self`. |
-| `println($v?)` | 0–1 | Like `print`, then a newline; answers `self`. |
+| `print($v)` | 1 | Write the text of `$v`, without a newline; answers `nil`. |
+| `println($v?)` | 0–1 | Like `print`, then a newline; answers `nil`. |
 | `$v.str` | 0 | The text of `$v` as a string. |
 | `$v.type` | 0 | Type name. |
-| `assert($cond, $message)` | 2 | Raise a runtime error when `$cond` is falsy; a passing call answers `self`. |
+| `assert($cond, $message)` | 2 | Raise a runtime error when `$cond` is falsy; a passing call answers `nil`. |
 | `error($message)` | 1 | Raise a runtime error with the text of `$message`. |
 
 An env can answer `str` itself; a `str` that renders its own env stops at a depth
@@ -695,7 +716,7 @@ limit, and an env without one renders as `<env>`.
 | `$xs.set($i, $x)` | 2 | New vector with index `$i` replaced; out of range is an error. |
 | `$xs.map(&f)`, `$xs.filter(&f)` | 1 | Apply `f` / keep elements where `f` is truthy. |
 | `$xs.fold($init, &f)` | 2 | Left fold with `f($acc, $item)`. |
-| `$xs.each(&f)` | 1 | Call `f` on each element, in order; answers the vector itself. |
+| `$xs.each(&f)` | 1 | Call `f` on each element, in order; answers `nil`. |
 | `make($n, $x)`, `makei($n, &f)`, `singleton($x)` | 1–2 | Copies of `$x`, elements from `f($i)`, or one element. |
 | `range($start, $end)` | 2 | Integer vector from `$start` up to `$end`, exclusive. |
 
@@ -711,7 +732,7 @@ limit, and an env without one renders as `<env>`.
 | `$m.contains($k)` | 1 | Whether the map has key `$k`. |
 | `$m.keys`, `$m.values` | 0 | Keys as strings / values, in key order. |
 | `$m.fold($init, &f)` | 2 | Left fold with `f($acc, $key, $value)`. |
-| `$m.each(&f)` | 1 | Call `f($key, $value)` on each entry, in key order; answers the map itself. |
+| `$m.each(&f)` | 1 | Call `f($key, $value)` on each entry, in key order; answers `nil`. |
 | `$m.map(&f)`, `$m.filter(&f)` | 1 | Map entries with `f($key, $value)` / keep entries where `f` is truthy. |
 
 ### Strings
@@ -779,10 +800,11 @@ with the parameters in `own` (dynamic scope), while a callable value opens the
 scope it carries first and then runs its `&call` field there. Reading a function
 as a value wraps it in a callable value over the current payload and scope, so a
 value is a payload plus an optional scope and tables store raw function entries
-or ordinary values. Every subject switch rebuilds the frame around the receiver's
-scope (receiver scope, empty own, old bound names as ambient, receiver as
-subject); the fast paths for a single dot name read or one dot call resolve
-through the same rule without building a frame. The trampoline applies
+or ordinary values. Every non-`nil` subject switch rebuilds the frame around
+the receiver's scope (receiver scope, empty own, old bound names as ambient,
+receiver as subject); a `nil` receiver is transparent and leaves the frame as it
+is. The fast paths for a single dot name read or one dot call resolve through
+the same rule without building a frame. The trampoline applies
 already-evaluated arguments to tail calls, so recursion stays flat.
 
 | File | Purpose |
@@ -867,10 +889,8 @@ the source line and caret.
   numeric comparator when all keys are numbers; otherwise the first error a
   comparison raises is saved and raised once the sort returns.
 - `fold` and `each` call their callbacks through one reusable argument array, and
-  `print`/`println` write straight into the interpreter's buffer. An expression
-  statement discards its call's answer, so a builtin answering `self` does not
-  materialize the frame's scope for it. A string map key is handed through as
-  itself.
+  `print`/`println` write straight into the interpreter's buffer. A string map
+  key is handed through as itself.
 - The reference interpreter enforces these limits: `make`, `makei` and `range`
   create at most 1,000,000 items; structural equality/ordering and `key` chains
   stop at comparison depth 100; rendering an env through its own `str` stops at

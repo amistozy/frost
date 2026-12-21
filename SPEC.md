@@ -81,15 +81,16 @@ number using test names beginning with `spec`.
 
 ## 3. Values, Types and Representation
 
-Frost is dynamically typed. Every value consists of a payload and an optional
-scope overlay. Attaching fields or methods to a value changes its scope, not its
-payload or type.
+Frost is dynamically typed. Every value has a payload and an optional scope
+overlay. Attaching fields or methods to a value changes its scope, not its
+payload or type. `nil` never carries a scope: attaching names to it produces a
+pure `env` value with that scope.
 
 The payload types are:
 
 | Type | Payload | Notes |
 | --- | --- | --- |
-| `nil` | absent value | Also the result of a missing `get`, empty `pop`/`peek`, or failed `parse_number`. |
+| `nil` | absent value | Never carries a scope; also the result of a missing `get`, empty `pop`/`peek`, or failed `parse_number`. |
 | `bool` | `true`, `false` | Only these values and `nil` are falsy. |
 | `number` | IEEE-754 double | Arithmetic is floating-point; `NaN` and signed zero follow IEEE rules except where comparison errors are specified. |
 | `string` | Unicode text | `length` counts code points. Strings are immutable. |
@@ -97,17 +98,22 @@ The payload types are:
 | `map` | persistent map with string keys | Keys are normalized to strings as described below; entries iterate in sorted key order. |
 | `env` | pure scope payload | A first-class environment, printed as `<env>` unless it supplies `str`. |
 
-- Every value MAY carry a scope overlay. A scope overlay is an immutable name
-  table; extending a value's scope produces a new value sharing the same
-  payload. Functions and callable values use this mechanism as well.
+- Every value other than `nil` MAY carry a scope overlay. A scope overlay is an
+  immutable name table; extending a value's scope produces a new value sharing
+  the same payload. Functions and callable values use this mechanism as well.
+- `nil` carries no scope overlay. A dot form on `nil` is transparent: it does
+  not open a frame or switch the subject, and evaluates its body in the current
+  frame with the current subject; `self = nil` switches nothing. Attaching
+  names to `nil` through such a form yields an `env`.
 - A raw function entry (a plain function or a builtin) is not a data value.
   Reading it as a value wraps it in a callable value over the current payload
   and scope snapshot, with `&call` bound to the function.
 - A value whose scope binds `&call` is callable. Calling any other non-function
   value is a runtime error.
-- `print`, `println` and a taken/omitted branch of `if` answer the current
-  subject. There is no separate function type in the source language: a
-  function is a value whose scope carries `&call`.
+- `print`, `println`, `assert`, `each`, `> expr`, and an `if` (or omitted `if!`
+  fallback) that matches no branch answer `nil`. There is no separate function
+  type in the source language: a function is a value whose scope carries
+  `&call`.
 
 ### 3.1 Truthiness
 
@@ -181,6 +187,13 @@ frame-rebuilding rule. Earlier `own` names sink into `ambient`, remain readable
 only through `^`, and no longer join the environment a block answers. A closure
 created after the switch does not capture the sunk names.
 
+A receiver of `nil` is transparent: `nil.{ ... }`, `nil.name`, `nil.$x`,
+`nil.f(...)` and `nil.[i]` do not open a frame or change the subject; their body
+runs in the caller's frame with the caller's subject unchanged, and
+`self = nil` is a no-op. Because `nil` carries no scope, a binding block under
+such a dot extends the current subject (at top level producing an `env`), so
+`$n = nil; $n.$x = 1` leaves `$n` as an env with `$x = 1`.
+
 The keyword `self` reads the frame's subject. If the frame has `own` names over
 an environment subject, reading `self` produces the subject value with the
 frame's current scope snapshot attached.
@@ -194,6 +207,10 @@ A block evaluates its statements in order. Its answer is:
   block is empty or ends in a name binding;
 - the current subject, if the block ends in a subject write (`self =` or an index
   entry).
+
+A last statement that answers `nil` — `print`, `println`, `assert`, `each`,
+`> expr`, or a conditional with no matching branch and no fallback — makes the
+block answer `nil`.
 
 At top level, a program that ends in a name binding records the extended
 environment for later REPL/host evaluations; a host evaluation of such a program
@@ -287,13 +304,13 @@ the body in the frame opened on the receiver.
   an `else`.
 - `if! <condition> else fallback; rest` keeps the failure branch inline and runs
   `rest` on success with condition captures in scope; the `else fallback` clause
-  may be omitted as `if! <condition>; rest`, which answers the current subject
-  when the condition fails. Its condition is a single condition chain; nested
-  splits are not allowed in an `if!` condition. Both flat forms are
-  statement-only; a written `else` always carries an expression.
-- The outermost `if` with no matching branch and no `else` answers the current
-  subject. Nested splits without `else` are transparent failures: they let the
-  enclosing split continue trying its next branch.
+  may be omitted as `if! <condition>; rest`, which answers `nil` when the
+  condition fails. Its condition is a single condition chain; nested splits are
+  not allowed in an `if!` condition. Both flat forms are statement-only; a
+  written `else` always carries an expression.
+- The outermost `if` with no matching branch and no `else` answers `nil`. Nested
+  splits without `else` are transparent failures: they let the enclosing split
+  continue trying its next branch.
 - Pattern captures are bound only on the success path; a failed branch or
   condition chain leaks no bindings. Literal, vector and map patterns are pure
   structural checks and MUST NOT invoke hooks such as `key`, `str`, or `get`.
@@ -390,7 +407,7 @@ same way; their right-hand sides read the starting frame/subject.
 - An expression statement evaluates for its value and effects without changing
   the frame's subject.
 - `> expr` is a statement that prints `expr` the way `println` does and answers
-  the current subject. Inside an expression, `>` is comparison.
+  `nil`. Inside an expression, `>` is comparison.
 - A binding statement ends the block's answer as described in section 4.2.
 
 ## 7. Functions, Calls and Closures
@@ -475,9 +492,9 @@ old-value/apply rules as other binding sugar. A leading index path uses the same
 
 The standard environment provides at least these names and contracts:
 
-- Output/errors: `print` and `println` write text and answer the current
-  subject; `assert` raises a runtime error when its first argument is falsy;
-  `error` raises a runtime error with its rendered message.
+- Output/errors: `print` and `println` write text and answer `nil`; `assert`
+  raises a runtime error when its first argument is falsy and answers `nil`
+  otherwise; `error` raises a runtime error with its rendered message.
 - Values: `str`, `type`, `length`, `is_empty`, equality/order operators, and
   collection/string builtins described in the README's Builtins reference.
 - Vectors: `get`, `set`, `push`, `pop`, `peek`, `concat`, `slice`, `take`,
@@ -486,6 +503,7 @@ The standard environment provides at least these names and contracts:
 - Maps: `get`, `set`, `remove`, `merge`, `keys`, `values`, `contains`,
   `is_empty`, `length`, `each`, `fold`, `map`, and `filter`; keys are normalized
   as in section 3.2 and iterate in sorted order.
+- Vector and map `each` run their callback for its effects and answer `nil`.
 - Strings: `length`, `get`, `slice`, `take`, `drop`, `rev`, `concat`, `split`,
   `join`, `trim`, `trim_start`, `trim_end`, `to_upper`, `to_lower`, `has_prefix`,
   `has_suffix`, `replace`, `replace_all`, `repeat`, `contains`, `parse_number`.

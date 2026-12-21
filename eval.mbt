@@ -78,8 +78,7 @@ let empty_arguments : Array[Value] = []
 /// tuple or an enum payload they are an allocation per step; a record that
 /// outlives the call and is rewritten in place avoids that allocation. The
 /// record also has a result slot for the direct dot-call fast path, so a direct
-/// builtin does not have to wrap its answer in a result enum, and a flag that
-/// says whether an expression statement discards the call's answer. A plain call
+/// builtin does not have to wrap its answer in a result enum. A plain call
 /// of one or two positional arguments keeps its values in the record itself
 /// instead of building an argument array.
 ///
@@ -97,8 +96,6 @@ priv struct CallRecord {
   mut arg0 : Value
   mut arg1 : Value
   mut position : Position
-  /// Whether an expression statement discards this call's answer.
-  mut discard : Bool
   /// The value a direct dot call leaves for `eval_with`.
   mut dot_result : Value
 }
@@ -115,7 +112,6 @@ fn CallRecord::new() -> CallRecord {
     arg0: Value::nil(),
     arg1: Value::nil(),
     position: Position::new(1, 1),
-    discard: false,
     dot_result: Value::nil(),
   }
 }
@@ -250,7 +246,6 @@ fn Interpreter::call_env_function(
   record.names = None
   record.inline_count = -1
   record.position = pos
-  record.discard = false
   apply(self)
 }
 
@@ -415,14 +410,7 @@ fn eval_core(
       } else {
         match value_node.core {
           CCall(name, arguments) => {
-            let result = eval_call(
-              interp,
-              env,
-              name,
-              arguments,
-              value_node.pos,
-              true,
-            )
+            let result = eval_call(interp, env, name, arguments, value_node.pos)
             if result is None {
               ignore(apply(interp))
             }
@@ -488,8 +476,7 @@ fn eval_core(
     CFnLit(params, body) => Value::function(Plain(params, body))
     CAmbientRef(name) => ambient_value_of(env, name, node.pos)
     CCall(name, argument_nodes) =>
-      if eval_call(interp, env, name, argument_nodes, node.pos, false)
-        is Some(value) {
+      if eval_call(interp, env, name, argument_nodes, node.pos) is Some(value) {
         value
       } else {
         apply(interp)
@@ -504,7 +491,7 @@ fn eval_core(
       match eval_ucs(interp, env, ucs, false) {
         UcsDone(value) => value
         UcsDeferred => abort("a non-tail conditional deferred a call")
-        UcsMiss => env.subject_value()
+        UcsMiss => Value::nil()
       }
     CUnary(Neg, operand) => {
       let value = eval_operand(interp, env, operand)
@@ -651,7 +638,6 @@ fn eval_call(
   name : String,
   argument_nodes : Array[Arg[CoreNode]],
   position : Position,
-  discard : Bool,
 ) -> Value? raise FrostError {
   guard lookup_name(interp, env, name) is Some(value) else {
     raise undefined_name_error(name, position)
@@ -680,7 +666,6 @@ fn eval_call(
     record.arguments = empty_arguments
     record.names = None
     record.position = position
-    record.discard = discard
     record.inline_count = count
     record.arg0 = arg0
     record.arg1 = arg1
@@ -691,22 +676,13 @@ fn eval_call(
     match value.payload {
       PFunction(Builtin(_, Pure, builtin)) if record.names is None =>
         Some(
-          call_builtin(
-            builtin,
-            interp,
-            env,
-            None,
-            record.arguments,
-            position,
-            discard,
-          ),
+          call_builtin(builtin, interp, env, None, record.arguments, position),
         )
       _ => {
         record.env = env
         record.receiver = None
         record.callee = value
         record.position = position
-        record.discard = discard
         None
       }
     }
@@ -733,7 +709,6 @@ fn eval_ambient_call(
   record.receiver = None
   record.callee = value
   record.position = position
-  record.discard = false
 }
 
 ///|
@@ -758,14 +733,7 @@ fn eval_core_tail(
       } else {
         match value_node.core {
           CCall(name, arguments) => {
-            let result = eval_call(
-              interp,
-              env,
-              name,
-              arguments,
-              value_node.pos,
-              true,
-            )
+            let result = eval_call(interp, env, name, arguments, value_node.pos)
             if result is None {
               ignore(apply(interp))
             }
@@ -790,7 +758,7 @@ fn eval_core_tail(
       Some(eval_binary(interp, env, op, left, right, node.pos))
     }
     CCall(name, argument_nodes) =>
-      eval_call(interp, env, name, argument_nodes, node.pos, false)
+      eval_call(interp, env, name, argument_nodes, node.pos)
     CAmbientCall(name, argument_nodes) => {
       eval_ambient_call(interp, env, name, argument_nodes, node.pos)
       None
@@ -799,7 +767,7 @@ fn eval_core_tail(
       match eval_ucs(interp, env, ucs, true) {
         UcsDone(value) => Some(value)
         UcsDeferred => None
-        UcsMiss => Some(env.subject_value())
+        UcsMiss => Some(Value::nil())
       }
     CAnd(left_node, right_node) => {
       let left = eval_operand(interp, env, left_node)
@@ -864,7 +832,6 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
   let mut current_arguments = record.arguments
   let mut current_names = record.names
   let mut current_position = record.position
-  let mut current_discard = record.discard
   let mut current_inline = record.inline_count
   let mut current_arg0 = record.arg0
   let mut current_arg1 = record.arg1
@@ -899,7 +866,6 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
           current_arguments = record.arguments
           current_names = record.names
           current_position = record.position
-          current_discard = record.discard
           current_inline = record.inline_count
           current_arg0 = record.arg0
           current_arg1 = record.arg1
@@ -921,7 +887,6 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
         }
         return call_builtin(
           builtin, interp, current_caller, current_self, current_arguments, current_position,
-          current_discard,
         )
       }
       _ => {
@@ -953,7 +918,6 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
             current_arguments = record.arguments
             current_names = record.names
             current_position = record.position
-            current_discard = record.discard
             current_inline = record.inline_count
             current_arg0 = record.arg0
             current_arg1 = record.arg1
@@ -1000,7 +964,6 @@ fn call_function(
     record.inline_count = -1
   }
   record.position = pos
-  record.discard = false
   apply(interp)
 }
 
@@ -1747,9 +1710,13 @@ fn compare_numbers(
 /// Every switch rebuilds the frame around the receiver's scope: `own` sinks into
 /// the ambient and the previous subject's scope is forgotten, so earlier names
 /// stay readable in the block but no longer shadow the receiver's scope or join
-/// the value the block answers. A dot whose body is one name read, or one call
-/// of a pure builtin, does not build one at all; see `dot_name` and `dot_call`.
+/// the value the block answers. A `nil` receiver is transparent and leaves the
+/// frame unchanged. A dot whose body is one name read, or one call of a pure
+/// builtin, does not build one at all; see `dot_name` and `dot_call`.
 fn with_env(env : Env, receiver : Value) -> Env {
+  if receiver.payload is PNil {
+    return env
+  }
   {
     own: empty_env_table,
     bindings: subject_environment(receiver),
@@ -1871,7 +1838,8 @@ fn eval_values(
 ///|
 /// Evaluate one dot form: the receiver and the values written beside it, in the
 /// frame the form is written in and in source order, then the block in the frame
-/// the receiver opens.
+/// the receiver opens. A `nil` receiver is transparent: it opens no frame and
+/// the body runs directly in the caller's frame and subject.
 fn eval_with(
   interp : Interpreter,
   env : Env,
@@ -1880,7 +1848,11 @@ fn eval_with(
   body : CoreNode,
 ) -> Value raise FrostError {
   let receiver = eval_operand(interp, env, receiver_node)
+  let transparent = receiver.payload is PNil
   if value_nodes.is_empty() {
+    if transparent {
+      return eval_core(interp, env, body)
+    }
     if body.core is CVarRef(name) {
       return dot_name(interp, receiver, name, body.pos)
     }
@@ -1903,6 +1875,14 @@ fn eval_with(
     slot
   } else {
     eval_values(interp, env, value_nodes)
+  }
+  if transparent {
+    let saved = interp.prepared
+    interp.prepared = values
+    defer {
+      interp.prepared = saved
+    }
+    return eval_core(interp, env, body)
   }
   if body.core is CVarRef(name) {
     return dot_name(interp, receiver, name, body.pos)
@@ -1932,7 +1912,11 @@ fn eval_with_tail(
   body : CoreNode,
 ) -> Value? raise FrostError {
   let receiver = eval_operand(interp, env, receiver_node)
+  let transparent = receiver.payload is PNil
   if value_nodes.is_empty() {
+    if transparent {
+      return eval_core_tail(interp, env, body)
+    }
     if body.core is CVarRef(name) {
       return Some(dot_name(interp, receiver, name, body.pos))
     }
@@ -1955,6 +1939,14 @@ fn eval_with_tail(
     slot
   } else {
     eval_values(interp, env, value_nodes)
+  }
+  if transparent {
+    let saved = interp.prepared
+    interp.prepared = values
+    defer {
+      interp.prepared = saved
+    }
+    return eval_core_tail(interp, env, body)
   }
   if body.core is CVarRef(name) {
     return Some(dot_name(interp, receiver, name, body.pos))
@@ -2110,7 +2102,6 @@ fn dot_call(
       Some(receiver),
       call_arguments,
       body.pos,
-      false,
     )
     let record = interp.call
     record.dot_result = value
@@ -2129,14 +2120,13 @@ fn dot_call(
   record.names = names
   record.inline_count = -1
   record.position = body.pos
-  record.discard = false
   DotApply
 }
 
 ///|
 /// The result of trying a UCS split: a value, a deferred tail call, or a
 /// fallthrough with no matching branch and no default branch. The outermost
-/// `CUcs` converts `UcsMiss` into the current subject.
+/// `CUcs` converts `UcsMiss` into `nil`.
 priv enum UcsOutcome {
   UcsDone(Value)
   UcsDeferred

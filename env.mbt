@@ -25,7 +25,8 @@
 /// Every switch rebuilds the frame around the receiver's scope: `own` empties
 /// into the `ambient` and the previous subject's scope is forgotten, so earlier
 /// names stay visible but no longer shadow the receiver's scope or join the
-/// value the block answers.
+/// value the block answers. A `nil` receiver is transparent: it opens no frame
+/// and leaves the current subject and frame alone.
 ///
 /// `self = value` builds that same frame over the frame it is written in, which is
 /// what makes `{ ...; self = $e; ... }` and `$e.{ ... }` one form. A switch to
@@ -114,9 +115,13 @@ fn Env::with_own(self : Env, own : EnvTable) -> Env {
 ///|
 /// The frame with another subject and its tables untouched: what a call whose
 /// receiver supplies a subject the frame already carries uses. A switch that
-/// rebuilds the frame goes through `with_env` instead.
+/// rebuilds the frame goes through `with_env` instead; a `nil` subject switches
+/// nothing and leaves the frame as it is.
 #inline
 fn Env::with_subject(self : Env, subject : Value) -> Env {
+  if subject.payload is PNil {
+    return self
+  }
   {
     own: self.own,
     bindings: self.bindings,

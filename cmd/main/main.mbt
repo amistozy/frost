@@ -74,7 +74,8 @@ fn usage() -> String {
     $|introduces a local scope, and a block that ends in a name binding answers the
     $|current value with those names in its scope: on top-level that is an `env`
     $|value (`e.$x` reads from it, `e.f(args)` calls in it, `e.{ ... }` runs a block
-    $|there); on any other value `v.{ ... }` keeps that value's payload.
+    $|there); on any other value `v.{ ... }` keeps that value's payload. `nil`
+    $|carries no scope: a dot on nil is transparent and keeps the current subject.
   text
 }
 

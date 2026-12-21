@@ -67,7 +67,7 @@ test "spec 2 lexical structure" {
 test "spec 3 values truthiness and persistence" {
   assert_eq(
     spec_run(
-      "@{nil.type, true.type, 1.type, \"\".type, @{}.type, #{}.type, {}.type, { -> 1 }.type}",
+      "@{nil, true.type, 1.type, \"\".type, @{}.type, #{}.type, {}.type, { -> 1 }.type}",
     ),
     "=> @{nil, bool, number, string, vector, map, env, env}",
   )
@@ -282,9 +282,9 @@ test "spec 8 dot forms and path wiring" {
 
 ///|
 test "spec 9 control flow and blocks" {
-  assert_eq(spec_run("if false then \"yes\""), "=> <env>")
+  assert_eq(spec_run("if false then \"yes\""), "=> nil")
   assert_eq(spec_run("1.{ if? true then self; 2 }"), "=> 1")
-  assert_eq(spec_run("1.{ if! false; 2 }"), "=> 1")
+  assert_eq(spec_run("1.{ if! false; 2 }"), "=> nil")
   assert_eq(
     spec_run(
       "describe($n) = { if? $n < 0 then { \"negative\" }; if? $n == 0 then { \"zero\" }; \"positive\" }; @{describe(-1), describe(0), describe(1)}",
@@ -418,5 +418,5 @@ test "spec 5.3 UCS conditionals and patterns" {
       "undefined name `$missing`",
     ),
   )
-  assert_eq(spec_run("if { false then 1 }"), "=> <env>")
+  assert_eq(spec_run("if { false then 1 }"), "=> nil")
 }
