@@ -1,0 +1,12 @@
+// Quicksort over immutable vectors: the pattern splits off a pivot, filter
+// partitions the rest, and `..` spread rebuilds the sorted vector.
+// Run with: moon run cmd/main -- examples/qsort.frost
+
+qsort($vec) = {
+  if! $vec is @{ $p, ..$rest } else @{};
+  $less = $rest.filter { $x -> $x < $p };
+  $greater = $rest.filter { $x -> $x >= $p };
+  @{ ..qsort($less), $p, ..qsort($greater) }
+};
+
+> qsort $ @{1, 1, 4, 5, 1, 4};
