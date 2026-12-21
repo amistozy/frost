@@ -1524,8 +1524,6 @@ fn Parser::parse_flat_if_head(self : Parser) -> FlatIfHead raise FrostError {
 }
 
 ///|
-
-///|
 /// `f($i = 10, $acc = 0) => body`: the definition form written with `=>` instead
 /// of `=`, which calls what it defines at once. The parameters are read here — a
 /// bare name starts the loop from the value that name has — and lowering is where
@@ -2162,59 +2160,7 @@ fn Parser::parse_pattern_primary(self : Parser) -> Pattern raise FrostError {
         _ => raise self.error("expected a number after `-` in a pattern")
       }
     }
-    LParen => {
-      self.advance()
-      let mut inner = self.parse_pattern()
-      if self.check_word("with") {
-        self.advance()
-        let captures : Array[String] = []
-        collect_pattern_bindings(inner, captures)
-        let defaults : Array[(String, Node)] = []
-        let seen : Array[String] = []
-        for ;; {
-          let token = self.current()
-          let name = match token.kind {
-            DollarName(name) => {
-              self.advance()
-              "$\{name}"
-            }
-            AmpName(name) => {
-              self.advance()
-              "&\{name}"
-            }
-            Eof => raise self.incomplete("expected a binding after `with`")
-            _ =>
-              raise self.error(
-                "expected a `$` or `&` name after `with`, found \{token.kind.describe()}",
-              )
-          }
-          if seen.contains(name) {
-            raise syntax_at(
-              token.position(),
-              "duplicate binding `\{name}` in `with`",
-            )
-          }
-          if captures.contains(name) {
-            raise syntax_at(
-              token.position(),
-              "`with` cannot bind `\{name}`; the pattern already captures it",
-            )
-          }
-          seen.push(name)
-          self.expect(Eq, "`=` after a `with` binding")
-          let value = self.parse_expression()
-          defaults.push((name, value))
-          if self.check(Comma) {
-            self.advance()
-          } else {
-            break
-          }
-        }
-        inner = PWith(inner, defaults)
-      }
-      self.expect(RParen, "`)` after a pattern")
-      inner
-    }
+    LParen => self.parse_parenthesized_pattern()
     AtBrace => self.parse_vector_pattern()
     HashBrace => self.parse_map_pattern()
     LBrace => self.parse_env_pattern()
@@ -2224,13 +2170,75 @@ fn Parser::parse_pattern_primary(self : Parser) -> Pattern raise FrostError {
 }
 
 ///|
+/// Parse a parenthesized pattern, optionally carrying `with` defaults.
+fn Parser::parse_parenthesized_pattern(
+  self : Parser,
+) -> Pattern raise FrostError {
+  self.advance()
+  let mut inner = self.parse_pattern()
+  if self.check_word("with") {
+    self.advance()
+    inner = PWith(inner, self.parse_pattern_defaults(inner))
+  }
+  self.expect(RParen, "`)` after a pattern")
+  inner
+}
+
+///|
+/// Parse the comma-separated `with` defaults after `with`. A default may not
+/// rebind a capture of the pattern or another default.
+fn Parser::parse_pattern_defaults(
+  self : Parser,
+  inner : Pattern,
+) -> PatternDefaults raise FrostError {
+  let captures : Array[String] = []
+  collect_pattern_bindings(inner, captures)
+  let defaults : PatternDefaults = []
+  let seen : Array[String] = []
+  for ;; {
+    let token = self.current()
+    let name = match token.kind {
+      DollarName(name) => {
+        self.advance()
+        "$\{name}"
+      }
+      AmpName(name) => {
+        self.advance()
+        "&\{name}"
+      }
+      Eof => raise self.incomplete("expected a binding after `with`")
+      _ =>
+        raise self.error(
+          "expected a `$` or `&` name after `with`, found \{token.kind.describe()}",
+        )
+    }
+    guard !seen.contains(name) else {
+      raise syntax_at(token.position(), "duplicate binding `\{name}` in `with`")
+    }
+    guard !captures.contains(name) else {
+      raise syntax_at(
+        token.position(),
+        "`with` cannot bind `\{name}`; the pattern already captures it",
+      )
+    }
+    seen.push(name)
+    self.expect(Eq, "`=` after a `with` binding")
+    let value = self.parse_expression()
+    defaults.push((name, value))
+    if self.check(Comma) {
+      self.advance()
+    } else {
+      break
+    }
+  }
+  defaults
+}
+
+///|
 /// One alternative of an or-pattern: a primary pattern and any `as` aliases.
 fn Parser::parse_pattern_alternative(self : Parser) -> Pattern raise FrostError {
   let mut pattern = self.parse_pattern_primary()
-  for ;; {
-    if !self.check_word("as") {
-      break
-    }
+  while self.check_word("as") {
     self.advance()
     let token = self.current()
     match token.kind {
@@ -2260,7 +2268,7 @@ fn Parser::parse_pattern(self : Parser) -> Pattern raise FrostError {
     }
     pattern = POr(alternatives)
   }
-  if !pattern_with_placement_ok(pattern, false) {
+  guard pattern_with_placement_ok(pattern, false) else {
     raise self.error("`with` is only allowed on an alternative of `|`")
   }
   pattern
@@ -2282,8 +2290,7 @@ fn collect_pattern_bindings(pattern : Pattern, out : Array[String]) -> Unit {
       }
     PWith(inner, defaults) => {
       collect_pattern_bindings(inner, out)
-      for binding in defaults {
-        let (name, _) = binding
+      for (name, _) in defaults {
         out.push(name)
       }
     }
@@ -2299,13 +2306,11 @@ fn collect_pattern_bindings(pattern : Pattern, out : Array[String]) -> Unit {
       }
     }
     PMap(entries, _) =>
-      for entry in entries {
-        let (_, subpattern) = entry
+      for (_, subpattern) in entries {
         collect_pattern_bindings(subpattern, out)
       }
     PEnv(fields) =>
-      for field in fields {
-        let (_, subpattern) = field
+      for (_, subpattern) in fields {
         collect_pattern_bindings(subpattern, out)
       }
   }
@@ -2325,15 +2330,9 @@ fn pattern_with_placement_ok(pattern : Pattern, allow_with : Bool) -> Bool {
       prefix.all(item => pattern_with_placement_ok(item, false)) &&
       suffix.all(item => pattern_with_placement_ok(item, false))
     PMap(entries, _) =>
-      entries.all(entry => {
-        let (_, subpattern) = entry
-        pattern_with_placement_ok(subpattern, false)
-      })
+      entries.all(entry => pattern_with_placement_ok(entry.1, false))
     PEnv(fields) =>
-      fields.all(field => {
-        let (_, subpattern) = field
-        pattern_with_placement_ok(subpattern, false)
-      })
+      fields.all(field => pattern_with_placement_ok(field.1, false))
     _ => true
   }
 }

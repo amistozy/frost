@@ -433,8 +433,7 @@ fn eval_core(
           CVectorSpread(node) => {
             let spread = eval_core(interp, env, node)
             match spread.payload {
-              PVector(elements) =>
-                elements.each(element => values.push(element))
+              PVector(elements) => values.push_iter(elements.iter())
               PNil => ()
               _ =>
                 raise eval_error(
@@ -1112,8 +1111,7 @@ fn bind_named_arguments(
   let bound : Array[Bool] = Array::make(params.length(), false)
   let positionals : Array[Value] = []
   let named : Array[String] = []
-  for pair in values.iter().zip(names.iter()) {
-    let (value, name) = pair
+  for (value, name) in values.iter().zip(names.iter()) {
     if name is Some(parameter) {
       if named.contains(parameter) {
         raise eval_error(position, "argument `\{parameter}` is given twice")
@@ -1491,8 +1489,8 @@ fn values_equal_at(
       if a.length() != b.length() {
         return false
       }
-      for pair in a.iter().zip(b.iter()) {
-        let ((left_key, left_value), (right_key, right_value)) = pair
+      let pairs = a.iter().zip(b.iter())
+      for ((left_key, left_value), (right_key, right_value)) in pairs {
         if left_key != right_key ||
           !values_equal_at(
             interp,
@@ -1612,8 +1610,7 @@ fn compare_values(
       if count != b.length() {
         return if count < b.length() { -1 } else { 1 }
       }
-      for pair in a.iter().zip(b.iter()) {
-        let (left_item, right_item) = pair
+      for (left_item, right_item) in a.iter().zip(b.iter()) {
         let order = compare_values(
           interp,
           caller,
@@ -1636,8 +1633,8 @@ fn compare_values(
       if count != b.length() {
         return if count < b.length() { -1 } else { 1 }
       }
-      for pair in a.iter().zip(b.iter()) {
-        let ((left_key, left_value), (right_key, right_value)) = pair
+      let pairs = a.iter().zip(b.iter())
+      for ((left_key, left_value), (right_key, right_value)) in pairs {
         let key_order = left_key.compare(right_key)
         if key_order != 0 {
           return key_order
@@ -2129,6 +2126,10 @@ fn pattern_key_text(key : PatternKey) -> String {
 }
 
 ///|
+/// The captures collected while matching one pattern.
+type PatternBindings = Array[(String, Value)]
+
+///|
 /// Match `value` against `pattern`, appending captures to `bindings` only on the
 /// success path that the caller keeps. Static patterns inspect payloads without
 /// running code; an env pattern evaluates its field expressions in a frame on the
@@ -2142,7 +2143,7 @@ fn match_pattern(
   env : Env,
   pattern : CorePattern,
   value : Value,
-  bindings : Array[(String, Value)],
+  bindings : PatternBindings,
 ) -> Bool raise FrostError {
   match pattern {
     CPWild => true
@@ -2178,8 +2179,7 @@ fn match_pattern(
       if !match_pattern(interp, env, inner, value, bindings) {
         false
       } else {
-        for binding in defaults {
-          let (name, node) = binding
+        for (name, node) in defaults {
           let default_value = eval_core(interp, env, node)
           bindings.push((name, default_value))
         }
@@ -2214,9 +2214,7 @@ fn match_pattern(
             item_count >= fixed_count
           }
           if long_enough &&
-            match_pattern_slice(
-              interp, env, prefix, items, 0, prefix_count, bindings,
-            ) {
+            match_pattern_slice(interp, env, prefix, items, 0, bindings) {
             let suffix_start = item_count - suffix_count
             if rest is VectorRestCapture(name) {
               bindings.push(
@@ -2224,7 +2222,7 @@ fn match_pattern(
               )
             }
             match_pattern_slice(
-              interp, env, suffix, items, suffix_start, suffix_count, bindings,
+              interp, env, suffix, items, suffix_start, bindings,
             )
           } else {
             false
@@ -2239,18 +2237,14 @@ fn match_pattern(
             false
           } else {
             let mut matched = true
-            for entry in entries {
-              let (key, subpattern) = entry
-              match table.get(pattern_key_text(key)) {
-                Some(found) =>
-                  if !match_pattern(interp, env, subpattern, found, bindings) {
-                    matched = false
-                    break
-                  }
-                None => {
-                  matched = false
-                  break
-                }
+            for (key, subpattern) in entries {
+              guard table.get(pattern_key_text(key)) is Some(found) else {
+                matched = false
+                break
+              }
+              guard match_pattern(interp, env, subpattern, found, bindings) else {
+                matched = false
+                break
               }
             }
             matched
@@ -2262,10 +2256,9 @@ fn match_pattern(
         return false
       }
       let frame = with_env(env, value)
-      for field in fields {
-        let (expr, subpattern) = field
+      for (expr, subpattern) in fields {
         let field_value = eval_operand(interp, frame, expr)
-        if !match_pattern(interp, env, subpattern, field_value, bindings) {
+        guard match_pattern(interp, env, subpattern, field_value, bindings) else {
           return false
         }
       }
@@ -2275,25 +2268,21 @@ fn match_pattern(
 }
 
 ///|
-/// Match `count` patterns against `items` starting at `start`, appending
-/// captures to `bindings`. Vector patterns use it for both their fixed prefix
-/// and their fixed suffix.
+/// Match every pattern in `patterns` against `items` starting at `start`,
+/// appending captures to `bindings`. Vector patterns use it for both their fixed
+/// prefix and their fixed suffix.
 fn match_pattern_slice(
   interp : Interpreter,
   env : Env,
   patterns : Array[CorePattern],
   items : @vector.Vector[Value],
   start : Int32,
-  count : Int32,
-  bindings : Array[(String, Value)],
+  bindings : PatternBindings,
 ) -> Bool raise FrostError {
-  for index in 0..<count {
-    match items.get(start + index) {
-      Some(item) =>
-        if !match_pattern(interp, env, patterns[index], item, bindings) {
-          return false
-        }
-      None => return false
+  for index, pattern in patterns {
+    guard items.get(start + index) is Some(item) else { return false }
+    guard match_pattern(interp, env, pattern, item, bindings) else {
+      return false
     }
   }
   true
@@ -2302,10 +2291,9 @@ fn match_pattern_slice(
 ///|
 /// Extend `env` with captures in order; a later duplicate name shadows an earlier
 /// one just like a binding.
-fn bind_pattern_bindings(env : Env, bindings : Array[(String, Value)]) -> Env {
+fn bind_pattern_bindings(env : Env, bindings : PatternBindings) -> Env {
   let mut result = env
-  for binding in bindings {
-    let (name, value) = binding
+  for (name, value) in bindings {
     result = result.bind(name, value)
   }
   result
@@ -2323,14 +2311,13 @@ fn eval_ucs_atoms(
   let mut current = env
   for atom in atoms {
     match atom {
-      CCondTerm(node) =>
-        if !eval_condition(interp, current, node) {
-          return None
-        }
+      CCondTerm(node) => {
+        guard eval_condition(interp, current, node) else { return None }
+      }
       CCondIs(expression, pattern) => {
         let value = eval_operand(interp, current, expression)
-        let bindings : Array[(String, Value)] = []
-        if !match_pattern(interp, current, pattern, value, bindings) {
+        let bindings : PatternBindings = []
+        guard match_pattern(interp, current, pattern, value, bindings) else {
           return None
         }
         current = bind_pattern_bindings(current, bindings)
@@ -2350,9 +2337,10 @@ fn eval_ucs_node(
   tail_position : Bool,
 ) -> UcsOutcome raise FrostError {
   if tail_position {
-    match eval_core_tail(interp, env, node) {
-      Some(value) => UcsDone(value)
-      None => UcsDeferred
+    if eval_core_tail(interp, env, node) is Some(value) {
+      UcsDone(value)
+    } else {
+      UcsDeferred
     }
   } else {
     UcsDone(eval_core(interp, env, node))
@@ -2373,8 +2361,8 @@ fn eval_ucs_branch(
 ) -> UcsOutcome raise FrostError {
   let mut current = env
   if matched is Some((pattern, value)) {
-    let bindings : Array[(String, Value)] = []
-    if !match_pattern(interp, current, pattern, value, bindings) {
+    let bindings : PatternBindings = []
+    guard match_pattern(interp, current, pattern, value, bindings) else {
       return UcsMiss
     }
     current = bind_pattern_bindings(current, bindings)
@@ -2421,9 +2409,10 @@ fn eval_ucs_split(
     }
     return outcome
   }
-  match split.else_branch {
-    Some(node) => eval_ucs_node(interp, env, node, tail_position)
-    None => UcsMiss
+  if split.else_branch is Some(node) {
+    eval_ucs_node(interp, env, node, tail_position)
+  } else {
+    UcsMiss
   }
 }
 

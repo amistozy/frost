@@ -1230,8 +1230,7 @@ test "the parser says what it expected and what it found" {
     ("@{1 2}", "expected `,` or `}` in vector literal"),
     ("#{\"a\": 1 \"b\": 2}", "expected `,` or `}` in map literal"),
   ]
-  for case in cases {
-    let (source, message) = case
+  for (source, message) in cases {
     assert_eq(syntax_message(source), message)
   }
 }
@@ -1246,8 +1245,7 @@ test "an unfinished literal or call is incomplete" {
     ("#{", "unclosed map literal; expected `}`"),
     ("#{\"a\": 1", "unclosed map literal; expected `}`"),
   ]
-  for case in cases {
-    let (source, message) = case
+  for (source, message) in cases {
     let text = incomplete_message(source)
     assert_true(text.has_prefix("line 1, column "))
     assert_true(text.has_suffix(message))
@@ -1271,8 +1269,7 @@ test "every binary operator spells itself" {
     (BinOp::Gt, ">"),
     (BinOp::Ge, ">="),
   ]
-  for case in cases {
-    let (op, text) = case
+  for (op, text) in cases {
     assert_eq(op.symbol(), text)
   }
 }
@@ -1294,8 +1291,7 @@ test "every kind of token can be the one an error found" {
     ("$x.>", "expected a name after `.`, found `>`"),
     ("(1 &g)", "expected `)`, found `&` name `&g`"),
   ]
-  for case in cases {
-    let (source, message) = case
+  for (source, message) in cases {
     assert_eq(syntax_message(source), message)
   }
   // A number the standard library cannot read is reported while scanning.
@@ -2056,16 +2052,14 @@ test "parser errors describe remaining tokens" {
       "$e = {}; $e.$x $ 2", "`$` applies a name call, like `f $ x`; give the function a name first",
     ),
   ]
-  for case in cases {
-    let (source, message) = case
+  for (source, message) in cases {
     assert_eq(syntax_message(source), message)
   }
   let incomplete_cases : Array[(String, String)] = [
     ("?{1", "unclosed labelled list; expected `}`"),
     ("\"abc", "unterminated string literal"),
   ]
-  for case in incomplete_cases {
-    let (source, message) = case
+  for (source, message) in incomplete_cases {
     let text = incomplete_message(source)
     assert_true(text.has_prefix("line 1, column "))
     assert_true(text.has_suffix(message))
@@ -2123,8 +2117,7 @@ test "every token kind describes itself" {
     (TokenKind::Question, "`?`"),
     (TokenKind::Eof, "end of input"),
   ]
-  for case in cases {
-    let (kind, text) = case
+  for (kind, text) in cases {
     assert_eq(kind.describe(), text)
   }
 }

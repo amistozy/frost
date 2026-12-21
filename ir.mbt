@@ -106,6 +106,8 @@ priv struct CoreParam {
 }
 
 ///|
+/// The `with` bindings of a lowered pattern alternative.
+type CorePatternDefaults = Array[(String, CoreNode)]
 
 ///|
 /// One lowered pattern. Static patterns keep their structure; an env pattern's
@@ -120,7 +122,7 @@ priv enum CorePattern {
   /// back before the next alternative.
   CPOr(Array[CorePattern])
   /// An alternative with extra bindings evaluated when it matches.
-  CPWith(CorePattern, Array[(String, CoreNode)])
+  CPWith(CorePattern, CorePatternDefaults)
   CPNil
   CPBool(Bool)
   CPNumber(Double)

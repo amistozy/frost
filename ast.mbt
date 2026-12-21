@@ -340,6 +340,10 @@ fn append_argument(expression : Node, argument : Arg[Node]) -> Node {
 }
 
 ///|
+/// The `with` bindings of a pattern alternative: names and default expressions.
+type PatternDefaults = Array[(String, Node)]
+
+///|
 /// A pattern in a UCS condition. Literal, vector and map patterns are pure
 /// structural checks; an env pattern evaluates its field expressions in a frame
 /// on the matched value and matches their results, which may call methods or
@@ -357,7 +361,7 @@ priv enum Pattern {
   POr(Array[Pattern])
   /// An alternative with extra bindings supplied when it matches: `(p with
   /// $x = expr, ...)`. Defaults are evaluated in the surrounding frame.
-  PWith(Pattern, Array[(String, Node)])
+  PWith(Pattern, PatternDefaults)
   PNil
   PBool(Bool)
   PNumber(Double)
