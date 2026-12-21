@@ -353,7 +353,27 @@ the body in the frame opened on the receiver.
    evaluation of later field expressions; a mismatch stops the remaining fields.
   A `{` after `is` begins an env pattern when its contents use env-field syntax
   (`expr = pattern`, commas, or a single `$x` / `&f` / `!$x` / `!&f` shorthand)
-  and otherwise begins a pattern branch block; `{}` is an empty branch block.
+  and otherwise begins a pattern branch block; `{}` is an empty branch block;
+  - or patterns `p1 | p2 | ...`: alternatives are tried left to right; the first
+    matching alternative supplies the captures, and captures collected by failed
+    alternatives MUST be discarded. Alternatives are NOT required to bind the
+    same names. `as` binds tighter than `|`; parentheses group a pattern, so
+    `(p1 | p2) as $x` aliases the whole choice. `|` is not an expression
+    operator;
+  - `(p with $x = expr, &f = expr, ...)` on an alternative of an or-pattern:
+    when `p` matches, each default is evaluated left to right in the surrounding
+    frame and added as a capture in its slot. A default MUST NOT refer to
+    bindings introduced by the same pattern. A `with` binding MUST NOT name a
+    capture that `p` itself binds or repeat another default, and `with` is only
+    valid on an alternative of `|`. Defaults are evaluated only for the selected
+    alternative; an error raised by a default propagates.
+  An or-pattern may appear in any pattern position, including vector elements,
+  map values, env field patterns and whole env patterns. Once an alternative
+  matches, a later condition atom failing does NOT retry the remaining
+  alternatives. Names not bound by the selected alternative keep ordinary lookup
+  (section 4), ending in the surrounding frame or `nil`. Side effects performed
+  while evaluating a failed alternative's env field expressions are not rolled
+  back.
 - Function calls in tail position MUST be evaluated without growing the host
   call stack, including branches of these conditionals.
 

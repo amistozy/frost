@@ -50,6 +50,8 @@ priv enum TokenKind {
   Ge
   AndAnd
   OrOr
+  /// `|`: one alternative of an or-pattern.
+  Pipe
   Bang
   Arrow
   /// `=>`: a definition whose body runs at once, `f($i = 10) => { ... }`.
@@ -127,6 +129,7 @@ fn TokenKind::describe(self : TokenKind) -> String {
     Ge => "`>=`"
     AndAnd => "`&&`"
     OrOr => "`||`"
+    Pipe => "`|`"
     Bang => "`!`"
     Arrow => "`->`"
     FatArrow => "`=>`"
@@ -185,6 +188,7 @@ fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
     | (Ge, Ge)
     | (AndAnd, AndAnd)
     | (OrOr, OrOr)
+    | (Pipe, Pipe)
     | (Bang, Bang)
     | (Arrow, Arrow)
     | (FatArrow, FatArrow)
@@ -525,10 +529,7 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
       if self.advance_if('|') {
         OrOr
       } else {
-        raise syntax_at(
-          Position::new(line, col),
-          "unexpected `|`; did you mean `||`?",
-        )
+        Pipe
       }
     }
     '^' => self.consume(Caret)

@@ -484,3 +484,121 @@ test "UCS branches keep tail calls flat" {
     "=> 50005000",
   )
 }
+
+///|
+test "or patterns and with defaults" {
+  assert_eq(run("if 2 is 1 | 2 then \"a\" else \"b\""), "=> a")
+  assert_eq(run("if 3 is 1 | 2 then \"a\" else \"b\""), "=> b")
+  // Alternatives are ordered and failed captures are rolled back.
+  assert_eq(
+    run("if @{1, 3} is @{ $a, 2 } | @{ $b, .. } then @{$a, $b} else 0"),
+    "=> @{nil, 1}",
+  )
+  // Alternatives may bind different names; unbound names read the frame.
+  assert_eq(run("$x = 5; if 1 is 1 | $x then $x else 0"), "=> 5")
+  assert_eq(run("if 1 is $x | (nil with $x = 0) then $x else 99"), "=> 1")
+  assert_eq(run("if nil is !$x | (nil with $x = 0) then $x else 99"), "=> 0")
+  assert_eq(
+    run("if nil is true | (nil with $x = 1, &f = 2) then @{$x, &f} else 0"),
+    "=> @{1, 2}",
+  )
+  assert_eq(
+    run("if nil is 1 | (nil as $v with $x = 0) then @{$v, $x} else 0"),
+    "=> @{nil, 0}",
+  )
+  // Defaults are evaluated in the surrounding frame, left to right.
+  assert_eq(
+    run("$base = 40; if nil is true | (nil with $x = $base + 2) then $x else 0"),
+    "=> 42",
+  )
+  assert_eq(
+    run(
+      "$y = 9; if nil is true | (nil with $x = $y, $y = 1) then @{$x, $y} else 0",
+    ),
+    "=> @{9, 1}",
+  )
+  assert_eq(
+    run(
+      "$e = { $k = 1 }; if $e is true | ({ $k = $v } with $x = $a) then @{$x, $v} else 0",
+    ),
+    "=> @{nil, 1}",
+  )
+  assert_eq(
+    run("$x = 7; if nil is true | (nil with $x = 0) then $x else 9"),
+    "=> 0",
+  )
+  // Defaults run only when their alternative is selected.
+  assert_eq(
+    run(
+      "note($w) = { println($w); $w }; if 1 is 1 | (2 with $x = note(\"default\")) then 0 else 1",
+    ),
+    "=> 0",
+  )
+  assert_eq(
+    run(
+      "note($w) = { println($w); $w }; if nil is 1 | (nil with $x = note(\"default\")) then $x else 1",
+    ),
+    "default\n=> default",
+  )
+  assert_eq(
+    run("if nil is true | (nil with $x = 1) | (nil with $x = 2) then $x else 0"),
+    "=> 1",
+  )
+  // `as` binds one alternative; parentheses bind the whole choice.
+  assert_eq(run("if 2 is (1 | 2) as $x then $x else 0"), "=> 2")
+  assert_eq(run("if 1 is 1 | 2 as $x then $x else 0"), "=> nil")
+  // A failed `and` condition does not retry another alternative.
+  assert_eq(run("$x = 5; if 1 is 1 | $x and $x == 1 then 1 else 2"), "=> 2")
+  // Or patterns nest in every pattern position.
+  assert_eq(run("if @{1, 5} is @{ 1 | 2, $x } then $x else 0"), "=> 5")
+  assert_eq(
+    run("if #{\"a\": 2} is #{ \"a\": 1 | 2 } then \"yes\" else \"no\""),
+    "=> yes",
+  )
+  assert_eq(
+    run("$e = { $x = 2 }; if $e is { $x = 1 | 2 } then 1 else 0"),
+    "=> 1",
+  )
+  assert_eq(
+    run(
+      "$e = { $kind = \"b\" }; if $e is { $kind = \"a\" } | { $kind = \"b\" } then \"yes\" else \"no\"",
+    ),
+    "=> yes",
+  )
+  assert_eq(run("if 2 is { 1 | 2 then \"yes\" } else \"no\""), "=> yes")
+  assert_eq(run("if nil is { $x } | nil then 1 else 2"), "=> 1")
+  assert_eq(run("if? 2 is 1 | 2 then \"hit\"; \"miss\""), "=> hit")
+  assert_eq(run("if! 3 is 1 | 2 else \"miss\"; \"hit\""), "=> miss")
+  // Syntax errors around alternatives and `with`.
+  assert_true(
+    syntax_error_of("if nil is true | (nil with $x = 1, $x = 2) then 1 else 0").contains(
+      "duplicate binding `$x` in `with`",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if @{1} is true | (@{ $x } with $x = 0) then 1 else 0").contains(
+      "`with` cannot bind `$x`",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if 1 is (1 with $y = 2) then 1").contains(
+      "`with` is only allowed on an alternative of `|`",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if 2 is 1 | then 2").contains("expected a pattern"),
+  )
+  assert_true(
+    syntax_error_of("if 2 is 1 | (2 with) then 2").contains(
+      "expected a `$` or `&` name after `with`",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if 2 is 1 | (2 with $x = 1,) then 2").contains(
+      "expected a `$` or `&` name after `with`",
+    ),
+  )
+  assert_true(
+    syntax_error_of("1 | 2").contains("expected `;` between statements"),
+  )
+}

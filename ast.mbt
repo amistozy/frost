@@ -343,6 +343,12 @@ priv enum Pattern {
   /// name in its slot.
   PNonNilCapture(String)
   PAlias(Pattern, String)
+  /// Or-pattern: alternatives are tried left to right and the first match keeps
+  /// its captures. Alternatives need not bind the same names.
+  POr(Array[Pattern])
+  /// An alternative with extra bindings supplied when it matches: `(p with
+  /// $x = expr, ...)`. Defaults are evaluated in the surrounding frame.
+  PWith(Pattern, Array[(String, Node)])
   PNil
   PBool(Bool)
   PNumber(Double)

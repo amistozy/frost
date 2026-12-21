@@ -1029,6 +1029,15 @@ fn lower_pattern(pattern : Pattern) -> CorePattern {
     PCapture(name) => CPCapture(name)
     PNonNilCapture(name) => CPNonNilCapture(name)
     PAlias(inner, name) => CPAlias(lower_pattern(inner), name)
+    POr(alternatives) => CPOr(alternatives.map(lower_pattern))
+    PWith(inner, defaults) =>
+      CPWith(
+        lower_pattern(inner),
+        defaults.map(binding => {
+          let (name, value) = binding
+          (name, lower_node(value))
+        }),
+      )
     PNil => CPNil
     PBool(value) => CPBool(value)
     PNumber(value) => CPNumber(value)

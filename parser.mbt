@@ -2154,6 +2154,59 @@ fn Parser::parse_pattern_primary(self : Parser) -> Pattern raise FrostError {
         _ => raise self.error("expected a number after `-` in a pattern")
       }
     }
+    LParen => {
+      self.advance()
+      let mut inner = self.parse_pattern()
+      if self.check_word("with") {
+        self.advance()
+        let captures : Array[String] = []
+        collect_pattern_bindings(inner, captures)
+        let defaults : Array[(String, Node)] = []
+        let seen : Array[String] = []
+        for ;; {
+          let token = self.current()
+          let name = match token.kind {
+            DollarName(name) => {
+              self.advance()
+              "$\{name}"
+            }
+            AmpName(name) => {
+              self.advance()
+              "&\{name}"
+            }
+            Eof => raise self.incomplete("expected a binding after `with`")
+            _ =>
+              raise self.error(
+                "expected a `$` or `&` name after `with`, found \{token.kind.describe()}",
+              )
+          }
+          if seen.contains(name) {
+            raise syntax_at(
+              token.position(),
+              "duplicate binding `\{name}` in `with`",
+            )
+          }
+          if captures.contains(name) {
+            raise syntax_at(
+              token.position(),
+              "`with` cannot bind `\{name}`; the pattern already captures it",
+            )
+          }
+          seen.push(name)
+          self.expect(Eq, "`=` after a `with` binding")
+          let value = self.parse_expression()
+          defaults.push((name, value))
+          if self.check(Comma) {
+            self.advance()
+          } else {
+            break
+          }
+        }
+        inner = PWith(inner, defaults)
+      }
+      self.expect(RParen, "`)` after a pattern")
+      inner
+    }
     AtBrace => self.parse_vector_pattern()
     HashBrace => self.parse_map_pattern()
     LBrace => self.parse_env_pattern()
@@ -2163,7 +2216,8 @@ fn Parser::parse_pattern_primary(self : Parser) -> Pattern raise FrostError {
 }
 
 ///|
-fn Parser::parse_pattern(self : Parser) -> Pattern raise FrostError {
+/// One alternative of an or-pattern: a primary pattern and any `as` aliases.
+fn Parser::parse_pattern_alternative(self : Parser) -> Pattern raise FrostError {
   let mut pattern = self.parse_pattern_primary()
   for ;; {
     if !self.check_word("as") {
@@ -2183,6 +2237,97 @@ fn Parser::parse_pattern(self : Parser) -> Pattern raise FrostError {
     }
   }
   pattern
+}
+
+///|
+/// Parse a pattern: alternatives joined by `|`, with `as` binding one
+/// alternative and parentheses grouping a whole choice.
+fn Parser::parse_pattern(self : Parser) -> Pattern raise FrostError {
+  let mut pattern = self.parse_pattern_alternative()
+  if self.check(Pipe) {
+    let alternatives = [pattern]
+    while self.check(Pipe) {
+      self.advance()
+      alternatives.push(self.parse_pattern_alternative())
+    }
+    pattern = POr(alternatives)
+  }
+  if !pattern_with_placement_ok(pattern, false) {
+    raise self.error("`with` is only allowed on an alternative of `|`")
+  }
+  pattern
+}
+
+///|
+/// Collect every name a pattern binds, including `with` defaults.
+fn collect_pattern_bindings(pattern : Pattern, out : Array[String]) -> Unit {
+  match pattern {
+    PWild | PNil | PBool(_) | PNumber(_) | PString(_) => ()
+    PCapture(name) | PNonNilCapture(name) => out.push(name)
+    PAlias(inner, name) => {
+      collect_pattern_bindings(inner, out)
+      out.push(name)
+    }
+    POr(alternatives) =>
+      for alternative in alternatives {
+        collect_pattern_bindings(alternative, out)
+      }
+    PWith(inner, defaults) => {
+      collect_pattern_bindings(inner, out)
+      for binding in defaults {
+        let (name, _) = binding
+        out.push(name)
+      }
+    }
+    PVector(prefix, rest, suffix) => {
+      for item in prefix {
+        collect_pattern_bindings(item, out)
+      }
+      if rest is VectorRestCapture(name) {
+        out.push(name)
+      }
+      for item in suffix {
+        collect_pattern_bindings(item, out)
+      }
+    }
+    PMap(entries, _) =>
+      for entry in entries {
+        let (_, subpattern) = entry
+        collect_pattern_bindings(subpattern, out)
+      }
+    PEnv(fields) =>
+      for field in fields {
+        let (_, subpattern) = field
+        collect_pattern_bindings(subpattern, out)
+      }
+  }
+}
+
+///|
+/// Whether every `with` in the pattern sits directly on an alternative of `|`.
+fn pattern_with_placement_ok(pattern : Pattern, allow_with : Bool) -> Bool {
+  match pattern {
+    PWith(inner, _) => allow_with && pattern_with_placement_ok(inner, false)
+    POr(alternatives) =>
+      alternatives.all(alternative => {
+        pattern_with_placement_ok(alternative, true)
+      })
+    PAlias(inner, _) => pattern_with_placement_ok(inner, false)
+    PVector(prefix, _, suffix) =>
+      prefix.all(item => pattern_with_placement_ok(item, false)) &&
+      suffix.all(item => pattern_with_placement_ok(item, false))
+    PMap(entries, _) =>
+      entries.all(entry => {
+        let (_, subpattern) = entry
+        pattern_with_placement_ok(subpattern, false)
+      })
+    PEnv(fields) =>
+      fields.all(field => {
+        let (_, subpattern) = field
+        pattern_with_placement_ok(subpattern, false)
+      })
+    _ => true
+  }
 }
 
 ///|

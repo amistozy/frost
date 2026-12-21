@@ -108,6 +108,11 @@ priv enum CorePattern {
   CPCapture(String)
   CPNonNilCapture(String)
   CPAlias(CorePattern, String)
+  /// Or-pattern: alternatives are tried in order; failed captures are rolled
+  /// back before the next alternative.
+  CPOr(Array[CorePattern])
+  /// An alternative with extra bindings evaluated when it matches.
+  CPWith(CorePattern, Array[(String, CoreNode)])
   CPNil
   CPBool(Bool)
   CPNumber(Double)

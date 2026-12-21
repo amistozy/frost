@@ -2116,7 +2116,9 @@ fn pattern_key_text(key : PatternKey) -> String {
 /// running code; an env pattern evaluates its field expressions in a frame on the
 /// matched value, which may call methods or hooks and raise a runtime error. A
 /// failed match is discarded by its caller together with any captures it already
-/// collected.
+/// collected; an or-pattern truncates the captures of each failed alternative,
+/// and a `with` alternative evaluates its defaults in the surrounding frame after
+/// its pattern matches.
 fn match_pattern(
   interp : Interpreter,
   env : Env,
@@ -2143,6 +2145,27 @@ fn match_pattern(
         true
       } else {
         false
+      }
+    CPOr(alternatives) => {
+      let start = bindings.length()
+      for alternative in alternatives {
+        if match_pattern(interp, env, alternative, value, bindings) {
+          return true
+        }
+        bindings.truncate(start)
+      }
+      false
+    }
+    CPWith(inner, defaults) =>
+      if !match_pattern(interp, env, inner, value, bindings) {
+        false
+      } else {
+        for binding in defaults {
+          let (name, node) = binding
+          let default_value = eval_core(interp, env, node)
+          bindings.push((name, default_value))
+        }
+        true
       }
     CPNil => value.payload is PNil
     CPBool(expected) =>

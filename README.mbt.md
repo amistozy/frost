@@ -488,7 +488,18 @@ Patterns are:
   strings; without `..` the key set must match exactly, while `..` allows extra
   entries;
 - env patterns `{ expr = pattern, ... }`: there is no `..`, because an env may
-  carry any bindings and is never matched exhaustively.
+  carry any bindings and is never matched exhaustively;
+- or patterns `p1 | p2`: alternatives are tried left to right, the first match
+  supplies its captures, and failed alternatives discard any captures they
+  collected. Alternatives need not bind the same names; a name not bound by the
+  selected alternative resolves in the surrounding frame. `as` binds tighter
+  than `|`, and parentheses group patterns, so `(1 | 2) as $x` aliases the whole
+  choice;
+- `(p with $x = expr, &f = expr)` on an alternative adds bindings when it
+  matches: defaults are evaluated left to right in the surrounding frame (they
+  do not see captures of the pattern or earlier defaults), and `with` may not
+  rebind a name the alternative already binds or repeat a name. `with` is only allowed on an
+  alternative of `|`.
 
 Env patterns are always partial. A `nil` value never matches an env pattern: the
 match fails before any field expression is evaluated, so an env pattern works
@@ -514,6 +525,18 @@ if $box is { $value, &scale } then scale(2) else 0
 
 $m = #{"a": 1};
 if $m.["a"] is !$value then $value else 0
+```
+
+Or-patterns can nest anywhere a pattern is accepted, including vector elements,
+map values, env field patterns and whole env patterns. A later `and` condition
+failing does not retry another alternative. `with` defaults run only when their
+alternative matches; an error raised while evaluating a default propagates as a
+runtime error. `|` is a pattern token only; `||` remains the logical operator.
+
+```frost
+if $n is 1 | 2 then "small";
+$m = #{"a": 5};
+if $m.["a"] is !$x | (nil with $x = 0) then $x else 0
 ```
 
 Literal, vector and map patterns are pure structural checks and never call hooks.
@@ -788,7 +811,9 @@ pattern split (`scrutinee is { ... }`), and nested splits in branch tails
 splits freely). At run time, literal, vector and map patterns are matched
 structurally; an env pattern builds a frame on the matched value and evaluates
 each field expression in it from left to right, binding captures only after all
-fields match.
+fields match. Or-patterns try alternatives left to right and truncate captures
+back to where the choice began on a failed alternative; a `with` alternative
+evaluates its defaults in the surrounding frame after its inner pattern matches.
 
 Statements become expressions: `$x = e; rest` is a `CLet`, a binding list becomes
 a `CPrepare` that evaluates all right-hand sides in the outer frame into slots the

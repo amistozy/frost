@@ -1149,7 +1149,6 @@ test "the lexer rejects punctuation that starts nothing" {
   assert_true(
     tokenize_error("#").contains("expected `#{` to start a map literal"),
   )
-  assert_true(tokenize_error("1 | 2").contains("did you mean `||`?"))
   assert_true(
     tokenize_error("1 @ 2").contains("expected `@{` to start a vector literal"),
   )
@@ -1188,6 +1187,7 @@ test "punctuation tokens match themselves and nothing else" {
     TokenKind::Ge,
     TokenKind::AndAnd,
     TokenKind::OrOr,
+    TokenKind::Pipe,
     TokenKind::Bang,
     TokenKind::Arrow,
     TokenKind::Dollar,
