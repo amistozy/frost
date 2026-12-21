@@ -57,9 +57,9 @@ fn eval_error(position : Position, message : String) -> FrostError {
 /// the column:
 ///
 /// ```text
-/// runtime error: line 1: undefined name `$nope`
-///   1 | $nope + 1
-///     | ^
+/// runtime error: line 1: division by zero
+///   1 | 1 / 0
+///     |   ^
 /// ```
 ///
 /// A source that does not reach the position, and every `IncompleteInput` (the

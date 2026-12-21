@@ -121,12 +121,16 @@ an `&` name first. A `&` name may hold data or a callable value — any value wh
 scope carries `&call`; calling a non-callable value is a runtime error.
 
 A normal name read checks the current frame's own names, then the subject's scope
-overlay, then the shared builtin table. Code inside a dot frame (or callable
-value frame) reads names from the frame that opened it explicitly with `^`:
-`^$x` and `^&f` read the caller's `$` and `&` slots, and `^f(...)` or `^f` calls
-an ambient `&f`. The prefix reads only the ambient table and is read-only: `^`
-cannot be bound or written. A plain function call extends the caller's frame with
-its parameters in `own`; it does not open a fresh frame.
+overlay, then the shared builtin table; a name none of them holds reads as
+`nil`. Every frame thus logically captures every name, with `nil` as the default.
+Code inside a dot frame (or callable value frame) reads names from the frame that
+opened it explicitly with `^`: `^$x` and `^&f` read the caller's `$` and `&`
+slots, and `^f(...)` or `^f` calls an ambient `&f`; an absent ambient name also
+reads as `nil`. The prefix reads only the ambient table and is read-only: `^`
+cannot be bound or written. Calling a name whose value is `nil` (including a
+missing one) is a runtime error, `cannot call a value of type nil`. A plain
+function call extends the caller's frame with its parameters in `own`; it does
+not open a fresh frame.
 
 A binding is a statement, not an expression: it extends the environment for the
 rest of the block and has no value. (A block ending in one answers the environment
@@ -169,7 +173,7 @@ a frame on the value, the way a dot does. A leading `.` is sugar for `self =`, s
 
 - the new frame's `bindings` is the receiver's scope overlay — its own names for
   an env, empty for a literal (the shared builtin table remains the final lookup
-  fallback);
+  fallback, and an absent name reads as `nil`);
 - the frame's earlier own names sink into the ambient: they stay readable only
   through `^`, no longer join the environment a block answers, and a closure
   made after the switch does not capture them;
@@ -371,15 +375,16 @@ escaped function is a callable value whatever its payload.
 A dot opens a fresh frame on its receiver:
 
 - `bindings` is the receiver's scope overlay — its own names for an env, and
-  empty for a literal, with the shared builtin table as the final lookup fallback;
+  empty for a literal, with the shared builtin table as the final lookup fallback
+  and `nil` for an absent name;
 - `subject` is the receiver;
 - `ambient` is the caller's names plus the frame's earlier own names.
 
 A plain function call is not a dot form: it extends the current frame with its
 parameters in `own` and leaves `bindings`, `ambient` and `subject` alone.
 
-A normal lookup tries `own`, then `bindings`, then the shared builtin table;
-names bound inside a block shadow the receiver's scope. The `ambient` is not part
+A normal lookup tries `own`, then `bindings`, then the shared builtin table, then
+`nil`; names bound inside a block shadow the receiver's scope. The `ambient` is not part
 of normal lookup: read it explicitly with `^`, as in `$e.{ ^$later }`. The
 previous subject's table is forgotten, and the receiver is not passed as an
 argument. A dot on `nil` is transparent: it opens no frame, keeps the caller's
@@ -490,13 +495,15 @@ match fails before any field expression is evaluated, so an env pattern works
 directly on a forgiving lookup such as `$m.get($key) is { $x }`. Otherwise,
 fields are checked from left to right: each `expr` is evaluated in a frame on the
 matched value (the same frame a dot form opens on it, including the shared
-builtin fallback) and its result is matched against `pattern`. `$x` abbreviates `$x = $x`, `!$x` abbreviates `$x = !$x`,
-and `&f` / `!&f` abbreviate `&f = &f` / `&f = !&f`. Extra env bindings are
-ignored. Evaluation uses ordinary Frost rules, so field
-expressions may call methods or hooks, and an undefined name or other evaluation
-error is reported as a runtime error rather than treated as a mismatch. Captures
-are bound only after all fields match; earlier captures do not affect later field
-expressions, and a failed field stops evaluation of the remaining fields.
+builtin fallback) and its result is matched against `pattern`. `$x` abbreviates
+`$x = $x`, `!$x` abbreviates `$x = !$x`, and `&f` / `!&f` abbreviate `&f = &f`
+/ `&f = !&f`. Extra env bindings are ignored. Evaluation uses ordinary Frost
+rules, so field expressions may call methods or hooks; a missing name reads as
+`nil` (so `{ $x }` matches a missing field as `nil`, while `!$x` requires a
+non-nil value), and other evaluation errors are reported as runtime errors
+rather than treated as a mismatch. Captures are bound only after all fields
+match; earlier captures do not affect later field expressions, and a failed
+field stops evaluation of the remaining fields.
 
 ```frost
 $point = { $x = 2; $y = 3 };
@@ -653,7 +660,7 @@ A syntax or runtime error carries a position. The CLI prints the message, the
 source line and a caret, then exits with status 1:
 
 ```text
-frost: runtime error: line 1: undefined name `&nope`
+frost: runtime error: line 1: cannot call a value of type nil
   1 | nope + 1
     | ^
 frost: syntax error: line 1, column 6: expected an expression, found `;`
@@ -854,8 +861,8 @@ the source line and caret.
   wrapper stores only its own names while preserving the payload. An `Env` frame
   keeps own names, the receiver's scope overlay as `bindings`, an ambient table,
   the subject value and prepared slots. A normal lookup tries own names, then
-  `bindings`, then the shared builtin table; `^` reads the ambient table
-  directly. When a frame contributes its own names to a child frame's ambient, a
+  `bindings`, then the shared builtin table, then `nil`; `^` reads the ambient
+  table directly and also defaults to `nil`. When a frame contributes its own names to a child frame's ambient, a
   bare function among them is wrapped into a callable value over that frame's
   subject and snapshot.
 - Every subject switch rebuilds the frame around the receiver's scope; earlier own

@@ -188,11 +188,13 @@ test "UCS env patterns" {
     "=> 2",
   )
   assert_eq(run("$m = #{}; if $m.[\"a\"] is { $x } then 1 else 2"), "=> 2")
-  assert_true(
-    runtime_error_of("$e = {}; if $e is { $missing = 1 } then 1 else 0").contains(
-      "undefined name `$missing`",
-    ),
+  assert_eq(run("$e = {}; if $e is { $missing = 1 } then 1 else 0"), "=> 0")
+  assert_eq(
+    run("$e = {}; if $e is { $missing } then $missing else 1"),
+    "=> nil",
   )
+  assert_eq(run("$e = {}; if $e is { !$missing } then 1 else 2"), "=> 2")
+  assert_eq(run("$e = {}; if $e is { $missing = nil } then 1 else 2"), "=> 1")
 }
 
 ///|

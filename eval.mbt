@@ -329,30 +329,26 @@ fn bind_name(env : Env, name : String, value : Value) -> Env {
 
 ///|
 /// Look up a normal name in the frame's own names, its subject scope overlay,
-/// or the shared builtin table.
+/// or the shared builtin table. Every frame logically captures every name, so
+/// a name that none of them holds reads as `nil`.
 #inline
-fn lookup_name(interp : Interpreter, env : Env, name : String) -> Value? {
+fn lookup_name(interp : Interpreter, env : Env, name : String) -> Value {
   if env.lookup(name) is Some(value) {
-    Some(value)
+    value
+  } else if interp.initial.get(name) is Some(value) {
+    value
   } else {
-    interp.initial.get(name)
+    Value::nil()
   }
 }
 
 ///|
-/// Read a normal name from the frame, or report the position of the expression
-/// that needed it. A raw function read as a value becomes a callable value: the
-/// current subject's payload with the frame's snapshot plus `&call = function`.
+/// Read a normal name from the frame. A raw function read as a value becomes a
+/// callable value: the current subject's payload with the frame's snapshot plus
+/// `&call = function`.
 #inline
-fn value_of(
-  interp : Interpreter,
-  env : Env,
-  name : String,
-  pos : Position,
-) -> Value raise FrostError {
-  guard lookup_name(interp, env, name) is Some(value) else {
-    raise undefined_name_error(name, pos)
-  }
+fn value_of(interp : Interpreter, env : Env, name : String) -> Value {
+  let value = lookup_name(interp, env, name)
   if value.is_function() {
     env.subject.with_call(env.snapshot(), value)
   } else {
@@ -361,33 +357,10 @@ fn value_of(
 }
 
 ///|
-/// Read an ambient name (`^$x` / `^&f`), or report the expression that needed it.
+/// Read an ambient name (`^$x` / `^&f`); an absent name reads as `nil`.
 #inline
-fn ambient_value_of(
-  env : Env,
-  name : String,
-  pos : Position,
-) -> Value raise FrostError {
-  name_or_error(env.lookup_ambient(name), name, pos)
-}
-
-///|
-/// The diagnostic for a name that has no value in the frame that read it.
-fn undefined_name_error(name : String, pos : Position) -> FrostError {
-  eval_error(pos, "undefined name `\{name}`")
-}
-
-///|
-/// The answer to a lookup already made: the value when there is one, and the
-/// `undefined name` diagnostic when there is not.
-#inline
-fn name_or_error(
-  found : Value?,
-  name : String,
-  pos : Position,
-) -> Value raise FrostError {
-  guard found is Some(value) else { raise undefined_name_error(name, pos) }
-  value
+fn ambient_value_of(env : Env, name : String) -> Value {
+  env.lookup_ambient(name).unwrap_or(Value::nil())
 }
 
 ///|
@@ -445,7 +418,7 @@ fn eval_core(
       }
       Value::string(builder.to_string())
     }
-    CVarRef(name) => value_of(interp, env, name, node.pos)
+    CVarRef(name) => value_of(interp, env, name)
     CSelfRef => env.subject_value()
     CPrepared(index) => prepared_value(interp, env, index)
     CEnvValue => {
@@ -474,7 +447,7 @@ fn eval_core(
       Value::map(@sorted_map.SortedMap(pairs))
     }
     CFnLit(params, body) => Value::function(Plain(params, body))
-    CAmbientRef(name) => ambient_value_of(env, name, node.pos)
+    CAmbientRef(name) => ambient_value_of(env, name)
     CCall(name, argument_nodes) =>
       if eval_call(interp, env, name, argument_nodes, node.pos) is Some(value) {
         value
@@ -561,10 +534,10 @@ fn eval_operand(
     CNilLit => Value::nil()
     CBoolLit(value) => Value::boolean(value)
     CNumberLit(value) | CStringLit(value) => value
-    CVarRef(name) => value_of(interp, env, name, node.pos)
+    CVarRef(name) => value_of(interp, env, name)
     CSelfRef => env.subject_value()
     CPrepared(index) => prepared_value(interp, env, index)
-    CAmbientRef(name) => ambient_value_of(env, name, node.pos)
+    CAmbientRef(name) => ambient_value_of(env, name)
     CBin(op, left_node, right_node) => {
       let left = eval_operand(interp, env, left_node)
       let right = eval_operand(interp, env, right_node)
@@ -639,9 +612,7 @@ fn eval_call(
   argument_nodes : Array[Arg[CoreNode]],
   position : Position,
 ) -> Value? raise FrostError {
-  guard lookup_name(interp, env, name) is Some(value) else {
-    raise undefined_name_error(name, position)
-  }
+  let value = lookup_name(interp, env, name)
   let count = argument_nodes.length()
   let inline = value.payload is PFunction(Plain(_, _)) &&
     (
@@ -700,9 +671,7 @@ fn eval_ambient_call(
   argument_nodes : Array[Arg[CoreNode]],
   position : Position,
 ) -> Unit raise FrostError {
-  guard env.lookup_ambient(name) is Some(value) else {
-    raise undefined_name_error(name, position)
-  }
+  let value = env.lookup_ambient(name).unwrap_or(Value::nil())
   eval_arguments(interp, env, argument_nodes)
   let record = interp.call
   record.env = env
@@ -787,7 +756,7 @@ fn eval_core_tail(
     }
     CWith(receiver_node, value_nodes, body) =>
       eval_with_tail(interp, env, receiver_node, value_nodes, body)
-    CVarRef(name) => Some(value_of(interp, env, name, node.pos))
+    CVarRef(name) => Some(value_of(interp, env, name))
     CSelfRef => Some(env.subject_value())
     CEnvValue => {
       interp.captured_env = Some(env)
@@ -1854,7 +1823,7 @@ fn eval_with(
       return eval_core(interp, env, body)
     }
     if body.core is CVarRef(name) {
-      return dot_name(interp, receiver, name, body.pos)
+      return dot_name(interp, receiver, name)
     }
     match dot_call(interp, env, receiver, empty_arguments, body) {
       DotDone => return interp.call.dot_result
@@ -1885,7 +1854,7 @@ fn eval_with(
     return eval_core(interp, env, body)
   }
   if body.core is CVarRef(name) {
-    return dot_name(interp, receiver, name, body.pos)
+    return dot_name(interp, receiver, name)
   }
   match dot_call(interp, env, receiver, values, body) {
     DotDone => return interp.call.dot_result
@@ -1918,7 +1887,7 @@ fn eval_with_tail(
       return eval_core_tail(interp, env, body)
     }
     if body.core is CVarRef(name) {
-      return Some(dot_name(interp, receiver, name, body.pos))
+      return Some(dot_name(interp, receiver, name))
     }
     match dot_call(interp, env, receiver, empty_arguments, body) {
       DotDone => return Some(interp.call.dot_result)
@@ -1949,7 +1918,7 @@ fn eval_with_tail(
     return eval_core_tail(interp, env, body)
   }
   if body.core is CVarRef(name) {
-    return Some(dot_name(interp, receiver, name, body.pos))
+    return Some(dot_name(interp, receiver, name))
   }
   match dot_call(interp, env, receiver, values, body) {
     DotDone => return Some(interp.call.dot_result)
@@ -1980,15 +1949,10 @@ fn eval_with_tail(
 ///|
 /// The fast path of a dot whose block is one name read: the name resolves in the
 /// frame the dot would open, and `lookup_in_frame` answers it without building
-/// that frame.
+/// that frame. A name the receiver does not bring reads as `nil`.
 #inline
-fn dot_name(
-  interp : Interpreter,
-  receiver : Value,
-  name : String,
-  pos : Position,
-) -> Value raise FrostError {
-  let value = name_or_error(lookup_in_frame(interp, receiver, name), name, pos)
+fn dot_name(interp : Interpreter, receiver : Value, name : String) -> Value {
+  let value = lookup_in_frame(interp, receiver, name).unwrap_or(Value::nil())
   if value.is_function() {
     receiver.with_call(subject_environment(receiver), value)
   } else {

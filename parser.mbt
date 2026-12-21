@@ -1071,7 +1071,7 @@ fn Parser::parse_trailing_block(self : Parser) -> Node raise FrostError {
 /// * `receiver.name` without parentheses is the same call with no arguments,
 ///   which is how `xs.rev` and `"a".upper` are written.
 /// * `receiver.$x` reads the `$` name `$x` in that frame and `receiver.&f` the
-///   `&` name `&f`; a name the receiver does not bring is `undefined name`.
+///   `&` name `&f`; a name the receiver does not bring reads as `nil`.
 /// * `receiver.[expr]` reads one element: `receiver.{ [value] }`, the plain `get`
 ///   of the frame's subject.
 /// * `receiver.{ statements }` is the body itself, and `receiver.{ params -> body }`

@@ -104,9 +104,8 @@ test "blocks scope immutable bindings" {
   assert_eq(run("$x = 1; $y = { $x = 2; $x + 1 }; @{$x, $y}"), "=> @{1, 3}")
   assert_eq(run("{ $x = 1; $y = 2; $x + $y }"), "=> 3")
   assert_eq(run("{ $x = 1; { $x = 2; $x }; $x }"), "=> 1")
-  assert_true(
-    runtime_error_of("{ $y = 2; $y + 1 }; $y").contains("undefined name `$y`"),
-  )
+  // A name that is not bound in the current frame reads as nil.
+  assert_eq(run("{ $y = 2; $y + 1 }; $y"), "=> nil")
 }
 
 ///|
@@ -215,7 +214,7 @@ fn runtime_error_of(source : String) -> String raise {
 test "runtime errors carry positions" {
   let message = runtime_error_of("x = 1;\nnope + 1")
   assert_true(message.contains("line 2"))
-  assert_true(message.contains("undefined name `&nope`"))
+  assert_true(message.contains("cannot call a value of type nil"))
 }
 
 ///|
@@ -517,16 +516,9 @@ test "a binding list binds several names in one statement" {
   // Every value is evaluated before any of the names is bound, so a
   // right-hand side sees the environment the statement started in.
   assert_eq(run("$x = 10; { $x = 1, $y = $x; $y }"), "=> 10")
-  assert_eq(
-    runtime_error_of("{ $a = 1, $b = $a; $b }"),
-    "runtime error: line 1: undefined name `$a`",
-  )
-  // The names are local to the block, like a single binding.
-  assert_true(
-    runtime_error_of("{ $a = 1, $b = 2; $a }; $a").contains(
-      "undefined name `$a`",
-    ),
-  )
+  assert_eq(run("{ $a = 1, $b = $a; $b }"), "=> nil")
+  // The names are local to the block, like a single binding; outside reads nil.
+  assert_eq(run("{ $a = 1, $b = 2; $a }; $a"), "=> nil")
   // A top level list binds into the global environment.
   assert_eq(run("$x = 1, $y = 2; { $z = $x * $y; $z }"), "=> 2")
 }
@@ -558,7 +550,7 @@ test "function definitions join a binding list" {
   // it is defining.
   assert_true(
     runtime_error_of("f($x) = $x, $y = f(1); $y").contains(
-      "undefined name `&f`",
+      "cannot call a value of type nil",
     ),
   )
   // A later element wins when two of them bind the same name, here `&f`.
@@ -597,7 +589,9 @@ test "a dot makes the receiver the subject" {
     run("\"s\".{ pick($a, $b) = @{self, $a, $b}; pick(1, 2) }"),
     "=> @{s, 1, 2}",
   )
-  assert_true(runtime_error_of("1.nope").contains("undefined name `&nope`"))
+  assert_true(
+    runtime_error_of("1.nope").contains("cannot call a value of type nil"),
+  )
   // A plain call inherits the caller's subject, and `self = value` sets it, so a
   // method body can call a method without repeating the dot.
   assert_eq(run("self = @{1, 2}; map { $x -> $x * 3 }"), "=> @{3, 6}")
@@ -748,13 +742,13 @@ fn rendered_error(source : String) -> String raise {
 ///|
 test "an error quotes the source line and points at the column" {
   let variable =
-    #|runtime error: line 2: undefined name `&nope`
+    #|runtime error: line 2: cannot call a value of type nil
     #|  2 | nope + 1
     #|    | ^
   assert_eq(rendered_error("$x = 1;\nnope + 1"), variable)
   // A dot call points at the name it reads, not at the receiver.
   let missing_method =
-    #|runtime error: line 1: undefined name `&nope`
+    #|runtime error: line 1: cannot call a value of type nil
     #|  1 | $x = 1; $x.nope
     #|    |            ^
   assert_eq(rendered_error("$x = 1; $x.nope"), missing_method)
@@ -821,16 +815,8 @@ test "an env reads its own names before the caller's" {
   // A normal read sees only own names and the receiver's table; caller names are
   // ambient and require `^`.
   assert_eq(run("$e = {}; $later = 3; $e.{ ^$later }"), "=> 3")
-  assert_true(
-    runtime_error_of("$e = {}; $later = 3; $e.$later").contains(
-      "undefined name `$later`",
-    ),
-  )
-  assert_true(
-    runtime_error_of("$e = {}; $later = 3; $e.{ $later }").contains(
-      "undefined name `$later`",
-    ),
-  )
+  assert_eq(run("$e = {}; $later = 3; $e.$later"), "=> nil")
+  assert_eq(run("$e = {}; $later = 3; $e.{ $later }"), "=> nil")
   // Ambient names stay reachable through nested frames with explicit `^`.
   assert_eq(
     run("$e1 = {}; $e2 = {}; $later = 3; $e1.{ ^$e2.{ ^$later } }"),
@@ -838,10 +824,9 @@ test "an env reads its own names before the caller's" {
   )
   // A value built inside a dot block keeps the receiver's names, not the call
   // site's: `$q` was that call's local.
-  assert_true(
-    runtime_error_of("$e = {}; make = { $q = 5; $e.{} }; $e2 = make; $e2.$q").contains(
-      "undefined name `$q`",
-    ),
+  assert_eq(
+    run("$e = {}; make = { $q = 5; $e.{} }; $e2 = make; $e2.$q"),
+    "=> nil",
   )
   // A method body reaches an outer helper with `^`, and that helper keeps the
   // caller's environment captured when it entered the ambient.
@@ -852,11 +837,7 @@ test "an env reads its own names before the caller's" {
     ),
     "=> 3",
   )
-  assert_true(
-    runtime_error_of("$e = { $x = 1 }; $e.$nope").contains(
-      "undefined name `$nope`",
-    ),
-  )
+  assert_eq(run("$e = { $x = 1 }; $e.$nope"), "=> nil")
   // A bare name after a dot is still a zero-argument call.
   assert_eq(run("@{1, 2, 3}.rev"), "=> @{3, 2, 1}")
 }
@@ -890,19 +871,11 @@ test "a dot block runs a body in an env" {
   )
   // A dot block switches the subject: the previous subject's table is not part
   // of the frame.
-  assert_true(
-    runtime_error_of("$e1 = { $a = 1 }; $e1.{ 0.{ $a } }").contains(
-      "undefined name `$a`",
-    ),
-  )
+  assert_eq(run("$e1 = { $a = 1 }; $e1.{ 0.{ $a } }"), "=> nil")
   // A binding made in the block goes into the ambient; a nested frame reads it
   // explicitly with `^`, while normal lookup stays in its own tables.
   assert_eq(run("$e = {}; $e.{ $y = 1; 0.{ ^$y } }"), "=> 1")
-  assert_true(
-    runtime_error_of("$e = {}; $e.{ $y = 1; 0.{ $y } }").contains(
-      "undefined name `$y`",
-    ),
-  )
+  assert_eq(run("$e = {}; $e.{ $y = 1; 0.{ $y } }"), "=> nil")
 }
 
 ///|
@@ -920,7 +893,9 @@ test "a dot reads a builtin method before a binding" {
   assert_eq(run("abs = \"hello\"; abs(-3)"), "=> hello")
   assert_eq(run("$length = 5; $length"), "=> 5")
   assert_eq(run("self = 1; add($b) = self + $b; add(2)"), "=> 3")
-  assert_true(runtime_error_of("1.nope").contains("undefined name `&nope`"))
+  assert_true(
+    runtime_error_of("1.nope").contains("cannot call a value of type nil"),
+  )
   // An env receiver answers from its own names, and a plain call inside its
   // block still reaches them.
   assert_eq(run("$e = { $length = 5 }; $e.$length"), "=> 5")
@@ -946,7 +921,7 @@ test "a dot block on a value has it as its subject" {
   assert_eq(run("@{1, 2}.{[0] = 9}"), "=> @{9, 2}")
   // The empty block answers the value itself with no extra names.
   assert_eq(run("@{1, 2}.{}"), "=> @{1, 2}")
-  assert_true(runtime_error_of("@{1, 2}.{}.$x").contains("undefined name `$x`"))
+  assert_eq(run("@{1, 2}.{}.$x"), "=> nil")
   assert_eq(run("$x = 1; $x = 2; 2.{ ^$x }"), "=> 2")
   // The block form goes through the same tail-call path as any other tail
   // construct.
@@ -1043,8 +1018,12 @@ test "augmented assignment is sugar, not mutation" {
   assert_eq(run("bump($n) = { $n += 1; $n }; bump(1)"), "=> 2")
   // A list element may read a name the statement itself does not bind.
   assert_eq(run("$b = 1; $a = 2, $b += 10; @{$a, $b}"), "=> @{2, 11}")
-  // The name has to exist: the sugar reads it before it binds it.
-  assert_true(runtime_error_of("$x += 1").contains("undefined name `$x`"))
+  // The sugar reads the missing name as nil, and `nil + 1` is a type error.
+  assert_true(
+    runtime_error_of("$x += 1").contains(
+      "`+` expects two numbers, two strings, or two vectors, got nil and number",
+    ),
+  )
   // A later element wins when the same name is bound twice, augmented or not, and
   // the sugar still reads the name the statement started with.
   assert_eq(run("$x = 5; $x = 0, $x += 1; $x"), "=> 6")
@@ -1094,8 +1073,13 @@ test "a dot binding is sugar, not mutation" {
   assert_eq(run("{ $x = 1; $x .= str; $x }"), "=> 1")
   // A list element may read a name the statement itself does not bind.
   assert_eq(run("$b = 1; $a = 2, $b .= str; @{$a, $b}"), "=> @{2, 1}")
-  // The receiver has to exist: the sugar reads it before it binds it.
-  assert_true(runtime_error_of("$x .= rev").contains("undefined name `$x`"))
+  // A missing receiver reads as nil; its dot is transparent, so `rev` runs on
+  // the current subject (the top-level env) and rejects it.
+  assert_true(
+    runtime_error_of("$x .= rev").contains(
+      "`rev` expects a vector or string, got env",
+    ),
+  )
   // A later element wins when the same name is bound twice, dotted or not.
   assert_eq(run("$x = @{1}; $x = 0, $x .= rev; $x"), "=> @{1}")
   // A dot binding starts at a value name, `self` or a path, and `.=` needs a dot
@@ -1208,13 +1192,11 @@ test "a field read is one of an env's names" {
   assert_eq(run("$e = { $y = 1 }; $e.{ self }.$y"), "=> 1")
   // An env records the names in scope when it is built.
   assert_eq(run("$x = 1; $e = {}; $e.$x"), "=> 1")
-  // Neither has it.
-  assert_true(
-    runtime_error_of("$e = {}; $e.$nope").contains("undefined name `$nope`"),
-  )
+  // Neither has it: a missing field reads as nil.
+  assert_eq(run("$e = {}; $e.$nope"), "=> nil")
   // Any value heads a frame, so a read on a number is legal and finds the name
-  // nowhere: `42` brings the builtins and no table of its own.
-  assert_true(runtime_error_of("42.$x").contains("undefined name `$x`"))
+  // nowhere: `42` brings the builtins and no table of its own, so it reads nil.
+  assert_eq(run("42.$x"), "=> nil")
   assert_eq(run("42.{ self }"), "=> 42")
 }
 
@@ -1229,9 +1211,7 @@ test "a body ends in a tail call whatever it ends in" {
   // `&&` and `||` hand back an operand, in tail position too.
   assert_eq(run("f($x) = $x && 2; @{f(nil), f(1)}"), "=> @{nil, 2}")
   assert_eq(run("f($x) = $x || 2; @{f(nil), f(1)}"), "=> @{2, 1}")
-  assert_true(
-    runtime_error_of("f = $nope; f").contains("undefined name `$nope`"),
-  )
+  assert_eq(run("f = $nope; f"), "=> nil")
 }
 
 ///|
@@ -1300,27 +1280,27 @@ test "an error renders against a source that has no such line" {
 
 ///|
 test "a tab in the source line is copied into the caret line" {
-  let rendered = rendered_error("\t1 + $nope")
+  let rendered = rendered_error("\t1 / 0")
   let lines = rendered.split("\n").collect()
-  assert_eq(
-    lines[0].to_owned(),
-    "runtime error: line 1: undefined name `$nope`",
-  )
-  assert_eq(lines[1].to_owned(), "  1 | \t1 + $nope")
-  // Five characters precede column 6; the tab stays a tab so the caret lines
-  // up in a terminal, and every other character becomes a space.
-  assert_eq(lines[2].to_owned(), "    | \t    ^")
+  assert_eq(lines[0].to_owned(), "runtime error: line 1: division by zero")
+  assert_eq(lines[1].to_owned(), "  1 | \t1 / 0")
+  // The tab stays a tab so the caret lines up in a terminal, and every other
+  // character before the failure becomes a space.
+  assert_eq(lines[2].to_owned(), "    | \t  ^")
 }
 
 ///|
-test "an env receiver reports the name it lacks" {
+test "an env receiver reports a missing method as a nil call" {
+  assert_eq(run("$e = {}; $e.$nope"), "=> nil")
   assert_true(
-    runtime_error_of("$e = {}; $e.nope(1)").contains("undefined name `&nope`"),
+    runtime_error_of("$e = {}; $e.nope(1)").contains(
+      "cannot call a value of type nil",
+    ),
   )
   // An ambient name is reached only with `^`.
   assert_true(
     runtime_error_of("$e = {}; &nope = { -> 7 }; $e.nope").contains(
-      "undefined name `&nope`",
+      "cannot call a value of type nil",
     ),
   )
   assert_eq(run("$e = {}; &nope = { -> 7 }; $e.{ ^nope }"), "=> 7")
@@ -1703,15 +1683,16 @@ test "a path writes a field under a value" {
   assert_eq(run("&e = { $x = 1 }; &e.$x += 1; &e.$x"), "=> 2")
   assert_true(syntax_error_of("f(1).$x = 1").contains("a definition is"))
   // A write under a dot builds the environment the block answers whatever the
-  // receiver is, and a level the sugar reads has to be there.
+  // receiver is; a missing level reads as nil, whose dot is transparent.
   assert_eq(run("$e = 1; $e.$x = 2; $e.$x"), "=> 2")
+  assert_eq(run("$e = {}; $e.$a.$b = 1; $e.$a.$b"), "=> 1")
+  assert_eq(run("$e = {}; $e.$a.$b = 1; $e.$a.type"), "=> env")
   assert_true(
-    runtime_error_of("$e = {}; $e.$a.$b = 1").contains("undefined name `$a`"),
+    runtime_error_of("$e = {}; $e.$x += 1").contains(
+      "`+` expects two numbers, two strings, or two vectors, got nil and number",
+    ),
   )
-  assert_true(
-    runtime_error_of("$e = {}; $e.$x += 1").contains("undefined name `$x`"),
-  )
-  assert_true(runtime_error_of("$e.$x = 1").contains("undefined name `$e`"))
+  assert_eq(run("$e.$x = 1; $e.$x"), "=> 1")
 }
 
 ///|
@@ -1971,17 +1952,11 @@ test "a dot frame reads only the receiver table; ambient needs ^" {
   // An ordinary value brings the builtins; an outer name is ambient, not a
   // normal lookup.
   assert_eq(run("$x = 1; 42.{ ^$x }"), "=> 1")
-  assert_true(runtime_error_of("$x = 1; 42.$x").contains("undefined name `$x`"))
+  assert_eq(run("$x = 1; 42.$x"), "=> nil")
   assert_eq(run("$x = 1; @{}.{ ^$x }"), "=> 1")
-  assert_true(
-    runtime_error_of("$x = 1; @{}.$x").contains("undefined name `$x`"),
-  )
+  assert_eq(run("$x = 1; @{}.$x"), "=> nil")
   assert_eq(run("$e = {}; $later = 3; $e.{ ^$later }"), "=> 3")
-  assert_true(
-    runtime_error_of("$e = {}; $later = 3; $e.$later").contains(
-      "undefined name `$later`",
-    ),
-  )
+  assert_eq(run("$e = {}; $later = 3; $e.$later"), "=> nil")
 }
 
 ///|
@@ -1991,7 +1966,7 @@ test "a write under a dot evaluates its values before the levels it reads" {
     interpreter, "note($w) = { println($w); $w }; $e = {}; $e.$missing.[note(\"index\")] = note(\"value\")",
   )
   assert_eq(interpreter.take_output(), "index\nvalue\n")
-  assert_true(message.contains("undefined name `$missing`"))
+  assert_true(message.contains("`set` expects a vector or map, got env"))
 }
 
 ///|
@@ -2415,7 +2390,9 @@ test "a `=>` loop defines and calls at once" {
   assert_eq(run("$res = f($x = 1) => $x + 1; $res"), "=> 2")
   // The name is bound inside the body only.
   assert_true(
-    runtime_error_of("f($x = 1) => $x; f(2)").contains("undefined name `&f`"),
+    runtime_error_of("f($x = 1) => $x; f(2)").contains(
+      "cannot call a value of type nil",
+    ),
   )
   assert_true(syntax_error_of("f(10) => 1").contains("names its parameters"))
 }
@@ -2513,32 +2490,16 @@ test "a value-to-value subject switch rebuilds the frame" {
   // `^` reads them, normal lookup does not, and they no longer appear in the
   // environment the block answers.
   assert_eq(run("@{1, 2}.{ $y = 1; self = @{3}; ^$y }"), "=> 1")
-  assert_true(
-    runtime_error_of("@{1, 2}.{ $y = 1; self = @{3}; $y }").contains(
-      "undefined name `$y`",
-    ),
-  )
+  assert_eq(run("@{1, 2}.{ $y = 1; self = @{3}; $y }"), "=> nil")
   assert_eq(run("@{1, 2}.{ $y = 1; self = @{3}; $z = 2 }.$z"), "=> 2")
-  assert_true(
-    runtime_error_of("@{1, 2}.{ $y = 1; self = @{3}; $z = 2 }.$y").contains(
-      "undefined name `$y`",
-    ),
-  )
+  assert_eq(run("@{1, 2}.{ $y = 1; self = @{3}; $z = 2 }.$y"), "=> nil")
   assert_eq(run("@{1, 2}.{ $y = 1; [0] = 9; ^$y }"), "=> 1")
   assert_eq(run("@{1, 2}.{ $y = 1; [0] = 9; $z = 2 }.$z"), "=> 2")
-  assert_true(
-    runtime_error_of("@{1, 2}.{ $y = 1; [0] = 9; $z = 2 }.$y").contains(
-      "undefined name `$y`",
-    ),
-  )
+  assert_eq(run("@{1, 2}.{ $y = 1; [0] = 9; $z = 2 }.$y"), "=> nil")
   // A nested dot on a value is the same switch as `self =`.
   assert_eq(run("@{1, 2}.{ $y = 1; .@{3}.{ ^$y } }"), "=> 1")
   assert_eq(run("@{1, 2}.{ $y = 1; .@{3}.{ $z = 2 } }.$z"), "=> 2")
-  assert_true(
-    runtime_error_of("@{1, 2}.{ $y = 1; .@{3}.{ $z = 2 } }.$y").contains(
-      "undefined name `$y`",
-    ),
-  )
+  assert_eq(run("@{1, 2}.{ $y = 1; .@{3}.{ $z = 2 } }.$y"), "=> nil")
   assert_eq(
     run(
       "$e = @{1, 2}.{ $y = 1; self = @{3}; $z = 2 }; $f = @{1, 2}.{ $y = 1; .@{3}.{ $z = 2 } }; @{$e.$z, $f.$z}",
@@ -2552,22 +2513,13 @@ test "a value-to-value subject switch rebuilds the frame" {
     run("1.{ &map = { $f -> \"user\" }; @{1, 2}.map { $x -> $x * 2 } }"),
     "=> @{2, 4}",
   )
-  assert_true(
-    runtime_error_of("&f = 1.{ $y = 10; 2.{ -> $y } }; f").contains(
-      "undefined name `$y`",
-    ),
-  )
+  assert_eq(run("&f = 1.{ $y = 10; 2.{ -> $y } }; f"), "=> nil")
   // A switch that involves an env rebuilds the frame too: the old names sink
   // into the ambient and do not join the environment a binding block answers.
-  assert_true(
-    runtime_error_of("$e = { $x = 1 }; { $y = 2; self = $e; $z = 3 }.$y").contains(
-      "undefined name `$y`",
-    ),
-  )
-  assert_true(
-    runtime_error_of(
-      "$e = { $x = 1 }; @{1, 2}.{ $y = 2; self = ^$e; $z = 3 }.$y",
-    ).contains("undefined name `$y`"),
+  assert_eq(run("$e = { $x = 1 }; { $y = 2; self = $e; $z = 3 }.$y"), "=> nil")
+  assert_eq(
+    run("$e = { $x = 1 }; @{1, 2}.{ $y = 2; self = ^$e; $z = 3 }.$y"),
+    "=> nil",
   )
 }
 
@@ -2577,29 +2529,16 @@ test "an env-to-value subject switch rebuilds the frame" {
   // forgets the env's table; earlier own names sink into the ambient.
   assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2; self = 0; ^$y }"), "=> 2")
   assert_eq(run("$e = { $x = 1 }; $e.{ $x = 2; self = 0; ^$x }"), "=> 2")
-  assert_true(
-    runtime_error_of("$e = { $x = 1 }; $e.{ self = 0; $x }").contains(
-      "undefined name `$x`",
-    ),
-  )
+  assert_eq(run("$e = { $x = 1 }; $e.{ self = 0; $x }"), "=> nil")
   assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2; self = 0; $z = 3 }.$z"), "=> 3")
-  assert_true(
-    runtime_error_of("$e = { $x = 1 }; $e.{ $y = 2; self = 0; $z = 3 }.$y").contains(
-      "undefined name `$y`",
-    ),
+  assert_eq(
+    run("$e = { $x = 1 }; $e.{ $y = 2; self = 0; $z = 3 }.$y"),
+    "=> nil",
   )
   // The same switch spelled as a dot on a value inside the env block.
   assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2; 0.{ ^$y } }"), "=> 2")
-  assert_true(
-    runtime_error_of("$e = { $x = 1 }; $e.{ $y = 2; 0.{ $y } }").contains(
-      "undefined name `$y`",
-    ),
-  )
-  assert_true(
-    runtime_error_of("$e = { $x = 1 }; $e.{ 0.{ $x } }").contains(
-      "undefined name `$x`",
-    ),
-  )
+  assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2; 0.{ $y } }"), "=> nil")
+  assert_eq(run("$e = { $x = 1 }; $e.{ 0.{ $x } }"), "=> nil")
 }
 
 ///|
@@ -2644,19 +2583,12 @@ test "ambient names are read with the caret prefix" {
   assert_eq(run("$x = 1; $e = { $x = 2 }; $e.{ @{$x, ^$x} }"), "=> @{2, 1}")
   assert_eq(run("$x = 1; $e = {}; $e.{ $x = 2; @{$x, ^$x} }"), "=> @{2, 1}")
   assert_eq(run("$e = {}; &v = \"data\"; $e.{ ^&v }"), "=> data")
-  // Ambient lookup does not fall back to own names or the receiver's table.
-  assert_true(
-    runtime_error_of("$e = { $x = 1 }; $e.{ ^$x }").contains(
-      "undefined name `$x`",
-    ),
-  )
-  assert_true(runtime_error_of("$x = 1; ^$x").contains("undefined name `$x`"))
-  assert_true(runtime_error_of("^&map").contains("undefined name `&map`"))
-  assert_true(
-    runtime_error_of("$e = {}; $e.{ ^&nope }").contains(
-      "undefined name `&nope`",
-    ),
-  )
+  // Ambient lookup does not fall back to own names or the receiver's table;
+  // a missing ambient name reads as nil.
+  assert_eq(run("$e = { $x = 1 }; $e.{ ^$x }"), "=> nil")
+  assert_eq(run("$x = 1; ^$x"), "=> nil")
+  assert_eq(run("^&map"), "=> nil")
+  assert_eq(run("$e = {}; $e.{ ^&nope }"), "=> nil")
   // `^f(...)` and `^f` call an ambient name; named arguments and `$` apply.
   assert_eq(run("double($x) = $x * 2; $e = {}; $e.{ ^double(21) }"), "=> 42")
   assert_eq(
@@ -2673,7 +2605,7 @@ test "ambient names are read with the caret prefix" {
   assert_eq(run("$x = 1; $e = {}; $e.{ 0.{ ^$x } }"), "=> 1")
   assert_true(
     runtime_error_of("$e = {}; $e.{ ^nope(1) }").contains(
-      "undefined name `&nope`",
+      "cannot call a value of type nil",
     ),
   )
 }
@@ -2709,11 +2641,7 @@ test "a value keeps its payload when a dot block extends it" {
     run("$x = 42; $y = $x.{ $z = 1 }; @{$y, $y.$z, $y.type, $y + 1, $y == 42}"),
     "=> @{42, 1, number, 43, true}",
   )
-  assert_true(
-    runtime_error_of("$x = 42; $y = $x.{ $z = 1 }; $x.$z").contains(
-      "undefined name `$z`",
-    ),
-  )
+  assert_eq(run("$x = 42; $y = $x.{ $z = 1 }; $x.$z"), "=> nil")
   assert_eq(run("$y = 42.{ $z = 1 }; $y.$z"), "=> 1")
   assert_eq(run("$y = 42.{ $z = 1 }; $y.{ $w = 2 }.$w"), "=> 2")
   assert_eq(
@@ -2905,10 +2833,9 @@ test "nil carries no scope and keeps the subject" {
   assert_eq(run("$n = nil; $n.$x = 1; if $n is { $x } then $x else 0"), "=> 1")
   assert_eq(run("$n = nil; $n.$x = 1; $n.$x += 1; $n.$x"), "=> 2")
   assert_eq(run("$n = nil; $n.f($x) = $x * 2; $n.f(3)"), "=> 6")
-  // The binding stays in the dot block, not in the frame that wrote the dot.
-  assert_true(
-    runtime_error_of("$n = nil; $n.$x = 1; $x").contains("undefined name `$x`"),
-  )
+  // The binding stays in the env held by `$n`; the top-level `$x` is absent
+  // and reads as nil.
+  assert_eq(run("$n = nil; $n.$x = 1; $x"), "=> nil")
   // `self = nil` switches nothing, so the `.if` statement threads a taken
   // branch and leaves the subject alone on a missing one.
   assert_eq(run("$x = 1; self = nil; $x"), "=> 1")
@@ -2917,4 +2844,20 @@ test "nil carries no scope and keeps the subject" {
   assert_eq(run("$x = 1; .if true then { $x += 1 }; $x"), "=> 2")
   assert_eq(run("$x = 1; .if false then { $x += 1 }; > $x"), "1\n=> nil")
   assert_eq(run("$x = 1; .if true then { $x += 1 }; > $x"), "2\n=> nil")
+}
+
+///|
+test "missing names read as nil" {
+  assert_eq(run("$missing"), "=> nil")
+  assert_eq(run("&missing"), "=> nil")
+  assert_eq(run("^$missing"), "=> nil")
+  assert_eq(run("^&missing"), "=> nil")
+  assert_eq(run("$e = {}; $e.$missing"), "=> nil")
+  assert_eq(run("$e = {}; $e.$missing.$next"), "=> nil")
+  assert_eq(run("$e = {}; $e.{ $missing }"), "=> nil")
+  assert_eq(run("$e = {}; if $e is { $missing } then 1 else 2"), "=> 1")
+  assert_eq(run("$e = {}; if $e is { !$missing } then 1 else 2"), "=> 2")
+  assert_true(
+    runtime_error_of("missing(1)").contains("cannot call a value of type nil"),
+  )
 }

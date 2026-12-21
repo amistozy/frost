@@ -162,15 +162,21 @@ A frame has four semantic parts:
 - `ambient`: the caller's names, reachable only through `^`;
 - `subject`: the value that `self` and the frame's dot spellings address.
 
+Every frame and env logically captures every name, with `nil` as the default.
 A normal name lookup resolves in this order:
 
 1. `own`;
 2. the subject's scope overlay (`bindings`);
-3. the shared builtin table.
+3. the shared builtin table;
+4. `nil`.
 
 A bare function call extends the caller's frame by adding parameter bindings to
 `own`; it does not open a fresh frame, change `bindings`, or change `subject`.
-Reading `^name` resolves only in `ambient`; `^` is read-only and cannot be bound.
+Reading `^name` resolves only in `ambient`, and a missing ambient name also
+reads as `nil`; `^` is read-only and cannot be bound. Dot forms and env-pattern
+field evaluation use the same lookup, so a missing field or method name reads as
+`nil`. Calling any value whose payload is not callable (including a missing
+function name, which reads as `nil`) raises a runtime error.
 
 ### 4.1 Dot frames and subject switches
 
@@ -339,11 +345,12 @@ the body in the frame opened on the receiver.
     Otherwise fields are checked left to right. Let `v` be the matched value; each field's
     `expr` is evaluated in the frame that `v.{ expr }` would open (the value's
     scope overlay, `v` as subject, the caller's ambient, and the shared builtin
-    fallback), and the result is matched against `pattern`. Evaluation errors,
-    including an undefined name, are runtime errors and MUST NOT be treated as
-    mismatches. Field expressions may call methods and hooks. Captures are bound
-    only after all fields match and do not affect the evaluation of later field
-    expressions; a mismatch stops the remaining fields.
+    fallback), and the result is matched against `pattern`. Missing names read as
+   `nil` by ordinary lookup, so `{ $x }` matches an absent field as `nil` while
+   `!$x` requires a non-nil value. Other evaluation errors are runtime errors and
+   MUST NOT be treated as mismatches. Field expressions may call methods and
+   hooks. Captures are bound only after all fields match and do not affect the
+   evaluation of later field expressions; a mismatch stops the remaining fields.
   A `{` after `is` begins an env pattern when its contents use env-field syntax
   (`expr = pattern`, commas, or a single `$x` / `&f` / `!$x` / `!&f` shorthand)
   and otherwise begins a pattern branch block; `{}` is an empty branch block.
@@ -541,12 +548,11 @@ Positions are one-based line and column values. `message` produces a one-line
 summary; `render(source)` adds the quoted source line and a caret. The REPL
 uses `IncompleteInput` to decide whether to keep reading.
 
-Runtime errors include, at least: undefined names, calling a non-callable
-value, wrong argument shapes where a builtin requires a shape, invalid types,
-index/slice bounds where checked, division by zero, invalid comparisons, cyclic
-comparison keys, duplicate named arguments, and resource-limit failures. Env
-pattern field evaluation that reaches an undefined name or another evaluation
-error is a runtime error (section 5.3).
+Runtime errors include, at least: calling a non-callable value, wrong argument
+shapes where a builtin requires a shape, invalid types, index/slice bounds where
+checked, division by zero, invalid comparisons, cyclic comparison keys,
+duplicate named arguments, and resource-limit failures. Env pattern field
+evaluation that raises an evaluation error is a runtime error (section 5.3).
 
 An implementation MAY enforce documented limits on collection sizes, traversal
 depth, rendering depth and stack usage, but MUST report exceeding them as a

@@ -149,7 +149,8 @@ fn Env::with_prepare(self : Env, prepare : Array[Value]) -> Env {
 ///|
 /// A normal name read tries the names this frame bound, then the subject's scope
 /// overlay. The evaluator adds the shared initial builtin table as the final
-/// fallback; the ambient is only reached with `^`.
+/// fallback and answers `nil` when nothing holds the name; the ambient is only
+/// reached with `^`.
 #inline
 fn Env::lookup(self : Env, name : String) -> Value? {
   if self.own.get(name) is Some(value) {
@@ -162,7 +163,8 @@ fn Env::lookup(self : Env, name : String) -> Value? {
 ///|
 /// A read of an ambient name: only the names the code that opened this frame
 /// bound, as written with `^` in the source. A bare function among them is
-/// already wrapped into a callable value when it entered the ambient table.
+/// already wrapped into a callable value when it entered the ambient table; an
+/// absent ambient name reads as `nil` like any other.
 #inline
 fn Env::lookup_ambient(self : Env, name : String) -> Value? {
   self.ambient.get(name)

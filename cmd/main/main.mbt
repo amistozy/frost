@@ -55,10 +55,11 @@ fn usage() -> String {
     $|  ?{expr, ...}              labelled: "{expr = value, ...}", text taken from source
     $|
     $|Values are dynamically typed and immutable; each value is a payload plus an
-    $|optional scope. A bare name is a call, `$x` is a value and `&f` a callable
-    $|name, and the two sigils never share a slot. A call is always a name, so a
-    $|function is given one before it is called, and a zero-argument call is written
-    $|without parentheses. A lambda desugars to the current value with `&call` in
+    $|optional scope. Every env captures every name, and a name no table holds
+    $|reads as nil; calling a nil value is a runtime error. A bare name is a call,
+    $|`$x` is a value and `&f` a callable name, and the two sigils never share a
+    $|slot. A call is always a name, so a function is given one before it is
+    $|called, and a zero-argument call is written without parentheses. A lambda desugars to the current value with `&call` in
     $|its scope; calling a name whose value has `&call` opens that value's scope
     $|and calls `call` there, so a lambda closes over the value it was written on.
     $|A plain function carries no environment: a direct call extends the caller's

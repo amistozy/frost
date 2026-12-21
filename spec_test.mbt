@@ -119,9 +119,7 @@ test "spec 3.3 equality and ordering" {
 test "spec 4 lookup and frame rules" {
   assert_eq(spec_run("$x = 1; $e = { $x = 2 }; $e.$x"), "=> 2")
   assert_eq(spec_run("$x = 1; $e = {}; $e.{ ^$x }"), "=> 1")
-  assert_true(
-    spec_runtime_error("$x = 1; $e = 1; $e.$x").contains("undefined name `$x`"),
-  )
+  assert_eq(spec_run("$x = 1; $e = 1; $e.$x"), "=> nil")
   assert_eq(spec_run("length($xs) = 99; @{1, 2}.length"), "=> 2")
   assert_eq(spec_run("length($xs) = 99; length(@{1, 2})"), "=> 99")
   assert_eq(
@@ -413,10 +411,9 @@ test "spec 5.3 UCS conditionals and patterns" {
     ),
     "=> 6",
   )
-  assert_true(
-    spec_runtime_error("$p = {}; if $p is { $missing = 1 } then 1 else 0").contains(
-      "undefined name `$missing`",
-    ),
+  assert_eq(
+    spec_run("$p = {}; if $p is { $missing = 1 } then 1 else 0"),
+    "=> 0",
   )
   assert_eq(spec_run("if { false then 1 }"), "=> nil")
 }
