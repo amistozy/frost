@@ -42,7 +42,7 @@ fn usage() -> String {
     $|  self, self = v            the subject: read it, or open a frame on v
     $|  if cond then a else b        conditional expression
     $|  p | q, (p with $x = v)       or-pattern: first match wins; with adds bindings
-    $|  @{1, 2, 3}                immutable vector
+    $|  @{1, 2, 3}, @{..$xs}     immutable vector; .. spreads a vector (nil: empty)
     $|  $xs.[0]                   sugar for $xs.get(0)
     $|  [0]                       sugar for get(0): reads the current subject
     $|  [0] = v                   sugar for self = set(0, v)

@@ -2861,3 +2861,31 @@ test "missing names read as nil" {
     runtime_error_of("missing(1)").contains("cannot call a value of type nil"),
   )
 }
+
+///|
+test "vector literals spread vectors and nil" {
+  assert_eq(run("@{1, ..@{2, 3}, 4}"), "=> @{1, 2, 3, 4}")
+  assert_eq(run("@{..nil}"), "=> @{}")
+  assert_eq(run("@{..$missing, 9}"), "=> @{9}")
+  assert_eq(run("$xs = @{1, 2}; @{0, ..$xs, 3}"), "=> @{0, 1, 2, 3}")
+  assert_eq(run("@{1, ..if false then @{2, 3}, 4}"), "=> @{1, 4}")
+  assert_eq(run("@{1, ..if true then @{2, 3}, 4}"), "=> @{1, 2, 3, 4}")
+  assert_eq(run("$xs = @{1, 2}; @{..$xs.concat(@{3})}"), "=> @{1, 2, 3}")
+  assert_eq(run("@{1, ..@{2}, }"), "=> @{1, 2}")
+  // Spreads evaluate left to right, once per entry.
+  assert_eq(
+    run("note($w) = { println($w); @{$w} }; @{..note(\"a\"), ..note(\"b\")}"),
+    "a\nb\n=> @{a, b}",
+  )
+  assert_true(
+    runtime_error_of("@{..1}").contains(
+      "`..` expects a vector or nil, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("@{..#{\"a\": 1}}").contains(
+      "`..` expects a vector or nil, got map",
+    ),
+  )
+  assert_true(syntax_error_of("@{..}").contains("expected an expression"))
+}

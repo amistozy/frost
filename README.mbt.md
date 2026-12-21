@@ -79,7 +79,10 @@ when the next token can continue the expression, it does.
 Numbers are decimal (`42`, `3.5`, `1e3`) and always IEEE-754 doubles. Strings are
 double-quoted, with `\n`, `\t`, `\r`, `\\`, `\"` and `\'`; a `(expression)` after
 the quotes interpolates. `@{...}` is a vector literal, `#{...}` a map literal, and
-`{...}` is a block or lambda.
+`{...}` is a block or lambda. Inside a vector literal, `..expr` spreads a
+vector's elements in order; `nil` contributes nothing, so
+`@{1, ..if $ok then @{2, 3}, 4}` is a conditional spread. Any other spread value
+is a runtime error.
 
 | Type | Examples | Notes |
 | --- | --- | --- |
@@ -106,6 +109,13 @@ $k = { str = "k" };
 > #{$k: 1, "k": 2}; // #{k: 2}: the env answered "k"
 $e = {};
 > #{ $e: 1 }.keys; // @{<env>}: no str, so <env>
+```
+
+```frost
+$xs = @{1, 2};
+> @{0, ..$xs, 3};                // @{0, 1, 2, 3}
+> @{..$missing, ..nil, 4};       // @{4}: missing names and nil are nil
+> @{1, ..if false then @{2}, 3}; // @{1, 3}
 ```
 
 ### Names and bindings

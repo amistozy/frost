@@ -1370,15 +1370,23 @@ fn Parser::parse_bracket_index(
 }
 
 ///|
-/// A vector literal: `@{1, 2, 3}`, and `@{}` for the empty vector.
+/// A vector literal: `@{1, 2, 3}`, `@{}` for the empty vector, and `..expr` to
+/// spread a vector (or `nil`, which contributes nothing).
 fn Parser::parse_vector_literal(self : Parser) -> Node raise FrostError {
   let start = self.expect_token(AtBrace, "`@{`")
-  let items = []
+  let items : Array[VectorItem] = []
   while !self.check(RBrace) {
     if self.check(Eof) {
       raise self.incomplete("unclosed vector literal; expected `}`")
     }
-    items.push(self.parse_expression())
+    if self.at_dot_dot() {
+      self.advance()
+      self.advance()
+      let spread = self.parse_expression()
+      items.push(VectorSpread(spread))
+    } else {
+      items.push(VectorValue(self.parse_expression()))
+    }
     if self.check(Comma) {
       self.advance()
     } else if !self.check(RBrace) && !self.check(Eof) {

@@ -53,7 +53,12 @@ number using test names beginning with `spec`.
 - `nil`, `true` and `false` are literals. `self` is a keyword expression, not a
   binding name.
 - `@{...}` is a vector literal and `#{...}` is a map literal. Both allow an
-  optional trailing comma. Empty literals are `@{}` and `#{}`.
+  optional trailing comma. Empty literals are `@{}` and `#{}`. Inside a vector
+  literal, `..expr` spreads `expr` in place: entries are evaluated left to
+  right and each spread expression once, a vector contributes its elements in
+  order, and `nil` contributes nothing (so `..if cond then xs` conditionally
+  spreads `xs`). Any other spread value raises a runtime error. `..` is only a
+  vector-literal prefix, not a general expression operator.
 - `?{...}` is a labelled interpolation. Each comma-separated entry is an
   expression; its label is the source text of that expression with runs of
   whitespace collapsed to one space and surrounding whitespace removed. The

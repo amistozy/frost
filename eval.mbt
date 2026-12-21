@@ -425,10 +425,28 @@ fn eval_core(
       interp.captured_env = Some(env)
       env.subject_value()
     }
-    CVectorLit(items) =>
-      Value::vector(
-        @vector.from_array(items.map(item => eval_core(interp, env, item))),
-      )
+    CVectorLit(items) => {
+      let values : Array[Value] = []
+      for item in items {
+        match item {
+          CVectorValue(node) => values.push(eval_core(interp, env, node))
+          CVectorSpread(node) => {
+            let spread = eval_core(interp, env, node)
+            match spread.payload {
+              PVector(elements) =>
+                elements.each(element => values.push(element))
+              PNil => ()
+              _ =>
+                raise eval_error(
+                  node.pos,
+                  "`..` expects a vector or nil, got \{spread.type_name()}",
+                )
+            }
+          }
+        }
+      }
+      Value::vector(@vector.from_array(values))
+    }
     CMapLit(entries) => {
       // One build from the entries the literal wrote, the way the standard
       // library's `SortedMap` constructor builds a map from an array: a later

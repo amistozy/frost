@@ -72,7 +72,8 @@ priv enum Expr {
   /// The index of the entry whose value is being read: the sugar `[i] += v` reads
   /// the element through it, so `i` is written once and evaluated once.
   IndexRef
-  VectorLit(Array[Node])
+  /// A vector literal: values and `..expr` spreads, evaluated left to right.
+  VectorLit(Array[VectorItem])
   MapLit(Array[(Node, Node)])
   FnLit(Array[Param], Node)
   Call(String, Array[Arg[Node]])
@@ -100,6 +101,14 @@ priv enum Expr {
   Binary(BinOp, Node, Node)
   And(Node, Node)
   Or(Node, Node)
+}
+
+///|
+/// One entry of a vector literal: a plain value, or `..expr` spreading a
+/// vector's elements (`nil` spreads as empty).
+priv enum VectorItem {
+  VectorValue(Node)
+  VectorSpread(Node)
 }
 
 ///|

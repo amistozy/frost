@@ -370,7 +370,15 @@ fn lower_expr(expr : Expr) -> CoreExpr {
     // index is the prepared slot just before the value.
     IndexRef => CPrepared(-1)
     Index(index) => CCall("&get", [{ name: None, value: lower_node(index), }])
-    VectorLit(items) => CVectorLit(items.map(lower_node))
+    VectorLit(items) =>
+      CVectorLit(
+        items.map(item => {
+          match item {
+            VectorValue(node) => CVectorValue(lower_node(node))
+            VectorSpread(node) => CVectorSpread(lower_node(node))
+          }
+        }),
+      )
     MapLit(entries) =>
       CMapLit(
         entries.map(entry => {

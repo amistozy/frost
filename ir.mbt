@@ -48,7 +48,8 @@ priv enum CoreExpr {
   /// the dot carries). A negative index reads the frame's prepare slots from the
   /// end (`-1` is the value just prepared).
   CPrepared(Int32)
-  CVectorLit(Array[CoreNode])
+  /// Vector literal entries: values and `..expr` spreads evaluated left to right.
+  CVectorLit(Array[CoreVectorItem])
   CMapLit(Array[(CoreNode, CoreNode)])
   /// A function literal: a definition's function, or the `call` field of a
   /// lambda environment.
@@ -77,6 +78,13 @@ priv enum CoreExpr {
   CBin(BinOp, CoreNode, CoreNode)
   CAnd(CoreNode, CoreNode)
   COr(CoreNode, CoreNode)
+}
+
+///|
+/// One lowered vector literal entry: a value or a `..expr` spread.
+priv enum CoreVectorItem {
+  CVectorValue(CoreNode)
+  CVectorSpread(CoreNode)
 }
 
 ///|
