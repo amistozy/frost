@@ -3,12 +3,12 @@
 // Run with: moon run cmd/main -- examples/ucs.frost
 
 // 1. One condition chain: destructure an order env, look up the catalog entry
-//    (a map, because the sku is dynamic), and check stock. Captures flow to the
-//    right and into the then branch.
+//    (a map, because the sku is dynamic), and check stock. A missing key gives
+//    nil, which an env pattern does not match. Captures flow to the right and
+//    into the then branch.
 line_total($order, $catalog) =
   if $order is { $sku, $qty }
-    and $catalog.get($sku) is !$entry
-    and $entry is { $price, $stock }
+    and $catalog.get($sku) is { $price, $stock }
     and $stock >= $qty
     then $price * $qty
     else 0;

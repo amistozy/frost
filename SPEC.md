@@ -316,9 +316,10 @@ the body in the frame opened on the receiver.
     string itself). Without `..`, the key set MUST match exactly;
   - env patterns `{ expr = pattern, ... }`. `$x` abbreviates `$x = $x`, `!$x`
     abbreviates `$x = !$x`, and `&f` / `!&f` abbreviate `&f = &f` / `&f = !&f`.
-    An env pattern has at least one field and no `..`: it
-    is always partial, and extra bindings of the matched value are ignored.
-    Fields are checked left to right. Let `v` be the matched value; each field's
+    An env pattern has at least one field and no `..`: it is always partial, and
+    extra bindings of the matched value are ignored. A `nil` matched value does
+    not match an env pattern, and its field expressions are not evaluated.
+    Otherwise fields are checked left to right. Let `v` be the matched value; each field's
     `expr` is evaluated in the frame that `v.{ expr }` would open (the value's
     scope overlay, `v` as subject, the caller's ambient, and the shared builtin
     fallback), and the result is matched against `pattern`. Evaluation errors,

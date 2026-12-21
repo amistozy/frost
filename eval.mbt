@@ -2263,6 +2263,9 @@ fn match_pattern(
         _ => false
       }
     CPEnv(fields) => {
+      if value.payload is PNil {
+        return false
+      }
       let frame = with_env(env, value)
       for field in fields {
         let (expr, subpattern) = field

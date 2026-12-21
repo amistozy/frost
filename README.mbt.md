@@ -467,10 +467,12 @@ Patterns are:
 - env patterns `{ expr = pattern, ... }`: there is no `..`, because an env may
   carry any bindings and is never matched exhaustively.
 
-Env patterns are always partial. Fields are checked from left to right: each
-`expr` is evaluated in a frame on the matched value (the same frame a dot form
-opens on it, including the shared builtin fallback) and its result is matched
-against `pattern`. `$x` abbreviates `$x = $x`, `!$x` abbreviates `$x = !$x`,
+Env patterns are always partial. A `nil` value never matches an env pattern: the
+match fails before any field expression is evaluated, so an env pattern works
+directly on a forgiving lookup such as `$m.get($key) is { $x }`. Otherwise,
+fields are checked from left to right: each `expr` is evaluated in a frame on the
+matched value (the same frame a dot form opens on it, including the shared
+builtin fallback) and its result is matched against `pattern`. `$x` abbreviates `$x = $x`, `!$x` abbreviates `$x = !$x`,
 and `&f` / `!&f` abbreviate `&f = &f` / `&f = !&f`. Extra env bindings are
 ignored. Evaluation uses ordinary Frost rules, so field
 expressions may call methods or hooks, and an undefined name or other evaluation
