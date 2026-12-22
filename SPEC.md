@@ -214,10 +214,12 @@ frame's current scope snapshot attached.
 A block evaluates its statements in order. Its answer is:
 
 - the value of its last expression, if the last statement is an expression;
-- the current subject with the frame's own names added to its scope, if the
-  block is empty or ends in a name binding;
-- the current subject, if the block ends in a subject write (`self =` or an index
-  entry).
+- otherwise — when the block is empty or ends in a binding — the current subject
+  with the frame's own names added to its scope (laid over the subject's scope
+  overlay). A subject write (`self =` or an index entry) empties the frame's own
+  names and sinks the earlier ones into the ambient, so a block ending directly
+  in a subject write answers the resulting subject itself, while a name bound
+  after the switch joins the answered scope.
 
 A last statement that answers `nil` — `print`, `println`, `assert`, `each`,
 `> expr`, or a conditional with no matching branch and no fallback — makes the

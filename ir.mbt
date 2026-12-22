@@ -70,8 +70,8 @@ priv enum CoreExpr {
   /// just appended); non-negative indexes keep reading the enclosing dot form's
   /// prepared values.
   CPrepare(Array[CoreNode], CoreNode)
-  /// The current value with the frame's scope: what an empty block, or a block
-  /// ending in name bindings, answers. The evaluator also records this frame so
+  /// The current subject with the frame's scope: what an empty block or a block
+  /// ending in any binding answers. The evaluator also records this frame so
   /// the top-level answer wrapper can read it back.
   CEnvValue
   /// A simple `if` with one condition term and an else branch: the common shape

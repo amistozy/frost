@@ -807,7 +807,7 @@ fn eval_core_tail(
     CSelfRef => Some(env.subject_value())
     CEnvValue => {
       interp.captured_env = Some(env)
-      Some(Value::env(env.snapshot()))
+      Some(env.subject_value())
     }
     _ => Some(eval_core(interp, env, node))
   }

@@ -144,8 +144,9 @@ function call extends the caller's frame with its parameters in `own`; it does
 not open a fresh frame.
 
 A binding is a statement, not an expression: it extends the environment for the
-rest of the block and has no value. (A block ending in one answers the environment
-it built; a host evaluating a program that ends in one gets `nil` because there
+rest of the block and has no value. (A block ending in one answers the current
+subject with the new names in its scope; at top level that is the environment it
+built, and a host evaluating a program that ends in one gets `nil` because there
 is no final expression.)
 
 `$x = value` and `&f = value` bind the two slots. Either holds any value, and both
@@ -186,8 +187,8 @@ a frame on the value, the way a dot does. A leading `.` is sugar for `self =`, s
   an env, empty for a literal (the shared builtin table remains the final lookup
   fallback, and an absent name reads as `nil`);
 - the frame's earlier own names sink into the ambient: they stay readable only
-  through `^`, no longer join the environment a block answers, and a closure
-  made after the switch does not capture them;
+  through `^`, no longer join the scope a block answers, and a closure made
+  after the switch does not capture them;
 - the previous subject's scope is forgotten.
 
 A `nil` receiver is transparent: a dot on `nil` opens no frame and keeps the
@@ -227,9 +228,13 @@ value and effects without changing the subject; a leading `.e` is sugar for
 A block answers:
 
 - its last expression's value;
-- the current value with those names added to its scope when its last statement
-  binds a name (or when it is empty); at top level this is an env value;
-- the subject when its last statement writes `self` or an index.
+- otherwise, the current subject with the frame's own names added to its scope.
+  This covers an empty block, a name binding and a subject write alike: a
+  subject switch (`self =` or an index entry) empties `own` and sinks earlier
+  names into the ambient, so a block ending directly in one answers just that
+  subject, while a name bound after the switch joins the answered scope. At top
+  level the subject is the builtin environment, so a binding block answers an
+  env value.
 
 `print`, `println`, `assert`, `each`, `> expr`, and an `if` (or an omitted
 `if!` fallback) that matches no branch answer `nil`, so a block ending in one
@@ -606,8 +611,8 @@ position.
 
 ### Envs and hooks
 
-A block that ends in a name binding answers the current value with its scope
-extended by those bindings; at top level the current value is the pure `env`
+A block that ends in a binding answers the current subject with the frame's
+names laid over its scope; at top level the current subject is the pure `env`
 payload, so `$e = { $x = 1 }` is a first-class scope. `nil` carries no scope:
 attaching names to it through a transparent dot produces an env instead. An env
 prints as `<env>` unless it binds its own `str`, and takes part in `==` and
@@ -830,12 +835,13 @@ Statements become expressions: `$x = e; rest` is a `CLet`, a binding list become
 a `CPrepare` that evaluates all right-hand sides in the outer frame into slots the
 frame carries, followed by sequential `CLet`/`CWith` applications (a one-element
 list covers `[i] = e; rest` too), and an expression statement sequences as a
-nameless `CLet`. A block that ends in a binding answers `CEnvValue`, while a tail
-`self = e` lowers to a `CWith` around its body (`CSelfRef` for the block's
-answer). A whole program lowers the same way; its final answer is wrapped in a
-one-slot `CPrepare` around `CEnvValue`, so the prepare slot carries the answer
-while the `CEnvValue` records the frame the program ended in, and a top-level
-binding that writes no subject still answers nil. Lowering also places argument
+nameless `CLet`. A block that ends in any binding — a name binding or a subject
+write — answers `CEnvValue`, the current subject with the frame's scope; a tail
+`self = e` lowers to a `CWith` around that body. A whole program lowers the same
+way; its final answer is wrapped in a one-slot `CPrepare` around `CEnvValue`, so
+the prepare slot carries the answer while the `CEnvValue` records the frame the
+program ended in, and a top-level binding that writes no subject still answers
+nil. Lowering also places argument
 values beside the dot form that reads them, in one array the frame carries.
 
 The evaluator has one call case: a plain function runs in the caller's frame,

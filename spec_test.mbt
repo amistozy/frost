@@ -304,6 +304,16 @@ test "spec 9 control flow and blocks" {
   assert_eq(spec_run("{ $x = 1; $y = 2; $x + $y }"), "=> 3")
   assert_eq(spec_run("{}"), "=> <env>")
   assert_eq(spec_run("{ $x = 1 }"), "=> <env>")
+  assert_eq(
+    spec_run(
+      "f($xs) = $xs.{$y = 1}; @{f(@{1, 2}).type, f(@{1, 2}).length, f(@{1, 2}).$y}",
+    ),
+    "=> @{vector, 2, 1}",
+  )
+  assert_eq(
+    spec_run("f($xs) = $xs.{$y = 1; self = nil}; f(@{1, 2}).type"),
+    "=> vector",
+  )
 }
 
 ///|

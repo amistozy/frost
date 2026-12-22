@@ -71,7 +71,9 @@ fn program_answer(node : CoreNode, pos : Position) -> CoreNode {
 ///|
 /// Whether one binding element writes the subject: `self = value`, an index
 /// entry, or a write path whose base is not a plain name. A name element binds a
-/// name instead, the way a `$name = value` or `&name = value` does.
+/// name instead, the way a `$name = value` or `&name = value` does. The
+/// top-level program rule uses this: a program ending in a subject write answers
+/// the subject, while one ending only in name bindings answers nil.
 fn binding_writes_subject(binding : Binding) -> Bool {
   match binding {
     BindName(_, _) => false
@@ -218,12 +220,7 @@ fn wrap_binding(binding : Binding, body : CoreNode, pos : Position) -> CoreNode 
 /// Lower a binding that ends a block: its answer is the subject with its scope
 /// extended, whether the binding writes the subject or adds names to it.
 fn lower_binding_tail(binding : Binding, pos : Position) -> CoreNode {
-  let tail = if binding_writes_subject(binding) {
-    self_ref_node(pos)
-  } else {
-    env_value_node(pos)
-  }
-  wrap_binding(binding, tail, pos)
+  wrap_binding(binding, env_value_node(pos), pos)
 }
 
 ///|
@@ -234,14 +231,7 @@ fn lower_block_tail(statement : Stmt, pos : Position) -> CoreNode {
     Print(position, node) => println_call(position, node)
     Continuation(params, call, body) => continuation_call(params, call, body)
     Bind(binding) => lower_binding_tail(binding, pos)
-    BindMany(bindings) => {
-      let tail = if bindings.any(binding => binding_writes_subject(binding)) {
-        self_ref_node(pos)
-      } else {
-        env_value_node(pos)
-      }
-      wrap_bindings(bindings, tail, pos)
-    }
+    BindMany(bindings) => wrap_bindings(bindings, env_value_node(pos), pos)
   }
 }
 
@@ -582,7 +572,7 @@ fn path_step_tail(
       { core: CLet(Some(name), value, env_value_node(pos)), pos, }
     PathIndex(index) => {
       let index_node = { core: CPrepared(prepared), pos: index.pos, }
-      wrap_index_binding(index_node, value, self_ref_node(pos), pos)
+      wrap_index_binding(index_node, value, env_value_node(pos), pos)
     }
     PathCall(_, _) => abort("a definition step is a binding of its own")
   }

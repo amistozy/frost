@@ -1579,9 +1579,21 @@ test "a block answers the value with its extended scope" {
   // A last statement that writes the subject answers the subject instead.
   assert_eq(run("@{1}.{[0] = 9}"), "=> @{9}")
   assert_eq(run("1.{ self = @{1} }"), "=> @{1}")
-  // The tail-call path answers the same value.
+  // The tail-call path answers the same value with the subject's payload.
   assert_eq(run("f($xs) = $xs.{[0] = 9}; f(@{1, 2})"), "=> @{9, 2}")
   assert_eq(run("g($xs) = $xs.{$y = 1}; g(@{1, 2}).$y"), "=> 1")
+  assert_eq(run("f($xs) = $xs.{}; f(@{1, 2}).type"), "=> vector")
+  assert_eq(run("f($xs) = $xs.{$y = 1}; f(@{1, 2}).type"), "=> vector")
+  assert_eq(run("f($xs) = $xs.{$y = 1}; f(@{1, 2}).length"), "=> 2")
+  // A subject write answers the subject with the own names bound after it.
+  assert_eq(
+    run("$r = @{1, 2}.{[0] = 9, $a = 1}; @{$r.length, $r.$a}"),
+    "=> @{2, 1}",
+  )
+  assert_eq(
+    run("f($xs) = $xs.{$y = 1; self = nil}; @{f(@{1, 2}).type, f(@{1, 2}).$y}"),
+    "=> @{vector, 1}",
+  )
 }
 
 ///|

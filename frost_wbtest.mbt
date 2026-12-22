@@ -1763,7 +1763,7 @@ test "a write under a dot lowers to one form per level" {
   assert_eq(set_name, "&set")
   assert_true(set_arguments[0].value.core is CPrepared(-2))
   assert_true(set_arguments[1].value.core is CPrepared(-1))
-  assert_true(answer.core is CSelfRef)
+  assert_true(answer.core is CEnvValue)
   guard inputs[1].core is CWith(receiver, _, body) else {
     fail("expected the level of the element")
   }
