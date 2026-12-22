@@ -237,27 +237,8 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
     self.advance()
     return Stmt::Print(token.position(), self.parse_expression())
   }
-  if token.kind is DollarName(name) {
-    if binding_operator(self.next_kind()) is Some(op) {
-      self.advance()
-      let target = { expr: VarRef("$\{name}"), pos: token.position(), }
-      let value = self.parse_binding_value(target, op)
-      return self.parse_binding_tail(BindName("$\{name}", value))
-    }
-  } else if token.kind is AmpName(name) {
-    if binding_operator(self.next_kind()) is Some(op) {
-      self.advance()
-      let target = { expr: VarRef("&\{name}"), pos: token.position(), }
-      let value = self.parse_binding_value(target, op)
-      return self.parse_binding_tail(BindName("&\{name}", value))
-    }
-  } else if token.kind is Self {
-    if binding_operator(self.next_kind()) is Some(op) {
-      self.advance()
-      let target = { expr: SelfRef, pos: token.position(), }
-      let value = self.parse_binding_value(target, op)
-      return self.parse_binding_tail(BindSelf(value))
-    }
+  if self.parse_direct_binding() is Some(binding) {
+    return self.parse_binding_tail(binding)
   }
   // A write under a dot starts like the expression it writes into, so it is read
   // as a path first. Anything else rewinds and takes the ordinary route.
@@ -289,6 +270,26 @@ fn Parser::parse_statement(self : Parser) -> Stmt raise FrostError {
   }
   let first = self.parse_function_binding(expression)
   self.parse_binding_tail(first)
+}
+
+///|
+/// Parse a binding whose target is the current name or `self` and whose
+/// operator follows it, or answer `None` when the tokens are not one. Nothing
+/// is consumed when the answer is `None`.
+fn Parser::parse_direct_binding(self : Parser) -> Binding? raise FrostError {
+  let token = self.current()
+  let (target, name) = match token.kind {
+    DollarName(name) =>
+      ({ expr: VarRef("$\{name}"), pos: token.position(), }, Some("$\{name}"))
+    AmpName(name) =>
+      ({ expr: VarRef("&\{name}"), pos: token.position(), }, Some("&\{name}"))
+    Self => ({ expr: SelfRef, pos: token.position(), }, None)
+    _ => return None
+  }
+  guard binding_operator(self.next_kind()) is Some(op) else { return None }
+  self.advance()
+  let value = self.parse_binding_value(target, op)
+  Some(if name is Some(name) { BindName(name, value) } else { BindSelf(value) })
 }
 
 ///|
@@ -390,36 +391,21 @@ fn Parser::parse_binding_element(self : Parser) -> Binding raise FrostError {
   let token = self.current()
   match token.kind {
     Eof => raise self.incomplete("expected another binding after `,`")
-    Self =>
-      if binding_operator(self.next_kind()) is Some(op) {
-        self.advance()
-        let target = { expr: SelfRef, pos: token.position(), }
-        BindSelf(self.parse_binding_value(target, op))
-      } else if self.next_kind().is_same(Dot) {
-        self.parse_list_element(token)
-      } else {
-        raise self.error("`self` is bound with `self = expr`")
+    Self | DollarName(_) | AmpName(_) => {
+      if self.parse_direct_binding() is Some(binding) {
+        return binding
       }
-    DollarName(name) =>
-      if binding_operator(self.next_kind()) is Some(op) {
-        self.advance()
-        let target = { expr: VarRef("$\{name}"), pos: token.position(), }
-        BindName("$\{name}", self.parse_binding_value(target, op))
-      } else if self.next_kind().is_same(Dot) {
-        self.parse_list_element(token)
-      } else {
-        raise self.error("a value name is bound with `$x = expr`")
+      if self.next_kind().is_same(Dot) {
+        return self.parse_list_element(token)
       }
-    AmpName(name) =>
-      if binding_operator(self.next_kind()) is Some(op) {
-        self.advance()
-        let target = { expr: VarRef("&\{name}"), pos: token.position(), }
-        BindName("&\{name}", self.parse_binding_value(target, op))
-      } else if self.next_kind().is_same(Dot) {
-        self.parse_list_element(token)
-      } else {
-        raise self.error("an `&` name is bound with `&x = expr`")
-      }
+      raise self.error(
+        match token.kind {
+          Self => "`self` is bound with `self = expr`"
+          DollarName(_) => "a value name is bound with `$x = expr`"
+          _ => "an `&` name is bound with `&x = expr`"
+        },
+      )
+    }
     _ => self.parse_list_element(token)
   }
 }
