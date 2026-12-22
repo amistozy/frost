@@ -1099,17 +1099,9 @@ fn bind_small_arguments(
   count : Int32,
 ) -> Env raise FrostError {
   if params.is_empty() {
-    return if subject is Some(value) {
-      caller.with_subject(value)
-    } else {
-      caller
-    }
+    return caller.with_optional_subject(subject)
   }
-  let target_subject = if subject is Some(value) {
-    value
-  } else {
-    caller.subject
-  }
+  let target_subject = subject.unwrap_or(caller.subject)
   if params.length() == count {
     if count == 1 && params[0].name != wildcard_param {
       let own = caller.own.insert(params[0].name, arg0)
@@ -1188,17 +1180,9 @@ fn bind_positional_arguments(
   if params.is_empty() {
     // No parameter table to build: a zero-argument call runs in the frame it
     // was written in, with the subject a dot supplied.
-    return if subject is Some(value) {
-      caller.with_subject(value)
-    } else {
-      caller
-    }
+    return caller.with_optional_subject(subject)
   }
-  let target_subject = if subject is Some(value) {
-    value
-  } else {
-    caller.subject
-  }
+  let target_subject = subject.unwrap_or(caller.subject)
   bind_positional_in_frame(
     interp,
     caller,
@@ -1226,11 +1210,7 @@ fn bind_named_arguments(
   names : ArgumentNames,
   position : Position,
 ) -> Env raise FrostError {
-  let mut call_env = if subject is Some(value) {
-    caller.with_subject(value)
-  } else {
-    caller
-  }
+  let mut call_env = caller.with_optional_subject(subject)
   let bound : Array[Bool] = Array::make(params.length(), false)
   let positionals : Array[Value] = []
   let named : Array[String] = []

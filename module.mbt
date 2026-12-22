@@ -61,13 +61,7 @@ pub fn module_paths(source : String) -> Array[String] raise FrostError {
 ///|
 /// The diagnostic for a module id already on the evaluation stack.
 fn circular_module_message(stack : Array[String], id : String) -> String {
-  let chain = StringBuilder()
-  for part in stack {
-    chain.write_string(part)
-    chain.write_string(" -> ")
-  }
-  chain.write_string(id)
-  "circular module import: \{chain}"
+  "circular module import: \{stack.join(" -> ")} -> \{id}"
 }
 
 ///|

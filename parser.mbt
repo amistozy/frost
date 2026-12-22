@@ -1428,50 +1428,31 @@ fn Parser::parse_map_literal(self : Parser) -> Node raise FrostError {
 ///|
 fn Parser::parse_if(self : Parser) -> Node raise FrostError {
   let start = self.expect_token(If, "`if`")
-  if self.check(LBrace) {
-    let split = self.parse_term_branch_block()
-    let split = self.finish_split_else(split)
-    { expr: Ucs(UcsTermSplit(split)), pos: start.position(), }
+  let pos = start.position()
+  let ucs = if self.check(LBrace) {
+    UcsTermSplit(self.parse_term_branch_block())
   } else {
     let first = self.parse_expression()
     if self.check_word("is") {
       self.advance()
       if self.check(LBrace) && !self.looks_like_env_pattern() {
-        let split = self.parse_pattern_branch_block()
-        let split = self.finish_split_else(split)
-        { expr: Ucs(UcsPatternSplit(first, split)), pos: start.position(), }
+        UcsPatternSplit(first, self.parse_pattern_branch_block())
       } else {
         let pattern = self.parse_pattern()
         let atoms : Array[CondAtom] = []
         let tail = self.parse_condition_tail(atoms)
-        let branch : UcsBranch = {
-          kind: UcsPatternBranch(pattern, atoms, tail),
-          pos: start.position(),
-        }
-        let split : UcsSplit = {
-          branches: [branch],
-          else_branch: None,
-          pos: start.position(),
-        }
-        let split = self.finish_split_else(split)
-        { expr: Ucs(UcsPatternSplit(first, split)), pos: start.position(), }
+        UcsPatternSplit(
+          first,
+          single_branch_split(UcsPatternBranch(pattern, atoms, tail), pos),
+        )
       }
     } else {
       let atoms : Array[CondAtom] = [CondTerm(first)]
       let tail = self.parse_condition_tail(atoms)
-      let branch : UcsBranch = {
-        kind: UcsTermBranch(atoms, tail),
-        pos: start.position(),
-      }
-      let split : UcsSplit = {
-        branches: [branch],
-        else_branch: None,
-        pos: start.position(),
-      }
-      let split = self.finish_split_else(split)
-      { expr: Ucs(UcsTermSplit(split)), pos: start.position(), }
+      UcsTermSplit(single_branch_split(UcsTermBranch(atoms, tail), pos))
     }
   }
+  self.finish_ucs_node(ucs, pos)
 }
 
 ///|
@@ -1690,6 +1671,13 @@ priv enum FlatIfHead {
 }
 
 ///|
+/// A split of one branch with no `else`; the caller may attach one after its
+/// closing brace.
+fn single_branch_split(kind : UcsBranchKind, pos : Position) -> UcsSplit {
+  { branches: [{ kind, pos, }], else_branch: None, pos, }
+}
+
+///|
 fn with_split_else(split : UcsSplit, fallback : Node?) -> UcsSplit {
   { branches: split.branches, else_branch: fallback, pos: split.pos, }
 }
@@ -1711,15 +1699,11 @@ fn finish_flat_if(head : FlatIfHead, rest : Node) -> Node {
       { expr: Ucs(ucs), pos, }
     }
     FlatBang(atoms, fallback, pos) => {
-      let branch : UcsBranch = {
-        kind: UcsTermBranch(atoms, UcsResult(rest)),
+      let split = single_branch_split(
+        UcsTermBranch(atoms, UcsResult(rest)),
         pos,
-      }
-      let split : UcsSplit = {
-        branches: [branch],
-        else_branch: Some(fallback),
-        pos,
-      }
+      )
+      let split = with_split_else(split, Some(fallback))
       { expr: Ucs(UcsTermSplit(split)), pos, }
     }
   }
@@ -1763,6 +1747,21 @@ fn Parser::finish_split_else(
   } else {
     split
   }
+}
+
+///|
+/// Finish a top-level conditional: its optional `else` follows the closing brace.
+fn Parser::finish_ucs_node(
+  self : Parser,
+  ucs : UcsExpr,
+  pos : Position,
+) -> Node raise FrostError {
+  let ucs = match ucs {
+    UcsTermSplit(split) => UcsTermSplit(self.finish_split_else(split))
+    UcsPatternSplit(scrutinee, split) =>
+      UcsPatternSplit(scrutinee, self.finish_split_else(split))
+  }
+  { expr: Ucs(ucs), pos, }
 }
 
 ///|
@@ -1953,31 +1952,25 @@ fn Parser::parse_question_head(
   pos : Position,
 ) -> UcsExpr raise FrostError {
   if self.check(LBrace) {
-    let split = self.parse_term_branch_block()
-    return UcsTermSplit(split)
+    return UcsTermSplit(self.parse_term_branch_block())
   }
   let first = self.parse_expression()
   if self.check_word("is") {
     self.advance()
     if self.check(LBrace) && !self.looks_like_env_pattern() {
-      let split = self.parse_pattern_branch_block()
-      return UcsPatternSplit(first, split)
+      return UcsPatternSplit(first, self.parse_pattern_branch_block())
     }
     let pattern = self.parse_pattern()
     let atoms : Array[CondAtom] = []
     let tail = self.parse_condition_tail(atoms)
-    let branch : UcsBranch = {
-      kind: UcsPatternBranch(pattern, atoms, tail),
-      pos,
-    }
-    let split : UcsSplit = { branches: [branch], else_branch: None, pos, }
-    UcsPatternSplit(first, split)
+    UcsPatternSplit(
+      first,
+      single_branch_split(UcsPatternBranch(pattern, atoms, tail), pos),
+    )
   } else {
     let atoms : Array[CondAtom] = [CondTerm(first)]
     let tail = self.parse_condition_tail(atoms)
-    let branch : UcsBranch = { kind: UcsTermBranch(atoms, tail), pos, }
-    let split : UcsSplit = { branches: [branch], else_branch: None, pos, }
-    UcsTermSplit(split)
+    UcsTermSplit(single_branch_split(UcsTermBranch(atoms, tail), pos))
   }
 }
 
@@ -2325,18 +2318,34 @@ fn collect_pattern_bindings(pattern : Pattern, out : Array[String]) -> Unit {
 fn pattern_with_placement_ok(pattern : Pattern, allow_with : Bool) -> Bool {
   match pattern {
     PWith(inner, _) => allow_with && pattern_with_placement_ok(inner, false)
-    POr(alternatives) =>
-      alternatives.all(alternative => {
-        pattern_with_placement_ok(alternative, true)
-      })
+    POr(alternatives) => {
+      for alternative in alternatives {
+        guard pattern_with_placement_ok(alternative, true) else { return false }
+      }
+      true
+    }
     PAlias(inner, _) => pattern_with_placement_ok(inner, false)
-    PVector(prefix, _, suffix) =>
-      prefix.all(item => pattern_with_placement_ok(item, false)) &&
-      suffix.all(item => pattern_with_placement_ok(item, false))
-    PMap(entries, _) =>
-      entries.all(entry => pattern_with_placement_ok(entry.1, false))
-    PEnv(fields) =>
-      fields.all(field => pattern_with_placement_ok(field.1, false))
+    PVector(prefix, _, suffix) => {
+      for item in prefix {
+        guard pattern_with_placement_ok(item, false) else { return false }
+      }
+      for item in suffix {
+        guard pattern_with_placement_ok(item, false) else { return false }
+      }
+      true
+    }
+    PMap(entries, _) => {
+      for (_, subpattern) in entries {
+        guard pattern_with_placement_ok(subpattern, false) else { return false }
+      }
+      true
+    }
+    PEnv(fields) => {
+      for (_, subpattern) in fields {
+        guard pattern_with_placement_ok(subpattern, false) else { return false }
+      }
+      true
+    }
     _ => true
   }
 }

@@ -203,20 +203,20 @@ type ModuleTable = Array[(String, @frost.ModuleLoad)]
 /// The directory part of a path, in either separator style; `.` when the path
 /// has no directory.
 fn path_dir(path : String) -> String {
-  let mut at = path.length() - 1
-  while at >= 0 {
-    if path.get_char(at) is Some(c) && (c == '/' || c == '\\') {
-      if at == 0 {
-        return path[:1].to_owned()
-      }
-      if at == 2 && path.get_char(1) is Some(':') {
-        return path[:3].to_owned()
-      }
-      return path[:at].to_owned()
-    }
-    at -= 1
+  let found = match (path.rev_find("/"), path.rev_find("\\")) {
+    (Some(slash), Some(backslash)) =>
+      Some(if slash > backslash { slash } else { backslash })
+    (Some(at), None) | (None, Some(at)) => Some(at)
+    (None, None) => None
   }
-  "."
+  guard found is Some(at) else { return "." }
+  if at == 0 {
+    return path[:1].to_owned()
+  }
+  if at == 2 && path.get_char(1) is Some(':') {
+    return path[:3].to_owned()
+  }
+  path[:at].to_owned()
 }
 
 ///|
@@ -327,9 +327,9 @@ async fn resolve_module(base_dir : String, spec : String) -> Probe {
 ///|
 /// The preloaded answer for one loader request, if any.
 fn module_table_get(table : ModuleTable, key : String) -> @frost.ModuleLoad? {
-  for entry in table {
-    if entry.0 == key {
-      return Some(entry.1)
+  for (entry_key, result) in table {
+    if entry_key == key {
+      return Some(result)
     }
   }
   None
@@ -346,9 +346,9 @@ async fn preload_source(
   visited : Array[String],
 ) -> Unit {
   let specs = @frost.module_paths(source) catch {
-    @frost.IncompleteInput(_) => return
-    @frost.SyntaxError(_, _) => return
-    @frost.RuntimeError(_, _) => return
+    @frost.IncompleteInput(_)
+    | @frost.SyntaxError(_, _)
+    | @frost.RuntimeError(_, _) => return
   }
   for spec in specs {
     let key = module_key(base_dir, spec)

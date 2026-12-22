@@ -133,6 +133,18 @@ fn Env::with_subject(self : Env, subject : Value) -> Env {
 }
 
 ///|
+/// The frame with the subject a call supplied when it came through a dot or a
+/// callable value, or the frame unchanged when it did not.
+#inline
+fn Env::with_optional_subject(self : Env, subject : Value?) -> Env {
+  if subject is Some(value) {
+    self.with_subject(value)
+  } else {
+    self
+  }
+}
+
+///|
 /// The frame with the values a `CPrepare` just evaluated attached to it, so the
 /// bindings that follow read their slots from this frame and a nested prepare
 /// builds another frame instead of replacing this one's slots.

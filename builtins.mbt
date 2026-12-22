@@ -273,10 +273,11 @@ fn type_error(
 /// builtin scope value — so a bare call always has one.
 #inline
 fn receiver_of(call : BuiltinCall) -> Value {
-  if call.receiver is Some(value) {
+  let { receiver, caller, .. } = call
+  if receiver is Some(value) {
     value
   } else {
-    call.caller.subject_value()
+    caller.subject_value()
   }
 }
 
@@ -290,11 +291,12 @@ fn expect_arguments(
   name : StringView,
   expected : Int32,
 ) -> BuiltinArguments raise FrostError {
-  let count = call.arguments.length()
+  let { arguments, pos, .. } = call
+  let count = arguments.length()
   if count != expected {
-    arity_error(name, expected, count, call.pos)
+    arity_error(name, expected, count, pos)
   }
-  call.arguments
+  arguments
 }
 
 ///|
@@ -305,8 +307,10 @@ fn expect_no_arguments(
   call : BuiltinCall,
   name : StringView,
 ) -> Unit raise FrostError {
-  if call.arguments.length() != 0 {
-    arity_error(name, 0, call.arguments.length(), call.pos)
+  let { arguments, pos, .. } = call
+  let count = arguments.length()
+  if count != 0 {
+    arity_error(name, 0, count, pos)
   }
 }
 
@@ -454,9 +458,10 @@ fn builtin_println(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 fn builtin_str(call : BuiltinCall) -> Value raise FrostError {
+  let { interp, caller, pos, .. } = call
   let receiver = receiver_of(call)
   expect_no_arguments(call, "str")
-  Value::string(call.interp.display_in(call.caller, receiver, call.pos))
+  Value::string(interp.display_in(caller, receiver, pos))
 }
 
 ///|
@@ -925,8 +930,8 @@ fn builtin_sort_by(call : BuiltinCall) -> Value raise FrostError {
     sort_values(entries, compare)
   }
   let ordered : Array[Value] = Array(capacity=entries.length())
-  for entry in entries {
-    ordered.push(entry.1)
+  for (_, item) in entries {
+    ordered.push(item)
   }
   Value::vector(@vector.from_array(ordered))
 }
