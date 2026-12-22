@@ -109,7 +109,7 @@ writes apply left to right, so updates compose.
 
 ```frost
 $xs = @{1, 2, 3};
-$ys = $xs.{[0] = $xs.[2], [2] = $xs.[0]};
+$ys = $xs.{[0] = [2], [2] = [0]};
 
 > @{$xs, $ys}; // @{@{1, 2, 3}, @{3, 2, 1}}
 ```
