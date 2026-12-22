@@ -65,14 +65,18 @@ fn circular_module_message(stack : Array[String], id : String) -> String {
 }
 
 ///|
-/// The message a module failure reports: the module and the failure behind it.
+/// The message a module failure reports: the module, and the failure behind it
+/// rendered against the module's own source so its line and caret are kept.
 fn module_failure(
   pos : Position,
   spec : String,
-  id : String,
+  info : ModuleSource,
   error : FrostError,
 ) -> FrostError {
-  eval_error(pos, "cannot load module `\{spec}` (`\{id}`): \{error.message()}")
+  eval_error(
+    pos,
+    "cannot load module `\{spec}` (`\{info.id}`):\n\{error.render(info.source)}",
+  )
 }
 
 ///|
@@ -97,7 +101,7 @@ fn Interpreter::load_module(
     raise eval_error(pos, message)
   }
   let statements = parse_program(info.source) catch {
-    error => raise module_failure(pos, spec, info.id, error)
+    error => raise module_failure(pos, spec, info, error)
   }
   let program = lower_block(statements, Position::new(1, 1))
   let saved_captured = self.captured_env
@@ -113,7 +117,7 @@ fn Interpreter::load_module(
   self.module_base = info.base_dir
   let frame = Env::new(empty_env_table, Value::env(empty_env_table))
   let value = eval_core(self, frame, program) catch {
-    error => raise module_failure(pos, spec, info.id, error)
+    error => raise module_failure(pos, spec, info, error)
   }
   self.modules = self.modules.insert(info.id, value)
   value

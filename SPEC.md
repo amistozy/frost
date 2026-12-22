@@ -724,7 +724,10 @@ path.
 - Syntax, runtime and incomplete-input failures while parsing or evaluating a
   module are reported as a runtime error at the importing path expression, naming
   the module spec, its canonical id and the cause
-  (`cannot load module \`<spec>\` (\`<id>\`): <cause>`).
+  (`cannot load module \`<spec>\` (\`<id>\`): <cause>`). The cause is rendered
+  against the failing module's own source, so the message carries that module's
+  source line and caret; nested module failures include every importing module's
+  location.
 - An interpreter created without a loader reports that module paths are
   unavailable (`cannot load module \`<spec>\`: this interpreter has no module
   loader`). A host installs one with `Interpreter::with_loader` and sets the
@@ -827,9 +830,11 @@ The public error model has three cases:
 - `RuntimeError(Position, String)`: evaluation failed at a source position;
 - `IncompleteInput(String)`: input ended while more source could complete it.
 
-Positions are one-based line and column values. `message` produces a one-line
-summary: `syntax error: line L, column C: ...`, `runtime error: line L: ...`, or
-`incomplete input: ...`. `render(source)` adds the quoted source line and a
+Positions are one-based line and column values. `message` produces a summary:
+`syntax error: line L, column C: ...`, `runtime error: line L: ...`, or
+`incomplete input: ...`. A module failure's message embeds the failing module's
+rendered diagnostic, including its source line and caret, so it may span lines.
+`render(source)` adds the quoted source line of the source it is given and a
 caret under the column; an `IncompleteInput` has no source line and renders as
 its message alone. `is_incomplete()` tells whether more input could complete the
 program; the REPL uses it to decide whether to keep reading. `FrostError`

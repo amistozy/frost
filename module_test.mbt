@@ -23,6 +23,17 @@ fn module_runtime_error(
 }
 
 ///|
+fn module_render_error(
+  interpreter : @frost.Interpreter,
+  source : String,
+) -> String raise {
+  let value = interpreter.eval(source) catch {
+    error => return error.render(source)
+  }
+  fail("expected an error, got \{value.display()}")
+}
+
+///|
 fn module_syntax_error(source : String) -> String raise {
   let interpreter = @frost.Interpreter::new()
   let value = interpreter.eval(source) catch {
@@ -122,7 +133,9 @@ test "module failures are runtime errors with their cause" {
     ignore(base_dir)
     match spec {
       "./bad" =>
-        @frost.ModuleLoaded(@frost.ModuleSource::new("bad", ".", "1 / 0"))
+        @frost.ModuleLoaded(
+          @frost.ModuleSource::new("bad", ".", "$x = 1;\n$x / 0"),
+        )
       "./broken" =>
         @frost.ModuleLoaded(@frost.ModuleSource::new("broken", ".", "1 + )"))
       "./a" =>
@@ -136,6 +149,9 @@ test "module failures are runtime errors with their cause" {
   let bad = module_runtime_error(interpreter, "./bad")
   assert_true(bad.contains("cannot load module `./bad`"))
   assert_true(bad.contains("division by zero"))
+  let rendered = module_render_error(interpreter, "$m = ./bad;")
+  assert_true(rendered.contains("  2 | $x / 0"))
+  assert_true(rendered.contains("  1 | $m = ./bad;"))
   let broken = module_runtime_error(interpreter, "./broken")
   assert_true(broken.contains("cannot load module `./broken`"))
   assert_true(broken.contains("syntax error"))

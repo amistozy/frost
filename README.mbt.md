@@ -163,7 +163,9 @@ sign($n) = {
 
 A module path is an expression: `./math` evaluates to the module's value, often
 an environment namespace from a module ending in bindings. An env pattern
-destructures it. Modules are cached per interpreter and cycles are errors.
+destructures it. Modules are cached per interpreter and cycles are errors; an
+error inside a module is reported at the import together with the module's own
+source line and caret.
 
 ```frost
 // next to this script, math.frost exports $pi and &add

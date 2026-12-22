@@ -5,8 +5,9 @@
 /// merely unfinished" (the latter only matters in the REPL).
 ///
 /// A syntax or runtime error carries the `Position` where it happened, so a
-/// host that holds the source can point at the line; `message` stays the one
-/// line summary that fits anywhere, and `render` adds the source line.
+/// host that holds the source can point at the line; `message` is the summary,
+/// and `render` adds the source line. A module failure's message embeds the
+/// failing module's rendered diagnostic, including its source line and caret.
 pub suberror FrostError {
   SyntaxError(Position, String)
   RuntimeError(Position, String)
@@ -21,8 +22,8 @@ pub fn FrostError::is_incomplete(self : FrostError) -> Bool {
 }
 
 ///|
-/// A user facing, one line summary: the kind, the position when the error has
-/// one, and the message.
+/// A user facing summary: the kind, the position when the error has one, and
+/// the message. Module failures embed the nested diagnostic and may span lines.
 pub fn FrostError::message(self : FrostError) -> String {
   match self {
     SyntaxError(position, message) =>
