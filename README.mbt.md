@@ -10,8 +10,10 @@ the normative specification, and [examples/](examples) holds runnable programs.
 ```text
 moon run cmd/main -- examples/tour.frost   # run one example
 moon run cmd/examples                      # run all examples
+
 moon run cmd/main -- -e "1 + 2 * 3"        # evaluate and print
 moon run cmd/main                          # start the REPL
+
 moon test                                  # run the test suite
 ```
 
@@ -33,11 +35,15 @@ caller's names explicitly.
 ```frost
 $x = 1;
 $p = { $x = 10; $xs = @{1, 2} };
+
 $p.$xs.[0] += 5;
+
 > @{{ $x = 2; $x }, $x, $p.$xs, $p.{ $x }};
 // @{2, 1, @{6, 2}, 10}
+
 $n = nil;
 $n.$x = 1;
+
 > $n.type; // env: attaching a name to nil gives an env
 ```
 
@@ -56,13 +62,18 @@ constant stack space.
 $x = 2;
 foo = $x;
 show = { $x = 42; foo };
+
 > show; // 42: a direct call sees the caller's $x
+
 $x = "global";
 who = $x;
 bar(&f) = { $x = "local"; f };
+
 > bar(&who); // global: &who captured the scope where it was read
+
 $e = { $x = 10 };
 &g = $e.{ $y -> $x + $y };
+
 > g(5); // 15: the dot lambda closed over $e
 ```
 
@@ -74,10 +85,18 @@ names in a value's scope: `str`, `key`, `add`/`sub`/`mul`/`div`/`mod`, `neg`,
 without any class or trait system.
 
 ```frost
-$p = { $x = 1; str = "p("($x)")"; add($o) = $x + $o; key = $x };
+$p = {
+  $x = 1;
+  str = "p("($x)")";
+  add($o) = $x + $o;
+  key = $x;
+};
+
 > @{$p, $p + 1, $p == 1, $p < 2}; // @{p(1), 2, true, true}
+
 $base = { step = "base" };
 $child = $base.{ step = "child" };
+
 > $child.step; // child
 ```
 
@@ -91,6 +110,7 @@ writes apply left to right, so updates compose.
 ```frost
 $xs = @{1, 2, 3};
 $ys = $xs.{[0] = $xs.[2], [2] = $xs.[0]};
+
 > @{$xs, $ys}; // @{@{1, 2, 3}, @{3, 2, 1}}
 ```
 
@@ -114,17 +134,28 @@ describe($n) = if {
   $n < 0 then "negative";
   $n == 0 then "zero"
 } else "positive";
+
+> @{describe(-1), describe(0), describe(1)};
+// @{negative, zero, positive}
+
 $point = { $x = 2; $y = 3 };
+
 > if $point is { $x, $y = $n, $x + $y = 5 } then $n else 0; // 3
+```
+
+```frost
 parity($n) = if {
   $n < 0 then "negative";
   $n % 2 is { 0 then "even"; _ then "odd" }
 };
-> @{describe(-1), parity(0), parity(3)}; // @{negative, even, odd}
+
+> @{parity(-1), parity(0), parity(3)}; // @{negative, even, odd}
+
 sign($n) = {
   if! $n < 0 else "non-negative";
   "negative"
 };
+
 > @{sign(-1), sign(1)}; // @{negative, non-negative}
 ```
 
@@ -137,7 +168,9 @@ destructures it. Modules are cached per interpreter and cycles are errors.
 ```frost
 // next to this script, math.frost exports $pi and &add
 $math = ./math;
+
 > $math.add(2, 3);
+
 if! ./math is { $pi, &add };
 > add(4, 5);
 ```
