@@ -218,14 +218,11 @@ fn path_dir(path : String) -> String {
 ///|
 /// The last segment of a relative module path: `./lib/math` gives `math`.
 fn path_last_segment(spec : String) -> String {
-  let mut at = spec.length() - 1
-  while at >= 0 {
-    if spec.get_char(at) is Some('/') {
-      return spec[at + 1:].to_owned()
-    }
-    at -= 1
+  if spec.rev_find("/") is Some(at) {
+    spec[at + 1:].to_owned()
+  } else {
+    spec
   }
-  spec
 }
 
 ///|
@@ -235,65 +232,48 @@ fn module_key(base_dir : String, spec : String) -> String {
 }
 
 ///|
-/// Classify a candidate module path: 0 missing, 1 a regular file, 2 present
-/// but not a regular file.
-async fn module_candidate_kind(path : String) -> Int32 {
-  if !@fs.exists(path) {
-    return 0
-  }
+/// What probing one filesystem candidate found.
+priv enum Candidate {
+  Missing
+  RegularFile
+  NotRegular
+}
+
+///|
+/// Classify a candidate module path.
+async fn module_candidate_kind(path : String) -> Candidate {
+  guard @fs.exists(path) else { return Missing }
   let kind = @fs.kind(path) catch {
-    @os_error.OsError(NotFound, ..) => return 0
-    @os_error.OsError(_, ..) => return 2
+    @os_error.OsError(NotFound, ..) => return Missing
+    @os_error.OsError(_, ..) => return NotRegular
     error => raise error
   }
   if kind is Regular {
-    1
+    RegularFile
   } else {
-    2
+    NotRegular
   }
+}
+
+///|
+/// One resolved module file.
+priv struct ResolvedModule {
+  id : String
+  base_dir : String
+  source : String
 }
 
 ///|
 /// What filesystem resolution found for one module request.
 priv enum Probe {
-  ProbeFound(String, String, String)
+  ProbeFound(ResolvedModule)
   ProbeFailed(String)
 }
 
 ///|
-/// Resolve `spec` relative to `base_dir`: try `<spec>.frost` first, then the
-/// directory entry `<spec>/<name>.frost` where `name` is the last segment.
-async fn resolve_module(base_dir : String, spec : String) -> Probe {
-  let file_path = "\{base_dir}/\{spec}.frost"
-  let file_kind = module_candidate_kind(file_path)
-  if file_kind == 2 {
-    return ProbeFailed("module `\{spec}`: `\{file_path}` is not a regular file")
-  }
-  let mut chosen = ""
-  if file_kind == 1 {
-    chosen = file_path
-  } else {
-    let name = path_last_segment(spec)
-    let dir_path = "\{base_dir}/\{spec}"
-    let dir_file = "\{dir_path}/\{name}.frost"
-    let dir_kind = module_candidate_kind(dir_file)
-    if dir_kind == 2 {
-      return ProbeFailed(
-        "module `\{spec}`: `\{dir_file}` is not a regular file",
-      )
-    }
-    if dir_kind == 1 {
-      chosen = dir_file
-    } else if @fs.exists(dir_path) {
-      return ProbeFailed(
-        "module `\{spec}`: directory `\{dir_path}` has no `\{name}.frost` entry (tried `\{file_path}` and `\{dir_file}`)",
-      )
-    } else {
-      return ProbeFailed(
-        "cannot find module `\{spec}`: tried `\{file_path}` and `\{dir_file}`",
-      )
-    }
-  }
+/// Read the chosen module file and answer its canonical id, base directory and
+/// source.
+async fn probe_module_file(spec : String, chosen : String) -> Probe {
   let id = @fs.realpath(chosen) catch {
     @os_error.OsError(_, ..) as error =>
       return ProbeFailed("module `\{spec}`: \{error}")
@@ -304,21 +284,54 @@ async fn resolve_module(base_dir : String, spec : String) -> Probe {
       return ProbeFailed("module `\{spec}`: \{error}")
     error => raise error
   }
-  ProbeFound(id, path_dir(id), source)
+  ProbeFound({ id, base_dir: path_dir(id), source, })
 }
 
 ///|
-/// Whether a loader request is already in the preloaded table.
-fn module_table_has(
+/// Resolve `spec` relative to `base_dir`: try `<spec>.frost` first, then the
+/// directory entry `<spec>/<name>.frost` where `name` is the last segment.
+async fn resolve_module(base_dir : String, spec : String) -> Probe {
+  let file_path = "\{base_dir}/\{spec}.frost"
+  match module_candidate_kind(file_path) {
+    RegularFile => return probe_module_file(spec, file_path)
+    NotRegular =>
+      return ProbeFailed(
+        "module `\{spec}`: `\{file_path}` is not a regular file",
+      )
+    Missing => ()
+  }
+  let name = path_last_segment(spec)
+  let dir_path = "\{base_dir}/\{spec}"
+  let dir_file = "\{dir_path}/\{name}.frost"
+  match module_candidate_kind(dir_file) {
+    RegularFile => probe_module_file(spec, dir_file)
+    NotRegular =>
+      ProbeFailed("module `\{spec}`: `\{dir_file}` is not a regular file")
+    Missing =>
+      if @fs.exists(dir_path) {
+        ProbeFailed(
+          "module `\{spec}`: directory `\{dir_path}` has no `\{name}.frost` entry (tried `\{file_path}` and `\{dir_file}`)",
+        )
+      } else {
+        ProbeFailed(
+          "cannot find module `\{spec}`: tried `\{file_path}` and `\{dir_file}`",
+        )
+      }
+  }
+}
+
+///|
+/// The preloaded answer for one loader request, if any.
+fn module_table_get(
   table : Array[(String, @frost.ModuleLoad)],
   key : String,
-) -> Bool {
+) -> @frost.ModuleLoad? {
   for entry in table {
     if entry.0 == key {
-      return true
+      return Some(entry.1)
     }
   }
-  false
+  None
 }
 
 ///|
@@ -338,22 +351,26 @@ async fn preload_source(
   }
   for spec in specs {
     let key = module_key(base_dir, spec)
-    if module_table_has(table, key) || visited.contains(key) {
+    if module_table_get(table, key) is Some(_) || visited.contains(key) {
       continue
     }
     visited.push(key)
     match resolve_module(base_dir, spec) {
       ProbeFailed(message) => table.push((key, @frost.ModuleFailed(message)))
-      ProbeFound(id, mod_base, module_source) => {
+      ProbeFound(resolved) => {
         table.push(
           (
             key,
             @frost.ModuleLoaded(
-              @frost.ModuleSource::new(id, mod_base, module_source),
+              @frost.ModuleSource::new(
+                resolved.id,
+                resolved.base_dir,
+                resolved.source,
+              ),
             ),
           ),
         )
-        preload_source(mod_base, module_source, table, visited)
+        preload_source(resolved.base_dir, resolved.source, table, visited)
       }
     }
   }
@@ -366,14 +383,13 @@ fn make_module_loader(
 ) -> @frost.ModuleLoader {
   (base_dir, spec) => {
     let key = module_key(base_dir, spec)
-    for entry in table {
-      if entry.0 == key {
-        return entry.1
-      }
+    if module_table_get(table, key) is Some(result) {
+      result
+    } else {
+      @frost.ModuleFailed(
+        "cannot load module `\{spec}`: the module was not preloaded",
+      )
     }
-    @frost.ModuleFailed(
-      "cannot load module `\{spec}`: the module was not preloaded",
-    )
   }
 }
 

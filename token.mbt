@@ -315,11 +315,11 @@ fn Lexer::scan_module_path(self : Lexer) -> TokenKind raise FrostError {
       "module paths omit the `.frost` extension; write `\{path[:path.length() - 6]}`",
     )
   }
-  let mut slash = path.length() - 1
-  while slash >= 0 && path.get_char(slash) != Some('/') {
-    slash -= 1
+  let name = if path.rev_find("/") is Some(at) {
+    path[at + 1:]
+  } else {
+    path[:]
   }
-  let name = path[slash + 1:]
   if name.length() == 0 || name == "." || name == ".." {
     raise syntax_at(
       Position::new(line, col),

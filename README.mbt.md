@@ -893,7 +893,7 @@ already-evaluated arguments to tail calls, so recursion stays flat.
 | `module.mbt` | Module path loading: loader interface, cache, cycle detection, module evaluation. |
 | `builtins.mbt` | Builtin functions and their initial table. |
 | `error.mbt` | `FrostError`, messages and source snippets. |
-| `cmd/main/main.mbt` | CLI: script, `-e`, standard input and REPL. |
+| `cmd/main/main.mbt` | CLI: script, `-e`, standard input, REPL and module preloading. |
 | `cmd/golden/main.mbt` | Replays `golden/cli.jsonl`. |
 | `cmd/examples/main.mbt` | Runs every `examples/*.frost`. |
 | `editors/vscode/` | TextMate grammar and language configuration. |

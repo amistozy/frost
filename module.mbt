@@ -54,6 +54,18 @@ pub fn module_paths(source : String) -> Array[String] raise FrostError {
 }
 
 ///|
+/// The diagnostic for a module id already on the evaluation stack.
+fn circular_module_message(stack : Array[String], id : String) -> String {
+  let chain = StringBuilder()
+  for part in stack {
+    chain.write_string(part)
+    chain.write_string(" -> ")
+  }
+  chain.write_string(id)
+  "circular module import: \{chain}"
+}
+
+///|
 /// The message a module failure reports: the module and the failure behind it.
 fn module_failure(
   pos : Position,
@@ -82,18 +94,8 @@ fn Interpreter::load_module(
     return value
   }
   if self.module_stack.contains(info.id) {
-    let chain = StringBuilder()
-    for id in self.module_stack {
-      if !chain.is_empty() {
-        chain.write_string(" -> ")
-      }
-      chain.write_string(id)
-    }
-    if !chain.is_empty() {
-      chain.write_string(" -> ")
-    }
-    chain.write_string(info.id)
-    raise eval_error(pos, "circular module import: \{chain}")
+    let message = circular_module_message(self.module_stack, info.id)
+    raise eval_error(pos, message)
   }
   let statements = parse_program(info.source) catch {
     error => raise module_failure(pos, spec, info.id, error)
