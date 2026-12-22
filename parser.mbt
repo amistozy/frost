@@ -1229,6 +1229,10 @@ fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
       { expr: NumberLit(value), pos: token.position(), }
     }
     Str(text) => self.parse_string(token, text)
+    Path(path) => {
+      self.advance()
+      { expr: ModulePath(path), pos: token.position(), }
+    }
     True => {
       self.advance()
       { expr: BoolLit(true), pos: token.position(), }

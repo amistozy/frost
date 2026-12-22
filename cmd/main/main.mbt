@@ -51,6 +51,7 @@ fn usage() -> String {
     $|  $e.[0] = v, $e.[0] .= f   write one index under the path
     $|  [0].$x = v, [0].[0] += v  write inside the subject's element
     $|  $e.f($x) = body           define a function field; $e.f = body takes none
+    $|  ./math                      module value: ./math.frost or ./math/math.frost
     $|  #{"a": 1}                 immutable map
     $|  "n = "(1 + 1)             string interpolation: "n = 2"
     $|  ?{expr, ...}              labelled: "{expr = value, ...}", text taken from source
@@ -195,8 +196,210 @@ async fn show_value(
 }
 
 ///|
-async fn run_source(source : String, show_result : Bool) -> Unit {
-  let interpreter = @frost.Interpreter::new()
+/// The directory part of a path, in either separator style; `.` when the path
+/// has no directory.
+fn path_dir(path : String) -> String {
+  let mut at = path.length() - 1
+  while at >= 0 {
+    if path.get_char(at) is Some(c) && (c == '/' || c == '\\') {
+      if at == 0 {
+        return path[:1].to_owned()
+      }
+      if at == 2 && path.get_char(1) is Some(':') {
+        return path[:3].to_owned()
+      }
+      return path[:at].to_owned()
+    }
+    at -= 1
+  }
+  "."
+}
+
+///|
+/// The last segment of a relative module path: `./lib/math` gives `math`.
+fn path_last_segment(spec : String) -> String {
+  let mut at = spec.length() - 1
+  while at >= 0 {
+    if spec.get_char(at) is Some('/') {
+      return spec[at + 1:].to_owned()
+    }
+    at -= 1
+  }
+  spec
+}
+
+///|
+/// The key one loader request is preloaded under.
+fn module_key(base_dir : String, spec : String) -> String {
+  "\{base_dir}\u{0}\{spec}"
+}
+
+///|
+/// Classify a candidate module path: 0 missing, 1 a regular file, 2 present
+/// but not a regular file.
+async fn module_candidate_kind(path : String) -> Int32 {
+  if !@fs.exists(path) {
+    return 0
+  }
+  let kind = @fs.kind(path) catch {
+    @os_error.OsError(NotFound, ..) => return 0
+    @os_error.OsError(_, ..) => return 2
+    error => raise error
+  }
+  if kind is Regular {
+    1
+  } else {
+    2
+  }
+}
+
+///|
+/// What filesystem resolution found for one module request.
+priv enum Probe {
+  ProbeFound(String, String, String)
+  ProbeFailed(String)
+}
+
+///|
+/// Resolve `spec` relative to `base_dir`: try `<spec>.frost` first, then the
+/// directory entry `<spec>/<name>.frost` where `name` is the last segment.
+async fn resolve_module(base_dir : String, spec : String) -> Probe {
+  let file_path = "\{base_dir}/\{spec}.frost"
+  let file_kind = module_candidate_kind(file_path)
+  if file_kind == 2 {
+    return ProbeFailed("module `\{spec}`: `\{file_path}` is not a regular file")
+  }
+  let mut chosen = ""
+  if file_kind == 1 {
+    chosen = file_path
+  } else {
+    let name = path_last_segment(spec)
+    let dir_path = "\{base_dir}/\{spec}"
+    let dir_file = "\{dir_path}/\{name}.frost"
+    let dir_kind = module_candidate_kind(dir_file)
+    if dir_kind == 2 {
+      return ProbeFailed(
+        "module `\{spec}`: `\{dir_file}` is not a regular file",
+      )
+    }
+    if dir_kind == 1 {
+      chosen = dir_file
+    } else if @fs.exists(dir_path) {
+      return ProbeFailed(
+        "module `\{spec}`: directory `\{dir_path}` has no `\{name}.frost` entry (tried `\{file_path}` and `\{dir_file}`)",
+      )
+    } else {
+      return ProbeFailed(
+        "cannot find module `\{spec}`: tried `\{file_path}` and `\{dir_file}`",
+      )
+    }
+  }
+  let id = @fs.realpath(chosen) catch {
+    @os_error.OsError(_, ..) as error =>
+      return ProbeFailed("module `\{spec}`: \{error}")
+    error => raise error
+  }
+  let source = @fs.read_text(chosen) catch {
+    @os_error.OsError(_, ..) as error =>
+      return ProbeFailed("module `\{spec}`: \{error}")
+    error => raise error
+  }
+  ProbeFound(id, path_dir(id), source)
+}
+
+///|
+/// Whether a loader request is already in the preloaded table.
+fn module_table_has(
+  table : Array[(String, @frost.ModuleLoad)],
+  key : String,
+) -> Bool {
+  for entry in table {
+    if entry.0 == key {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// Preload every module path expression reachable from `source`, recording the
+/// loader's answer for each `(base_dir, spec)` request. Modules are only read,
+/// not evaluated; evaluation order and side effects stay with the interpreter.
+async fn preload_source(
+  base_dir : String,
+  source : String,
+  table : Array[(String, @frost.ModuleLoad)],
+  visited : Array[String],
+) -> Unit {
+  let specs = @frost.module_paths(source) catch {
+    @frost.IncompleteInput(_) => return
+    @frost.SyntaxError(_, _) => return
+    @frost.RuntimeError(_, _) => return
+  }
+  for spec in specs {
+    let key = module_key(base_dir, spec)
+    if module_table_has(table, key) || visited.contains(key) {
+      continue
+    }
+    visited.push(key)
+    match resolve_module(base_dir, spec) {
+      ProbeFailed(message) => table.push((key, @frost.ModuleFailed(message)))
+      ProbeFound(id, mod_base, module_source) => {
+        table.push(
+          (
+            key,
+            @frost.ModuleLoaded(
+              @frost.ModuleSource::new(id, mod_base, module_source),
+            ),
+          ),
+        )
+        preload_source(mod_base, module_source, table, visited)
+      }
+    }
+  }
+}
+
+///|
+/// A loader answering from the preloaded table.
+fn make_module_loader(
+  table : Array[(String, @frost.ModuleLoad)],
+) -> @frost.ModuleLoader {
+  (base_dir, spec) => {
+    let key = module_key(base_dir, spec)
+    for entry in table {
+      if entry.0 == key {
+        return entry.1
+      }
+    }
+    @frost.ModuleFailed(
+      "cannot load module `\{spec}`: the module was not preloaded",
+    )
+  }
+}
+
+///|
+/// An interpreter over a preloaded module table, with `base_dir` as the entry
+/// directory.
+fn interpreter_for(
+  base_dir : String,
+  table : Array[(String, @frost.ModuleLoad)],
+) -> @frost.Interpreter {
+  let interpreter = @frost.Interpreter::with_loader(make_module_loader(table))
+  interpreter.set_base_dir(base_dir)
+  interpreter
+}
+
+///|
+/// Evaluate a program whose module paths resolve from `base_dir`.
+async fn run_source_at(
+  base_dir : String,
+  source : String,
+  show_result : Bool,
+) -> Unit {
+  let table : Array[(String, @frost.ModuleLoad)] = []
+  let visited : Array[String] = []
+  preload_source(base_dir, source, table, visited)
+  let interpreter = interpreter_for(base_dir, table)
   let (value, error_message, _) = eval_capture(interpreter, source)
   flush_output(interpreter)
   if !error_message.is_empty() {
@@ -209,13 +412,37 @@ async fn run_source(source : String, show_result : Bool) -> Unit {
 }
 
 ///|
+/// Evaluate a program whose module paths resolve from the current directory.
+async fn run_source(source : String, show_result : Bool) -> Unit {
+  run_source_at(@env.current_dir().unwrap_or("."), source, show_result)
+}
+
+///|
+/// Run a script file; its module paths resolve from the file's directory.
 async fn run_file(path : String) -> Unit {
-  run_source(@fs.read_text(path), false)
+  let source = @fs.read_text(path) catch {
+    @os_error.OsError(_, ..) as error => {
+      report_error("\{error}")
+      @env.exit(1)
+    }
+    error => {
+      report_error("\{error}")
+      @env.exit(1)
+    }
+  }
+  let base_dir = @fs.realpath(path) catch {
+    @os_error.OsError(_, ..) => "."
+    error => raise error
+  }
+  run_source_at(path_dir(base_dir), source, false)
 }
 
 ///|
 async fn run_repl() -> Unit {
-  let interpreter = @frost.Interpreter::new()
+  let base_dir = @env.current_dir().unwrap_or(".")
+  let table : Array[(String, @frost.ModuleLoad)] = []
+  let visited : Array[String] = []
+  let interpreter = interpreter_for(base_dir, table)
   write_stdout(
     "Frost \{version()} — environments, immutable data. Type :quit to exit.\n",
   )
@@ -248,10 +475,9 @@ async fn run_repl() -> Unit {
       }
       buffer.write_string(text)
       pending = true
-      let (value, error_message, incomplete) = eval_capture(
-        interpreter,
-        buffer.to_string(),
-      )
+      let input = buffer.to_string()
+      preload_source(base_dir, input, table, visited)
+      let (value, error_message, incomplete) = eval_capture(interpreter, input)
       if incomplete {
         continue
       }

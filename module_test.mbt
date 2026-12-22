@@ -1,0 +1,184 @@
+// Blackbox tests for module path expressions and the host module loader.
+
+///|
+fn module_run(
+  interpreter : @frost.Interpreter,
+  source : String,
+) -> String raise {
+  let value = interpreter.eval(source)
+  let output = interpreter.take_output()
+  "\{output}=> \{interpreter.display(value)}"
+}
+
+///|
+fn module_runtime_error(
+  interpreter : @frost.Interpreter,
+  source : String,
+) -> String raise {
+  let value = interpreter.eval(source) catch {
+    @frost.RuntimeError(_, message) => return message
+    error => fail("expected a runtime error, got \{error.message()}")
+  }
+  fail("expected a runtime error, got \{value.display()}")
+}
+
+///|
+fn module_syntax_error(source : String) -> String raise {
+  let interpreter = @frost.Interpreter::new()
+  let value = interpreter.eval(source) catch {
+    @frost.SyntaxError(_, _) as error => return error.message()
+    @frost.RuntimeError(_, message) =>
+      fail("expected a syntax error, got runtime: \{message}")
+    @frost.IncompleteInput(message) =>
+      fail("expected a syntax error, got incomplete: \{message}")
+  }
+  fail("expected a syntax error, got \{value.display()}")
+}
+
+///|
+test "module path expressions load values and namespaces" {
+  let loader : @frost.ModuleLoader = (base_dir, spec) => {
+    ignore(base_dir)
+    match spec {
+      "./math" =>
+        @frost.ModuleLoaded(
+          @frost.ModuleSource::new(
+            "math", ".", "$pi = 3; add($a, $b) = $a + $b",
+          ),
+        )
+      "./num" =>
+        @frost.ModuleLoaded(@frost.ModuleSource::new("num", ".", "40 + 2"))
+      "./vec" =>
+        @frost.ModuleLoaded(@frost.ModuleSource::new("vec", ".", "@{1, 2}"))
+      "./data" =>
+        @frost.ModuleLoaded(
+          @frost.ModuleSource::new("data", ".", "@{1, 2}.{ $label = \"v\" }"),
+        )
+      _ => @frost.ModuleFailed("cannot find module `\{spec}`")
+    }
+  }
+  let interpreter = @frost.Interpreter::with_loader(loader)
+  // An env module is a namespace through ordinary dot access.
+  assert_eq(
+    module_run(interpreter, "$math = ./math; @{$math.$pi, $math.add(2, 3)}"),
+    "=> @{3, 5}",
+  )
+  // An env pattern brings selected exports into the surrounding block.
+  assert_eq(
+    module_run(interpreter, "if! ./math is { $pi, &add }; @{$pi, add(1, 2)}"),
+    "=> @{3, 3}",
+  )
+  // Module values are arbitrary values, not only envs.
+  assert_eq(module_run(interpreter, "./num + 1"), "=> 43")
+  assert_eq(module_run(interpreter, "$v = ./vec; $v.length"), "=> 2")
+  assert_eq(module_run(interpreter, "@{1}.concat(./vec).length"), "=> 3")
+  // A value module can still carry fields in its scope.
+  assert_eq(
+    module_run(interpreter, "$d = ./data; @{$d.length, $d.$label}"),
+    "=> @{2, v}",
+  )
+  assert_eq(module_run(interpreter, "if! ./data is { $label }; $label"), "=> v")
+  // A module binding persists in the interpreter's global frame across evals.
+  assert_eq(module_run(interpreter, "$named = ./math"), "=> nil")
+  assert_eq(module_run(interpreter, "$named.$pi"), "=> 3")
+}
+
+///|
+test "modules evaluate once and resolve relative to their own directory" {
+  let seen : Array[String] = []
+  let loader : @frost.ModuleLoader = (base_dir, spec) => {
+    seen.push("\{base_dir}|\{spec}")
+    if spec == "./init" && base_dir == "." {
+      @frost.ModuleLoaded(
+        @frost.ModuleSource::new("init", ".", "println(\"init\"); 7"),
+      )
+    } else if spec == "./outer" && base_dir == "." {
+      @frost.ModuleLoaded(
+        @frost.ModuleSource::new(
+          "/mods/outer.frost", "/mods", "$inner = ./inner; $inner + 1",
+        ),
+      )
+    } else if spec == "./inner" && base_dir == "/mods" {
+      @frost.ModuleLoaded(
+        @frost.ModuleSource::new("/mods/inner.frost", "/mods", "41"),
+      )
+    } else {
+      @frost.ModuleFailed("cannot find module `\{spec}` from `\{base_dir}`")
+    }
+  }
+  let interpreter = @frost.Interpreter::with_loader(loader)
+  assert_eq(
+    module_run(interpreter, "$a = ./init; $b = ./init; @{$a, $b}"),
+    "init\n=> @{7, 7}",
+  )
+  assert_eq(module_run(interpreter, "$outer = ./outer; $outer"), "=> 42")
+  assert_true(seen.contains(".|./init"))
+  assert_true(seen.contains("/mods|./inner"))
+}
+
+///|
+test "module failures are runtime errors with their cause" {
+  let loader : @frost.ModuleLoader = (base_dir, spec) => {
+    ignore(base_dir)
+    match spec {
+      "./bad" =>
+        @frost.ModuleLoaded(@frost.ModuleSource::new("bad", ".", "1 / 0"))
+      "./broken" =>
+        @frost.ModuleLoaded(@frost.ModuleSource::new("broken", ".", "1 + )"))
+      "./a" =>
+        @frost.ModuleLoaded(@frost.ModuleSource::new("a", ".", "$b = ./b; $b"))
+      "./b" =>
+        @frost.ModuleLoaded(@frost.ModuleSource::new("b", ".", "$a = ./a; $a"))
+      _ => @frost.ModuleFailed("cannot find module `\{spec}`")
+    }
+  }
+  let interpreter = @frost.Interpreter::with_loader(loader)
+  let bad = module_runtime_error(interpreter, "./bad")
+  assert_true(bad.contains("cannot load module `./bad`"))
+  assert_true(bad.contains("division by zero"))
+  let broken = module_runtime_error(interpreter, "./broken")
+  assert_true(broken.contains("cannot load module `./broken`"))
+  assert_true(broken.contains("syntax error"))
+  let cycle = module_runtime_error(interpreter, "./a")
+  assert_true(cycle.contains("circular module import"))
+  assert_true(cycle.contains("a"))
+  assert_true(cycle.contains("b"))
+  let missing = module_runtime_error(interpreter, "./missing")
+  assert_true(missing.contains("cannot find module `./missing`"))
+  let bare = @frost.Interpreter::new()
+  let no_loader = module_runtime_error(bare, "./anything")
+  assert_true(no_loader.contains("no module loader"))
+}
+
+///|
+test "a module frame is isolated from the caller" {
+  let loader : @frost.ModuleLoader = (base_dir, spec) => {
+    ignore(base_dir)
+    if spec == "./probe" {
+      @frost.ModuleLoaded(
+        @frost.ModuleSource::new("probe", ".", "$inside = 5; $x"),
+      )
+    } else {
+      @frost.ModuleFailed("cannot find module `\{spec}`")
+    }
+  }
+  let interpreter = @frost.Interpreter::with_loader(loader)
+  assert_eq(
+    module_run(interpreter, "$x = 99; $v = ./probe; @{$v, $inside, $x}"),
+    "=> @{nil, nil, 99}",
+  )
+}
+
+///|
+test "module path syntax and module_paths" {
+  assert_true(
+    module_syntax_error("./math.frost").contains("omit the `.frost` extension"),
+  )
+  assert_true(module_syntax_error("./math/").contains("do not end with `/`"))
+  assert_true(module_syntax_error("./").contains("module path"))
+  assert_true(module_syntax_error("./..").contains("module path"))
+  assert_eq(
+    @frost.module_paths("$a = ./one; if! ../two is { $x }; @{./sub/three}"),
+    ["./one", "../two", "./sub/three"],
+  )
+}

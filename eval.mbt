@@ -43,11 +43,25 @@ struct Interpreter {
   pair_buffers : Array[Array[Value]]
   /// How many two-value dot forms are currently active.
   mut pair_depth : Int32
+  /// The host callback that resolves module path expressions for this
+  /// interpreter; `new` installs one that reports modules are unavailable.
+  loader : ModuleLoader
+  /// The directory relative module paths in the current evaluation resolve
+  /// against: the entry program's directory, or the base directory of the
+  /// module being evaluated.
+  mut module_base : String
+  /// Modules already evaluated, keyed by their canonical id.
+  mut modules : EnvTable
+  /// Canonical ids currently being evaluated, outermost first, for cycles.
+  module_stack : Array[String]
 }
 
 ///|
-/// An interpreter with the builtins installed and an empty global frame.
-pub fn Interpreter::new() -> Interpreter {
+/// Build an interpreter with a loader and an entry directory.
+fn Interpreter::make(
+  loader : ModuleLoader,
+  module_base : String,
+) -> Interpreter {
   {
     global: Env::new(empty_env_table, Value::env(empty_env_table)),
     initial: builtin_table,
@@ -60,7 +74,33 @@ pub fn Interpreter::new() -> Interpreter {
     single_depth: 0,
     pair_buffers: [],
     pair_depth: 0,
+    loader,
+    module_base,
+    modules: empty_env_table,
+    module_stack: [],
   }
+}
+
+///|
+/// An interpreter with the builtins installed and an empty global frame.
+pub fn Interpreter::new() -> Interpreter {
+  Interpreter::make(no_module_loader, ".")
+}
+
+///|
+/// An interpreter whose module path expressions are resolved by `loader`.
+/// Relative paths start from `.` until `set_base_dir` names the entry directory.
+pub fn Interpreter::with_loader(loader : ModuleLoader) -> Interpreter {
+  Interpreter::make(loader, ".")
+}
+
+///|
+/// The directory a relative module path in the next `eval` resolves against.
+///
+/// The interpreter switches the base directory to a module's own directory
+/// while that module is evaluated and restores it afterwards.
+pub fn Interpreter::set_base_dir(self : Interpreter, base_dir : String) -> Unit {
+  self.module_base = base_dir
 }
 
 ///|
@@ -403,6 +443,7 @@ fn eval_core(
     CNilLit => Value::nil()
     CBoolLit(value) => Value::boolean(value)
     CNumberLit(value) | CStringLit(value) => value
+    CModulePath(path) => interp.load_module(path, node.pos)
     CInterpolated(pieces) => {
       let builder = StringBuilder()
       for piece in pieces {
@@ -556,6 +597,7 @@ fn eval_operand(
     CNilLit => Value::nil()
     CBoolLit(value) => Value::boolean(value)
     CNumberLit(value) | CStringLit(value) => value
+    CModulePath(path) => interp.load_module(path, node.pos)
     CVarRef(name) => value_of(interp, env, name)
     CSelfRef => env.subject_value()
     CPrepared(index) => prepared_value(interp, env, index)
@@ -803,6 +845,7 @@ fn eval_core_tail(
     }
     CWith(receiver_node, value_nodes, body) =>
       eval_with_tail(interp, env, receiver_node, value_nodes, body)
+    CModulePath(path) => Some(interp.load_module(path, node.pos))
     CVarRef(name) => Some(value_of(interp, env, name))
     CSelfRef => Some(env.subject_value())
     CEnvValue => {

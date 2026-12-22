@@ -424,6 +424,29 @@ $e = { $x = 1 }; $later = 3;
 > $e.{ @{$x, ^$later} }; // @{1, 3}
 ```
 
+### Module paths
+
+A relative module path expression `./math` (or `../shared/util`) loads a module
+and evaluates to its value. The syntax has no `.frost` suffix and no trailing
+slash, and the path ends at whitespace or punctuation. The value can be an env
+namespace (the answer of a file ending in bindings), a number, a vector, a
+callable value, or any other value; an env pattern destructures named fields:
+
+```frost
+$math = ./math;
+> $math.add(2, 3);
+if! ./math is { $pi, &add };
+> add(4, 5);
+```
+
+The default filesystem loader resolves `<spec>.frost` first and then
+`<spec>/<name>.frost` (the directory entry named after the last segment),
+relative to the importing module's directory. Modules are cached per interpreter
+by canonical path, initialized once, and a cycle is a runtime error. A host
+embeds the interpreter with `Interpreter::with_loader` and `set_base_dir`;
+`module_paths(source)` lists the path expressions in a source so the CLI can
+preload module sources before evaluation.
+
 ### Operators
 
 Loosest to tightest: `||`, `&&`, `==`/`!=`, the comparisons, `+`/`-`, `*`/`/`/`%`,
@@ -867,6 +890,7 @@ already-evaluated arguments to tail calls, so recursion stays flat.
 | `value.mbt` | Runtime values, display, map keys, host `Eq`/`Show`. |
 | `env.mbt` | Immutable frame: own names, subject table, ambient, subject, prepared slots. |
 | `eval.mbt` | Evaluator, application, operators, dot frames, pattern matching, UCS splits, trampoline. |
+| `module.mbt` | Module path loading: loader interface, cache, cycle detection, module evaluation. |
 | `builtins.mbt` | Builtin functions and their initial table. |
 | `error.mbt` | `FrostError`, messages and source snippets. |
 | `cmd/main/main.mbt` | CLI: script, `-e`, standard input and REPL. |
@@ -876,7 +900,9 @@ already-evaluated arguments to tail calls, so recursion stays flat.
 
 ### Public API
 
-The library exposes `Interpreter`, `Value`, `Position` and `FrostError`.
+The library exposes `Interpreter`, `Value`, `Position`, `FrostError` and the
+module loader interface (`ModuleLoader`, `ModuleLoad`, `ModuleSource`,
+`module_paths`).
 
 ```moonbit nocheck
 ///|
@@ -912,6 +938,14 @@ the source line and caret.
   integral numbers are shared constants.
 - Every subject switch rebuilds the frame around the receiver's scope; earlier own
   names sink into the ambient and the old subject's scope is forgotten.
+- A module path expression calls the interpreter's loader with the current module
+  base directory and the written path. Successful loads are cached by canonical
+  id and evaluated once as a block in a fresh frame with the builtin subject;
+  nested paths resolve against the module's own base directory, cycles are
+  detected through the evaluation stack, and the interpreter's captured frame,
+  prepared slots and base directory are restored around module evaluation. The
+  CLI preloads module sources from `module_paths` because its filesystem API is
+  asynchronous while evaluation itself stays synchronous.
 - A callable value opens its scope and invokes its `&call` field there. A plain
   function call extends the caller's frame with the parameters in `own` (dynamic
   scope); a default expression is the only part that needs a frame of its own.

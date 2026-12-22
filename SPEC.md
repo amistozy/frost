@@ -522,6 +522,32 @@ its `&name`. `$e.$x += v`, `$e.$x .= f` and `$e.f(params) = body` follow the sam
 old-value/apply rules as other binding sugar. A leading index path uses the same
 `get` and `set` as a bare `[i]` entry.
 
+### 8.4 Module paths
+
+A module path expression is a relative path starting with `./` or `../`, written
+without the `.frost` suffix and without a trailing `/` (those forms are syntax
+errors). It evaluates to the value produced by the module at that path.
+
+- The host loader resolves the path against the directory of the module that
+  writes the expression (the entry program's directory at top level). The
+  default filesystem loader tries `<spec>.frost` first and then
+  `<spec>/<name>.frost`, where `name` is the last path segment; the file wins
+  when both candidates exist. Missing or malformed candidates raise a runtime
+  error at the path expression.
+- The loader returns a canonical module id, the module's base directory and its
+  source. A module is evaluated at most once per interpreter, cached by canonical
+  id; the cached value (of any type) is shared by later requests. A cycle
+  detected through ids is a runtime error.
+- A module body is evaluated as a block in a fresh frame over the builtin
+  environment, with no caller bindings, ambient names or global bindings; its
+  answer is the module's value. Bindings made inside a module do not leak into
+  the importing frame, and the module's own base directory resolves path
+  expressions nested inside it.
+- Syntax and runtime errors raised while evaluating a module are reported as a
+  runtime error at the importing path expression, naming the module and the
+  cause. An interpreter with no loader reports that module paths are
+  unavailable.
+
 ## 9. Standard Environment and Hooks
 
 The standard environment provides at least these names and contracts:

@@ -12,6 +12,9 @@
       "include": "#strings"
     },
     {
+      "include": "#paths"
+    },
+    {
       "include": "#map"
     },
     {
@@ -67,6 +70,10 @@
           "match": "\\\\."
         }
       ]
+    },
+    "paths": {
+      "name": "string.unquoted.path.frost",
+      "match": "\\.\\.?/[A-Za-z0-9_./-]*"
     },
     "map": {
       "name": "punctuation.section.map.begin.frost",

@@ -2,6 +2,7 @@
 package "amistozy/frost"
 
 // Values
+pub fn module_paths(String) -> Array[String] raise FrostError
 
 // Errors
 pub suberror FrostError {
@@ -19,7 +20,21 @@ type Interpreter
 pub fn Interpreter::display(Self, Value) -> String raise FrostError
 pub fn Interpreter::eval(Self, String) -> Value raise FrostError
 pub fn Interpreter::new() -> Self
+pub fn Interpreter::set_base_dir(Self, String) -> Unit
 pub fn Interpreter::take_output(Self) -> String
+pub fn Interpreter::with_loader((String, String) -> ModuleLoad) -> Self
+
+pub(all) enum ModuleLoad {
+  ModuleLoaded(ModuleSource)
+  ModuleFailed(String)
+}
+
+pub struct ModuleSource {
+  id : String
+  base_dir : String
+  source : String
+}
+pub fn ModuleSource::new(String, String, String) -> Self
 
 type Position
 pub fn Position::column(Self) -> Int32
@@ -35,5 +50,6 @@ pub impl Eq for Value
 pub impl Show for Value
 
 // Type aliases
+pub type ModuleLoader = (String, String) -> ModuleLoad
 
 // Traits

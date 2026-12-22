@@ -61,6 +61,9 @@ priv enum Expr {
   BoolLit(Bool)
   NumberLit(Double)
   StringLit(String)
+  /// A relative module path expression: evaluates to the value the module
+  /// found at this path produces.
+  ModulePath(String)
   Interpolated(Array[StrPiece])
   VarRef(String)
   /// A read from the frame's ambient table: `^$x` or `^&f`.

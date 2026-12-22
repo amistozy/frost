@@ -7,6 +7,8 @@
 priv enum TokenKind {
   Number(Double)
   Str(String)
+  /// A relative module path expression: `./math` or `../shared/util`.
+  Path(String)
   Ident(String)
   /// A value name: `$x`.
   DollarName(String)
@@ -92,6 +94,7 @@ fn TokenKind::describe(self : TokenKind) -> String {
   match self {
     Number(_) => "a number"
     Str(_) => "a string"
+    Path(path) => "a module path `\{path}`"
     Ident(name) => "identifier `\{name}`"
     DollarName(name) => "value name `$\{name}`"
     AmpName(name) => "`&` name `&\{name}`"
@@ -281,6 +284,52 @@ fn Lexer::scan_ident(self : Lexer) -> TokenKind {
 }
 
 ///|
+/// Whether a character can appear in a relative module path. The path ends at
+/// whitespace or punctuation outside this set, so `./math;` and
+/// `if! ./math is { ... }` both end at `math`.
+fn is_path_char(c : UInt16) -> Bool {
+  is_ident_continue(c) || c == '.' || c == '/' || c == '-'
+}
+
+///|
+/// A relative module path expression: `./math` or `../shared/util`. The
+/// `.frost` suffix and a trailing `/` are not part of the syntax; the loader
+/// resolves the name to a file or a directory entry.
+fn Lexer::scan_module_path(self : Lexer) -> TokenKind raise FrostError {
+  let line = self.line
+  let col = self.col
+  let start = self.pos
+  while is_path_char(self.peek()) {
+    self.advance()
+  }
+  let path = self.src[start:self.pos].to_owned()
+  if path.has_suffix("/") {
+    raise syntax_at(
+      Position::new(line, col),
+      "module paths do not end with `/`; write `\{path[:path.length() - 1]}`",
+    )
+  }
+  if path.has_suffix(".frost") {
+    raise syntax_at(
+      Position::new(line, col),
+      "module paths omit the `.frost` extension; write `\{path[:path.length() - 6]}`",
+    )
+  }
+  let mut slash = path.length() - 1
+  while slash >= 0 && path.get_char(slash) != Some('/') {
+    slash -= 1
+  }
+  let name = path[slash + 1:]
+  if name.length() == 0 || name == "." || name == ".." {
+    raise syntax_at(
+      Position::new(line, col),
+      "module path needs a name, like `./math`",
+    )
+  }
+  Path(path)
+}
+
+///|
 fn Lexer::scan_number(self : Lexer) -> TokenKind raise FrostError {
   let start_line = self.line
   let start_col = self.col
@@ -428,7 +477,13 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
     ',' => self.consume(Comma)
     ';' => self.consume(Semicolon)
     ':' => self.consume(Colon)
-    '.' => self.consume_with_eq(Dot, DotEq)
+    '.' =>
+      if self.peek_at(1) == '/' ||
+        (self.peek_at(1) == '.' && self.peek_at(2) == '/') {
+        self.scan_module_path()
+      } else {
+        self.consume_with_eq(Dot, DotEq)
+      }
     '+' => self.consume_with_eq(Plus, AugOp(Add))
     '-' => {
       self.advance()

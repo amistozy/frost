@@ -35,6 +35,9 @@ priv enum CoreExpr {
   // allocation per occurrence in the source is enough.
   CNumberLit(Value)
   CStringLit(Value)
+  /// A module path expression: evaluates to the module's value, loading and
+  /// caching it through the interpreter's loader on first use.
+  CModulePath(String)
   CInterpolated(Array[CorePiece])
   CVarRef(String)
   /// A read from the frame's ambient table (`^$x` / `^&f`).

@@ -350,6 +350,7 @@ fn lower_expr(expr : Expr) -> CoreExpr {
     BoolLit(value) => CBoolLit(value)
     NumberLit(value) => CNumberLit(Value::number(value))
     StringLit(value) => CStringLit(Value::string(value))
+    ModulePath(path) => CModulePath(path)
     Interpolated(pieces) => CInterpolated(pieces.map(lower_piece))
     VarRef(name) => CVarRef(name)
     AmbientRef(name) => CAmbientRef(name)
