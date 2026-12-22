@@ -4,6 +4,10 @@
 type EnvTable = @sorted_map.SortedMap[String, Value]
 
 ///|
+/// A flat list of name-value pairs, as the scope tables are built from.
+type ValueEntries = Array[(String, Value)]
+
+///|
 /// An empty scope overlay. Value scopes store only their own names over the
 /// shared initial builtin table, so `None` and an empty table are the same.
 let empty_env_table : EnvTable = @sorted_map.SortedMap::empty()

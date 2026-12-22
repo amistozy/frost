@@ -334,7 +334,7 @@ fn lower_loop(
   body : Node,
 ) -> CoreNode {
   let function = { core: CFnLit(lower_params(params), lower_node(body)), pos, }
-  let arguments : Array[Arg[CoreNode]] = values.map(value => {
+  let arguments : CoreArguments = values.map(value => {
     name: None,
     value: lower_node(value),
   })
@@ -419,7 +419,7 @@ fn lower_params(params : Array[Param]) -> Array[CoreParam] {
 }
 
 ///|
-fn lower_arguments(arguments : Array[Arg[Node]]) -> Array[Arg[CoreNode]] {
+fn lower_arguments(arguments : Array[Arg[Node]]) -> CoreArguments {
   arguments.map(argument => {
     name: argument.name,
     value: lower_node(argument.value),

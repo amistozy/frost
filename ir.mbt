@@ -1,4 +1,9 @@
 ///|
+/// The argument list of one core call: each argument's optional written name
+/// and its expression.
+type CoreArguments = Array[Arg[CoreNode]]
+
+///|
 /// One core expression together with the position it starts at.
 priv struct CoreNode {
   core : CoreExpr
@@ -43,7 +48,7 @@ priv enum CoreExpr {
   /// A read from the frame's ambient table (`^$x` / `^&f`).
   CAmbientRef(String)
   /// A call of an ambient name (`^f(...)`).
-  CAmbientCall(String, Array[Arg[CoreNode]])
+  CAmbientCall(String, CoreArguments)
   /// The subject of the frame the code runs in.
   CSelfRef
   /// One previously evaluated value. A non-negative index reads the enclosing
@@ -58,7 +63,7 @@ priv enum CoreExpr {
   /// lambda environment.
   CFnLit(Array[CoreParam], CoreNode)
   /// A call of the named value; an env callee dispatches to its `&call` field.
-  CCall(String, Array[Arg[CoreNode]])
+  CCall(String, CoreArguments)
   CWith(CoreNode, Array[CoreNode], CoreNode)
   /// A UCS conditional split lowered from `if`/`if?`/`if!` branches. The
   /// evaluator tries branches in order, binding pattern captures only for the

@@ -216,11 +216,10 @@ fn plain_builtins() -> Array[BuiltinEntry] {
 /// Append one builtin table's entries into the pairs the initial map is built
 /// from.
 fn append_builtin_entries(
-  pairs : Array[(String, Value)],
+  pairs : ValueEntries,
   builtins : Array[BuiltinEntry],
 ) -> Unit {
-  for entry in builtins {
-    let (name, shape, body) = entry
+  for (name, shape, body) in builtins {
     pairs.push(("&\{name}", Value::function(Builtin(name, shape, body))))
   }
 }
@@ -229,9 +228,7 @@ fn append_builtin_entries(
 fn builtin_environment() -> EnvTable {
   let methods = method_builtins()
   let plains = plain_builtins()
-  let pairs : Array[(String, Value)] = Array(
-    capacity=methods.length() + plains.length(),
-  )
+  let pairs : ValueEntries = Array(capacity=methods.length() + plains.length())
   append_builtin_entries(pairs, methods)
   append_builtin_entries(pairs, plains)
   @sorted_map.SortedMap(pairs)

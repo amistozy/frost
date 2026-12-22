@@ -196,6 +196,10 @@ async fn show_value(
 }
 
 ///|
+/// The preloaded module answers, keyed by `module_key`.
+type ModuleTable = Array[(String, @frost.ModuleLoad)]
+
+///|
 /// The directory part of a path, in either separator style; `.` when the path
 /// has no directory.
 fn path_dir(path : String) -> String {
@@ -322,10 +326,7 @@ async fn resolve_module(base_dir : String, spec : String) -> Probe {
 
 ///|
 /// The preloaded answer for one loader request, if any.
-fn module_table_get(
-  table : Array[(String, @frost.ModuleLoad)],
-  key : String,
-) -> @frost.ModuleLoad? {
+fn module_table_get(table : ModuleTable, key : String) -> @frost.ModuleLoad? {
   for entry in table {
     if entry.0 == key {
       return Some(entry.1)
@@ -341,7 +342,7 @@ fn module_table_get(
 async fn preload_source(
   base_dir : String,
   source : String,
-  table : Array[(String, @frost.ModuleLoad)],
+  table : ModuleTable,
   visited : Array[String],
 ) -> Unit {
   let specs = @frost.module_paths(source) catch {
@@ -378,9 +379,7 @@ async fn preload_source(
 
 ///|
 /// A loader answering from the preloaded table.
-fn make_module_loader(
-  table : Array[(String, @frost.ModuleLoad)],
-) -> @frost.ModuleLoader {
+fn make_module_loader(table : ModuleTable) -> @frost.ModuleLoader {
   (base_dir, spec) => {
     let key = module_key(base_dir, spec)
     if module_table_get(table, key) is Some(result) {
@@ -398,7 +397,7 @@ fn make_module_loader(
 /// directory.
 fn interpreter_for(
   base_dir : String,
-  table : Array[(String, @frost.ModuleLoad)],
+  table : ModuleTable,
 ) -> @frost.Interpreter {
   let interpreter = @frost.Interpreter::with_loader(make_module_loader(table))
   interpreter.set_base_dir(base_dir)
@@ -412,7 +411,7 @@ async fn run_source_at(
   source : String,
   show_result : Bool,
 ) -> Unit {
-  let table : Array[(String, @frost.ModuleLoad)] = []
+  let table : ModuleTable = []
   let visited : Array[String] = []
   preload_source(base_dir, source, table, visited)
   let interpreter = interpreter_for(base_dir, table)
@@ -456,7 +455,7 @@ async fn run_file(path : String) -> Unit {
 ///|
 async fn run_repl() -> Unit {
   let base_dir = @env.current_dir().unwrap_or(".")
-  let table : Array[(String, @frost.ModuleLoad)] = []
+  let table : ModuleTable = []
   let visited : Array[String] = []
   let interpreter = interpreter_for(base_dir, table)
   write_stdout(

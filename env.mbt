@@ -221,7 +221,7 @@ fn Env::bound_table(self : Env) -> AmbientTable {
     }
   }
   let captured = self.snapshot()
-  let pairs : Array[(String, Value)] = Array(capacity=self.own.length())
+  let pairs : ValueEntries = Array(capacity=self.own.length())
   self.own.each((name, value) => {
     pairs.push(
       (

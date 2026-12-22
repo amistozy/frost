@@ -109,6 +109,11 @@ pub fn Interpreter::set_base_dir(self : Interpreter, base_dir : String) -> Unit 
 let empty_arguments : Array[Value] = []
 
 ///|
+/// The names written beside a call's arguments, one slot per argument when the
+/// call wrote at least one named argument.
+type ArgumentNames = Array[String?]
+
+///|
 /// What one evaluation of a call hands to `apply`.
 ///
 /// A call produces six things — the environment the callee runs in, the receiver
@@ -129,7 +134,7 @@ priv struct CallRecord {
   mut receiver : Value?
   mut callee : Value
   mut arguments : Array[Value]
-  mut names : Array[String?]?
+  mut names : ArgumentNames?
   /// The number of inline arguments (one or two), or `-1` when `arguments`
   /// holds them.
   mut inline_count : Int32
@@ -623,7 +628,7 @@ fn eval_arguments(
   argument_nodes : ArrayView[Arg[CoreNode]],
 ) -> Unit raise FrostError {
   let count = argument_nodes.length()
-  let mut names : Array[String?]? = None
+  let mut names : ArgumentNames? = None
   let values : Array[Value] = if count == 0 {
     empty_arguments
   } else if count == 1 && argument_nodes[0].name is None {
@@ -673,7 +678,7 @@ fn eval_call(
   interp : Interpreter,
   env : Env,
   name : String,
-  argument_nodes : Array[Arg[CoreNode]],
+  argument_nodes : CoreArguments,
   position : Position,
 ) -> Value? raise FrostError {
   let value = lookup_name(interp, env, name)
@@ -751,7 +756,7 @@ fn eval_ambient_call(
   interp : Interpreter,
   env : Env,
   name : String,
-  argument_nodes : Array[Arg[CoreNode]],
+  argument_nodes : CoreArguments,
   position : Position,
 ) -> Unit raise FrostError {
   let value = env.lookup_ambient(name).unwrap_or(Value::nil())
@@ -1218,7 +1223,7 @@ fn bind_named_arguments(
   subject : Value?,
   params : Array[CoreParam],
   values : Array[Value],
-  names : Array[String?],
+  names : ArgumentNames,
   position : Position,
 ) -> Env raise FrostError {
   let mut call_env = if subject is Some(value) {
@@ -1589,20 +1594,19 @@ fn values_equal_at(
       if a.length() != b.length() {
         return false
       }
-      a
-      .iter()
-      .zip(b.iter())
-      .all(pair => {
-        let (left_item, right_item) = pair
-        values_equal_at(
+      for (left_item, right_item) in a.iter().zip(b.iter()) {
+        guard values_equal_at(
           interp,
           caller,
           left_item,
           right_item,
           position,
           depth + 1,
-        )
-      })
+        ) else {
+          return false
+        }
+      }
+      true
     }
     (PMap(MapValue(a)), PMap(MapValue(b))) => {
       if a.length() != b.length() {
@@ -2098,7 +2102,7 @@ fn dot_name(interp : Interpreter, receiver : Value, name : String) -> Value {
 /// Whether every argument is the form's value at its own position, in order: the
 /// array the form evaluated already is the argument list, so nothing is copied.
 #inline
-fn prepared_in_order(arguments : Array[Arg[CoreNode]], count : Int32) -> Bool {
+fn prepared_in_order(arguments : CoreArguments, count : Int32) -> Bool {
   if count != arguments.length() {
     return false
   }
@@ -2187,7 +2191,7 @@ fn dot_call(
   } else {
     arguments.iter().any(argument => argument.name is Some(_))
   }
-  let names : Array[String?]? = if any_named {
+  let names : ArgumentNames? = if any_named {
     Some(arguments.map(argument => argument.name))
   } else {
     None
@@ -2246,7 +2250,7 @@ fn pattern_key_text(key : PatternKey) -> String {
 
 ///|
 /// The captures collected while matching one pattern.
-type PatternBindings = Array[(String, Value)]
+type PatternBindings = ValueEntries
 
 ///|
 /// Match `value` against `pattern`, appending captures to `bindings` only on the
