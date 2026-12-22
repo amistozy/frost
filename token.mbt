@@ -296,8 +296,7 @@ fn is_path_char(c : UInt16) -> Bool {
 /// `.frost` suffix and a trailing `/` are not part of the syntax; the loader
 /// resolves the name to a file or a directory entry.
 fn Lexer::scan_module_path(self : Lexer) -> TokenKind raise FrostError {
-  let line = self.line
-  let col = self.col
+  let position = Position::new(self.line, self.col)
   let start = self.pos
   while is_path_char(self.peek()) {
     self.advance()
@@ -305,13 +304,13 @@ fn Lexer::scan_module_path(self : Lexer) -> TokenKind raise FrostError {
   let path = self.src[start:self.pos].to_owned()
   if path.has_suffix("/") {
     raise syntax_at(
-      Position::new(line, col),
+      position,
       "module paths do not end with `/`; write `\{path[:path.length() - 1]}`",
     )
   }
   if path.has_suffix(".frost") {
     raise syntax_at(
-      Position::new(line, col),
+      position,
       "module paths omit the `.frost` extension; write `\{path[:path.length() - 6]}`",
     )
   }
@@ -321,10 +320,7 @@ fn Lexer::scan_module_path(self : Lexer) -> TokenKind raise FrostError {
     path[:]
   }
   if name.length() == 0 || name == "." || name == ".." {
-    raise syntax_at(
-      Position::new(line, col),
-      "module path needs a name, like `./math`",
-    )
+    raise syntax_at(position, "module path needs a name, like `./math`")
   }
   Path(path)
 }

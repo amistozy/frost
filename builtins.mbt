@@ -211,21 +211,30 @@ fn plain_builtins() -> Array[BuiltinEntry] {
 /// — and the program runs in a frame over it, with the builtins themselves as
 /// its subject, so `self` is that environment. The program's frame grows from
 /// there; this table never does.
+
+///|
+/// Append one builtin table's entries into the pairs the initial map is built
+/// from.
+fn append_builtin_entries(
+  pairs : Array[(String, Value)],
+  builtins : Array[BuiltinEntry],
+) -> Unit {
+  for entry in builtins {
+    let (name, shape, body) = entry
+    pairs.push(("&\{name}", Value::function(Builtin(name, shape, body))))
+  }
+}
+
+///|
 fn builtin_environment() -> EnvTable {
   let methods = method_builtins()
   let plains = plain_builtins()
-  let entries : Array[(String, Value)] = Array(
+  let pairs : Array[(String, Value)] = Array(
     capacity=methods.length() + plains.length(),
   )
-  for entry in methods {
-    let (name, shape, body) = entry
-    entries.push(("&\{name}", Value::function(Builtin(name, shape, body))))
-  }
-  for entry in plains {
-    let (name, shape, body) = entry
-    entries.push(("&\{name}", Value::function(Builtin(name, shape, body))))
-  }
-  @sorted_map.SortedMap(entries)
+  append_builtin_entries(pairs, methods)
+  append_builtin_entries(pairs, plains)
+  @sorted_map.SortedMap(pairs)
 }
 
 ///|
@@ -1061,15 +1070,12 @@ fn builtin_join(call : BuiltinCall) -> Value raise FrostError {
   let separator = expect_string(arguments[0], "join", pos)
   let separator_view = separator.to_string_view()
   let builder = StringBuilder()
-  let mut first = true
-  for item in items {
-    let part = expect_string(item, "join", pos)
-    if !first {
+  items.eachi((index, item) => {
+    if index > 0 {
       builder.write_stringview(separator_view)
     }
-    first = false
-    builder.write_string(part)
-  }
+    builder.write_string(expect_string(item, "join", pos))
+  })
   Value::string(builder.to_string())
 }
 

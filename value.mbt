@@ -307,11 +307,19 @@ fn write_digits(builder : StringBuilder, value : Int64) -> Unit {
 }
 
 ///|
+/// The doubles whose integral values take the decimal integer writer; this is
+/// the same fast range the standard library's `Double::to_string` uses.
+const INTEGER_PRINT_MIN : Double = -2147483648.0
+
+///|
+const INTEGER_PRINT_MAX : Double = 2147483647.0
+
+///|
 /// Write a number the way `Double::to_string` writes it, taking the integer
 /// path directly into the builder for the 32-bit range so printing an integer
 /// does not build a temporary string first.
 fn write_number(builder : StringBuilder, number : Double) -> Unit {
-  if number >= -2147483648.0 && number <= 2147483647.0 {
+  if number >= INTEGER_PRINT_MIN && number <= INTEGER_PRINT_MAX {
     let whole = number.to_int()
     if whole.to_double() == number {
       if whole < 0 {

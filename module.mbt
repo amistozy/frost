@@ -2,8 +2,11 @@
 /// The module source a loader resolved: its canonical id (the cache and cycle
 /// key), the directory nested relative paths resolve against, and the text.
 pub struct ModuleSource {
+  /// The canonical cache and cycle key.
   id : String
+  /// The directory nested relative paths resolve against.
   base_dir : String
+  /// The module's source text.
   source : String
 }
 
@@ -21,7 +24,9 @@ pub fn ModuleSource::new(
 /// What a module loader answers: the resolved module, or a message explaining
 /// why it could not be resolved.
 pub(all) enum ModuleLoad {
+  /// The loader resolved the path to a module source.
   ModuleLoaded(ModuleSource)
+  /// The loader could not resolve the path; the message is reported as is.
   ModuleFailed(String)
 }
 
