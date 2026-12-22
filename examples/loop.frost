@@ -5,11 +5,13 @@
 // Run with: moon run cmd/main -- examples/loop.frost
 
 > sum($i = 10, $acc = 0) => {
-  if $i == 0 then $acc else { $acc += $i; sum($i - 1) }
+  if? $i == 0 then $acc;
+  sum($i - 1, $acc + $i);
 };
 
 // A bare name starts from the value it has where the form stands.
 $i = 3;
 > countdown($i) => {
-  if $i == 0 then "done" else { $i -= 1; countdown }
+  if? $i == 0 then "done";
+  countdown($i - 1);
 };

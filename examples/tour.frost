@@ -16,7 +16,8 @@ $with_three = $counts.set("three", 3);
 
 // `f($x) = expr` defines a function; `f` calls it.
 fact($n) = {
-  if $n <= 1 then 1 else $n * fact($n - 1)
+  if? $n <= 1 then 1;
+  $n * fact($n - 1)
 };
 > fact(6);
 
