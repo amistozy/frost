@@ -12,12 +12,32 @@
 struct Position {
   line : Int32
   column : Int32
+  /// 0 for the top-level source; a module source's registered number otherwise.
+  source : Int32
 }
 
 ///|
-/// A position at `line` and `column`, both counted from 1.
+/// A position at `line` and `column`, both counted from 1, in the top-level
+/// source.
 pub fn Position::new(line : Int32, column : Int32) -> Position {
-  { line, column, }
+  { line, column, source: 0, }
+}
+
+///|
+/// A position in the module source registered under `source`.
+fn Position::with_source(
+  line : Int32,
+  column : Int32,
+  source : Int32,
+) -> Position {
+  { line, column, source, }
+}
+
+///|
+/// The source this position belongs to: 0 for the top-level source, or the
+/// number of a module source registered by the interpreter.
+fn Position::source_id(self : Position) -> Int32 {
+  self.source
 }
 
 ///|

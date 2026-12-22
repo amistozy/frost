@@ -77,6 +77,8 @@ priv struct Token {
   kind : TokenKind
   line : Int32
   col : Int32
+  /// Which registered source the token came from; 0 is the top-level source.
+  source : Int32
   /// The offset of the token's first character, and of the one past its last.
   start : Int32
   end : Int32
@@ -85,7 +87,7 @@ priv struct Token {
 ///|
 /// Where this token starts, for diagnostics.
 fn Token::position(self : Token) -> Position {
-  Position::new(self.line, self.col)
+  Position::with_source(self.line, self.col, self.source)
 }
 
 ///|
@@ -207,14 +209,15 @@ fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
 ///|
 priv struct Lexer {
   src : StringView
+  source : Int32
   mut pos : Int32
   mut line : Int32
   mut col : Int32
 }
 
 ///|
-fn Lexer::new(src : StringView) -> Lexer {
-  { src, pos: 0, line: 1, col: 1, }
+fn Lexer::new(src : StringView, source : Int32) -> Lexer {
+  { src, source, pos: 0, line: 1, col: 1, }
 }
 
 ///|
@@ -296,7 +299,7 @@ fn is_path_char(c : UInt16) -> Bool {
 /// `.frost` suffix and a trailing `/` are not part of the syntax; the loader
 /// resolves the name to a file or a directory entry.
 fn Lexer::scan_module_path(self : Lexer) -> TokenKind raise FrostError {
-  let position = Position::new(self.line, self.col)
+  let position = Position::with_source(self.line, self.col, self.source)
   let start = self.pos
   while is_path_char(self.peek()) {
     self.advance()
@@ -358,7 +361,7 @@ fn Lexer::scan_number(self : Lexer) -> TokenKind raise FrostError {
   let value : Double = @string.parse_double(text) catch {
     _ =>
       raise syntax_at(
-        Position::new(start_line, start_col),
+        Position::with_source(start_line, start_col, self.source),
         "malformed number `\{text}`",
       )
   }
@@ -404,7 +407,7 @@ fn Lexer::scan_string(self : Lexer) -> TokenKind raise FrostError {
         _ => {
           let found : Char = escaped.to_char().unwrap_or('?')
           raise syntax_at(
-            Position::new(escape_line, escape_col),
+            Position::with_source(escape_line, escape_col, self.source),
             "unknown escape sequence `\\\{found}`",
           )
         }
@@ -413,7 +416,7 @@ fn Lexer::scan_string(self : Lexer) -> TokenKind raise FrostError {
       chunk_start = self.pos
     } else if c == '\n' {
       raise syntax_at(
-        Position::new(start_line, start_col),
+        Position::with_source(start_line, start_col, self.source),
         "unterminated string literal (use `\\n` for a newline)",
       )
     } else {
@@ -502,7 +505,7 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
         let text = self.scan_word()
         if text == "self" {
           raise syntax_at(
-            Position::new(line, col),
+            Position::with_source(line, col, self.source),
             "`$self` is not a name any more; write `self`",
           )
         }
@@ -517,7 +520,7 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
         HashBrace
       } else {
         raise syntax_at(
-          Position::new(line, col),
+          Position::with_source(line, col, self.source),
           "expected `#{` to start a map literal",
         )
       }
@@ -528,7 +531,7 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
         AtBrace
       } else {
         raise syntax_at(
-          Position::new(line, col),
+          Position::with_source(line, col, self.source),
           "expected `@{` to start a vector literal",
         )
       }
@@ -563,14 +566,14 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
         let text = self.scan_word()
         if text == "self" {
           raise syntax_at(
-            Position::new(line, col),
+            Position::with_source(line, col, self.source),
             "`&self` is not a name any more; write `self`",
           )
         }
         AmpName(text.to_owned())
       } else {
         raise syntax_at(
-          Position::new(line, col),
+          Position::with_source(line, col, self.source),
           "`&` must start a name, like `&x`",
         )
       }
@@ -588,7 +591,7 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
     _ => {
       let found : Char = c.to_char().unwrap_or('?')
       raise syntax_at(
-        Position::new(line, col),
+        Position::with_source(line, col, self.source),
         "unexpected character `\{found}`",
       )
     }
@@ -597,8 +600,11 @@ fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
 
 ///|
 /// Turn Frost source into tokens. The returned array always ends with `Eof`.
-fn tokenize(src : StringView) -> Array[Token] raise FrostError {
-  let lexer = Lexer::new(src)
+fn tokenize_at(
+  src : StringView,
+  source : Int32,
+) -> Array[Token] raise FrostError {
+  let lexer = Lexer::new(src, source)
   let tokens : Array[Token] = Array(capacity=src.length() / 2 + 4)
   for ;; {
     lexer.skip_trivia()
@@ -607,7 +613,7 @@ fn tokenize(src : StringView) -> Array[Token] raise FrostError {
     let start = lexer.pos
     let c = lexer.peek()
     if c == 0 {
-      tokens.push({ kind: Eof, line, col, start, end: start, })
+      tokens.push({ kind: Eof, line, col, source, start, end: start, })
       break
     }
     let kind = if is_digit(c) {
@@ -617,9 +623,15 @@ fn tokenize(src : StringView) -> Array[Token] raise FrostError {
     } else {
       lexer.scan_punct()
     }
-    tokens.push({ kind, line, col, start, end: lexer.pos, })
+    tokens.push({ kind, line, col, source, start, end: lexer.pos, })
   }
   tokens
+}
+
+///|
+/// Turn Frost source into tokens for the top-level source.
+fn tokenize(src : StringView) -> Array[Token] raise FrostError {
+  tokenize_at(src, 0)
 }
 
 ///|

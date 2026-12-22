@@ -722,12 +722,11 @@ path.
   Bindings made inside a module do not leak into the importing frame, and the
   module's own base directory resolves path expressions nested inside it.
 - Syntax, runtime and incomplete-input failures while parsing or evaluating a
-  module are reported as a runtime error at the importing path expression, naming
-  the module spec, its canonical id and the cause
-  (`cannot load module \`<spec>\` (\`<id>\`): <cause>`). The cause is rendered
-  against the failing module's own source, so the message carries that module's
-  source line and caret; nested module failures include every importing module's
-  location.
+  module are reported as runtime errors located in the failing module's own
+  source position, prefixed with `cannot load module \`<spec>\` (\`<id>\`):` for
+  each module crossed (nested failures chain the prefixes). Incomplete input has
+  no source position and is reported at the importing path expression. Loader
+  failures and circular imports are reported at the importing path expression.
 - An interpreter created without a loader reports that module paths are
   unavailable (`cannot load module \`<spec>\`: this interpreter has no module
   loader`). A host installs one with `Interpreter::with_loader` and sets the
@@ -830,15 +829,18 @@ The public error model has three cases:
 - `RuntimeError(Position, String)`: evaluation failed at a source position;
 - `IncompleteInput(String)`: input ended while more source could complete it.
 
-Positions are one-based line and column values. `message` produces a summary:
-`syntax error: line L, column C: ...`, `runtime error: line L: ...`, or
-`incomplete input: ...`. A module failure's message embeds the failing module's
-rendered diagnostic, including its source line and caret, so it may span lines.
-`render(source)` adds the quoted source line of the source it is given and a
-caret under the column; an `IncompleteInput` has no source line and renders as
-its message alone. `is_incomplete()` tells whether more input could complete the
-program; the REPL uses it to decide whether to keep reading. `FrostError`
-implements `Show` with the same text as `message`.
+Positions are one-based line and column values and also record which source
+they belong to: the top-level source of an `eval`, or a registered module
+source. `message` produces a summary: `syntax error: line L, column C: ...`,
+`runtime error: line L: ...`, or `incomplete input: ...`. `render(source)` adds
+the quoted source line and a caret under the column only for a position in the
+top-level source; a module position renders as its message alone, and an
+`IncompleteInput` has no source position. `Interpreter::render_error(error,
+source)` renders an error against the source it belongs to, quoting a registered
+module's own source with its canonical id above the snippet. `is_incomplete()`
+tells whether more input could complete the program; the REPL uses it to decide
+whether to keep reading. `FrostError` implements `Show` with the same text as
+`message`.
 
 Runtime errors include, at least: calling a non-callable value, wrong argument
 shapes where a builtin requires a shape, invalid types, index/slice bounds where

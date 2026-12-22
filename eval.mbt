@@ -54,6 +54,11 @@ struct Interpreter {
   mut modules : EnvTable
   /// Canonical ids currently being evaluated, outermost first, for cycles.
   module_stack : Array[String]
+  /// Module sources registered for position resolution, keyed by source number;
+  /// source 0 is the top-level source passed to `eval`.
+  mut sources : SourceTable
+  /// The next module source number to hand out.
+  mut next_source : Int32
 }
 
 ///|
@@ -78,6 +83,8 @@ fn Interpreter::make(
     module_base,
     modules: empty_env_table,
     module_stack: [],
+    sources: @sorted_map.SortedMap::empty(),
+    next_source: 1,
   }
 }
 

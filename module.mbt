@@ -1,4 +1,17 @@
 ///|
+/// A module source registered for position resolution: its canonical id and
+/// text.
+priv struct SourceFile {
+  id : String
+  source : String
+}
+
+///|
+/// Module sources registered by an interpreter, keyed by the number a position
+/// carries.
+type SourceTable = @sorted_map.SortedMap[Int32, SourceFile]
+
+///|
 /// The module source a loader resolved: its canonical id (the cache and cycle
 /// key), the directory nested relative paths resolve against, and the text.
 pub struct ModuleSource {
@@ -65,18 +78,29 @@ fn circular_module_message(stack : Array[String], id : String) -> String {
 }
 
 ///|
-/// The message a module failure reports: the module, and the failure behind it
-/// rendered against the module's own source so its line and caret are kept.
+/// The failure a module load reports: each crossed module prefixes the message,
+/// while a positioned failure keeps its own source position so it is still
+/// located in the failing module's source.
 fn module_failure(
   pos : Position,
   spec : String,
   info : ModuleSource,
   error : FrostError,
 ) -> FrostError {
-  eval_error(
-    pos,
-    "cannot load module `\{spec}` (`\{info.id}`):\n\{error.render(info.source)}",
-  )
+  match error {
+    SyntaxError(position, text) =>
+      RuntimeError(
+        position,
+        "cannot load module `\{spec}` (`\{info.id}`): syntax error: line \{position.line}, column \{position.column}: \{text}",
+      )
+    RuntimeError(position, text) =>
+      RuntimeError(
+        position,
+        "cannot load module `\{spec}` (`\{info.id}`): \{text}",
+      )
+    IncompleteInput(text) =>
+      eval_error(pos, "cannot load module `\{spec}` (`\{info.id}`): \{text}")
+  }
 }
 
 ///|
@@ -100,10 +124,16 @@ fn Interpreter::load_module(
     let message = circular_module_message(self.module_stack, info.id)
     raise eval_error(pos, message)
   }
-  let statements = parse_program(info.source) catch {
+  let source_id = self.next_source
+  self.next_source += 1
+  self.sources = self.sources.insert(source_id, {
+    id: info.id,
+    source: info.source,
+  })
+  let statements = parse_program_at(info.source, source_id) catch {
     error => raise module_failure(pos, spec, info, error)
   }
-  let program = lower_block(statements, Position::new(1, 1))
+  let program = lower_block(statements, Position::with_source(1, 1, source_id))
   let saved_captured = self.captured_env
   let saved_prepared = self.prepared
   let saved_base = self.module_base

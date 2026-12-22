@@ -138,7 +138,17 @@ fn Parser::parse_program_body(self : Parser) -> Array[Stmt] raise FrostError {
 /// function definitions extend the interpreter's global environment for later
 /// items and later `eval` calls.
 fn parse_program(source : StringView) -> Array[Stmt] raise FrostError {
-  let tokens = tokenize(source)
+  parse_program_at(source, 0)
+}
+
+///|
+/// Parse a program whose positions carry the registered source number
+/// `source`: 0 for the top-level source, or a module's source number.
+fn parse_program_at(
+  source : StringView,
+  source_id : Int32,
+) -> Array[Stmt] raise FrostError {
+  let tokens = tokenize_at(source, source_id)
   let parser = { tokens, src: source, pos: 0, }
   parser.parse_program_body()
 }

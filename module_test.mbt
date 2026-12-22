@@ -28,7 +28,7 @@ fn module_render_error(
   source : String,
 ) -> String raise {
   let value = interpreter.eval(source) catch {
-    error => return error.render(source)
+    error => return interpreter.render_error(error, source)
   }
   fail("expected an error, got \{value.display()}")
 }
@@ -136,6 +136,10 @@ test "module failures are runtime errors with their cause" {
         @frost.ModuleLoaded(
           @frost.ModuleSource::new("bad", ".", "$x = 1;\n$x / 0"),
         )
+      "./lib" =>
+        @frost.ModuleLoaded(
+          @frost.ModuleSource::new("lib", ".", "$x = 1;\nfail($n) = $n / 0;"),
+        )
       "./broken" =>
         @frost.ModuleLoaded(@frost.ModuleSource::new("broken", ".", "1 + )"))
       "./a" =>
@@ -150,8 +154,12 @@ test "module failures are runtime errors with their cause" {
   assert_true(bad.contains("cannot load module `./bad`"))
   assert_true(bad.contains("division by zero"))
   let rendered = module_render_error(interpreter, "$m = ./bad;")
+  assert_true(rendered.contains("in module `bad`"))
   assert_true(rendered.contains("  2 | $x / 0"))
-  assert_true(rendered.contains("  1 | $m = ./bad;"))
+  let called = module_render_error(interpreter, "$lib = ./lib; $lib.fail(3)")
+  assert_true(called.contains("in module `lib`"))
+  assert_true(called.contains("  2 | fail($n) = $n / 0;"))
+  assert_true(called.contains("division by zero"))
   let broken = module_runtime_error(interpreter, "./broken")
   assert_true(broken.contains("cannot load module `./broken`"))
   assert_true(broken.contains("syntax error"))

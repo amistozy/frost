@@ -1,4 +1,22 @@
 ///|
+/// Report one failed example script and its output so far.
+async fn report_example_failure(
+  interpreter : @frost.Interpreter,
+  path : String,
+  source : String,
+  error : @frost.FrostError,
+) -> Bool {
+  let output = interpreter.take_output()
+  if !output.is_empty() {
+    @stdio.stdout.write(@utf8.encode(output))
+  }
+  @stdio.stderr.write(
+    @utf8.encode("\{path}: \{interpreter.render_error(error, source)}\n"),
+  )
+  false
+}
+
+///|
 /// Run every `examples/*.frost` script through the interpreter. The CLI takes
 /// one file at a time, so the CI job uses this runner instead of listing them:
 /// a new example is picked up as soon as it is added.
@@ -11,16 +29,12 @@ async fn run_one(name : String) -> Bool {
   let source = @fs.read_text(path)
   let interpreter = @frost.Interpreter::new()
   let value = interpreter.eval(source) catch {
-    @frost.SyntaxError(_, message)
-    | @frost.RuntimeError(_, message)
-    | @frost.IncompleteInput(message) => {
-      let output = interpreter.take_output()
-      if !output.is_empty() {
-        @stdio.stdout.write(@utf8.encode(output))
-      }
-      @stdio.stderr.write(@utf8.encode("\{path}: \{message}\n"))
-      return false
-    }
+    @frost.SyntaxError(_, _) as error =>
+      return report_example_failure(interpreter, path, source, error)
+    @frost.RuntimeError(_, _) as error =>
+      return report_example_failure(interpreter, path, source, error)
+    @frost.IncompleteInput(_) as error =>
+      return report_example_failure(interpreter, path, source, error)
   }
   ignore(value)
   let output = interpreter.take_output()

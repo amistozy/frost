@@ -63,17 +63,66 @@ fn eval_error(position : Position, message : String) -> FrostError {
 ///     |   ^
 /// ```
 ///
-/// A source that does not reach the position, and every `IncompleteInput` (the
-/// input has no line to point at yet), yields the message alone.
+/// Only a position in the top-level source is quoted here; a module position
+/// renders as its message alone, since `source` is not that module's text. Use
+/// `Interpreter::render_error` to render an error against the source it came
+/// from. A source that does not reach the position, and every `IncompleteInput`
+/// (the input has no line to point at yet), yields the message alone.
 pub fn FrostError::render(self : FrostError, source : String) -> String {
+  match self {
+    SyntaxError(position, _) | RuntimeError(position, _) =>
+      if position.source_id() != 0 {
+        self.message()
+      } else {
+        self.render_in(source, None)
+      }
+    IncompleteInput(_) => self.message()
+  }
+}
+
+///|
+/// Render the error against `source`: its message, then the quoted line and
+/// caret. A module `label`, when given, names the source above the quoted line.
+fn FrostError::render_in(
+  self : FrostError,
+  source : String,
+  label : String?,
+) -> String {
   let text = self.message()
   let position = match self {
     SyntaxError(position, _) | RuntimeError(position, _) => position
     IncompleteInput(_) => return text
   }
-  snippet(source, position)
-  .map(rendered => "\{text}\n\{rendered}")
-  .unwrap_or(text)
+  guard snippet(source, position) is Some(rendered) else { return text }
+  if label is Some(label) {
+    "\{text}\nin module `\{label}`:\n\{rendered}"
+  } else {
+    "\{text}\n\{rendered}"
+  }
+}
+
+///|
+/// Render an error against the source it came from: the top-level `source` for a
+/// top-level position, or the registered module source and canonical id for a
+/// position inside a module.
+pub fn Interpreter::render_error(
+  self : Interpreter,
+  error : FrostError,
+  source : String,
+) -> String {
+  match error {
+    SyntaxError(position, _) | RuntimeError(position, _) =>
+      if position.source_id() != 0 {
+        if self.sources.get(position.source_id()) is Some(entry) {
+          error.render_in(entry.source, Some(entry.id))
+        } else {
+          error.message()
+        }
+      } else {
+        error.render_in(source, None)
+      }
+    IncompleteInput(_) => error.message()
+  }
 }
 
 ///|

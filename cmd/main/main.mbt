@@ -140,9 +140,9 @@ fn eval_capture(
 ) -> (@frost.Value?, String, Bool) {
   let value = interpreter.eval(source) catch {
     @frost.IncompleteInput(_) as error => return (None, error.message(), true)
-    // `render` adds the source line and a caret under the column the error
-    // points at; an incomplete input has no such line yet.
-    error => return (None, error.render(source), false)
+    // Render against the source the error came from: the program, or a module
+    // source it points into. An incomplete input has no line to point at yet.
+    error => return (None, interpreter.render_error(error, source), false)
   }
   (Some(value), "", false)
 }
@@ -157,13 +157,13 @@ async fn display_result(
 ) -> String? {
   let text = interpreter.display(value) catch {
     @frost.RuntimeError(_, _) as error => {
-      report_error(error.message())
+      report_error(interpreter.render_error(error, ""))
       return None
     }
     // Rendering only runs Frost code, whose errors are runtime ones; report any
     // other kind the same way rather than losing it.
     error => {
-      report_error(error.message())
+      report_error(interpreter.render_error(error, ""))
       return None
     }
   }
