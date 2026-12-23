@@ -219,6 +219,9 @@ fn Interpreter::write_text(
   pos : Position,
 ) -> Unit raise FrostError {
   if value.scope is Some(table) && custom_str(table) is Some(function) {
+    guard is_callable(function) else {
+      raise hook_callable_error("&str", function, pos)
+    }
     if self.render_depth >= MAX_RENDER_DEPTH {
       raise eval_error(pos, "`&str` renders too deeply; does it render `self`?")
     }
@@ -275,6 +278,8 @@ fn Interpreter::write_text(
 /// a rendering asks for, or the `&add` a `+` falls back to. A builtin that reads
 /// only its receiver and its arguments (`Pure`) cannot observe the frame a dot
 /// would open, so it runs in the caller's; anything else runs in that frame.
+/// Callers check that the hook value is callable and report `&name` must be
+/// callable otherwise.
 fn Interpreter::call_env_function(
   self : Interpreter,
   caller : Env,
@@ -557,7 +562,7 @@ fn eval_core(
             is Some(result) else {
             raise eval_error(
               node.pos,
-              "`-` expects a number or a `neg` hook, got \{value.type_name()}",
+              "`-` expects a number or a `&neg` hook, got \{value.type_name()}",
             )
           }
           result
@@ -731,6 +736,11 @@ fn eval_call(
     }
   } else {
     eval_arguments(interp, env, argument_nodes)
+    // A protocol hook slot that holds a non-callable value reports the hook,
+    // not just the value's type. Other names keep the ordinary call error.
+    if !is_callable(value) && hook_slot_name(name) {
+      raise hook_callable_error(name, value, position)
+    }
     let record = interp.call
     match value.payload {
       PFunction(Builtin(_, Pure, builtin)) if record.names is None =>
@@ -876,6 +886,37 @@ fn cannot_call_error(value : Value, pos : Position) -> FrostError {
 }
 
 ///|
+/// The diagnostic for a protocol hook slot that does not hold a callable value.
+/// `hook` is the stored name, such as `&add`.
+fn hook_callable_error(
+  hook : String,
+  value : Value,
+  pos : Position,
+) -> FrostError {
+  eval_error(pos, "`\{hook}` must be callable, got \{value.type_name()}")
+}
+
+///|
+/// Whether `name` is one of the protocol hook names. A call that resolves one
+/// of them to a non-callable value reports the hook instead of the value.
+fn hook_slot_name(name : String) -> Bool {
+  match name {
+    "&str"
+    | "&key"
+    | "&add"
+    | "&sub"
+    | "&mul"
+    | "&div"
+    | "&mod"
+    | "&neg"
+    | "&call"
+    | "&get"
+    | "&set" => true
+    _ => false
+  }
+}
+
+///|
 /// Apply the call the record holds, and every call that follows it in tail
 /// position.
 ///
@@ -969,6 +1010,9 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
         let table = subject_environment(current_callee)
         guard table.get("&call") is Some(call_value) else {
           raise cannot_call_error(current_callee, current_position)
+        }
+        guard is_callable(call_value) else {
+          raise hook_callable_error("&call", call_value, current_position)
         }
         // A callable value whose `call` is a plain function with positional
         // parameters opens its frame and binds the parameters in one step,
@@ -1434,6 +1478,9 @@ fn eval_env_hook(
   position : Position,
 ) -> Value? raise FrostError {
   guard value.hook(name) is Some(function) else { return None }
+  guard is_callable(function) else {
+    raise hook_callable_error(name, function, position)
+  }
   Some(interp.call_env_function(caller, value, function, arguments, position))
 }
 
@@ -1507,10 +1554,13 @@ fn comparison_key(
   let mut depth = 0
   while current.payload is PScope {
     guard current.hook("&key") is Some(function) else { return None }
+    guard is_callable(function) else {
+      raise hook_callable_error("&key", function, position)
+    }
     depth += 1
     if depth > MAX_COMPARE_DEPTH {
       raise eval_error(
-        position, "`key` is nested too deeply; does it return itself?",
+        position, "`&key` is nested too deeply; does it return itself?",
       )
     }
     current = interp.call_env_function(
@@ -1543,7 +1593,7 @@ fn values_equal(
 /// The diagnostic for a comparison that recurses past `MAX_COMPARE_DEPTH`,
 /// which a cyclic `key` or collection would otherwise make endless.
 fn comparison_depth_error(pos : Position) -> FrostError {
-  eval_error(pos, "comparison is nested too deeply; a `key` may return itself")
+  eval_error(pos, "comparison is nested too deeply; a `&key` may return itself")
 }
 
 ///|
@@ -1655,7 +1705,7 @@ fn ordered_key(
   guard comparison_key(interp, caller, value, position) is Some(key) else {
     raise eval_error(
       position,
-      "`\{label}` needs an env with a `key` to compare by, and this env has none",
+      "`\{label}` needs an env with a `&key` hook to compare by, and this env has none",
     )
   }
   key

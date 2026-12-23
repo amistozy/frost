@@ -83,7 +83,11 @@ $e = { $x = 10 };
 Display, equality and order, arithmetic, calls and indexing dispatch through
 names in a value's scope: `str`, `key`, `add`/`sub`/`mul`/`div`/`mod`, `neg`,
 `call`, `get` and `set`. Defining one of them in a scope extends the value
-without any class or trait system.
+without any class or trait system. Hooks are ordinary definitions called with
+positional arguments in a frame on the value; `str` must answer a string,
+`get`/`set` are resolved by normal lookup in the current frame, and `set`'s
+answer becomes the new subject. Section 9.2 of [SPEC.md](SPEC.md) gives the
+full contracts and error texts.
 
 ```frost
 $p = {

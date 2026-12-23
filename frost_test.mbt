@@ -1161,23 +1161,25 @@ test "an operator names the types it cannot take" {
     ),
   )
   assert_true(
-    runtime_error_of("1 < { $x = 1 }").contains("`<` needs an env with a `key`"),
+    runtime_error_of("1 < { $x = 1 }").contains(
+      "`<` needs an env with a `&key` hook",
+    ),
   )
   // A lambda and any escaped function — a builtin included — are values with a
   // scope and no `key`, so they answer the env rule.
   assert_true(
     runtime_error_of("1 < { $x -> $x }").contains(
-      "`<` needs an env with a `key` to compare by",
+      "`<` needs an env with a `&key` hook to compare by",
     ),
   )
   assert_true(
     runtime_error_of("f($x) = $x; 1 < &f").contains(
-      "`<` needs an env with a `key` to compare by",
+      "`<` needs an env with a `&key` hook to compare by",
     ),
   )
   assert_true(
     runtime_error_of("1 < &map").contains(
-      "`<` needs an env with a `key` to compare by",
+      "`<` needs an env with a `&key` hook to compare by",
     ),
   )
   assert_true(runtime_error_of("1 % 0").contains("division by zero in `%`"))
@@ -2151,12 +2153,12 @@ test "an env answers the orderings with its key" {
   // itself is reported rather than followed forever.
   assert_true(
     runtime_error_of("$e = { $x = 1 }; $e < 1").contains(
-      "needs an env with a `key`",
+      "needs an env with a `&key` hook",
     ),
   )
   assert_true(
     runtime_error_of("$e = { key = self }; $e < 1").contains(
-      "`key` is nested too deeply",
+      "`&key` is nested too deeply",
     ),
   )
 }
@@ -2209,7 +2211,7 @@ test "equality reads the key an env answers" {
   // A key that returns itself is reported rather than followed forever.
   assert_true(
     runtime_error_of("$e = { key = self }; $e == 1").contains(
-      "`key` is nested too deeply",
+      "`&key` is nested too deeply",
     ),
   )
 }
@@ -2261,17 +2263,17 @@ test "every data value has a place in the order" {
   // itself is reported, and a function has no place in the order at all.
   assert_true(
     runtime_error_of("$b = { $x = 1 }; $a = { key = $b }; $a < 1").contains(
-      "needs an env with a `key`",
+      "needs an env with a `&key` hook",
     ),
   )
   assert_true(
     runtime_error_of("$e = { key = self }; $e < 1").contains(
-      "`key` is nested too deeply",
+      "`&key` is nested too deeply",
     ),
   )
   assert_true(
     runtime_error_of("$e = { key = &map }; $e < 1").contains(
-      "`key` is nested too deeply",
+      "`&key` is nested too deeply",
     ),
   )
   // NaN is not less than, greater than or equal to anything, so the ordering

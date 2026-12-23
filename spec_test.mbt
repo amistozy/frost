@@ -106,7 +106,9 @@ test "spec 3.3 equality and ordering" {
   )
   assert_eq(spec_run("$e = { -> 1 }; $e == $e"), "=> false")
   assert_true(
-    spec_runtime_error("1 < { $x = 1 }").contains("needs an env with a `key`"),
+    spec_runtime_error("1 < { $x = 1 }").contains(
+      "needs an env with a `&key` hook",
+    ),
   )
   assert_true(
     spec_runtime_error("$inf = 1e308 * 10; $nan = $inf - $inf; $nan < 1").contains(
@@ -166,7 +168,7 @@ test "spec 5 expressions and operators" {
   assert_eq(spec_run("$n = 1.{ neg = 99 }; -$n"), "=> -1")
   assert_true(
     spec_runtime_error("-\"a\"").contains(
-      "`-` expects a number or a `neg` hook",
+      "`-` expects a number or a `&neg` hook",
     ),
   )
 }
@@ -426,4 +428,192 @@ test "spec 5.3 UCS conditionals and patterns" {
     "=> 0",
   )
   assert_eq(spec_run("if { false then 1 }"), "=> nil")
+}
+
+///|
+test "spec 9 protocol hook contracts" {
+  // `str` renders in the language, must answer a string, and its render chain
+  // is bounded; a non-callable hook slot reports the hook.
+  assert_eq(
+    spec_run("$e = { str = \"custom\" }; @{$e, \"x = \"($e), #{ $e: 1 }.keys}"),
+    "=> @{custom, x = custom, @{custom}}",
+  )
+  assert_eq(spec_run("$e = { $x = 1 }; \"\"($e)"), "=> <env>")
+  assert_true(
+    spec_runtime_error("$e = { str = 42 }; \"\"($e)").contains(
+      "`&str` must answer a string, got number",
+    ),
+  )
+  assert_true(
+    spec_runtime_error("$e = { &str = 42 }; \"\"($e)").contains(
+      "`&str` must be callable, got number",
+    ),
+  )
+  assert_true(
+    spec_runtime_error("$e = { str = \"x\"(self) }; \"\"($e)").contains(
+      "`&str` renders too deeply",
+    ),
+  )
+  // `key` compares pure envs through its chain; data payloads keep their own
+  // equality and order, and a keyless env has neither.
+  assert_eq(
+    spec_run("$p = { $k = 2; key = $k }; @{$p == 2, $p < 3, $p == $p}"),
+    "=> @{true, true, true}",
+  )
+  assert_eq(spec_run("$e = {}; @{$e == $e, $e != $e}"), "=> @{false, true}")
+  assert_eq(
+    spec_run("$a = 1.{ key = 2 }; @{$a == 1, $a == 2, $a < 2}"),
+    "=> @{true, false, true}",
+  )
+  assert_eq(
+    spec_run("$b = { $k = 2; key = $k }; $a = { key = $b }; @{$a == 2, $a < 3}"),
+    "=> @{true, true}",
+  )
+  assert_true(
+    spec_runtime_error("$e = {}; $e < 1").contains(
+      "needs an env with a `&key` hook to compare by",
+    ),
+  )
+  assert_true(
+    spec_runtime_error("$e = { key = self }; $e == 1").contains(
+      "`&key` is nested too deeply",
+    ),
+  )
+  assert_true(
+    spec_runtime_error("$e = { &key = 42 }; $e == 1").contains(
+      "`&key` must be callable, got number",
+    ),
+  )
+  // Arithmetic hooks are left-operand fallbacks after built-in shapes; they
+  // receive the right operand positionally and their errors propagate.
+  assert_eq(
+    spec_run(
+      "$n = { $v = 6; add($o) = $v + $o; sub($o) = $v - $o; mul($o) = $v * $o; div($o) = $v / $o; mod($o) = $v % $o }; @{$n + 2, $n - 2, $n * 2, $n / 2, $n % 4}",
+    ),
+    "=> @{8, 4, 12, 3, 2}",
+  )
+  assert_eq(
+    spec_run("$a = 1.{ add($o) = 99 }; @{$a + 1, \"x\" + \"y\"}"),
+    "=> @{2, xy}",
+  )
+  assert_eq(
+    spec_run("$d = { add($o, $flag = 7) = @{$o, $flag} }; $d + 1"),
+    "=> @{1, 7}",
+  )
+  assert_true(
+    spec_runtime_error("$e = { $x = 1 }; $e + 1").contains(
+      "`+` expects two numbers, two strings, or two vectors, got env and number",
+    ),
+  )
+  assert_true(
+    spec_runtime_error("$e = { $x = 1 }; $e - 1").contains(
+      "`-` expects two numbers, got env and number",
+    ),
+  )
+  assert_true(
+    spec_runtime_error("$q = { add($o) = 5 }; 1 + $q").contains(
+      "got number and env",
+    ),
+  )
+  assert_true(
+    spec_runtime_error("$e = { &add = 42 }; $e + 1").contains(
+      "`&add` must be callable, got number",
+    ),
+  )
+  assert_true(
+    spec_runtime_error("$e = { add($o) = error(\"boom\") }; $e + 1").contains(
+      "boom",
+    ),
+  )
+  // Unary `-` only falls back on non-numbers, and no-argument hooks follow the
+  // ordinary parameter rules.
+  assert_eq(spec_run("$e = { neg = 5 }; -$e"), "=> 5")
+  assert_eq(spec_run("$n = 1.{ neg = 99 }; -$n"), "=> -1")
+  assert_true(
+    spec_runtime_error("-\"a\"").contains(
+      "`-` expects a number or a `&neg` hook, got string",
+    ),
+  )
+  assert_true(
+    spec_runtime_error("$e = { &neg = 42 }; -$e").contains(
+      "`&neg` must be callable, got number",
+    ),
+  )
+  // `call` opens the value's scope and passes positional arguments; callable
+  // `&call` values chain, while a non-callable slot names the hook.
+  assert_eq(
+    spec_run("$e = { $x = 10; call($y) = $x + $y }; &f = $e; f(5)"),
+    "=> 15",
+  )
+  assert_eq(
+    spec_run("$e = { call($x) = $x * 3 }; $g = { &call = $e }; &h = $g; h(4)"),
+    "=> 12",
+  )
+  assert_true(
+    spec_runtime_error("$e = { $x = 1 }; &f = $e; f(2)").contains(
+      "cannot call a value of type env",
+    ),
+  )
+  assert_true(
+    spec_runtime_error("$e = { &call = 42 }; &f = $e; f(2)").contains(
+      "`&call` must be callable, got number",
+    ),
+  )
+  // `get` and `set` are ordinary lookups in the current frame; `set` answers
+  // the new subject.
+  assert_eq(
+    spec_run("$e = { get($i) = $i * 2 }; @{$e.[3], $e.{ get(4) }}"),
+    "=> @{6, 8}",
+  )
+  assert_eq(spec_run("get($i) = 7; [0]"), "=> 7")
+  assert_eq(
+    spec_run("$e = { set($i, $v) = @{$i, $v} }; $e.{[3] = 4}"),
+    "=> @{3, 4}",
+  )
+  assert_eq(spec_run("$xs = @{1, 2}; $xs.{[1] = 9}"), "=> @{1, 9}")
+  assert_eq(spec_run("#{\"a\": 1}.{[\"b\"] = 2}"), "=> #{a: 1, b: 2}")
+  // Shared builtins answer `nil` for negative or out-of-range reads and report
+  // out-of-range or negative writes.
+  assert_eq(spec_run("@{1, 2}.[5]"), "=> nil")
+  assert_eq(spec_run("@{1, 2}.[-1]"), "=> nil")
+  assert_eq(spec_run("\"ab\".[-1]"), "=> nil")
+  assert_eq(
+    spec_run("$m = #{\"a\": 1}; @{$m.[\"a\"], $m.[\"b\"]}"),
+    "=> @{1, nil}",
+  )
+  assert_true(
+    spec_runtime_error("@{1}.{[1] = 0}").contains(
+      "`set` index 1 is out of range for a vector of length 1",
+    ),
+  )
+  assert_true(
+    spec_runtime_error("@{1}.{[-1] = 0}").contains(
+      "`set` expects a non-negative index, got -1",
+    ),
+  )
+  assert_true(
+    spec_runtime_error("1.[0]").contains(
+      "`get` expects a string, vector or map, got number",
+    ),
+  )
+  assert_true(
+    spec_runtime_error("\"ab\".get(0, 1)").contains(
+      "`get` expects 1 argument(s), got 2",
+    ),
+  )
+  assert_true(
+    spec_runtime_error("$e = { &get = 42 }; $e.[0]").contains(
+      "`&get` must be callable, got number",
+    ),
+  )
+  assert_true(
+    spec_runtime_error("$e = { &set = 42 }; $e.{[0] = 1}").contains(
+      "`&set` must be callable, got number",
+    ),
+  )
+  assert_true(
+    spec_runtime_error("$e = { get($i) = error(\"bad\") }; $e.[0]").contains(
+      "bad",
+    ),
+  )
 }

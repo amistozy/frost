@@ -163,21 +163,16 @@ Display text is for a reader, not for reading back as source:
   by `, `;
 - a map renders as `#{key: value, ...}` with entries in sorted key order and
   values rendered recursively;
-- an environment renders as `<env>`;
+- an environment without a custom `&str` hook renders as `<env>`;
 - `nil`, booleans and numbers use their literal spellings; a number prints as
   the standard library writes a `Double`, without a trailing `.0` when it is
   integral.
 
 When a value is rendered in the language — by `str`, `print`, `println`, `>`,
-string interpolation, a nested collection value, or map-key normalization — and
-its own scope binds a custom `&str` hook (written `str = ...`, a
-zero-parameter definition), that hook is invoked with no arguments in a frame on
-the value, with the value as `self`. The hook MUST answer a string; any other
-answer is a runtime error (`&str` must answer a string, got ...). An env without
-a custom `&str` renders as `<env>`. Rendering that recurses through `&str`
-stops at the implementation's render-depth limit with a runtime error. The
-host-facing `Value::display` does not run Frost code and renders a pure scope
-payload as `<env>`.
+string interpolation, `?{...}`, nested collection values, or map-key
+normalization — a custom `&str` hook in the value's scope replaces the forms
+above, as specified in section 9.2. The host-facing `Value::display` does not
+run Frost code and renders a pure scope payload as `<env>`.
 
 Map keys are normalized as follows:
 
@@ -201,17 +196,16 @@ Map entries iterate in sorted key order, where keys compare as strings do
   the shorter one first, then element by element (or, for maps, entry by entry
   in key order, comparing key then value).
 - A pure `env` payload takes part in `==`, `!=` and ordering through its `&key`
-  hook. The hook is called with no arguments in a frame on the value, with the
-  value as `self`; the key it answers may be any value, and a key that is itself
-  an env is followed through its own `&key`. A chain deeper than the
+  hook (section 9.2): the key it answers may be any value, and a key that is
+  itself an env is followed through its own `&key`. A chain deeper than the
   implementation's comparison-depth limit is a runtime error.
 - Data payloads keep their intrinsic equality and ordering even when their
   scope carries a `&key` hook: a number, string, bool, vector or map compares by
   its payload.
-- An environment whose `key` chain reaches no key, and a raw function, are never
-  equal to anything (not even to themselves); callable values follow the rule
-  of their payload. `==` and `!=` produce a boolean using these rules and never
-  call arithmetic hooks.
+- An environment whose `&key` chain reaches no key, and a raw function, are
+  never equal to anything (not even to themselves); callable values follow the
+  rule of their payload. `==` and `!=` produce a boolean using these rules and
+  never call arithmetic hooks.
 - `<`, `<=`, `>` and `>=` order data values by type rank: `nil` < bool < number
   < string < vector < map, then by payload contents as above. An env is first
   reduced through its `key` chain; an env with no key, a function, and `NaN`
@@ -348,16 +342,12 @@ call must go through a name.
 - The built-in operation applies whenever both payloads match its supported
   shapes (number/number for `+ - * / %`, string/string and vector/vector for
   `+`), even if the left value carries a scope overlay with hooks.
-- When an arithmetic pair is not directly supported, the left operand's scope is
-  asked for the corresponding hook (`&add`, `&sub`, `&mul`, `&div`, `&mod`,
-  written `add(...) = ...` etc.), called with the right operand in a frame on
-  that left value, with the value as `self`. If no hook exists, the operator
-  reports a runtime error. An error raised by a hook propagates.
-- Unary `-` negates a numeric payload directly, even when the value carries a
-  scope overlay. For any other value, the value's scope is asked for its `&neg`
-  hook (written `neg = ...`), called with no arguments in a frame on that value;
-  if no such hook exists, `-` reports a runtime error. A numeric payload keeps
-  its built-in behavior even when it carries a scope.
+- When an arithmetic pair is not directly supported, the left operand's
+  `&add`, `&sub`, `&mul`, `&div` or `&mod` hook is tried (section 9.2), written
+  `add($o) = ...` etc.; if there is none, the operator reports a runtime error.
+- Unary `-` negates a numeric payload directly, even when it carries a scope
+  overlay; any other value is passed to its `&neg` hook (section 9.2), written
+  `neg = ...`, and without one `-` reports a runtime error.
 - Unary `!` returns the negation of truthiness.
 
 ### 5.2 Equality, ordering and short-circuit
@@ -369,10 +359,10 @@ call must go through a name.
 - `&&` returns its left operand when it is falsy, otherwise its right operand;
   `||` returns its left operand when it is truthy, otherwise its right operand.
   Only the operand that produces the result is evaluated.
-- `[i]` reads `get(i)` in the current frame: it is a call of `&get` resolved by
-  normal lookup in the current frame (section 4), so a value's own `get` hook
-  answers index reads in frames on that value and the shared builtin answers
-  otherwise. A leading `.e` at the start of a statement is sugar for
+- `[i]` reads `get(i)` in the current frame: a call of `&get` resolved by
+  normal lookup (section 4; contract in section 9.2), so a value's own `get`
+  hook answers index reads in frames on that value and the shared builtin
+  answers otherwise. A leading `.e` at the start of a statement is sugar for
   `self = e`.
 
 ### 5.3 Control flow and UCS conditionals
@@ -659,7 +649,8 @@ The dot forms are unified:
 - `receiver.{ body }` runs `body` in a frame on `receiver`;
 - `receiver.f(args)` is `receiver.{ f(args) }`;
 - `receiver.$x` and `receiver.&f` read a name from a frame on `receiver`;
-- `receiver.[i]` is `receiver.{ get(i) }` (a call of `&get` in that frame);
+- `receiver.[i]` is `receiver.{ get(i) }` (a call of `&get` in that frame,
+  section 9.2);
 - `receiver.{ $y -> body }` is a lambda literal evaluated in the frame on
   `receiver`.
 
@@ -736,6 +727,8 @@ path.
 
 ## 9. Standard Environment and Hooks
 
+### 9.1 Builtins
+
 The standard environment provides the following builtins under their `&` names,
 installed in the shared builtin table that every lookup falls back to. A
 builtin called through a dot reads its receiver as the frame's subject; a plain
@@ -754,9 +747,9 @@ arguments only; a named argument is a runtime error.
   maps; equality and ordering are the operators of section 5.2.
 - Vectors: `get`, `set`, `push`, `pop`, `peek`, `concat`, `slice`, `take`,
   `drop`, `rev`, `map`, `filter`, `fold`, `each`, `sort`, `sort_by`, `contains`,
-  `make`, `makei`, `singleton`, and `range`. Indexes are non-negative integers;
-  `get` answers `nil` when out of range; `set` and `slice` validate bounds;
-  `take`/`drop` clip; `pop`/`peek` answer `nil` on an empty vector; `map` and
+  `make`, `makei`, `singleton`, and `range`. `get` accepts any integer index
+  and answers `nil` when it is negative or out of range; `set` and `slice`
+  require non-negative, in-bounds indices; `take`/`drop` clip; `pop`/`peek` answer `nil` on an empty vector; `map` and
   `filter` call their callback with the element; `fold` calls `f($acc, $item)`;
   `each` answers `nil`; `sort` orders by the ordering of section 3.3 and is
   stable; `sort_by` evaluates its key function once per element and is stable;
@@ -789,39 +782,104 @@ arguments only; a named argument is a runtime error.
   `signum`, `is_nan`, `is_inf`, `is_finite`, `min`, `max`, and `clamp`. Numeric
   methods take numbers and validate their argument shapes.
 
+### 9.2 Protocol hooks
+
 A scope may bind hooks that extend a value. Hooks are stored under `&` names in
-the scope table; source writes them as definitions (`str = ...`,
-`key = ...`, `add($o) = ...`, `neg = ...`, `call(...) = ...`,
-`get(...) = ...`, `set(...) = ...`):
+the value's scope overlay; source writes them as definitions (`str = ...`,
+`key = ...`, `add($o) = ...`, `sub($o) = ...`, `mul($o) = ...`,
+`div($o) = ...`, `mod($o) = ...`, `neg = ...`, `call(...) = ...`,
+`get($i) = ...`, `set($i, $v) = ...`), which bind `&str`, `&key`, `&add`,
+`&sub`, `&mul`, `&div`, `&mod`, `&neg`, `&call`, `&get` and `&set`
+respectively. A scope with no such name has no hook. The hooks `&str`, `&key`,
+`&add`, `&sub`, `&mul`, `&div`, `&mod`, `&neg` and `&call` come from the
+value's own scope overlay; `&get` and `&set` are resolved by normal lookup in
+the current frame (section 4).
 
-- `&str` renders the value when displayed, printed, interpolated, used as a map
-  key, or rendered inside a collection; it takes no arguments, runs with the
-  value as `self` in a frame on the value, and MUST answer a string (otherwise a
-  runtime error). Recursive `&str` rendering is bounded by the render-depth
-  limit and MUST raise a runtime error instead of overflowing the host stack.
-- `&key` supplies an equality/ordering key for a pure `env` payload; the key may
-  be any value, env keys are followed through their own `&key`, and cycles or
-  chains beyond the comparison-depth limit raise a runtime error. Data payloads
-  ignore a scope `&key`.
-- `&add`, `&sub`, `&mul`, `&div`, `&mod` implement binary arithmetic fallbacks
-  using the value as the left operand; they receive the right operand as their
-  argument and run in a frame on the value.
-- `&neg` implements unary `-` using the value as the receiver; it receives no
-  arguments and runs in a frame on the value.
-- `&call` makes a value callable: calling a value whose scope binds `&call` opens
-  that value's scope as a frame and invokes the bound value there with the value
-  as subject/`self`.
-- `&get` and `&set` provide indexed reads and writes for a frame's subject:
-  `[i]`, `receiver.[i]`, `[i] = v` and path index steps lower to calls of `&get`
-  and `&set` resolved by normal lookup in the current frame, so a value whose
-  scope binds `get`/`set` takes precedence over the shared builtins in frames on
-  that value.
+| Hook | Invoked by | Arguments | Answer |
+| --- | --- | --- | --- |
+| `&str` | rendering for display, interpolation, `?{...}`, nested values and map-key normalization | none | MUST be a string |
+| `&key` | `==`, `!=`, ordering, `sort`, `sort_by`, and vector `contains` on a pure `env` | none | any value (env keys are followed) |
+| `&add`, `&sub`, `&mul`, `&div`, `&mod` | binary arithmetic fallback (section 5.1) | the right operand | any value |
+| `&neg` | unary `-` fallback on a non-number (section 5.1) | none | any value |
+| `&call` | calling a value whose scope binds it | the call's arguments | any value |
+| `&get` | `[i]`, `receiver.[i]` and path index reads | the index | any value |
+| `&set` | `[i] = v` and index writes along paths | the index and the new value | the new subject of the frame |
 
-Hooks are ordinary values (plain functions, callables or builtins) and follow
-the same frame and dynamic scope rules as other calls. A hook that recurses
-without making progress is bounded by an implementation limit and MUST raise a
-runtime error instead of overflowing the host stack. Errors raised by hooks
-propagate to the operation that invoked them.
+Hooks are ordinary callables and follow the ordinary call rules of section 7.
+For every hook except `&call`, the interpreter passes the positional arguments
+listed above and never named ones; calling a callable value forwards the call's
+arguments to `&call`. Missing parameters take their default or `nil`, extra
+positional arguments are ignored, and a parameter default runs in the hook
+frame. Unless stated
+otherwise, a hook runs in a frame opened on the value: the value is the subject
+and `self`, its scope is `bindings`, and the caller's names are the ambient. A
+hook slot that holds a value that cannot be called raises the runtime error
+`` `&<name>` must be callable, got <type> ``; an error raised by a hook
+propagates unchanged to the operation that invoked it.
+
+- `&str`: Rendering a value calls a custom `&str` in its scope with no
+  arguments. The answer MUST be a string; any other answer is a runtime error
+  `` `&str` must answer a string, got <type> ``. An environment without a
+  custom `&str` renders as `<env>`, and a custom `&str` replaces the display
+  form of any payload. Rendering that nests through `&str` past the render
+  depth limit (section 10) is a runtime error `` `&str` renders too deeply;
+  does it render `self`? ``. The shared builtin `str` is not a custom hook,
+  and the host-facing `Value::display` does not run Frost code.
+- `&key`: Only a pure `env` payload takes part in equality and ordering
+  through `&key`; a data payload keeps its intrinsic equality and ordering even
+  when its scope binds `&key`. The key may be any value; a key that is itself
+  an `env` is followed through its own `&key`. A chain past the comparison
+  depth limit is a runtime error `` `&key` is nested too deeply; does it return
+  itself? ``, and nested collection comparison past the same limit reports
+  `` comparison is nested too deeply; a `&key` may return itself ``. An env whose
+  chain reaches no `&key` is never equal to anything and cannot be ordered:
+  ordering reports `` `<op>` needs an env with a `&key` hook to compare by, and
+  this env has none ``. Data payloads ignore `&key`; raw functions and `NaN`
+  follow section 3.3. `==` and `!=` never call arithmetic hooks.
+- `&add`, `&sub`, `&mul`, `&div`, `&mod`: The built-in operation applies
+  whenever both payloads match a supported shape (section 5.1), even when the
+  left value carries scope hooks; the right operand's hooks are never
+  consulted. Otherwise the left operand's hook is called with the right
+  operand as its only positional argument and its answer is the operator's
+  answer. With no hook, `+` reports `` `+` expects two numbers, two strings, or
+  two vectors, got <left> and <right> `` and `-`, `*`, `/`, `%` report
+  `` `<op>` expects two numbers, got <left> and <right> ``. Division or
+  remainder by zero stays a runtime error.
+- `&neg`: A numeric payload is negated directly even when its scope binds
+  `&neg`. For any other value the hook is called with no arguments and its
+  answer is the answer of unary `-`; without a hook, `-` reports
+  `` `-` expects a number or a `&neg` hook, got <type> ``.
+- `&call`: A value is callable when its payload is a plain function or builtin,
+  or when its scope binds `&call` (section 3). Calling a callable value opens
+  its scope as a frame (the value is the subject) and invokes the value bound
+  to `&call` with the call's arguments; if that value is itself
+  callable through its own `&call`, the chain is followed the same way until a
+  plain function or builtin runs. The answer of the chain is the call's
+  answer. Calling a value that is not callable reports `` cannot call a value
+  of type <type> ``; a `&call` slot that holds a non-callable value reports
+  `` `&call` must be callable, got <type> ``.
+- `&get` and `&set`: `[i]`, `receiver.[i]` and path index reads lower to a
+  call of `&get` with the index, and `[i] = v` and path index writes lower to a
+  call of `&set` with the index and the new value.
+  They are resolved by normal lookup in the current frame, so a definition in
+  an enclosing frame or in a subject's scope takes precedence over the shared
+  builtins, and a value's own `get`/`set` answers indexing in frames on that
+  value. The answer of `&set` becomes the frame's new subject (section 4.1).
+  The shared builtin `get` takes one positional argument: on a string or
+  vector it requires an integer index and answers the character or element, or
+  `nil` when the index is missing, negative or out of range; on a map it
+  normalizes the key as in section 3.2 and answers `nil` for a missing key.
+  The shared builtin `set` takes an index and a value: on a vector it requires
+  a non-negative integer index inside the vector and answers the updated
+  vector; on a map it normalizes the key and answers the updated map with that
+  key set. Wrong receiver types, indices, arities or named arguments to the
+  shared builtins raise runtime errors naming `get` or `set`.
+
+The interpreter-followed chains `&str` rendering and `&key` resolution are
+bounded by the limits in section 10 and MUST raise a runtime error instead of
+overflowing the host stack. Other hook recursion (for example an `&add` that
+applies `+` to `self`) is ordinary Frost recursion and follows the same call
+and stack rules as any other program.
 
 ## 10. Errors and Resource Limits
 
@@ -844,17 +902,20 @@ tells whether more input could complete the program; the REPL uses it to decide
 whether to keep reading. `FrostError` implements `Show` with the same text as
 `message`.
 
-Runtime errors include, at least: calling a non-callable value, wrong argument
-shapes where a builtin requires a shape, invalid types, index/slice bounds where
-checked, division by zero, invalid comparisons, cyclic or overly deep comparison
-keys, duplicate named arguments, module loading failures and resource-limit
-failures. Env pattern field evaluation that raises an evaluation error is a
-runtime error (section 5.3). Hook errors propagate.
+Runtime errors include, at least: calling a non-callable value, a non-callable
+hook slot, wrong argument shapes where a builtin requires a shape, invalid
+types, index/slice bounds where checked, division by zero, invalid comparisons,
+cyclic or overly deep comparison keys, duplicate named arguments, module
+loading failures and resource-limit failures. Env pattern field evaluation
+that raises an evaluation error is a runtime error (section 5.3). Hook errors
+propagate unchanged (section 9.2).
 
 An implementation MAY enforce documented limits on collection sizes, traversal
-depth, rendering depth and stack usage, but MUST report exceeding them as a
-runtime error rather than crash the host. The reference implementation enforces
-these limits (listed with the runtime notes in `README.mbt.md`):
+depth, rendering depth and other interpreter-followed chains, but MUST report
+exceeding such a limit as a runtime error rather than crash the host. Ordinary
+Frost recursion, including recursion through a hook, is not bounded by these
+limits and may exhaust the host stack like any other program. The reference
+implementation enforces these limits:
 
 - `make`, `makei` and `range` refuse to create more than 1,000,000 items;
 - structural equality/ordering and `&key` chains stop at comparison depth 100;

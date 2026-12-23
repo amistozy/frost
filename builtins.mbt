@@ -486,7 +486,8 @@ fn builtin_length(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 /// `get` follows the standard library: an index or key that is not there is
-/// `nil`, not an error.
+/// `nil`, not an error. A string or vector index may be negative; a missing or
+/// out-of-range index answers `nil` rather than raising.
 fn builtin_get(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let receiver = receiver_of(call)
@@ -983,7 +984,10 @@ fn builtin_contains(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 /// `set` updates one place in a collection: an index of a vector or a key of a
-/// map, wrapping `Vector::set` and the immutable `SortedMap::insert`.
+/// map, wrapping `Vector::set` and the immutable `SortedMap::insert`. It answers
+/// the updated collection, which an index assignment uses as the new subject.
+/// A vector index must be a non-negative integer inside the vector; a map key
+/// is normalized like any map key.
 fn builtin_set(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let receiver = receiver_of(call)

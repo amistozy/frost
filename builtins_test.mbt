@@ -427,22 +427,22 @@ test "sort reports a value with no place in the order" {
   // with a scope and answers the env rule.
   assert_true(
     runtime_error_of("@{1, { -> 1 }}.sort").contains(
-      "`sort` needs an env with a `key` to compare by",
+      "`sort` needs an env with a `&key` hook to compare by",
     ),
   )
   assert_true(
     runtime_error_of("f($x) = $x; @{1, &f}.sort").contains(
-      "`sort` needs an env with a `key` to compare by",
+      "`sort` needs an env with a `&key` hook to compare by",
     ),
   )
   assert_true(
     runtime_error_of("@{1, &map}.sort").contains(
-      "`sort` needs an env with a `key` to compare by",
+      "`sort` needs an env with a `&key` hook to compare by",
     ),
   )
   assert_true(
     runtime_error_of("@{{ $x = 1 }, { $x = 2 }}.sort").contains(
-      "`sort` needs an env with a `key` to compare by",
+      "`sort` needs an env with a `&key` hook to compare by",
     ),
   )
   assert_true(
@@ -452,17 +452,17 @@ test "sort reports a value with no place in the order" {
   )
   assert_true(
     runtime_error_of("@{1, { -> 1 }}.sort_by { $x -> $x }").contains(
-      "`sort_by` needs an env with a `key` to compare by",
+      "`sort_by` needs an env with a `&key` hook to compare by",
     ),
   )
   assert_true(
     runtime_error_of("f($x) = $x; @{1, &f}.sort_by { $x -> $x }").contains(
-      "`sort_by` needs an env with a `key` to compare by",
+      "`sort_by` needs an env with a `&key` hook to compare by",
     ),
   )
   assert_true(
     runtime_error_of("@{1, &map}.sort_by { $x -> $x }").contains(
-      "`sort_by` needs an env with a `key` to compare by",
+      "`sort_by` needs an env with a `&key` hook to compare by",
     ),
   )
 }
@@ -476,7 +476,7 @@ test "sort_by reports the first comparison failure" {
   )
   assert_true(
     runtime_error_of("@{1, 2, {}, 4, 5}.sort").contains(
-      "needs an env with a `key`",
+      "needs an env with a `&key` hook",
     ),
   )
 }
