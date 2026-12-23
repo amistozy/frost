@@ -2398,8 +2398,11 @@ test "a `=>` loop defines and calls at once" {
   assert_eq(run("f => 41 + 1"), "=> 42")
   // Those values are read once, where the form stands.
   assert_eq(run("f($i = { println(\"start\"); 2 }) => $i"), "start\n=> 2")
-  // The result is an ordinary value, so the form stands where a value goes.
+  // The result is an ordinary value, so the form stands where a value goes,
+  // including nil when the call answers nil.
   assert_eq(run("$res = f($x = 1) => $x + 1; $res"), "=> 2")
+  assert_eq(run("f($x = 1) => nil"), "=> nil")
+  assert_eq(run("@{f($x = 1) => nil}"), "=> @{nil}")
   // The name is bound inside the body only.
   assert_true(
     runtime_error_of("f($x = 1) => $x; f(2)").contains(

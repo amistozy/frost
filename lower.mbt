@@ -325,7 +325,7 @@ fn lower_node(node : Node) -> CoreNode {
 /// The expression a `=>` loop becomes: the definition of the function, and the
 /// call that runs it with the values the parameters were written with. The name
 /// and the call share the position of the form, so a diagnostic about either
-/// points at it.
+/// points at it. The form answers whatever the call answers.
 fn lower_loop(
   pos : Position,
   name : String,
@@ -339,8 +339,7 @@ fn lower_loop(
     value: lower_node(value),
   })
   let call = { core: CCall(name, arguments), pos, }
-  let answer = { core: CWith(call, [], self_ref_node(pos)), pos, }
-  { core: CLet(Some(name), function, answer), pos, }
+  { core: CLet(Some(name), function, call), pos, }
 }
 
 ///|

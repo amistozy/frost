@@ -592,7 +592,8 @@ same way; their right-hand sides read the starting frame/subject.
 - A zero-argument call is written `f` without parentheses; `f()` (empty
   parentheses) is a syntax error, and a zero-parameter definition is written
   `f = body`.
-- `f($x = initial) => body` defines and immediately calls a function. Every
+- `f($x = initial) => body` defines and immediately calls a function; its value
+  is the value of that call. Every
   parameter defaults to the name it shadows: a parameter written `$x = initial`
   gets `initial` as its starting value, and a bare parameter `$x` starts from
   the value `$x` has where the form is written. Because each parameter's default

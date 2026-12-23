@@ -1972,13 +1972,11 @@ test "a `=>` loop parses as one form and lowers to a definition and a call" {
   }
   assert_eq(callee, "&f")
   guard function.core is CFnLit(_, _) else { fail("expected the function") }
-  guard answer.core is CWith(call, [], self_node) else {
-    fail("expected the call answer")
+  guard answer.core is CCall(called, arguments) else {
+    fail("expected the call")
   }
-  guard call.core is CCall(called, arguments) else { fail("expected the call") }
   assert_eq(called, "&f")
   assert_eq(arguments.length(), 2)
-  assert_true(self_node.core is CSelfRef)
 }
 
 ///|
