@@ -1073,8 +1073,8 @@ test "a dot binding is sugar, not mutation" {
   assert_eq(run("{ $x = 1; $x .= str; $x }"), "=> 1")
   // A list element may read a name the statement itself does not bind.
   assert_eq(run("$b = 1; $a = 2, $b .= str; @{$a, $b}"), "=> @{2, 1}")
-  // A missing receiver reads as nil; its dot is transparent, so `rev` runs on
-  // the current subject (the top-level env) and rejects it.
+  // A missing receiver reads as nil and resolves to the current `self` (the
+  // top-level env), so `rev` rejects it.
   assert_true(
     runtime_error_of("$x .= rev").contains(
       "`rev` expects a vector or string, got env",
@@ -1126,8 +1126,8 @@ test "equality covers every pair of data values" {
 
 ///|
 test "type names every value the language has" {
-  // A dot on nil does not switch the subject, so `nil.type` reads the type of
-  // the current subject rather than a type of its own.
+  // A dot on nil resolves to the current `self`, so `nil.type` reads the type
+  // of the current subject rather than a type of its own.
   assert_eq(run("nil.type"), "=> env")
   assert_eq(run("1.{ nil.type }"), "=> number")
   assert_eq(
@@ -1695,7 +1695,7 @@ test "a path writes a field under a value" {
   assert_eq(run("&e = { $x = 1 }; &e.$x += 1; &e.$x"), "=> 2")
   assert_true(syntax_error_of("f(1).$x = 1").contains("a definition is"))
   // A write under a dot builds the environment the block answers whatever the
-  // receiver is; a missing level reads as nil, whose dot is transparent.
+  // receiver is; a missing level reads as nil, which resolves to `self`.
   assert_eq(run("$e = 1; $e.$x = 2; $e.$x"), "=> 2")
   assert_eq(run("$e = {}; $e.$a.$b = 1; $e.$a.$b"), "=> 1")
   assert_eq(run("$e = {}; $e.$a.$b = 1; $e.$a.type"), "=> env")
@@ -2453,8 +2453,8 @@ test "print and a missing else answer nil" {
   assert_eq(run("1.{ if false then 42 }"), "=> nil")
   assert_eq(run("@{1, 2}.{ [0] = 9; if false then 1 }"), "=> nil")
   assert_eq(run("f($x) = if $x then 1; @{f(true), f(false)}"), "=> @{1, nil}")
-  // The nil a missing branch answers is transparent, so a dot on it reads the
-  // frame that wrote the dot.
+  // The nil a missing branch answers resolves to the current `self`, so a dot
+  // on it reads the frame that wrote the dot.
   assert_eq(run("$y = 2; { if false then 3 }.$y"), "=> 2")
 }
 
@@ -2832,9 +2832,12 @@ test "a dot method rejects a named argument for a builtin" {
 
 ///|
 test "nil carries no scope and keeps the subject" {
-  // A dot on nil is transparent: the body runs in the current frame and the
-  // subject does not switch.
+  // A receiver of nil resolves to the current `self`: the same values and
+  // frame as a dot on `self`, whose frame sees the caller's own names as
+  // ambient.
   assert_eq(run("$x = 1; nil.{ $x }"), "=> 1")
+  assert_eq(run("$x = 1; nil.{ ^$x }"), "=> 1")
+  assert_eq(run("$x = 1; @{nil.{ $x }, self.{ $x }}"), "=> @{1, 1}")
   assert_eq(run("1.{ nil.{ self } }"), "=> 1")
   assert_eq(run("@{1, 2}.{ nil.[0] }"), "=> 1")
   assert_eq(run("f($y) = $y + 1; nil.f(2)"), "=> 3")
@@ -2851,8 +2854,8 @@ test "nil carries no scope and keeps the subject" {
   // The binding stays in the env held by `$n`; the top-level `$x` is absent
   // and reads as nil.
   assert_eq(run("$n = nil; $n.$x = 1; $x"), "=> nil")
-  // `self = nil` switches nothing, so the `.if` statement threads a taken
-  // branch and leaves the subject alone on a missing one.
+  // `self = nil` is `self = self`, so the `.if` statement threads a taken
+  // branch and resolves to the current subject on a missing one.
   assert_eq(run("$x = 1; self = nil; $x"), "=> 1")
   assert_eq(run("1.{ self = nil; self }"), "=> 1")
   assert_eq(run("$x = 1; .if false then { $x += 1 }; $x"), "=> 1")

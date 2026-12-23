@@ -2298,8 +2298,8 @@ test "nil never carries a scope" {
   let callable = Value::nil().with_call(scope, Value::number(2.0))
   assert_eq(callable.type_name(), "env")
   assert_eq(callable.scope.unwrap().get("&call").unwrap().display(), "2")
-  // A nil subject is transparent in a frame switch and reads as an env when
-  // the frame has own names.
+  // A nil receiver resolves to the current self: the subject with the frame's
+  // own names in its scope.
   let outer = Env::new(empty_env_table, Value::number(3.0)).bind(
     "$a",
     Value::number(4.0),

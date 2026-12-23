@@ -38,8 +38,8 @@ priv struct Node {
 ///   name read, a call and a block are one form and differ only in the block they
 ///   run. The receiver and the written values are evaluated in the frame the dot
 ///   is written in, in source order, before the block runs; the block reads the
-///   i-th one with `Prepared(i)`. A `nil` receiver is transparent: no frame is
-///   opened and the block runs in the caller's frame and subject. A write under a
+///   i-th one with `Prepared(i)`. A `nil` receiver resolves to the current
+///   `self`, so `nil.{ ... }` opens the same frame as `self.{ ... }`. A write under a
 ///   dot is a `Binding` instead — the base, the steps and the value, as written —
 ///   and lowering turns it into these forms; see `BindPath`.
 /// * `VarRef` is a name read: `$x` for a value and `&f` for the callable itself,

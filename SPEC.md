@@ -131,10 +131,12 @@ The payload types are:
 - Every value other than `nil` MAY carry a scope overlay. A scope overlay is an
   immutable name table; extending a value's scope produces a new value sharing
   the same payload. Functions and callable values use this mechanism as well.
-- `nil` carries no scope overlay. A dot form on `nil` is transparent: it does
-  not open a frame or switch the subject, and evaluates its body in the current
-  frame with the current subject; `self = nil` switches nothing. Attaching
-  names to `nil` through such a form yields an `env`.
+- `nil` carries no scope overlay. A `nil` receiver resolves to the current
+  `self` value (the frame's subject with its own names laid over its scope), so
+  `nil.{ ... }`, `nil.name`, `nil.$x`, `nil.f(...)` and `nil.[i]` mean the same
+  as the corresponding dot forms on `self`; `self = nil` is `self = self`.
+  Attaching names through a nil receiver therefore extends the current subject
+  (at top level, yielding an `env`).
 - A raw function entry (a plain function or a builtin) is not a data value.
   Reading it as a value wraps it in a callable value over the current payload
   and scope snapshot, with `&call` bound to the function.
@@ -246,8 +248,8 @@ function name, which reads as `nil`) raises a runtime error.
 
 ### 4.1 Dot frames and subject switches
 
-A dot form `receiver.{ ... }` on a non-`nil` receiver opens a fresh frame on the
-receiver:
+A dot form `receiver.{ ... }` opens a fresh frame on its receiver (a `nil`
+receiver resolves to the current `self`, as described below):
 
 - its `bindings` is the receiver's own scope overlay (empty for a literal);
 - its `subject` is the receiver;
@@ -259,19 +261,18 @@ receiver:
 The values written beside the dot are evaluated in the caller's frame before
 the new frame opens (sections 5 and 8.2).
 
-A `self = value` with a non-`nil` value, or an `[i] = value` binding applied to
-a non-`nil` result, switches the subject with the same frame-rebuilding rule.
-Earlier `own` names sink into `ambient`, remain readable only through `^`, and
-no longer join the environment a block answers. A closure created after the
-switch does not capture the sunk names.
+A `self = value` switches the subject with the same frame-rebuilding rule;
+`[i] = value` is `self = set(i, value)` and switches with the value that `set`
+answers. Earlier `own` names sink into `ambient`, remain readable only through
+`^`, and no longer join the environment a block answers. A closure created
+after the switch does not capture the sunk names.
 
-A receiver of `nil` is transparent: `nil.{ ... }`, `nil.name`, `nil.$x`,
-`nil.f(...)` and `nil.[i]` do not open a frame or change the subject; their body
-runs in the caller's frame with the caller's subject unchanged, and
-`self = nil` is a no-op that leaves the frame, including its own names, as it
-is. Because `nil` carries no scope, a binding form under such a dot extends the
-current subject (at top level producing an `env`), so `$n = nil; $n.$x = 1`
-leaves `$n` as an env with `$x = 1`.
+A receiver of `nil` resolves to the current `self` value (the frame's subject
+with its own names laid over its scope): `nil.{ ... }`, `nil.name`, `nil.$x`,
+`nil.f(...)` and `nil.[i]` mean the same as the corresponding dot forms on
+`self`, and `self = nil` is `self = self`. Attaching names through such a dot
+therefore extends the current subject (at top level producing an `env`), so
+`$n = nil; $n.$x = 1` leaves `$n` as an env with `$x = 1`.
 
 The keyword `self` reads the frame's subject with the frame's own names laid
 over the subject's scope overlay (the frame's own names win). If the frame has
@@ -290,12 +291,12 @@ A block evaluates its statements in order. Its answer is:
   binding or a binding list) — the current subject with the frame's own names
   added to its scope (own names over the subject's scope overlay).
 
-A subject switch to a non-`nil` value (`self =` or an index entry) empties the
-frame's own names and sinks the earlier ones into the ambient, so a block ending
-directly in such a switch answers just the new subject, while a name bound
-after the switch joins the answered scope. Because `self = nil` is a no-op, a
-block ending directly in `self = nil` answers the current subject with its own
-names, like any other line that adds no subject switch.
+A subject switch (`self =` or an index entry) empties the frame's own names and
+sinks the earlier ones into the ambient, so a block ending directly in such a
+switch answers the new subject, while a name bound after the switch joins the
+answered scope. A `nil` assigned value resolves to the current `self` value (the
+subject with the earlier own names already in its scope), so a block ending in
+`self = nil` answers the current subject with its own names.
 
 At top level, a program is evaluated in the interpreter's persistent global
 frame, whose subject is the builtin environment. Top-level bindings and
@@ -503,8 +504,8 @@ environment for the rest of its block. The binding targets are:
   sugar (`self op= v` is `self = self op v`).
 - `$name .= tail` is sugar for `$name = $name.tail`, where `tail` is any dot
   tail; `&name` and `self` take the same form.
-- `self = value` opens a frame on the value as in section 4.1 (a no-op when
-  `value` is `nil`).
+- `self = value` opens a frame on the value as in section 4.1; a `nil` value
+  resolves to the current `self` (`self = nil` is `self = self`).
 - `[i] = value` is `self = set(i, value)` and applies when the element's turn
   comes. `[i] op= v` and `[i] .= f` use the entry's already evaluated index for
   their read.
@@ -669,9 +670,9 @@ and lookup rules MUST match the frame model. A plain function called as a dot
 method runs in the dot frame, so its free names see the receiver's scope and
 `self` is the receiver. Reading a method as a value (`$e.&f`, `$xs.&map`) wraps
 it in a callable value over the receiver's payload and scope with
-`&call`, so the receiver's payload type is preserved. A dot on `nil` is
-transparent (section 4.1). `self` reads the frame's subject with its own names
-over the subject's scope (section 4.1).
+`&call`, so the receiver's payload type is preserved. A receiver of `nil`
+resolves to the current `self` (section 4.1). `self` reads the frame's subject
+with its own names over the subject's scope (section 4.1).
 
 ### 8.3 Write paths
 

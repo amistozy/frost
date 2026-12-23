@@ -28,9 +28,10 @@ when no parentheses follow).
 Code runs in a frame around a subject (`self`). A dot opens a frame on its
 receiver, and a block answers its last expression or, when it ends in bindings,
 its subject with those names added to its scope. `self = value` and `[i] = value`
-switch the subject; a dot on `nil` is transparent; a normal lookup checks the
-block, the subject's scope, then the builtins, then `nil`, while `^` reads the
-caller's names explicitly.
+switch the subject; a receiver of `nil` resolves to the current `self` (so
+`nil.{ ... }` is `self.{ ... }` and `self = nil` is `self = self`); a normal
+lookup checks the block, the subject's scope, then the builtins, then `nil`,
+while `^` reads the caller's names explicitly.
 
 ```frost
 $x = 1;

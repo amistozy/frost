@@ -113,7 +113,7 @@ test "each walks a collection for what the callback does" {
     run("@{1, 2}.each { $x -> if $x == 1 then nil else self }"),
     "=> nil",
   )
-  // The walk answers nil, so even a leading `.` switches nothing.
+  // The walk answers nil, so even a leading `.` resolves to the current self.
   assert_eq(
     run("$numbers = @{1, 2}; $numbers.each { $x -> > $x }; self.type"),
     "1\n2\n=> env",

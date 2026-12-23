@@ -1804,12 +1804,15 @@ fn compare_numbers(
 /// Every switch rebuilds the frame around the receiver's scope: `own` sinks into
 /// the ambient and the previous subject's scope is forgotten, so earlier names
 /// stay readable in the block but no longer shadow the receiver's scope or join
-/// the value the block answers. A `nil` receiver is transparent and leaves the
-/// frame unchanged. A dot whose body is one name read, or one call of a pure
-/// builtin, does not build one at all; see `dot_name` and `dot_call`.
+/// the value the block answers. A `nil` receiver resolves to the current `self`
+/// (the subject with the frame's own names), so `nil.{ ... }` is `self.{ ... }`.
+/// A dot whose body is one name read, or one call of a pure builtin, does not
+/// build one at all; see `dot_name` and `dot_call`.
 fn with_env(env : Env, receiver : Value) -> Env {
-  if receiver.payload is PNil {
-    return env
+  let receiver = if receiver.payload is PNil {
+    env.subject_value()
+  } else {
+    receiver
   }
   {
     own: empty_env_table,
@@ -1932,8 +1935,7 @@ fn eval_values(
 ///|
 /// Evaluate one dot form: the receiver and the values written beside it, in the
 /// frame the form is written in and in source order, then the block in the frame
-/// the receiver opens. A `nil` receiver is transparent: it opens no frame and
-/// the body runs directly in the caller's frame and subject.
+/// the receiver opens. A `nil` receiver resolves to the current `self`.
 fn eval_with(
   interp : Interpreter,
   env : Env,
@@ -1942,11 +1944,12 @@ fn eval_with(
   body : CoreNode,
 ) -> Value raise FrostError {
   let receiver = eval_operand(interp, env, receiver_node)
-  let transparent = receiver.payload is PNil
+  let receiver = if receiver.payload is PNil {
+    env.subject_value()
+  } else {
+    receiver
+  }
   if value_nodes.is_empty() {
-    if transparent {
-      return eval_core(interp, env, body)
-    }
     if body.core is CVarRef(name) {
       return dot_name(interp, receiver, name)
     }
@@ -1969,14 +1972,6 @@ fn eval_with(
     slot
   } else {
     eval_values(interp, env, value_nodes)
-  }
-  if transparent {
-    let saved = interp.prepared
-    interp.prepared = values
-    defer {
-      interp.prepared = saved
-    }
-    return eval_core(interp, env, body)
   }
   if body.core is CVarRef(name) {
     return dot_name(interp, receiver, name)
@@ -2006,11 +2001,12 @@ fn eval_with_tail(
   body : CoreNode,
 ) -> Value? raise FrostError {
   let receiver = eval_operand(interp, env, receiver_node)
-  let transparent = receiver.payload is PNil
+  let receiver = if receiver.payload is PNil {
+    env.subject_value()
+  } else {
+    receiver
+  }
   if value_nodes.is_empty() {
-    if transparent {
-      return eval_core_tail(interp, env, body)
-    }
     if body.core is CVarRef(name) {
       return Some(dot_name(interp, receiver, name))
     }
@@ -2033,14 +2029,6 @@ fn eval_with_tail(
     slot
   } else {
     eval_values(interp, env, value_nodes)
-  }
-  if transparent {
-    let saved = interp.prepared
-    interp.prepared = values
-    defer {
-      interp.prepared = saved
-    }
-    return eval_core_tail(interp, env, body)
   }
   if body.core is CVarRef(name) {
     return Some(dot_name(interp, receiver, name))

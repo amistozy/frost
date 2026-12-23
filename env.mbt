@@ -25,8 +25,9 @@
 /// Every switch rebuilds the frame around the receiver's scope: `own` empties
 /// into the `ambient` and the previous subject's scope is forgotten, so earlier
 /// names stay visible but no longer shadow the receiver's scope or join the
-/// value the block answers. A `nil` receiver is transparent: it opens no frame
-/// and leaves the current subject and frame alone.
+/// value the block answers. A `nil` receiver resolves to the current `self` (the
+/// subject with the frame's own names over its scope), so `nil.{ ... }` opens
+/// the same frame as `self.{ ... }`.
 ///
 /// `self = value` builds that same frame over the frame it is written in, which is
 /// what makes `{ ...; self = $e; ... }` and `$e.{ ... }` one form. A switch to
