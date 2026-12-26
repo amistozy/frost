@@ -52,10 +52,11 @@ priv struct Node {
 ///   tell `[i] = value` from a definition of `get`.
 /// * `And` / `Or` are separate nodes because they short-circuit and return one
 ///   of their operands rather than a coerced boolean.
-/// * `Interpolated` is a string literal with holes: `"n = "(n)"!"`. A `(` that
-///   follows the quotes holds one expression, and the text after it continues
-///   the same literal. Every hole is therefore ordinary code outside the
-///   string, which costs neither the lexer nor an editor grammar anything.
+/// * `Interpolated` is a string expression with holes: `"n = "(n)"!"`.
+///   Adjacent string literals concatenate and `(expr)` holes may follow each
+///   other, so `"a" "b"(x)(y)` joins text and holes left to right. Every hole
+///   is ordinary code outside the string, which costs neither the lexer nor an
+///   editor grammar anything.
 priv enum Expr {
   NilLit
   BoolLit(Bool)

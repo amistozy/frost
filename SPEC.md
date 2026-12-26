@@ -50,12 +50,19 @@ number using test names beginning with `spec`.
   `\r`, `\\`, `\"` and `\'`; any other escape is a syntax error. An unescaped
   newline before the closing quote is a syntax error; end of input inside a
   string is incomplete input.
-- A `(expression)` following a string literal, or following a preceding
-  interpolation hole, continues that literal as an interpolated hole. Adjacent
-  text pieces and holes form one interpolated string. Each hole is ordinary
-  code evaluated in the frame that holds the literal; its value is rendered as
-  described in section 3.2 (a custom `&str` hook runs, and may raise). A
-  trailing piece of text after a hole is allowed; a hole may be the last piece.
+- A string expression starts with a string literal and continues with any
+  number of adjacent string literals or `(expression)` interpolation holes, in
+  any order. Adjacent string literals concatenate before evaluation (`"a" "b"`
+  is `"ab"`), so a literal can be laid out over several source lines with no
+  layout characters entering its value; newlines in the value are written with
+  `\n` or `\r\n`. A hole follows a literal or another hole as a
+  `(expression)`; each hole is ordinary code evaluated in the frame that holds
+  the literal, left to right, and its value is rendered as described in
+  section 3.2 (a custom `&str` hook runs, and may raise). Consecutive holes
+  (`"a"(x)(y)`) and a last item that is a hole are allowed. Whitespace,
+  newlines and comments between pieces are ignored. A parenthesized expression
+  is not a string literal and cannot start or continue a string expression
+  (`("a")(x)` is not interpolation).
 - `nil`, `true` and `false` are literals. `self` is a keyword expression, not a
   binding name.
 - `@{...}` is a vector literal and `#{...}` is a map literal. Both allow an

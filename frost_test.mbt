@@ -1347,6 +1347,14 @@ test "a string interpolates the expressions written after it" {
   assert_eq(run("\"n = \"(1 + 1)"), "=> n = 2")
   assert_eq(run("\"n = \"(1 + 1)\"!\""), "=> n = 2!")
   assert_eq(run("\"a\"(1)\"b\"(2)\"c\""), "=> a1b2c")
+  // Adjacent literals concatenate, holes may follow each other, and layout
+  // whitespace or comments between pieces never enter the string.
+  assert_eq(run("\"a\" \"b\""), "=> ab")
+  assert_eq(run("\"a\"(1)(2)\"b\""), "=> a12b")
+  assert_eq(run("\"a\" \"\"(1) \"b\""), "=> a1b")
+  assert_eq(run("\"a\"\n  \"b\""), "=> ab")
+  assert_eq(run("\"a\\n\"\n  // joined pieces\n  \"b\"(1) \"c\""), "=> a\nb1c")
+  assert_eq(run("\"a\\r\\n\" \"b\".length"), "=> 4")
   // An empty first or last piece of text is allowed, and a literal may end
   // with a hole.
   assert_eq(run("\"\"(1)"), "=> 1")
@@ -1389,9 +1397,10 @@ test "an interpolation reports what it is missing" {
   assert_true(
     incomplete_of("\"a\"(1").contains("`)` after an interpolated expression"),
   )
-  // Two literals side by side are still two statements, not a concatenation.
+  // A parenthesized expression is not a string literal, so it cannot start a
+  // string expression.
   assert_true(
-    syntax_error_of("\"a\" \"b\"").contains("expected `;` between statements"),
+    syntax_error_of("(\"a\")(1)").contains("cannot call an expression"),
   )
 }
 

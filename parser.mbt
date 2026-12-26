@@ -1307,39 +1307,59 @@ fn Parser::parse_primary(self : Parser) -> Node raise FrostError {
 }
 
 ///|
-/// A string literal, and the expressions it interpolates.
+/// A string expression: one string literal followed by any number of adjacent
+/// string literals or `(expr)` holes.
 ///
-/// A `(` straight after the closing quotes starts a hole, and the literal ends
-/// with the last piece of text or with a hole. The hole holds one ordinary
-/// expression, so a call, a block or a nested literal all work there without a
-/// grammar of their own; the text that follows it continues the same literal:
+/// Adjacent text pieces concatenate, and holes may follow one another, so the
+/// pieces are read left to right in any order:
 ///
 /// ```text
 /// "n = "(1 + 1)              "n = 2"
 /// "n = "(1 + 1)"!"           "n = 2!"
-/// "a"(1)"b"(2)               "a1b2"
+/// "a" "b"                    "ab"
+/// "a"(1)(2)"b"               "a12b"
 /// ```
+///
+/// Whitespace, newlines and comments between the pieces are ignored and never
+/// enter the string, so a long literal can be laid out over several source
+/// lines; content newlines are written with `\n` or `\r\n`. A literal with no
+/// hole stays a plain `StringLit` built from its concatenated text.
 fn Parser::parse_string(
   self : Parser,
   token : Token,
   text : String,
 ) -> Node raise FrostError {
   self.advance()
-  if !self.check(LParen) {
-    return { expr: StringLit(text), pos: token.position(), }
-  }
-  let pieces : Array[StrPiece] = [StrText(text)]
-  while self.check(LParen) {
-    self.advance()
-    let hole = self.parse_expression()
-    self.expect(RParen, "`)` after an interpolated expression")
-    pieces.push(StrHole(hole))
-    if self.current().kind is Str(text) {
+  let builder = StringBuilder()
+  builder.write_string(text)
+  let pieces : Array[StrPiece] = []
+  let mut has_hole = false
+  for ;; {
+    let kind = self.current().kind
+    if kind is Str(next) {
       self.advance()
-      pieces.push(StrText(text))
+      builder.write_string(next)
+    } else if kind is LParen {
+      self.advance()
+      let hole = self.parse_expression()
+      self.expect(RParen, "`)` after an interpolated expression")
+      let pending = builder.to_string()
+      if pending.length() > 0 {
+        pieces.push(StrText(pending))
+      }
+      builder.reset()
+      pieces.push(StrHole(hole))
+      has_hole = true
     } else {
       break
     }
+  }
+  if !has_hole {
+    return { expr: StringLit(builder.to_string()), pos: token.position(), }
+  }
+  let trailing = builder.to_string()
+  if trailing.length() > 0 {
+    pieces.push(StrText(trailing))
   }
   { expr: Interpolated(pieces), pos: token.position(), }
 }

@@ -53,6 +53,12 @@ test "spec 2 lexical structure" {
   assert_eq(spec_run("$x = 1; // trailing comment\n $x + 1"), "=> 2")
   assert_eq(spec_run("// comment only\n1"), "=> 1")
   assert_eq(spec_run("\"a\\n\"(\"b\")"), "=> a\nb")
+  assert_eq(spec_run("\"a\"\n\"b\""), "=> ab")
+  assert_eq(spec_run("\"a\"(1)(2)\"b\""), "=> a12b")
+  assert_eq(spec_run("\"a\\r\\n\" \"b\".length"), "=> 4")
+  assert_true(
+    spec_syntax_error("(\"a\")(1)").contains("cannot call an expression"),
+  )
   assert_eq(spec_run("1e3 + 2.5e-1"), "=> 1000.25")
   assert_eq(spec_run("?{ 1 + 2 }"), "=> {1 + 2 = 3}")
   assert_true(

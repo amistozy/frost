@@ -1346,6 +1346,30 @@ test "an interpolated literal keeps its text and holes in order" {
     Bind(_) | BindMany(_) | Continuation(_, _, _) | Print(_, _) =>
       fail("expected an expression statement")
   }
+  // Adjacent literals and holes combine left to right, with text runs merged.
+  let joined = parse_program("\"a\" \"b\"(1)(2)\"c\"") catch {
+    error => fail(error.message())
+  }
+  match joined[0] {
+    Eval(node) =>
+      match node.expr {
+        Interpolated(pieces) =>
+          assert_eq(pieces.map(piece_summary), [
+            "text:ab", "number", "number", "text:c",
+          ])
+        _ => fail("expected an interpolated literal")
+      }
+    Bind(_) | BindMany(_) | Continuation(_, _, _) | Print(_, _) =>
+      fail("expected an expression statement")
+  }
+  let concatenated = parse_program("\"a\" \"b\"") catch {
+    error => fail(error.message())
+  }
+  match concatenated[0] {
+    Eval(node) => assert_true(node.expr is StringLit("ab"))
+    Bind(_) | BindMany(_) | Continuation(_, _, _) | Print(_, _) =>
+      fail("expected an expression statement")
+  }
   // A literal with no hole keeps the plain form.
   let plain = parse_program("\"a\"") catch { error => fail(error.message()) }
   match plain[0] {
