@@ -122,8 +122,6 @@ fn Value::boolean(value : Bool) -> Value {
 }
 
 ///|
-
-///|
 /// The integral range whose numbers are shared as constants: the way a host
 /// runtime caches small integers, and equally unobservable here because Frost
 /// numbers are immutable and compare by value.

@@ -151,7 +151,10 @@ fn TokenKind::describe(self : TokenKind) -> String {
 /// sigils are the only names the language has, so this is what a parameter list
 /// is made of.
 fn TokenKind::is_name(self : TokenKind) -> Bool {
-  self is DollarName(_) || self is AmpName(_)
+  match self {
+    DollarName(_) | AmpName(_) => true
+    _ => false
+  }
 }
 
 ///|
@@ -247,12 +250,18 @@ fn Lexer::advance(self : Lexer) -> Unit {
 
 ///|
 fn is_digit(c : UInt16) -> Bool {
-  c >= '0' && c <= '9'
+  match c {
+    '0'..<='9' => true
+    _ => false
+  }
 }
 
 ///|
 fn is_ident_start(c : UInt16) -> Bool {
-  (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+  match c {
+    'a'..<='z' | 'A'..<='Z' | '_' => true
+    _ => false
+  }
 }
 
 ///|

@@ -23,9 +23,7 @@ fn lower_program(statements : Array[Stmt]) -> CoreNode {
     return program_answer(nil_node(pos), pos)
   }
   let mut body = lower_program_tail(statements[count - 1], pos)
-  let mut at = count - 1
-  while at > 0 {
-    at -= 1
+  for at in (count - 1)>..0 {
     body = lower_statement_before(statements[at], body, pos)
   }
   body
@@ -129,8 +127,7 @@ fn wrap_bindings(
   let reversed : Array[CoreNode] = []
   let mut result = body
   let mut after = 0
-  let mut at = count - 1
-  while at >= 0 {
+  for at in (count - 1)>=..0 {
     let binding = bindings[at]
     let slots = match binding {
       BindName(name, value_node) => {
@@ -175,7 +172,6 @@ fn wrap_bindings(
       }
     }
     after += slots
-    at -= 1
   }
   { core: CPrepare(reversed.rev(), result), pos, }
 }
@@ -264,9 +260,7 @@ fn lower_block(statements : Array[Stmt], pos : Position) -> CoreNode {
     return env_value_node(pos)
   }
   let mut body = lower_block_tail(statements[count - 1], pos)
-  let mut index = count - 1
-  while index > 0 {
-    index -= 1
+  for index in (count - 1)>..0 {
     body = lower_statement_before(statements[index], body, pos)
   }
   body
@@ -503,18 +497,15 @@ fn lower_path_form(
   }
   // One block per step below the outermost: each writes the step it reached with
   // the form the next level opened as the value.
-  let mut level = last
-  while level > 0 {
-    let at = step_read(steps, prepared, level - 1)
+  for level in last>..0 {
+    let at = step_read(steps, prepared, level)
     let form = { core: CWith(at, [], tail), pos: at.pos, }
-    let parent = level - 1
     tail = path_step_tail(
-      steps[parent],
-      prepared[parent],
+      steps[level],
+      prepared[level],
       form,
-      path_tail_pos(steps, parent, receiver.pos),
+      path_tail_pos(steps, level, receiver.pos),
     )
-    level -= 1
   }
   { core: CWith(receiver, values, tail), pos: receiver.pos, }
 }
@@ -730,11 +721,9 @@ fn nest_path_read(
   read : CoreNode,
 ) -> CoreNode {
   let mut nested = read
-  let mut level = last
-  while level > 0 {
-    let at = step_read(steps, prepared, level - 1)
+  for level in last>..0 {
+    let at = step_read(steps, prepared, level)
     nested = { core: CWith(at, [], nested), pos: at.pos, }
-    level -= 1
   }
   nested
 }
@@ -812,18 +801,15 @@ fn lower_path_apply(
     PathField(_, _) | PathIndex(_) =>
       path_step_tail(steps[last], prepared[last], final_value, tail_pos)
   }
-  let mut level = last
-  while level > 0 {
-    let at = step_read(steps, prepared, level - 1)
+  for level in last>..0 {
+    let at = step_read(steps, prepared, level)
     let form = { core: CWith(at, [], tail), pos: at.pos, }
-    let parent = level - 1
     tail = path_step_tail(
-      steps[parent],
-      prepared[parent],
+      steps[level],
+      prepared[level],
       form,
-      path_tail_pos(steps, parent, receiver.pos),
+      path_tail_pos(steps, level, receiver.pos),
     )
-    level -= 1
   }
   { core: CWith(receiver, values, tail), pos: receiver.pos, }
 }

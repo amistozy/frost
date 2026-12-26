@@ -1997,14 +1997,13 @@ fn Parser::parse_question_head(
 /// semicolons. Scanning skips nested brackets so `=` inside a call or literal
 /// does not count.
 fn Parser::looks_like_env_pattern(self : Parser) -> Bool {
-  let mut index = self.pos + 1
   let mut parens = 0
   let mut brackets = 0
   let mut braces = 0
   let mut top_count = 0
   let mut first_is_name = false
   let mut second_is_question = false
-  for ;; {
+  for index in (self.pos + 1)..<self.tokens.length() {
     let kind = self.tokens[index].kind
     if kind is Eof {
       break
@@ -2015,9 +2014,8 @@ fn Parser::looks_like_env_pattern(self : Parser) -> Bool {
         Eq | Comma => return true
         _ => {
           top_count += 1
-          let is_name = kind is DollarName(_) || kind is AmpName(_)
           if top_count == 1 {
-            first_is_name = is_name
+            first_is_name = kind.is_name()
           } else if top_count == 2 {
             second_is_question = kind is Question
           }
@@ -2033,7 +2031,6 @@ fn Parser::looks_like_env_pattern(self : Parser) -> Bool {
       RBrace => if braces > 0 { braces -= 1 }
       _ => ()
     }
-    index += 1
   }
   (top_count == 1 && first_is_name) ||
   (top_count == 2 && first_is_name && second_is_question)
@@ -2070,7 +2067,7 @@ fn Parser::parse_env_pattern(self : Parser) -> Pattern raise FrostError {
       }
       _ => false
     }
-    let field : (Node, Pattern) = if shorthand {
+    let field = if shorthand {
       let name_token = self.current()
       let name = match name_token.kind {
         DollarName(name) => "$\{name}"
@@ -2078,15 +2075,8 @@ fn Parser::parse_env_pattern(self : Parser) -> Pattern raise FrostError {
         _ => abort("a shorthand env field is a name")
       }
       self.advance()
-      let non_nil = if self.check(Question) {
-        self.advance()
-        true
-      } else {
-        false
-      }
       let node = { expr: VarRef(name), pos: name_token.position(), }
-      let pattern = if non_nil { PNonNilCapture(name) } else { PCapture(name) }
-      (node, pattern)
+      (node, self.finish_capture(name))
     } else {
       let expr = self.parse_expression()
       self.expect(Eq, "`=` after an env field expression")
@@ -2111,6 +2101,18 @@ fn Parser::parse_env_pattern(self : Parser) -> Pattern raise FrostError {
 }
 
 ///|
+/// Complete a capture pattern after its name, consuming a `?` when present
+/// (`$x?` / `&f?` match only non-`nil` values).
+fn Parser::finish_capture(self : Parser, name : String) -> Pattern {
+  if self.check(Question) {
+    self.advance()
+    PNonNilCapture(name)
+  } else {
+    PCapture(name)
+  }
+}
+
+///|
 fn Parser::parse_pattern_primary(self : Parser) -> Pattern raise FrostError {
   let token = self.current()
   match token.kind {
@@ -2120,23 +2122,11 @@ fn Parser::parse_pattern_primary(self : Parser) -> Pattern raise FrostError {
     }
     DollarName(name) => {
       self.advance()
-      let name = "$\{name}"
-      if self.check(Question) {
-        self.advance()
-        PNonNilCapture(name)
-      } else {
-        PCapture(name)
-      }
+      self.finish_capture("$\{name}")
     }
     AmpName(name) => {
       self.advance()
-      let name = "&\{name}"
-      if self.check(Question) {
-        self.advance()
-        PNonNilCapture(name)
-      } else {
-        PCapture(name)
-      }
+      self.finish_capture("&\{name}")
     }
     True => {
       self.advance()

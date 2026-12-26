@@ -452,7 +452,7 @@ async fn run_repl() -> Unit {
   )
   let buffer = StringBuilder()
   let mut pending = false
-  while true {
+  for ;; {
     let prompt = if pending { "  ...> " } else { "frost> " }
     let line = read_line(prompt)
     if line is Some(text) {
