@@ -152,7 +152,7 @@ The payload types are:
 - There is no separate function type in the source language: a function value
   is a value whose scope carries `&call`, and its `type` is the type of its
   payload (at top level, `env`).
-- `print`, `println`, `assert`, `each`, `> expr`, and an `if` (or omitted `if!`
+- `print`, `println`, `each`, `> expr`, and an `if` (or omitted `if!`
   fallback) that matches no branch answer `nil`.
 
 ### 3.1 Truthiness
@@ -286,7 +286,7 @@ A block evaluates its statements in order. Its answer is:
 - the value of its last statement, if the last statement is an expression or a
   `<-` continuation statement (which lowers to a call);
 - nil, if its last statement is `> expr` or an expression whose value is `nil`
-  (including calls to `print`, `println`, `assert` or `each`, and a conditional
+  (including calls to `print`, `println` or `each`, and a conditional
   with no matching branch and no fallback);
 - otherwise — when the block is empty or ends in a binding statement (a single
   binding or a binding list) — the current subject with the frame's own names
@@ -742,18 +742,14 @@ builtin called through a dot reads its receiver as the frame's subject; a plain
 call reads the subject of the frame that wrote it. Builtins take positional
 arguments only; a named argument is a runtime error.
 
-- Output and errors: `print` takes one argument, writes its rendered text, and
-  answers `nil`; `println` takes zero or one argument, writes the text and a
-  newline, and answers `nil`; `assert` takes two arguments
-  (`assert($cond, $message)`) and raises a runtime error with the rendered
-  message when the condition is falsy, answering `nil` otherwise. Failure
-  reporting uses one error slot per interpreter: `fail($message)` renders its
-  one argument, stores that text in the slot, and answers `nil`; `why` takes no
-  arguments and answers the slot text, or `nil` when no failure was recorded;
-  `panic` takes zero or one argument: a non-nil argument raises a runtime error
-  with its rendered text, while an omitted or `nil` argument raises with the
-  slot text, or `"panic"` when the slot is empty. Reading `why` leaves the slot
-  unchanged.
+- Output and failures: `print` takes one argument, writes its rendered text,
+  and answers `nil`; `println` takes zero or one argument, writes the text and
+  a newline, and answers `nil`. Programs report recoverable failures with
+  `fail($message)`, which renders its one argument, stores the text in the
+  interpreter's error slot, and answers `nil`; `why` takes no arguments and
+  answers the slot text, or `nil` when no failure was recorded, leaving the
+  slot unchanged. No builtin raises a runtime error explicitly: runtime errors
+  come from the interpreter and other builtins.
 - Values: `str` answers the rendered text of its receiver as a string; `type`
   answers the receiver's type name (`nil`, `bool`, `number`, `string`,
   `vector`, `map`, `env`); `length` and `is_empty` work on strings, vectors and
@@ -907,8 +903,9 @@ and stack rules as any other program.
   `nil` value.
 - Builtins that use `nil` for absence (`get`, `pop`, `peek`, `parse_number`) do
   not write the slot. `fail` is how a program records a reason before answering
-  `nil`; `panic` raises an unrecoverable runtime error, using the slot text
-  when no explicit message is given.
+  `nil`. Runtime errors are raised only by the interpreter and builtins; when
+  `Interpreter::render_error` renders a runtime error while the slot holds text,
+  it appends that text as a `last failure: <text>` line (section 10).
 
 ## 10. Errors and Resource Limits
 
@@ -926,13 +923,16 @@ the quoted source line and a caret under the column only for a position in the
 top-level source; a module position renders as its message alone, and an
 `IncompleteInput` has no source position. `Interpreter::render_error(error,
 source)` renders an error against the source it belongs to, quoting a registered
-module's own source with its canonical id above the snippet. `is_incomplete()`
+module's own source with its canonical id above the snippet. For a runtime
+error, when the interpreter's error slot holds text, `render_error` appends a
+line `last failure: <text>` after the rendered diagnostic; `message` and
+`FrostError::render` do not read the slot. `is_incomplete()`
 tells whether more input could complete the program; the REPL uses it to decide
 whether to keep reading. `FrostError` implements `Show` with the same text as
 `message`.
 
-Runtime errors include, at least: an explicit `panic`, calling a non-callable
-value, a non-callable hook slot, wrong argument shapes where a builtin requires
+Runtime errors include, at least: calling a non-callable value, a non-callable
+hook slot, wrong argument shapes where a builtin requires
 a shape, invalid types, index/slice bounds where checked, division by zero,
 invalid comparisons, cyclic or overly deep comparison keys, duplicate named
 arguments, module loading failures and resource-limit failures. Env pattern

@@ -355,7 +355,7 @@ test "spec 10 errors and diagnostics" {
   assert_true(
     spec_runtime_error("\nnope + 1").contains("runtime error: line 2"),
   )
-  assert_true(spec_runtime_error("panic(\"boom\")").contains("boom"))
+  assert_true(spec_runtime_error("1 / 0").contains("division by zero"))
   assert_true(spec_runtime_error("make(1000001, 0)").contains("limit"))
 }
 
@@ -527,8 +527,8 @@ test "spec 9 protocol hook contracts" {
     ),
   )
   assert_true(
-    spec_runtime_error("$e = { add($o) = panic(\"boom\") }; $e + 1").contains(
-      "boom",
+    spec_runtime_error("$e = { add($o) = 1 / 0 }; $e + 1").contains(
+      "division by zero",
     ),
   )
   // Unary `-` only falls back on non-numbers, and no-argument hooks follow the
@@ -618,8 +618,8 @@ test "spec 9 protocol hook contracts" {
     ),
   )
   assert_true(
-    spec_runtime_error("$e = { get($i) = panic(\"bad\") }; $e.[0]").contains(
-      "bad",
+    spec_runtime_error("$e = { get($i) = 1 / 0 }; $e.[0]").contains(
+      "division by zero",
     ),
   )
 }
@@ -630,7 +630,5 @@ test "spec 9 recoverable failure slot" {
   assert_eq(spec_run("fail(\"nope\")"), "=> nil")
   assert_eq(spec_run("fail(\"nope\"); why"), "=> nope")
   assert_eq(spec_run("fail(\"nope\"); 42; why"), "=> nope")
-  assert_true(spec_runtime_error("panic(\"boom\")").contains("boom"))
-  assert_true(spec_runtime_error("fail(\"slot\"); panic").contains("slot"))
-  assert_true(spec_runtime_error("panic").contains("panic"))
+  assert_eq(spec_run("fail(\"nope\"); why; 1"), "=> 1")
 }

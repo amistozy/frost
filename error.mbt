@@ -110,7 +110,7 @@ pub fn Interpreter::render_error(
   error : FrostError,
   source : String,
 ) -> String {
-  match error {
+  let rendered = match error {
     SyntaxError(position, _) | RuntimeError(position, _) =>
       if position.source_id() != 0 {
         if self.sources.get(position.source_id()) is Some(entry) {
@@ -122,6 +122,15 @@ pub fn Interpreter::render_error(
         error.render_in(source, None)
       }
     IncompleteInput(_) => error.message()
+  }
+  match error {
+    RuntimeError(_, _) =>
+      if self.last_error is Some(text) {
+        "\{rendered}\nlast failure: \{text}"
+      } else {
+        rendered
+      }
+    _ => rendered
   }
 }
 

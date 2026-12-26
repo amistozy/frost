@@ -171,7 +171,7 @@ test "UCS env patterns" {
   )
   assert_eq(
     run(
-      "$p = { $x = 1; str = { panic(\"str\") }; key = { panic(\"key\") }; get = { panic(\"get\") } }; if $p is { $x } then $x else 0",
+      "$p = { $x = 1; str = { 1 / 0 }; key = { 1 / 0 }; get = { 1 / 0 } }; if $p is { $x } then $x else 0",
     ),
     "=> 1",
   )
@@ -372,13 +372,13 @@ test "flat if? and if! with UCS conditions" {
 test "UCS pattern matching does not call hooks" {
   assert_eq(
     run(
-      "$p = { $x = 1; str = { panic(\"str\") }; key = { panic(\"key\") }; get = { panic(\"get\") } }; if $p is $x then 1 else 0",
+      "$p = { $x = 1; str = { 1 / 0 }; key = { 1 / 0 }; get = { 1 / 0 } }; if $p is $x then 1 else 0",
     ),
     "=> 1",
   )
   assert_eq(
     run(
-      "$n = 1.{ str = { panic(\"str\") }; key = { panic(\"key\") } }; if $n is 1 then \"num\" else \"no\"",
+      "$n = 1.{ str = { 1 / 0 }; key = { 1 / 0 } }; if $n is 1 then \"num\" else \"no\"",
     ),
     "=> num",
   )

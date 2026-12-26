@@ -202,15 +202,17 @@ test "number methods wrap Double" {
 }
 
 ///|
-test "assert and panic report through the runtime" {
-  assert_eq(run("assert(true, \"ok\")"), "=> nil")
-  assert_eq(run("1.{ assert(true, \"ok\") }"), "=> nil")
+test "assert and panic are not builtins" {
   assert_true(
-    runtime_error_of("assert(false, \"nope\")").contains(
-      "assertion failed: nope",
+    runtime_error_of("assert(true, \"ok\")").contains(
+      "cannot call a value of type nil",
     ),
   )
-  assert_true(runtime_error_of("panic(\"boom\")").contains("boom"))
+  assert_true(
+    runtime_error_of("panic(\"boom\")").contains(
+      "cannot call a value of type nil",
+    ),
+  )
 }
 
 ///|
@@ -418,7 +420,7 @@ test "sort_by compares what the function answers" {
     "=> @{@{a, 1}, @{a, 3}, @{b, 2}}",
   )
   // No element, no call.
-  assert_eq(run("@{}.sort_by { $x -> panic(\"boom\") }"), "=> @{}")
+  assert_eq(run("@{}.sort_by { $x -> 1 / 0 }"), "=> @{}")
 }
 
 ///|
@@ -470,8 +472,8 @@ test "sort reports a value with no place in the order" {
 ///|
 test "sort_by reports the first comparison failure" {
   assert_true(
-    runtime_error_of("@{3, 2, 1}.sort_by { $x -> panic(\"boom\") }").contains(
-      "boom",
+    runtime_error_of("@{3, 2, 1}.sort_by { $x -> 1 / 0 }").contains(
+      "division by zero",
     ),
   )
   assert_true(
@@ -565,21 +567,5 @@ test "fail records a reason and why reads it" {
   )
   assert_true(
     runtime_error_of("fail").contains("`fail` expects 1 argument(s), got 0"),
-  )
-}
-
-///|
-test "the fatal builtin raises with a message or the error slot" {
-  assert_true(runtime_error_of("panic(\"boom\")").contains("boom"))
-  assert_true(runtime_error_of("fail(\"slot\"); panic").contains("slot"))
-  assert_true(runtime_error_of("fail(\"slot\"); panic(nil)").contains("slot"))
-  assert_true(runtime_error_of("panic").contains("panic"))
-  assert_true(
-    runtime_error_of("fail(\"slot\"); panic(\"custom\")").contains("custom"),
-  )
-  assert_true(
-    runtime_error_of("panic(\"a\", \"b\")").contains(
-      "`panic` expects 0 or 1 argument(s), got 2",
-    ),
   )
 }

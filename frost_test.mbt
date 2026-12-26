@@ -459,11 +459,6 @@ test "runtime failures" {
   assert_true(runtime_error_of("1 + \"a\"").contains("`+` expects"))
   assert_true(runtime_error_of("@{}.set(0, 1)").contains("out of range"))
   assert_true(runtime_error_of("@{1}.set(3, 1)").contains("out of range"))
-  assert_true(
-    runtime_error_of("assert(false, \"boom\")").contains(
-      "assertion failed: boom",
-    ),
-  )
   // A key of another type is its `str` form, so neither a collection nor NaN
   // is an error: the lookup simply misses, and NaN becomes the key "NaN".
   assert_eq(run("#{}.get(@{1})"), "=> nil")
@@ -1933,10 +1928,8 @@ test "an env describes itself with its own str" {
       "renders too deeply",
     ),
   )
-  // `panic` writes the env the same way.
-  assert_true(
-    runtime_error_of("$e = { str = \"boom\" }; panic($e)").contains("boom"),
-  )
+  // `fail` writes the env the same way.
+  assert_eq(run("$e = { str = \"boom\" }; fail($e); why"), "=> boom")
 }
 
 ///|
@@ -2363,7 +2356,7 @@ test "flat `if?` and `if!` take the rest of the block as one branch" {
   assert_eq(run("1.{ if? false then self; 2 }"), "=> 2")
   assert_eq(run("1.{ if! true; 2 }"), "=> 2")
   assert_eq(run("1.{ if! false; 2 }"), "=> nil")
-  assert_eq(run("if? true then self; panic(\"boom\")"), "=> <env>")
+  assert_eq(run("if? true then self; 1 / 0"), "=> <env>")
   assert_eq(run("if! true; $x = 2; $x + 1"), "=> 3")
   assert_eq(run("if? false then self; $x = 2; $x + 1"), "=> 3")
   assert_true(
@@ -2917,4 +2910,24 @@ test "vector literals spread vectors and nil" {
     ),
   )
   assert_true(syntax_error_of("@{..}").contains("expected an expression"))
+}
+
+///|
+fn rendered_interpreter_error(source : String) -> String raise {
+  let interpreter = @frost.Interpreter::new()
+  let value = interpreter.eval(source) catch {
+    error => return interpreter.render_error(error, source)
+  }
+  fail("expected an error, got \{value.display()}")
+}
+
+///|
+test "render_error appends the last failure text" {
+  let text = rendered_interpreter_error("fail(\"cannot read\"); 1 + nil")
+  assert_true(text.contains("runtime error: line 1"))
+  assert_true(text.contains("last failure: cannot read"))
+  let plain = rendered_interpreter_error("1 + nil")
+  assert_false(plain.contains("last failure"))
+  let syntax = rendered_interpreter_error("fail(\"old\"); $x = ;")
+  assert_false(syntax.contains("last failure"))
 }
