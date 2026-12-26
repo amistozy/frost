@@ -199,7 +199,9 @@ fn plain_builtins() -> Array[BuiltinEntry] {
     ("singleton", Pure, builtin_singleton),
     ("range", Pure, builtin_range),
     ("assert", Pure, builtin_assert),
-    ("error", Pure, builtin_error),
+    ("fail", Pure, builtin_fail),
+    ("why", Pure, builtin_why),
+    ("panic", Pure, builtin_panic),
   ]
 }
 
@@ -1318,9 +1320,58 @@ fn builtin_assert(call : BuiltinCall) -> Value raise FrostError {
 }
 
 ///|
-fn builtin_error(call : BuiltinCall) -> Value raise FrostError {
+/// Record a recoverable failure reason in the interpreter's error slot and
+/// answer nil. Rendering the message is the same as for `panic` and `assert`.
+fn builtin_fail(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
-  let arguments = expect_arguments(call, "error", 1)
+  let arguments = expect_arguments(call, "fail", 1)
   let text = interp.display_in(caller, arguments[0], pos)
+  interp.last_error = Some(text)
+  Value::nil()
+}
+
+///|
+/// Answer the text recorded by the most recent `fail`, or nil when none has
+/// been recorded. Reading the slot leaves it unchanged.
+fn builtin_why(call : BuiltinCall) -> Value raise FrostError {
+  let { interp, .. } = call
+  expect_no_arguments(call, "why")
+  if interp.last_error is Some(text) {
+    Value::string(text)
+  } else {
+    Value::nil()
+  }
+}
+
+///|
+/// Answer the slot text for a bare `panic`, falling back to `"panic"` when
+/// the slot holds none.
+fn panic_slot_text(interp : Interpreter) -> String {
+  if interp.last_error is Some(text) {
+    text
+  } else {
+    "panic"
+  }
+}
+
+///|
+/// Raise an unrecoverable runtime error. With an explicit non-nil message it
+/// renders that value; with no message (or nil) it uses the error slot, or
+/// `"panic"` when the slot is empty.
+fn builtin_panic(call : BuiltinCall) -> Value raise FrostError {
+  let { interp, caller, pos, arguments, .. } = call
+  let count = arguments.length()
+  if count > 1 {
+    raise eval_error(pos, "`panic` expects 0 or 1 argument(s), got \{count}")
+  }
+  let text = if count == 1 {
+    let message = arguments[0]
+    match message.payload {
+      PNil => panic_slot_text(interp)
+      _ => interp.display_in(caller, message, pos)
+    }
+  } else {
+    panic_slot_text(interp)
+  }
   raise eval_error(pos, text)
 }

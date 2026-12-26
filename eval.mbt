@@ -17,6 +17,10 @@ struct Interpreter {
   /// the interpreter rather than on the process's standard output so that
   /// evaluation stays deterministic and the CLI can order it around prompts.
   output : StringBuilder
+  /// The text of the most recent recoverable failure recorded by `fail`, read
+  /// by `why` and used by a bare `panic`. Success does not clear it; only a
+  /// later `fail` overwrites it.
+  mut last_error : String?
   /// The call a `CCall` hands to `apply`: one record per interpreter, rewritten
   /// by every call instead of allocated per call — see `CallRecord`.
   call : CallRecord
@@ -71,6 +75,7 @@ fn Interpreter::make(
     global: Env::new(empty_env_table, Value::env(empty_env_table)),
     initial: builtin_table,
     output: StringBuilder(),
+    last_error: None,
     call: CallRecord::new(),
     prepared: [],
     captured_env: None,

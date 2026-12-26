@@ -1933,9 +1933,9 @@ test "an env describes itself with its own str" {
       "renders too deeply",
     ),
   )
-  // `error` writes the env the same way.
+  // `panic` writes the env the same way.
   assert_true(
-    runtime_error_of("$e = { str = \"boom\" }; error($e)").contains("boom"),
+    runtime_error_of("$e = { str = \"boom\" }; panic($e)").contains("boom"),
   )
 }
 
@@ -2363,7 +2363,7 @@ test "flat `if?` and `if!` take the rest of the block as one branch" {
   assert_eq(run("1.{ if? false then self; 2 }"), "=> 2")
   assert_eq(run("1.{ if! true; 2 }"), "=> 2")
   assert_eq(run("1.{ if! false; 2 }"), "=> nil")
-  assert_eq(run("if? true then self; error(\"boom\")"), "=> <env>")
+  assert_eq(run("if? true then self; panic(\"boom\")"), "=> <env>")
   assert_eq(run("if! true; $x = 2; $x + 1"), "=> 3")
   assert_eq(run("if? false then self; $x = 2; $x + 1"), "=> 3")
   assert_true(

@@ -746,8 +746,14 @@ arguments only; a named argument is a runtime error.
   answers `nil`; `println` takes zero or one argument, writes the text and a
   newline, and answers `nil`; `assert` takes two arguments
   (`assert($cond, $message)`) and raises a runtime error with the rendered
-  message when the condition is falsy, answering `nil` otherwise; `error` takes
-  one argument and raises a runtime error with its rendered text.
+  message when the condition is falsy, answering `nil` otherwise. Failure
+  reporting uses one error slot per interpreter: `fail($message)` renders its
+  one argument, stores that text in the slot, and answers `nil`; `why` takes no
+  arguments and answers the slot text, or `nil` when no failure was recorded;
+  `panic` takes zero or one argument: a non-nil argument raises a runtime error
+  with its rendered text, while an omitted or `nil` argument raises with the
+  slot text, or `"panic"` when the slot is empty. Reading `why` leaves the slot
+  unchanged.
 - Values: `str` answers the rendered text of its receiver as a string; `type`
   answers the receiver's type name (`nil`, `bool`, `number`, `string`,
   `vector`, `map`, `env`); `length` and `is_empty` work on strings, vectors and
@@ -888,6 +894,22 @@ overflowing the host stack. Other hook recursion (for example an `&add` that
 applies `+` to `self`) is ordinary Frost recursion and follows the same call
 and stack rules as any other program.
 
+### 9.3 Recoverable failures and the error slot
+
+- Recoverable operations answer a non-nil value on success and `nil` on
+  failure. An operation that can fail and has no meaningful result MUST answer
+  a non-nil success value (for example `true`) rather than `nil`.
+- The interpreter keeps one error slot, initially empty. Only `fail` writes it;
+  a later failure overwrites the earlier text. Successful operations, `why`,
+  and pattern matching do not clear it, and reading `why` leaves it unchanged.
+- `why` answers the slot text, or `nil` when the slot is empty. It is the
+  diagnostic of the most recent recoverable failure, not the cause of every
+  `nil` value.
+- Builtins that use `nil` for absence (`get`, `pop`, `peek`, `parse_number`) do
+  not write the slot. `fail` is how a program records a reason before answering
+  `nil`; `panic` raises an unrecoverable runtime error, using the slot text
+  when no explicit message is given.
+
 ## 10. Errors and Resource Limits
 
 The public error model has three cases:
@@ -909,13 +931,13 @@ tells whether more input could complete the program; the REPL uses it to decide
 whether to keep reading. `FrostError` implements `Show` with the same text as
 `message`.
 
-Runtime errors include, at least: calling a non-callable value, a non-callable
-hook slot, wrong argument shapes where a builtin requires a shape, invalid
-types, index/slice bounds where checked, division by zero, invalid comparisons,
-cyclic or overly deep comparison keys, duplicate named arguments, module
-loading failures and resource-limit failures. Env pattern field evaluation
-that raises an evaluation error is a runtime error (section 5.3). Hook errors
-propagate unchanged (section 9.2).
+Runtime errors include, at least: an explicit `panic`, calling a non-callable
+value, a non-callable hook slot, wrong argument shapes where a builtin requires
+a shape, invalid types, index/slice bounds where checked, division by zero,
+invalid comparisons, cyclic or overly deep comparison keys, duplicate named
+arguments, module loading failures and resource-limit failures. Env pattern
+field evaluation that raises an evaluation error is a runtime error (section
+5.3). Hook errors propagate unchanged (section 9.2).
 
 An implementation MAY enforce documented limits on collection sizes, traversal
 depth, rendering depth and other interpreter-followed chains, but MUST report

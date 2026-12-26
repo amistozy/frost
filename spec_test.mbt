@@ -355,7 +355,7 @@ test "spec 10 errors and diagnostics" {
   assert_true(
     spec_runtime_error("\nnope + 1").contains("runtime error: line 2"),
   )
-  assert_true(spec_runtime_error("error(\"boom\")").contains("boom"))
+  assert_true(spec_runtime_error("panic(\"boom\")").contains("boom"))
   assert_true(spec_runtime_error("make(1000001, 0)").contains("limit"))
 }
 
@@ -527,7 +527,7 @@ test "spec 9 protocol hook contracts" {
     ),
   )
   assert_true(
-    spec_runtime_error("$e = { add($o) = error(\"boom\") }; $e + 1").contains(
+    spec_runtime_error("$e = { add($o) = panic(\"boom\") }; $e + 1").contains(
       "boom",
     ),
   )
@@ -618,8 +618,19 @@ test "spec 9 protocol hook contracts" {
     ),
   )
   assert_true(
-    spec_runtime_error("$e = { get($i) = error(\"bad\") }; $e.[0]").contains(
+    spec_runtime_error("$e = { get($i) = panic(\"bad\") }; $e.[0]").contains(
       "bad",
     ),
   )
+}
+
+///|
+test "spec 9 recoverable failure slot" {
+  assert_eq(spec_run("why"), "=> nil")
+  assert_eq(spec_run("fail(\"nope\")"), "=> nil")
+  assert_eq(spec_run("fail(\"nope\"); why"), "=> nope")
+  assert_eq(spec_run("fail(\"nope\"); 42; why"), "=> nope")
+  assert_true(spec_runtime_error("panic(\"boom\")").contains("boom"))
+  assert_true(spec_runtime_error("fail(\"slot\"); panic").contains("slot"))
+  assert_true(spec_runtime_error("panic").contains("panic"))
 }

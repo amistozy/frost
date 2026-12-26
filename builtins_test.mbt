@@ -202,7 +202,7 @@ test "number methods wrap Double" {
 }
 
 ///|
-test "assert and error report through the runtime" {
+test "assert and panic report through the runtime" {
   assert_eq(run("assert(true, \"ok\")"), "=> nil")
   assert_eq(run("1.{ assert(true, \"ok\") }"), "=> nil")
   assert_true(
@@ -210,7 +210,7 @@ test "assert and error report through the runtime" {
       "assertion failed: nope",
     ),
   )
-  assert_true(runtime_error_of("error(\"boom\")").contains("boom"))
+  assert_true(runtime_error_of("panic(\"boom\")").contains("boom"))
 }
 
 ///|
@@ -418,7 +418,7 @@ test "sort_by compares what the function answers" {
     "=> @{@{a, 1}, @{a, 3}, @{b, 2}}",
   )
   // No element, no call.
-  assert_eq(run("@{}.sort_by { $x -> error(\"boom\") }"), "=> @{}")
+  assert_eq(run("@{}.sort_by { $x -> panic(\"boom\") }"), "=> @{}")
 }
 
 ///|
@@ -470,7 +470,7 @@ test "sort reports a value with no place in the order" {
 ///|
 test "sort_by reports the first comparison failure" {
   assert_true(
-    runtime_error_of("@{3, 2, 1}.sort_by { $x -> error(\"boom\") }").contains(
+    runtime_error_of("@{3, 2, 1}.sort_by { $x -> panic(\"boom\") }").contains(
       "boom",
     ),
   )
@@ -548,6 +548,38 @@ test "string reverse, replace and repeat" {
   assert_true(
     runtime_error_of("1.repeat(2)").contains(
       "`repeat` expects a string, got number",
+    ),
+  )
+}
+
+///|
+test "fail records a reason and why reads it" {
+  assert_eq(run("why"), "=> nil")
+  assert_eq(run("fail(\"boom\")"), "=> nil")
+  assert_eq(run("fail(\"boom\"); why"), "=> boom")
+  assert_eq(run("fail(\"old\"); 42; why"), "=> old")
+  assert_eq(run("fail(\"a\"); fail(\"b\"); why"), "=> b")
+  assert_eq(run("$e = { str = \"boom\" }; fail($e); why"), "=> boom")
+  assert_true(
+    runtime_error_of("why(1)").contains("`why` expects 0 argument(s), got 1"),
+  )
+  assert_true(
+    runtime_error_of("fail").contains("`fail` expects 1 argument(s), got 0"),
+  )
+}
+
+///|
+test "the fatal builtin raises with a message or the error slot" {
+  assert_true(runtime_error_of("panic(\"boom\")").contains("boom"))
+  assert_true(runtime_error_of("fail(\"slot\"); panic").contains("slot"))
+  assert_true(runtime_error_of("fail(\"slot\"); panic(nil)").contains("slot"))
+  assert_true(runtime_error_of("panic").contains("panic"))
+  assert_true(
+    runtime_error_of("fail(\"slot\"); panic(\"custom\")").contains("custom"),
+  )
+  assert_true(
+    runtime_error_of("panic(\"a\", \"b\")").contains(
+      "`panic` expects 0 or 1 argument(s), got 2",
     ),
   )
 }
