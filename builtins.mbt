@@ -25,20 +25,10 @@ fn BuiltinArguments::small(
 }
 
 ///|
-/// Build arguments from an array, keeping short lists inline so a common
-/// zero-, one- or two-argument builtin call does not read through the array.
+/// Any other argument list, already in an array.
 #inline
 fn BuiltinArguments::from_array(values : Array[Value]) -> BuiltinArguments {
-  let count = values.length()
-  if count == 0 {
-    BuiltinArguments::small(0, Value::nil(), Value::nil())
-  } else if count == 1 {
-    BuiltinArguments::small(1, values[0], Value::nil())
-  } else if count == 2 {
-    BuiltinArguments::small(2, values[0], values[1])
-  } else {
-    { inline_count: -1, arg0: Value::nil(), arg1: Value::nil(), array: values, }
-  }
+  { inline_count: -1, arg0: Value::nil(), arg1: Value::nil(), array: values, }
 }
 
 ///|
@@ -681,15 +671,11 @@ fn builtin_makei(call : BuiltinCall) -> Value raise FrostError {
   expect_function(arguments[1], "makei", pos)
   check_item_limit("makei", count.to_int64(), pos)
   let function = arguments[1]
+  let call_arguments : Array[Value] = [Value::nil()]
   Value::vector(
     @vector.makei(count, index => {
-      call_function1(
-        interp,
-        caller,
-        function,
-        Value::number(index.to_double()),
-        pos,
-      )
+      call_arguments[0] = Value::number(index.to_double())
+      call_function(interp, caller, function, call_arguments, pos)
     }),
   )
 }
@@ -709,23 +695,26 @@ fn builtin_map(call : BuiltinCall) -> Value raise FrostError {
     PVector(VectorValue(items)) => {
       expect_function(arguments[0], "map", pos)
       let function = arguments[0]
+      // One argument array for the whole run: `apply` finishes with it before
+      // the next element, so the slot can be rewritten instead of allocating an
+      // array per element.
+      let call_arguments : Array[Value] = [Value::nil()]
       Value::vector(
-        items.map(item => call_function1(interp, caller, function, item, pos)),
+        items.map(item => {
+          call_arguments[0] = item
+          call_function(interp, caller, function, call_arguments, pos)
+        }),
       )
     }
     PMap(MapValue(entries)) => {
       expect_function(arguments[0], "map", pos)
       let function = arguments[0]
+      let call_arguments : Array[Value] = [Value::nil(), Value::nil()]
       Value::map(
         entries.map((key, value) => {
-          call_function2(
-            interp,
-            caller,
-            function,
-            Value::string(key),
-            value,
-            pos,
-          )
+          call_arguments[0] = Value::string(key)
+          call_arguments[1] = value
+          call_function(interp, caller, function, call_arguments, pos)
         }),
       )
     }
@@ -742,25 +731,23 @@ fn builtin_filter(call : BuiltinCall) -> Value raise FrostError {
     PVector(VectorValue(items)) => {
       expect_function(arguments[0], "filter", pos)
       let function = arguments[0]
+      let call_arguments : Array[Value] = [Value::nil()]
       Value::vector(
         items.filter(item => {
-          call_function1(interp, caller, function, item, pos).is_truthy()
+          call_arguments[0] = item
+          call_function(interp, caller, function, call_arguments, pos).is_truthy()
         }),
       )
     }
     PMap(MapValue(entries)) => {
       expect_function(arguments[0], "filter", pos)
       let function = arguments[0]
+      let call_arguments : Array[Value] = [Value::nil(), Value::nil()]
       Value::map(
         entries.filter((key, value) => {
-          call_function2(
-            interp,
-            caller,
-            function,
-            Value::string(key),
-            value,
-            pos,
-          ).is_truthy()
+          call_arguments[0] = Value::string(key)
+          call_arguments[1] = value
+          call_function(interp, caller, function, call_arguments, pos).is_truthy()
         }),
       )
     }
@@ -777,10 +764,14 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
   expect_function(arguments[1], "fold", pos)
   let function = arguments[1]
   match receiver.payload {
-    PVector(VectorValue(items)) =>
+    PVector(VectorValue(items)) => {
+      let call_arguments : Array[Value] = [Value::nil(), Value::nil()]
       items.fold(init=initial, (accumulator, item) => {
-        call_function2(interp, caller, function, accumulator, item, pos)
+        call_arguments[0] = accumulator
+        call_arguments[1] = item
+        call_function(interp, caller, function, call_arguments, pos)
       })
+    }
     PMap(MapValue(entries)) => {
       let call_arguments : Array[Value] = [
         Value::nil(),
@@ -801,7 +792,8 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
 ///|
 /// Walk a collection for what the callback does: a vector hands it the element, a
 /// map its key and value in key order. The walk builds nothing and answers nil;
-/// `fold` is the one that accumulates.
+/// `fold` is the one that accumulates, and the callback gets one argument array
+/// for the whole walk, the way `map` and `fold` do.
 fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let receiver = receiver_of(call)
@@ -809,23 +801,21 @@ fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
   expect_function(arguments[0], "each", pos)
   let function = arguments[0]
   match receiver.payload {
-    PVector(VectorValue(items)) =>
+    PVector(VectorValue(items)) => {
+      let call_arguments : Array[Value] = [Value::nil()]
       items.each(item => {
-        ignore(call_function1(interp, caller, function, item, pos))
+        call_arguments[0] = item
+        ignore(call_function(interp, caller, function, call_arguments, pos))
       })
-    PMap(MapValue(entries)) =>
+    }
+    PMap(MapValue(entries)) => {
+      let call_arguments : Array[Value] = [Value::nil(), Value::nil()]
       entries.each((key, value) => {
-        ignore(
-          call_function2(
-            interp,
-            caller,
-            function,
-            Value::string(key),
-            value,
-            pos,
-          ),
-        )
+        call_arguments[0] = Value::string(key)
+        call_arguments[1] = value
+        ignore(call_function(interp, caller, function, call_arguments, pos))
       })
+    }
     _ => raise type_error("each", "a vector or map", receiver, pos)
   }
   Value::nil()
@@ -919,10 +909,12 @@ fn builtin_sort_by(call : BuiltinCall) -> Value raise FrostError {
   let items = expect_vector(receiver, "sort_by", pos)
   expect_function(arguments[0], "sort_by", pos)
   let function = arguments[0]
+  let call_arguments : Array[Value] = [Value::nil()]
   let entries : Array[(Value, Value)] = Array(capacity=items.length())
   let mut numeric = true
   for item in items {
-    let key = call_function1(interp, caller, function, item, pos)
+    call_arguments[0] = item
+    let key = call_function(interp, caller, function, call_arguments, pos)
     if numeric && !is_ordered_number(key) {
       numeric = false
     }

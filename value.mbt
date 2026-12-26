@@ -295,9 +295,9 @@ fn write_digits(builder : StringBuilder, value : Int64) -> Unit {
     builder.write_char('0')
     return
   }
-  let mut divisor : Int64 = 1L
-  while divisor * 10L <= value {
-    divisor *= 10L
+  let mut divisor : Int64 = 1_000_000_000L
+  while divisor > value {
+    divisor /= 10
   }
   let mut rest = value
   while divisor > 0L {
