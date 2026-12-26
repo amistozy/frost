@@ -205,9 +205,11 @@ const MAX_RENDER_DEPTH : Int32 = 64
 /// would call itself.
 #inline
 fn custom_str(table : EnvTable) -> Value? {
-  table
-  .get("&str")
-  .filter(function => !(function.payload is PFunction(Builtin("str", _, _))))
+  guard table.get("&str") is Some(function) else { return None }
+  guard function.payload is PFunction(Builtin("str", _, _)) else {
+    return Some(function)
+  }
+  None
 }
 
 ///|
@@ -299,12 +301,51 @@ fn Interpreter::call_env_function(
     with_env(caller, env_value)
   }
   let record = self.call
+  let count = arguments.length()
   record.env = call_env
   record.receiver = Some(env_value)
   record.callee = function
   record.arguments = arguments
   record.names = None
-  record.inline_count = -1
+  if count <= 2 {
+    record.inline_count = count
+    if count >= 1 {
+      record.arg0 = arguments[0]
+    }
+    if count == 2 {
+      record.arg1 = arguments[1]
+    }
+  } else {
+    record.inline_count = -1
+  }
+  record.position = pos
+  apply(self)
+}
+
+///|
+/// Call an environment hook with one positional argument kept inline in the call
+/// record, so a protocol operator does not allocate an argument array.
+fn Interpreter::call_env_function1(
+  self : Interpreter,
+  caller : Env,
+  env_value : Value,
+  function : Value,
+  argument : Value,
+  pos : Position,
+) -> Value raise FrostError {
+  let call_env = if function.payload is PFunction(Builtin(_, Pure, _)) {
+    caller
+  } else {
+    with_env(caller, env_value)
+  }
+  let record = self.call
+  record.env = call_env
+  record.receiver = Some(env_value)
+  record.callee = function
+  record.arguments = empty_arguments
+  record.names = None
+  record.inline_count = 1
+  record.arg0 = argument
   record.position = pos
   apply(self)
 }
@@ -487,7 +528,7 @@ fn eval_core(
       env.subject_value()
     }
     CVectorLit(items) => {
-      let values : Array[Value] = []
+      let values : Array[Value] = Array(capacity=items.length())
       for item in items {
         match item {
           CVectorValue(node) => values.push(eval_core(interp, env, node))
@@ -700,14 +741,19 @@ fn eval_call(
 ) -> Value? raise FrostError {
   let value = lookup_name(interp, env, name)
   let count = argument_nodes.length()
-  let small = (count == 1 && argument_nodes[0].name is None) ||
+  let small = count == 0 ||
+    (count == 1 && argument_nodes[0].name is None) ||
     (
       count == 2 &&
       argument_nodes[0].name is None &&
       argument_nodes[1].name is None
     )
-  if small && value.payload is PFunction(_) {
-    let arg0 = eval_operand(interp, env, argument_nodes[0].value)
+  if small && is_callable(value) {
+    let arg0 = if count >= 1 {
+      eval_operand(interp, env, argument_nodes[0].value)
+    } else {
+      Value::nil()
+    }
     let arg1 = if count == 2 {
       eval_operand(interp, env, argument_nodes[1].value)
     } else {
@@ -879,6 +925,11 @@ fn eval_core_tail(
       interp.captured_env = Some(env)
       Some(env.subject_value())
     }
+    CNilLit => Some(Value::nil())
+    CBoolLit(value) => Some(Value::boolean(value))
+    CNumberLit(value) | CStringLit(value) => Some(value)
+    CFnLit(params, body) => Some(Value::function(Plain(params, body)))
+    CPrepared(index) => Some(prepared_value(interp, env, index))
     _ => Some(eval_core(interp, env, node))
   }
 }
@@ -1024,16 +1075,23 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
         // instead of opening an empty frame and then replacing it.
         match call_value.payload {
           PFunction(Plain(params, body)) if current_names is None => {
-            let call_env = bind_positional_in_frame(
-              interp,
-              current_caller,
-              empty_env_table,
-              table,
-              current_caller.bound_table(),
-              current_callee,
-              params,
-              current_arguments,
-            )
+            let call_env = if current_inline >= 0 {
+              bind_callable_small(
+                interp, current_caller, current_callee, table, params, current_arg0,
+                current_arg1, current_inline,
+              )
+            } else {
+              bind_positional_in_frame(
+                interp,
+                current_caller,
+                empty_env_table,
+                table,
+                current_caller.bound_table(),
+                current_callee,
+                params,
+                current_arguments,
+              )
+            }
             if eval_core_tail(interp, call_env, body) is Some(value) {
               return value
             }
@@ -1079,15 +1137,65 @@ fn call_function(
   record.callee = function
   record.arguments = arguments
   record.names = None
-  if count == 1 || count == 2 {
+  if count <= 2 {
     record.inline_count = count
-    record.arg0 = arguments[0]
+    if count >= 1 {
+      record.arg0 = arguments[0]
+    }
     if count == 2 {
       record.arg1 = arguments[1]
     }
   } else {
     record.inline_count = -1
   }
+  record.position = pos
+  apply(interp)
+}
+
+///|
+/// Call a Frost callback with one positional argument kept inline in the call
+/// record, so builtins that walk a collection do not allocate an argument array.
+#inline
+fn call_function1(
+  interp : Interpreter,
+  caller : Env,
+  function : Value,
+  arg0 : Value,
+  pos : Position,
+) -> Value raise FrostError {
+  let record = interp.call
+  record.env = caller
+  record.receiver = None
+  record.callee = function
+  record.arguments = empty_arguments
+  record.names = None
+  record.inline_count = 1
+  record.arg0 = arg0
+  record.position = pos
+  apply(interp)
+}
+
+///|
+/// Call a Frost callback with two positional arguments kept inline in the call
+/// record.
+#inline
+fn call_function2(
+  interp : Interpreter,
+  caller : Env,
+  function : Value,
+  arg0 : Value,
+  arg1 : Value,
+  pos : Position,
+) -> Value raise FrostError {
+  let record = interp.call
+  record.env = caller
+  record.receiver = None
+  record.callee = function
+  record.arguments = empty_arguments
+  record.names = None
+  record.inline_count = 2
+  record.arg0 = arg0
+  record.arg1 = arg1
   record.position = pos
   apply(interp)
 }
@@ -1212,6 +1320,65 @@ fn bind_small_arguments(
     subject: target_subject,
     prepare: caller.prepare,
   }
+}
+
+///|
+/// Bind inline positional arguments for a callable value: the same frame rule
+/// as `bind_positional_in_frame`, with `table` as the frame's scope overlay and
+/// `callee` as its subject. The common one- and two-parameter shapes avoid
+/// building an argument array.
+#inline
+fn bind_callable_small(
+  interp : Interpreter,
+  caller : Env,
+  callee : Value,
+  table : EnvTable,
+  params : Array[CoreParam],
+  arg0 : Value,
+  arg1 : Value,
+  count : Int32,
+) -> Env raise FrostError {
+  let ambient = caller.bound_table()
+  let prepare = caller.prepare
+  if params.is_empty() {
+    return {
+      own: empty_env_table,
+      bindings: table,
+      ambient,
+      subject: callee,
+      prepare,
+    }
+  }
+  if params.length() == count {
+    if count == 1 && params[0].name != wildcard_param {
+      let own = empty_env_table.insert(params[0].name, arg0)
+      return { own, bindings: table, ambient, subject: callee, prepare, }
+    }
+    if count == 2 &&
+      params[0].name != wildcard_param &&
+      params[1].name != wildcard_param {
+      let own = empty_env_table
+        .insert(params[0].name, arg0)
+        .insert(params[1].name, arg1)
+      return { own, bindings: table, ambient, subject: callee, prepare, }
+    }
+  }
+  let mut own = empty_env_table
+  for index, param in params {
+    if param.name == wildcard_param {
+      continue
+    }
+    if index < count {
+      own = own.insert(param.name, if index == 0 { arg0 } else { arg1 })
+    } else if param.default is Some(default_node) {
+      let frame = { own, bindings: table, ambient, subject: callee, prepare, }
+      let value = eval_core(interp, frame, default_node)
+      own = own.insert(param.name, value)
+    } else {
+      own = own.insert(param.name, Value::nil())
+    }
+  }
+  { own, bindings: table, ambient, subject: callee, prepare, }
 }
 
 ///|
@@ -1502,7 +1669,11 @@ fn eval_env_operator(
   right : Value,
   position : Position,
 ) -> Value? raise FrostError {
-  eval_env_hook(interp, caller, name, left, [right], position)
+  guard left.hook(name) is Some(function) else { return None }
+  guard is_callable(function) else {
+    raise hook_callable_error(name, function, position)
+  }
+  Some(interp.call_env_function1(caller, left, function, right, position))
 }
 
 ///|

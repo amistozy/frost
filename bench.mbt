@@ -81,10 +81,9 @@ test "blocks" (b : @bench.T) {
 }
 
 ///|
-/// Sorting a vector. The merge itself is a loop over two buffers, so what this
-/// measures is the comparator behind every pair: the same `compare_values` an
-/// ordering runs, once per comparison of the two runs being merged. The input is
-/// a permutation, so no run starts out in order.
+/// Sorting a vector of integers. All elements take the numeric fast path, so
+/// this measures the standard library's stable sort together with the numeric
+/// comparator. The input is a permutation, so no run starts out in order.
 test "sorting" (b : @bench.T) {
   bench_source(b, "range(0, 2000).map { $x -> $x * 7919 % 2000 }.sort")
 }
