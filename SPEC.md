@@ -2,8 +2,8 @@
 
 Status: draft, version 0.1.
 
-This document is the normative description of Frost's language semantics. The
-implementation in MoonBit, the examples, and the prose in `README.mbt.md` are
+This document is the normative description of Frost's observable behavior. The
+MoonBit implementation, the examples, and the prose in `README.mbt.md` are
 non-normative where they differ from this specification. The executable
 conformance suite is `spec_test.mbt`.
 
@@ -17,7 +17,7 @@ A conforming implementation MUST:
 - accept the syntax and evaluate the program forms described here, including
   UCS conditionals, patterns, nested splits and module paths;
 - preserve immutability of values and persistent collections;
-- follow the evaluation order and frame rules in sections 3, 4, 5, 6, 7 and 8;
+- follow the evaluation order and frame rules in sections 3 through 8;
 - report syntax, runtime and incomplete-input failures through the public error
   model in section 10.
 
@@ -32,67 +32,63 @@ number using test names beginning with `spec`.
 
 - `//` starts a line comment that ends at the next newline or end of input.
 - Spaces, tabs, carriage returns and newlines are whitespace. A newline is not a
-  statement separator; it separates tokens only.
+  statement separator; it only separates tokens.
 - Statements are separated by `;`. The separator MAY be omitted immediately
   before `}` and at the end of a program or module. Two statements with neither
   `;` nor a closing `}` between them are a syntax error.
 - An empty program is valid. It evaluates to `nil` and leaves the interpreter's
-  persistent global environment unchanged (see section 4.2).
+  persistent global environment unchanged (section 4.2).
 
 ### 2.2 Literals
 
-- Numbers are decimal and are represented as IEEE-754 binary64 values. A
-  number is a run of digits, optionally followed by a fractional part (`.` and
-  digits) and an optional decimal exponent (`e` or `E`, an optional sign, and
-  digits): `42`, `3.5`, `1e3`, `2.5e-2`. Unary `-` is an operator, not part of
-  the literal. A malformed number is a syntax error.
-- Strings are delimited by double quotes. The recognized escapes are `\n`, `\t`,
-  `\r`, `\\`, `\"` and `\'`; any other escape is a syntax error. An unescaped
-  newline before the closing quote is a syntax error; end of input inside a
-  string is incomplete input.
-- A string expression starts with a string literal and continues with any
+- **Numbers** are decimal IEEE-754 binary64 values: digits, optionally followed
+  by a fractional part (`.` and digits) and a decimal exponent (`e` or `E`, an
+  optional sign, and digits), for example `42`, `3.5`, `1e3`, `2.5e-2`. Unary
+  `-` is an operator, not part of the literal. A malformed number is a syntax
+  error.
+- **Plain strings** are delimited by double quotes. The recognized escapes are
+  `\n`, `\t`, `\r`, `\\`, `\"` and `\'`; any other escape is a syntax error. An
+  unescaped newline before the closing quote is a syntax error; end of input
+  inside a string is incomplete input.
+- **String expressions** start with a string literal and may continue with any
   number of adjacent string literals or `(expression)` interpolation holes, in
-  any order. Adjacent string literals concatenate before evaluation (`"a" "b"`
-  is `"ab"`), so a literal can be laid out over several source lines with no
-  layout characters entering its value; newlines in the value are written with
-  `\n` or `\r\n`. A hole follows a literal or another hole as a
-  `(expression)`; each hole is ordinary code evaluated in the frame that holds
-  the literal, left to right, and its value is rendered as described in
-  section 3.2 (a custom `&str` hook runs, and may raise). Consecutive holes
-  (`"a"(x)(y)`) and a last item that is a hole are allowed. Whitespace,
-  newlines and comments between pieces are ignored. A parenthesized expression
-  is not a string literal and cannot start or continue a string expression
-  (`("a")(x)` is not interpolation).
+  any order. Adjacent literals concatenate before evaluation (`"a" "b"` is
+  `"ab"`), so a literal can span source lines without layout characters entering
+  its value; value newlines are written as `\n` or `\r\n`. Each hole is ordinary
+  code evaluated left to right in the frame holding the literal, and its value
+  is rendered as described in section 3.2 (a custom `&str` hook runs and may
+  raise). Consecutive holes (`"a"(x)(y)`) and a trailing hole are allowed.
+  Whitespace, newlines and comments between pieces are ignored. A parenthesized
+  expression is not a string literal and cannot start or continue a string
+  expression (`("a")(x)` is not interpolation).
 - `nil`, `true` and `false` are literals. `self` is a keyword expression, not a
   binding name.
-- `@{...}` is a vector literal and `#{...}` is a map literal. Both allow an
-  optional trailing comma. Empty literals are `@{}` and `#{}`. Map entries are
-  `key: value` pairs evaluated left to right; the key is normalized as described
-  in section 3.2, and a later entry for an equal normalized key replaces an
-  earlier one. Inside a vector literal, `..expr` spreads `expr` in place:
-  entries are evaluated left to right and each spread expression once, a vector
-  contributes its elements in order, and `nil` contributes nothing (so
-  `..if cond then xs` conditionally spreads `xs`). Any other spread value
-  raises a runtime error. `..` is only a vector-literal prefix, not a general
-  expression operator.
-- `?{...}` is a labelled interpolation. Each comma-separated entry is an
-  expression; its label is the source text of that expression with runs of
-  whitespace collapsed to one space and surrounding whitespace removed. The
-  value renders as `{label = value, ...}` in entry order; `?{}` renders as `{}`,
-  and a trailing comma is allowed. Each value is rendered as an interpolated
-  value (section 3.2).
+- **Vectors** are written `@{...}` with an optional trailing comma; `@{}` is
+  empty. Inside a vector literal, `..expr` spreads `expr` in place. Entries are
+  evaluated left to right, each spread expression once: a vector contributes its
+  elements in order and `nil` contributes nothing (so `..if cond then xs`
+  conditionally spreads `xs`). Any other spread value raises a runtime error.
+  `..` is only a vector-literal prefix, not a general expression operator.
+- **Maps** are written `#{...}` with an optional trailing comma; `#{}` is empty.
+  Entries are `key: value` pairs evaluated left to right. The key is normalized
+  as described in section 3.2; a later entry for an equal normalized key
+  replaces an earlier one.
+- **Labelled interpolation** `?{...}` takes comma-separated expressions with an
+  optional trailing comma. Each label is the source text of its expression with
+  runs of whitespace collapsed to one space and surrounding whitespace removed.
+  The value renders as `{label = value, ...}` in entry order, with each value
+  rendered like an interpolated value (section 3.2); `?{}` renders as `{}`.
 
 ### 2.3 Names and tokens
 
-- `$name` and `&name` are the two name slots. A bare identifier is a call of
-  `&name` with no arguments, except for keywords. The two sigils are distinct
-  slots: `$x` and `&x` are different names.
+- `$name` and `&name` are the two name slots. They are distinct: `$x` and `&x`
+  name different slots. A bare identifier is a call of `&name` with no
+  arguments, except for keywords.
 - Identifiers start with an ASCII letter or `_` and continue with ASCII letters,
   digits or `_`.
-- Keywords are `if`, `else`, `true`, `false`, `nil` and `self`. Words such as
-  `is`, `and`, `then`, `as` and `with` are contextual identifiers recognized by
-  condition and pattern syntax, not lexical keywords; `env` is not a keyword
-  either.
+- The keywords are `if`, `else`, `true`, `false`, `nil` and `self`. Words such
+  as `is`, `and`, `then`, `as` and `with` are contextual identifiers recognized
+  by condition and pattern syntax, not lexical keywords; `env` is not a keyword.
 - Operators and punctuation are `(`, `)`, `{`, `}`, `[`, `]`, `,`, `;`, `:`,
   `.`, `=`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, `%`, `!`,
   `&&`, `||`, `$`, `^`, `?`, `|`, `->`, `=>`, `<-`, `.=` and the augmented
@@ -101,9 +97,9 @@ number using test names beginning with `spec`.
   identifier is a value name; a lone `$` is the application operator. `$self`
   and `&self` are syntax errors.
 - `<=` is the loop-label marker at the start of a statement and the comparison
-  operator inside expressions; `<-` starts a continuation statement; `>` at the
-  start of a statement begins a print statement, and is the comparison operator
-  inside expressions; `|` separates or-pattern alternatives and is not an
+  operator inside expressions. `<-` starts a continuation statement. `>` at the
+  start of a statement begins a print statement and is the comparison operator
+  inside expressions. `|` separates or-pattern alternatives and is not an
   expression operator. A `.` starting a statement is the `self =` sugar of
   section 6.3.
 - A `.` followed by `/`, or `..` followed by `/`, starts a relative module path
@@ -111,19 +107,17 @@ number using test names beginning with `spec`.
   digits, `_`, `.`, `/` and `-`, and ends at whitespace or a character outside
   that set. The `.frost` suffix and a trailing `/` are syntax errors; the last
   segment MUST be nonempty and MUST NOT be `.` or `..`. Module paths are
-  expressions; their evaluation is specified in section 8.4.
+  expressions; section 8.4 specifies their evaluation.
 - Lexical errors are syntax errors. Input that ends while a string literal,
   delimiter, argument list, pattern or other construct can still be completed
   is incomplete input; a line comment that reaches end of input is complete.
 
 ## 3. Values, Types and Representation
 
-Frost is dynamically typed. Every value has a payload and an optional scope
+Frost is dynamically typed. Every value is a payload plus an optional scope
 overlay. Attaching fields or methods to a value changes its scope, not its
 payload or type. `nil` never carries a scope: attaching names to it produces a
 pure `env` value with that scope.
-
-The payload types are:
 
 | Type | Payload | Notes |
 | --- | --- | --- |
@@ -131,13 +125,13 @@ The payload types are:
 | `bool` | `true`, `false` | Only these values and `nil` are falsy. |
 | `number` | IEEE-754 double | Arithmetic is floating-point; `NaN` and signed zero follow IEEE rules except where comparison errors are specified. |
 | `string` | Unicode text | `length` counts code points. Strings are immutable. |
-| `vector` | persistent indexed sequence | Indexed `get` returns `nil` when out of range; `set` and `slice` validate bounds. |
-| `map` | persistent map with string keys | Keys are normalized as described in section 3.2; entries iterate in sorted key order (section 3.2). |
-| `env` | pure scope payload | A first-class environment, printed as `<env>` unless it supplies a custom `&str` hook. |
+| `vector` | persistent indexed sequence | Indexed `get` answers `nil` when out of range; `set` and `slice` validate bounds. |
+| `map` | persistent map with string keys | Keys are normalized as in section 3.2; entries iterate in sorted key order. |
+| `env` | pure scope payload | First-class environment; prints as `<env>` unless it supplies a custom `&str` hook. |
 
-- Every value other than `nil` MAY carry a scope overlay. A scope overlay is an
-  immutable name table; extending a value's scope produces a new value sharing
-  the same payload. Functions and callable values use this mechanism as well.
+- Every value other than `nil` MAY carry a scope overlay: an immutable name
+  table. Extending a value's scope produces a new value sharing the same
+  payload. Functions and callable values use the same mechanism.
 - `nil` carries no scope overlay. A `nil` receiver resolves to the current
   `self` value (the frame's subject with its own names laid over its scope), so
   `nil.{ ... }`, `nil.name`, `nil.$x`, `nil.f(...)` and `nil.[i]` mean the same
@@ -149,11 +143,11 @@ The payload types are:
   and scope snapshot, with `&call` bound to the function.
 - A value whose scope binds `&call` is callable. Calling any other non-function
   value is a runtime error.
-- There is no separate function type in the source language: a function value
-  is a value whose scope carries `&call`, and its `type` is the type of its
+- There is no separate function type in the source language: a function value is
+  a value whose scope carries `&call`, and its `type` is the type of its
   payload (at top level, `env`).
-- `print`, `println`, `each`, `> expr`, and an `if` (or omitted `if!`
-  fallback) that matches no branch answer `nil`.
+- `print`, `println`, `each`, `> expr`, and an `if` (or omitted `if!` fallback)
+  that matches no branch answer `nil`.
 
 ### 3.1 Truthiness
 
@@ -172,8 +166,7 @@ Display text is for a reader, not for reading back as source:
   values rendered recursively;
 - an environment without a custom `&str` hook renders as `<env>`;
 - `nil`, booleans and numbers use their literal spellings; a number prints as
-  the standard library writes a `Double`, without a trailing `.0` when it is
-  integral.
+  the standard library writes a `Double`, without a trailing `.0` when integral.
 
 When a value is rendered in the language — by `str`, `print`, `println`, `>`,
 string interpolation, `?{...}`, nested collection values, or map-key
@@ -186,8 +179,8 @@ Map keys are normalized as follows:
 - a string key is used as-is;
 - a non-string value is converted through its rendered text: a value carrying a
   scope (an env, or a data value with fields) is rendered by the interpreter, so
-  a custom `&str` hook applies and an env without one is `<env>`; a value with
-  no scope uses its display text;
+  a custom `&str` hook applies and an env without one is `<env>`; a value with no
+  scope uses its display text;
 - consequently `1` and `"1"` name the same map entry, and a later entry for an
   equal normalized key replaces an earlier entry.
 
@@ -198,27 +191,27 @@ Map entries iterate in sorted key order, where keys compare as strings do
 
 - Data payloads compare structurally: `nil`, booleans, numbers and strings by
   value; vectors and maps by contents, recursively under these same rules.
-- Strings compare in the standard library's shortlex order: the shorter string
-  first, then UTF-16 code units. Vectors and maps compare in shortlex order too:
-  the shorter one first, then element by element (or, for maps, entry by entry
-  in key order, comparing key then value).
+- Strings compare in the standard library's shortlex order: shorter first, then
+  UTF-16 code units. Vectors and maps compare in shortlex order too: the shorter
+  one first, then element by element (for maps, entry by entry in key order,
+  comparing key then value).
 - A pure `env` payload takes part in `==`, `!=` and ordering through its `&key`
-  hook (section 9.2): the key it answers may be any value, and a key that is
+  hook (section 9.2). The key it answers may be any value, and a key that is
   itself an env is followed through its own `&key`. A chain deeper than the
   implementation's comparison-depth limit is a runtime error.
 - Data payloads keep their intrinsic equality and ordering even when their
-  scope carries a `&key` hook: a number, string, bool, vector or map compares by
-  its payload.
+  scope carries a `&key` hook: numbers, strings, booleans, vectors and maps
+  compare by payload.
 - An environment whose `&key` chain reaches no key, and a raw function, are
   never equal to anything (not even to themselves); callable values follow the
   rule of their payload. `==` and `!=` produce a boolean using these rules and
   never call arithmetic hooks.
-- `<`, `<=`, `>` and `>=` order data values by type rank: `nil` < bool < number
-  < string < vector < map, then by payload contents as above. An env is first
-  reduced through its `key` chain; an env with no key, a function, and `NaN`
-  cannot be ordered and produce a runtime error when an ordering needs them. A
-  comparison that nests beyond the implementation's documented depth limit MUST
-  report a runtime error rather than recurse forever.
+- `<`, `<=`, `>` and `>=` order data values by type rank: `nil` < `bool` <
+  `number` < `string` < `vector` < `map`, then by payload contents as above. An
+  env is first reduced through its `&key` chain; an env with no key, a function
+  and `NaN` cannot be ordered and produce a runtime error when an ordering needs
+  them. A comparison that nests beyond the implementation's documented depth
+  limit MUST report a runtime error rather than recurse forever.
 - Signed zeroes compare equal.
 
 ## 4. Environments and Frames
@@ -227,12 +220,12 @@ A frame has four semantic parts:
 
 - `own`: names bound in the current block or call frame;
 - `bindings`: the subject's scope overlay (empty when the subject has none);
-- `ambient`: the names of the code that opened the frame, reachable only
-  through `^`;
+- `ambient`: the names of the code that opened the frame, reachable only through
+  `^`;
 - `subject`: the value that `self` and the frame's dot spellings address.
 
-Every frame and env logically captures every name, with `nil` as the default.
-A normal name lookup resolves in this order:
+Every frame and env logically captures every name, with `nil` as the default. A
+normal name lookup resolves in this order:
 
 1. `own`;
 2. the subject's scope overlay (`bindings`);
@@ -249,24 +242,24 @@ function name, which reads as `nil`) raises a runtime error.
 
 ### 4.1 Dot frames and subject switches
 
-A dot form `receiver.{ ... }` opens a fresh frame on its receiver (a `nil`
-receiver resolves to the current `self`, as described below):
+A dot form `receiver.{ ... }` opens a fresh frame on its receiver (`nil`
+resolves to the current `self`, as described below):
 
 - its `bindings` is the receiver's own scope overlay (empty for a literal);
 - its `subject` is the receiver;
 - its `ambient` is the caller's own names laid over the caller's ambient, with
-  any bare function among the caller's own names wrapped as a callable value
-  over the caller's subject and scope snapshot;
+  any bare function among the caller's own names wrapped as a callable value over
+  the caller's subject and scope snapshot;
 - the previous subject's scope is forgotten.
 
-The values written beside the dot are evaluated in the caller's frame before
-the new frame opens (sections 5 and 8.2).
+The values written beside the dot are evaluated in the caller's frame before the
+new frame opens (sections 5 and 8.2).
 
 A `self = value` switches the subject with the same frame-rebuilding rule;
 `[i] = value` is `self = set(i, value)` and switches with the value that `set`
 answers. Earlier `own` names sink into `ambient`, remain readable only through
-`^`, and no longer join the environment a block answers. A closure created
-after the switch does not capture the sunk names.
+`^`, and no longer join the environment a block answers. A closure created after
+the switch does not capture the sunk names.
 
 A receiver of `nil` resolves to the current `self` value (the frame's subject
 with its own names laid over its scope): `nil.{ ... }`, `nil.name`, `nil.$x`,
@@ -285,25 +278,25 @@ A block evaluates its statements in order. Its answer is:
 
 - the value of its last statement, if the last statement is an expression or a
   `<-` continuation statement (which lowers to a call);
-- nil, if its last statement is `> expr` or an expression whose value is `nil`
-  (including calls to `print`, `println` or `each`, and a conditional
-  with no matching branch and no fallback);
+- `nil`, if the last statement is `> expr` or an expression whose value is `nil`
+  (including calls to `print`, `println` or `each`, and a conditional with no
+  matching branch and no fallback);
 - otherwise — when the block is empty or ends in a binding statement (a single
   binding or a binding list) — the current subject with the frame's own names
   added to its scope (own names over the subject's scope overlay).
 
 A subject switch (`self =` or an index entry) empties the frame's own names and
-sinks the earlier ones into the ambient, so a block ending directly in such a
-switch answers the new subject, while a name bound after the switch joins the
-answered scope. A `nil` assigned value resolves to the current `self` value (the
-subject with the earlier own names already in its scope), so a block ending in
-`self = nil` answers the current subject with its own names.
+sinks earlier ones into the ambient, so a block ending directly in such a switch
+answers the new subject, while a name bound after the switch joins the answered
+scope. A `nil` assigned value resolves to the current `self` value (the subject
+with earlier own names already in its scope), so a block ending in `self = nil`
+answers the current subject with its own names.
 
 At top level, a program is evaluated in the interpreter's persistent global
 frame, whose subject is the builtin environment. Top-level bindings and
-definitions extend the global environment for later host evaluations of the
-same interpreter even when the program's answer is `nil`. The answer of a
-top-level program is:
+definitions extend the global environment for later host evaluations of the same
+interpreter even when the program's answer is `nil`. The answer of a top-level
+program is:
 
 - `nil` for an empty program;
 - the value of its last statement, if that statement is an expression or a `<-`
@@ -333,24 +326,25 @@ Precedence from loosest to tightest:
 
 All binary operators other than `$` associate to the left and evaluate their
 left operand before their right operand (short-circuit operators evaluate the
-right operand only when needed). Unary operators nest to the right. A call resolves its callee name before evaluating its arguments, and
-arguments are evaluated left to right. Dot forms evaluate their receiver first,
-then the values written beside the dot left to right, then the body in the frame
-opened on the receiver. `f $ x` applies a name call to the rest of the
-expression as its last argument, right-associatively; `f(a) $ b` appends `b` to
-the existing call (`f(a, b)`), and `(expr) $ x` is a syntax error because a
-call must go through a name.
+right operand only when needed). Unary operators nest to the right. A call
+resolves its callee name before evaluating its arguments, and arguments are
+evaluated left to right. Dot forms evaluate their receiver first, then the
+values written beside the dot left to right, then the body in the frame opened on
+the receiver. `f $ x` applies a name call to the rest of the expression as its
+last argument, right-associatively; `f(a) $ b` appends `b` to the existing call
+(`f(a, b)`), and `(expr) $ x` is a syntax error because a call must go through a
+name.
 
 ### 5.1 Arithmetic and hooks
 
-- `+` adds numbers, concatenates strings, and concatenates vectors.
+- `+` adds numbers, concatenates strings and concatenates vectors.
 - `-`, `*`, `/` and `%` require numbers. Division or remainder by zero is a
   runtime error.
 - The built-in operation applies whenever both payloads match its supported
   shapes (number/number for `+ - * / %`, string/string and vector/vector for
   `+`), even if the left value carries a scope overlay with hooks.
-- When an arithmetic pair is not directly supported, the left operand's
-  `&add`, `&sub`, `&mul`, `&div` or `&mod` hook is tried (section 9.2), written
+- When an arithmetic pair is not directly supported, the left operand's `&add`,
+  `&sub`, `&mul`, `&div` or `&mod` hook is tried (section 9.2), written
   `add($o) = ...` etc.; if there is none, the operator reports a runtime error.
 - Unary `-` negates a numeric payload directly, even when it carries a scope
   overlay; any other value is passed to its `&neg` hook (section 9.2), written
@@ -366,43 +360,45 @@ call must go through a name.
 - `&&` returns its left operand when it is falsy, otherwise its right operand;
   `||` returns its left operand when it is truthy, otherwise its right operand.
   Only the operand that produces the result is evaluated.
-- `[i]` reads `get(i)` in the current frame: a call of `&get` resolved by
-  normal lookup (section 4; contract in section 9.2), so a value's own `get`
-  hook answers index reads in frames on that value and the shared builtin
-  answers otherwise. A leading `.e` at the start of a statement is sugar for
-  `self = e`.
+- `[i]` reads `get(i)` in the current frame: a call of `&get` resolved by normal
+  lookup (section 4; contract in section 9.2), so a value's own `get` hook
+  answers index reads in frames on that value and the shared builtin answers
+  otherwise. A leading `.e` at the start of a statement is sugar for `self = e`.
 
 ### 5.3 Control flow and UCS conditionals
 
-- Blocks `{ ... }` remain ordinary statement blocks. `if` is an expression.
-  Every `then` and `else` clause carries an expression; an empty body is a
-  syntax error. `if cond then then_expr [else else_expr]` evaluates its
-  condition chain: when it holds, the then branch runs; otherwise the else
-  branch runs, or the conditional answers `nil` when no `else` is written.
-- A condition is a chain of condition atoms joined by `and`, evaluated left to
-  right. An atom is either:
-  - an ordinary expression, tested by truthiness; or
-  - `expr is pattern`, which evaluates `expr` once and matches the result
-    against `pattern`.
-  Captures from a successful atom extend the environment for later atoms and for
-  the branch body. `expr is $x` is an irrefutable capture usable as a binding;
-  `expr is _` evaluates the expression for its effects without binding. A failed
-  atom fails the branch; it leaks no captures, and later atoms are not
-  evaluated.
-- A branch block `if { branch; ... } [else expr]` tries branches in order. A
-  pattern block `if scrutinee is { pattern-branch; ... } [else expr]` evaluates
-  its scrutinee once and tries pattern branches in order. `else` is always
-  written outside the braces of the split it belongs to. Branch forms are
+Blocks `{ ... }` are ordinary statement blocks. `if` is an expression. Every
+`then` and `else` clause carries an expression; an empty body is a syntax error.
+`if cond then then_expr [else else_expr]` evaluates its condition chain: when it
+holds, the then branch runs; otherwise the else branch runs, or the conditional
+answers `nil` when no `else` is written.
+
+A condition is a chain of condition atoms joined by `and`, evaluated left to
+right. An atom is either:
+
+- an ordinary expression, tested by truthiness; or
+- `expr is pattern`, which evaluates `expr` once and matches the result against
+  `pattern`.
+
+Captures from a successful atom extend the environment for later atoms and the
+branch body. `expr is $x` is an irrefutable capture usable as a binding;
+`expr is _` evaluates the expression for its effects without binding. A failed
+atom fails the branch; it leaks no captures, and later atoms are not evaluated.
+
+- A **branch block** `if { branch; ... } [else expr]` tries branches in order. A
+  **pattern block** `if scrutinee is { pattern-branch; ... } [else expr]`
+  evaluates its scrutinee once and tries pattern branches in order. `else` is
+  always written outside the braces of the split it belongs to. Branch forms are
   `condition [and condition ...] then expr` and
   `pattern [and condition ...] then expr`; a pattern branch binds its pattern
   captures before evaluating its conditions and body. Temporary bindings are
-  written with `expr is $x` rather than as standalone clauses inside the branch
+  written with `expr is $x` rather than as standalone clauses inside a branch
   block.
 - `and { ... }` is a nested term split and `expr is { ... }` is a nested pattern
-  split. `if`, `is`, and `and` are split points and nest arbitrarily: a nested
+  split. `if`, `is` and `and` are split points and nest arbitrarily: a nested
   split can appear wherever a condition chain reaches its tail, inside term or
   pattern branch blocks alike. A nested pattern split evaluates its scrutinee
-  once after the preceding conditions succeed. A nested split's optional `else`
+  once after preceding conditions succeed. A nested split's optional `else`
   follows its own closing brace; if it has no `else` and no branch matches,
   evaluation falls through to the next branch of the enclosing split. A nested
   split with `else` is full and absorbs fallthrough. The outermost `if` with no
@@ -420,66 +416,69 @@ call must go through a name.
   statement-only; a written `else` always carries an expression.
 - Pattern captures are bound only on the success path; a failed branch or
   condition chain leaks no bindings. Literal, vector and map patterns are pure
-  structural checks and MUST NOT invoke hooks such as `&key`, `&str`, or
-  `&get`. Env patterns evaluate their field expressions as ordinary code.
-- Patterns are:
-  - `_`, which matches any value without binding;
-  - `$x` and `&f` captures, which match any value and bind it in the named slot;
-  - `$x?` and `&f?`, which match only non-`nil` values and bind them in the
-    named slot (`false` is non-`nil` and matches);
-  - `p as $x`, which matches `p` and also binds the whole value to `$x`
-    (`as` binds only a `$` name);
-  - literals: `nil`, booleans, numbers (including negative numbers) and strings;
-  - vector patterns `@{}` / `@{ p, ... }` with at most one `..` or `..$rest`
-    between fixed prefix and suffix patterns (`.._` is the same as `..`). Without
-    `..`, the length MUST equal the number of patterns. With `..` or `..$rest`,
-    the number of items MUST be at least the prefix plus suffix count; `..$rest`
-    binds the middle items as a new vector, and `..` ignores them;
-  - map patterns `#{ literal-key: p, ... }` with an optional `..` (last item,
-    optional trailing comma) for extra keys. A key is a literal `nil`, boolean,
-    number (including negative) or string and is matched by the pure text form
-    of section 3.2 (`nil`, `true`/`false`, the number text, or the string
-    itself), without hooks. Without `..`, the key set MUST match exactly;
-  - env patterns `{ expr = pattern, ... }`. `$x` abbreviates `$x = $x`, `$x?`
-    abbreviates `$x = $x?`, and `&f` / `&f?` abbreviate `&f = &f` / `&f = &f?`.
-    An env pattern has at least one field and no `..`: it is always partial, and
-    extra bindings of the matched value are ignored. A `nil` matched value does
-    not match an env pattern, and its field expressions are not evaluated.
-    Otherwise fields are checked left to right. Let `v` be the matched value;
-    each field's `expr` is evaluated in the frame that `v.{ expr }` would open
-    (the value's scope overlay, `v` as subject, the caller's ambient, and the
-    shared builtin fallback), and the result is matched against `pattern`.
-    Missing names read as `nil` by ordinary lookup, so `{ $x }` matches an
-    absent field as `nil` while `$x?` requires a non-nil value. Other evaluation
-    errors are runtime errors and MUST NOT be treated as mismatches. Field
-    expressions may call methods and hooks. Captures are bound only after all
-    fields match and do not affect the evaluation of later field expressions; a
-    mismatch stops the remaining fields.
-  A `{` after `is` begins an env pattern when its top-level contents use
-  env-field syntax (a field `expr = pattern`, commas, or a single
+  structural checks and MUST NOT invoke hooks such as `&key`, `&str` or `&get`.
+  Env patterns evaluate their field expressions as ordinary code.
+
+Patterns are:
+
+- `_`, which matches any value without binding;
+- `$x` and `&f` captures, which match any value and bind it in the named slot;
+- `$x?` and `&f?`, which match only non-`nil` values and bind them in the named
+  slot (`false` is non-`nil` and matches);
+- `p as $x`, which matches `p` and also binds the whole value to `$x` (`as`
+  binds only a `$` name);
+- literals: `nil`, booleans, numbers (including negative numbers) and strings;
+- vector patterns `@{}` / `@{ p, ... }` with at most one `..` or `..$rest`
+  between fixed prefix and suffix patterns (`.._` is the same as `..`). Without
+  `..`, the length MUST equal the number of patterns. With `..` or `..$rest`,
+  the number of items MUST be at least the prefix plus suffix count; `..$rest`
+  binds the middle items as a new vector, and `..` ignores them;
+- map patterns `#{ literal-key: p, ... }` with an optional `..` (last item,
+  optional trailing comma) for extra keys. A key is a literal `nil`, boolean,
+  number (including negative) or string, matched by the pure text form of
+  section 3.2 (`nil`, `true`/`false`, the number text, or the string itself),
+  without hooks. Without `..`, the key set MUST match exactly;
+- env patterns `{ expr = pattern, ... }`. `$x` abbreviates `$x = $x`, `$x?`
+  abbreviates `$x = $x?`, and `&f` / `&f?` abbreviate `&f = &f` / `&f = &f?`.
+  An env pattern has at least one field and no `..`: it is always partial, and
+  extra bindings of the matched value are ignored. A `nil` matched value does
+  not match an env pattern, and its field expressions are not evaluated.
+  Otherwise fields are checked left to right. Let `v` be the matched value;
+  each field's `expr` is evaluated in the frame that `v.{ expr }` would open
+  (the value's scope overlay, `v` as subject, the caller's ambient, and the
+  shared builtin fallback), and the result is matched against `pattern`. Missing
+  names read as `nil` by ordinary lookup, so `{ $x }` matches an absent field as
+  `nil` while `$x?` requires a non-nil value. Other evaluation errors are
+  runtime errors and MUST NOT be treated as mismatches. Field expressions may
+  call methods and hooks. Captures are bound only after all fields match and do
+  not affect the evaluation of later field expressions; a mismatch stops the
+  remaining fields. A `{` after `is` begins an env pattern when its top-level
+  contents use env-field syntax (a field `expr = pattern`, commas, or a single
   `$x` / `&f` / `$x?` / `&f?` shorthand) and otherwise begins a pattern branch
   block; `{}` is an empty branch block;
-  - or patterns `p1 | p2 | ...`: alternatives are tried left to right; the first
-    matching alternative supplies the captures, and captures collected by failed
-    alternatives MUST be discarded. Alternatives are NOT required to bind the
-    same names. `as` binds tighter than `|`; parentheses group a pattern, so
-    `(p1 | p2) as $x` aliases the whole choice. A name not bound by the selected
-    alternative keeps ordinary lookup (section 4), ending in the surrounding
-    frame or `nil`. `|` is not an expression operator;
-  - `(p with $x = expr, &f = expr, ...)` on an alternative of an or-pattern:
-    when `p` matches, each default is evaluated left to right in the surrounding
-    frame and added as a capture in its slot. A default MUST NOT refer to
-    bindings introduced by the same pattern, and a `with` binding MUST NOT name
-    a capture that `p` itself binds or repeat another default; `with` is only
-    valid on an alternative of `|`. Defaults are evaluated only for the selected
-    alternative; an error raised by a default propagates.
-- An or-pattern may appear in any pattern position, including vector elements,
-  map values, env field patterns and whole env patterns. Once an alternative
-  matches, a later condition atom failing does NOT retry the remaining
-  alternatives. Side effects performed while evaluating a failed alternative's
-  env field expressions are not rolled back.
-- Function calls in tail position MUST be evaluated without growing the host
-  call stack, including branches of these conditionals.
+- or-patterns `p1 | p2 | ...`: alternatives are tried left to right; the first
+  matching alternative supplies the captures, and captures collected by failed
+  alternatives MUST be discarded. Alternatives are NOT required to bind the same
+  names. `as` binds tighter than `|`; parentheses group a pattern, so
+  `(p1 | p2) as $x` aliases the whole choice. A name not bound by the selected
+  alternative keeps ordinary lookup (section 4), ending in the surrounding frame
+  or `nil`. `|` is not an expression operator;
+- `(p with $x = expr, &f = expr, ...)` on an alternative of an or-pattern: when
+  `p` matches, each default is evaluated left to right in the surrounding frame
+  and added as a capture in its slot. A default MUST NOT refer to bindings
+  introduced by the same pattern, and a `with` binding MUST NOT name a capture
+  that `p` itself binds or repeat another default; `with` is only valid on an
+  alternative of `|`. Defaults are evaluated only for the selected alternative;
+  an error raised by a default propagates.
+
+An or-pattern may appear in any pattern position, including vector elements, map
+values, env field patterns and whole env patterns. Once an alternative matches,
+a later condition atom failing does NOT retry the remaining alternatives. Side
+effects performed while evaluating a failed alternative's env field expressions
+are not rolled back.
+
+Function calls in tail position MUST be evaluated without growing the host call
+stack, including branches of these conditionals.
 
 ## 6. Bindings and Statements
 
@@ -506,9 +505,9 @@ environment for the rest of its block. The binding targets are:
 - `[i] = value` is `self = set(i, value)` and applies when the element's turn
   comes. `[i] op= v` and `[i] .= f` use the entry's already evaluated index for
   their read.
-- A function definition `f($x, $y = default) = body` binds a function under
-  `&f`; `f = body` binds a zero-parameter function. Definitions obey the
-  function rules in section 7.
+- A function definition `f($x, $y = default) = body` binds a function under `&f`;
+  `f = body` binds a zero-parameter function. Definitions obey the function
+  rules in section 7.
 - A path definition `$e.f($x, $y = default) = body` (or `$e.f = body` for a
   zero-parameter function) defines a function field in the environment at the
   end of the path; it is only valid on the last step as the whole value of the
@@ -517,14 +516,13 @@ environment for the rest of its block. The binding targets are:
 ### 6.2 Binding lists
 
 A binding list `e1, e2, ..., en` mixes name bindings, subject bindings, index
-entries, path writes and definitions in one statement. It is applied as
-follows:
+entries, path writes and definitions in one statement. It is applied as follows:
 
 1. Every written value — each right-hand side, each `op=` operand, each `.=`
    tail value, and every index expression along a path (including a leading
-   `[i]`) — is evaluated in the frame the statement started in, in source
-   order. A path `op=`/`.=` form also derives its new value by reading the
-   path's old contents in that starting frame.
+   `[i]`) — is evaluated in the frame the statement started in, in source order.
+   A path `op=`/`.=` form also derives its new value by reading the path's old
+   contents in that starting frame.
 2. The elements are then applied left to right to the current frame/target. A
    later element sees the frame and target that earlier elements built.
 3. If the same name is bound twice, both values are read from the starting frame
@@ -555,11 +553,10 @@ same way; their right-hand sides read the starting frame/subject.
 - A continuation statement `$x, $y <- f(a); rest` is sugar for
   `f(a) { $x, $y -> rest }`; the bare `<- f(a); rest` uses a zero-parameter
   lambda. The names before `<-` are parameters (no defaults); the call after it
-  must be a name, ambient or dot call (something a trailing block can be
-  appended to); `rest` is the rest of the enclosing block or program and becomes
-  the call's last argument as a lambda. The continuation statement answers what
-  the call answers; `rest` runs when and as often as the call invokes that
-  lambda.
+  must be a name, ambient or dot call (something a trailing block can be appended
+  to); `rest` is the rest of the enclosing block or program and becomes the
+  call's last argument as a lambda. The continuation statement answers what the
+  call answers; `rest` runs when and as often as the call invokes that lambda.
 - A binding statement or binding list ends the block's answer as described in
   section 4.2. `<=` starts a loop label at statement start, described in section
   7.1.
@@ -577,7 +574,7 @@ same way; their right-hand sides read the starting frame/subject.
 - Missing parameters without a default become `nil`; extra positional arguments
   are ignored.
 - `_` is a wildcard parameter: it consumes one positional argument without
-  binding a name. Multiple wildcards are allowed and a wildcard cannot have a
+  binding a name. Multiple wildcards are allowed, and a wildcard cannot have a
   default.
 - Named arguments are written `$param = value` or `&param = value` at the call
   site. Named arguments may appear in any order and are evaluated left to right
@@ -591,18 +588,17 @@ same way; their right-hand sides read the starting frame/subject.
   parentheses) is a syntax error, and a zero-parameter definition is written
   `f = body`.
 - `f($x = initial) => body` defines and immediately calls a function; its value
-  is the value of that call. Every
-  parameter defaults to the name it shadows: a parameter written `$x = initial`
-  gets `initial` as its starting value, and a bare parameter `$x` starts from
-  the value `$x` has where the form is written. Because each parameter's default
-  reads the same-named value in the frame built so far, a recursive call that
-  leaves a parameter out carries the caller's current value for that name. The
-  flattened `<= f($x = initial); rest` form is equivalent to
-  `f($x = initial) => { rest }`; it names the loop, takes the rest of the
-  enclosing block or program as its body, and MUST start a statement. In an
-  expression `<=` is still the comparison operator.
+  is the value of that call. Every parameter defaults to the name it shadows: a
+  parameter written `$x = initial` gets `initial` as its starting value, and a
+  bare parameter `$x` starts from the value `$x` has where the form is written.
+  Because each parameter's default reads the same-named value in the frame built
+  so far, a recursive call that leaves a parameter out carries the caller's
+  current value for that name. The flattened `<= f($x = initial); rest` form is
+  equivalent to `f($x = initial) => { rest }`; it names the loop, takes the rest
+  of the enclosing block or program as its body, and MUST start a statement. In
+  an expression `<=` is still the comparison operator.
 - A function call in tail position MUST use constant host stack space. This
-  holds for definitions, callable values, loops, and tail positions inside
+  holds for definitions, callable values, loops and tail positions inside
   conditional branches.
 
 ### 7.2 Dynamic scope and callable values
@@ -615,8 +611,8 @@ same way; their right-hand sides read the starting frame/subject.
   callable value over the current payload and scope snapshot (the frame's own
   names over its `bindings`), with `&call` bound to the function. Calling that
   value opens its captured scope as a frame (the callable value is the subject
-  and its scope is `bindings`) and invokes the value bound to `&call` there,
-  with the value as `self`.
+  and its scope is `bindings`) and invokes the value bound to `&call` there, with
+  the value as `self`.
 - Storing `&f` in a value and calling it later therefore preserves the scope
   snapshot from where the value was read; a direct call does not.
 - A lambda literal `{ $x, $y -> body }` is sugar for the block
@@ -667,10 +663,10 @@ a frame only when doing so is unobservable; user-visible results, hooks, errors
 and lookup rules MUST match the frame model. A plain function called as a dot
 method runs in the dot frame, so its free names see the receiver's scope and
 `self` is the receiver. Reading a method as a value (`$e.&f`, `$xs.&map`) wraps
-it in a callable value over the receiver's payload and scope with
-`&call`, so the receiver's payload type is preserved. A receiver of `nil`
-resolves to the current `self` (section 4.1). `self` reads the frame's subject
-with its own names over the subject's scope (section 4.1).
+it in a callable value over the receiver's payload and scope with `&call`, so the
+receiver's payload type is preserved. A receiver of `nil` resolves to the current
+`self` (section 4.1). `self` reads the frame's subject with its own names over
+the subject's scope (section 4.1).
 
 ### 8.3 Write paths
 
@@ -702,34 +698,34 @@ path.
 - The reference CLI installs a filesystem loader: it tries `<spec>.frost` first
   and then `<spec>/<name>.frost`, where `name` is the last path segment; the
   file candidate wins when both exist. A candidate that exists but is not a
-  regular file, a directory without the expected entry, and a missing module
-  are reported as runtime errors naming the tried paths. The CLI preloads module
+  regular file, a directory without the expected entry, and a missing module are
+  reported as runtime errors naming the tried paths. The CLI preloads module
   sources using `module_paths(source)` (section 10) and resolves the loader from
   a table keyed by base directory and path, because its filesystem API is
   asynchronous while evaluation is synchronous. The entry base directory is a
-  script's directory, or the current directory for `-e`, standard input and
-  the REPL.
+  script's directory, or the current directory for `-e`, standard input and the
+  REPL.
 - A successfully evaluated module is cached per interpreter by canonical id and
-  evaluated once; the cached value (of any type) is shared by later requests.
-  A module id already on the evaluation stack is a circular import: a runtime
+  evaluated once; the cached value (of any type) is shared by later requests. A
+  module id already on the evaluation stack is a circular import: a runtime
   error at the path expression (`circular module import: a -> b -> a`).
 - A module body is evaluated as a block (section 4.2) in a fresh frame over the
   builtin environment: its `bindings` and `ambient` are empty, its subject is a
   pure empty `env`, and no caller bindings or global bindings are visible. Its
   answer is the module's value: a module ending in name bindings answers an
   environment holding those bindings, an empty module answers an empty
-  environment, and a module ending in an expression answers that value.
-  Bindings made inside a module do not leak into the importing frame, and the
-  module's own base directory resolves path expressions nested inside it.
+  environment, and a module ending in an expression answers that value. Bindings
+  made inside a module do not leak into the importing frame, and the module's own
+  base directory resolves path expressions nested inside it.
 - Syntax, runtime and incomplete-input failures while parsing or evaluating a
   module are reported as runtime errors located in the failing module's own
-  source position, prefixed with `cannot load module \`<spec>\` (\`<id>\`):` for
+  source position, prefixed with ``cannot load module `<spec>` (`<id>`):`` for
   each module crossed (nested failures chain the prefixes). Incomplete input has
   no source position and is reported at the importing path expression. Loader
   failures and circular imports are reported at the importing path expression.
 - An interpreter created without a loader reports that module paths are
-  unavailable (`cannot load module \`<spec>\`: this interpreter has no module
-  loader`). A host installs one with `Interpreter::with_loader` and sets the
+  unavailable (``cannot load module `<spec>`: this interpreter has no module
+  loader``). A host installs one with `Interpreter::with_loader` and sets the
   entry directory with `Interpreter::set_base_dir`.
 
 ## 9. Standard Environment and Hooks
@@ -737,47 +733,47 @@ path.
 ### 9.1 Builtins
 
 The standard environment provides the following builtins under their `&` names,
-installed in the shared builtin table that every lookup falls back to. A
-builtin called through a dot reads its receiver as the frame's subject; a plain
-call reads the subject of the frame that wrote it. Builtins take positional
-arguments only; a named argument is a runtime error.
+installed in the shared builtin table that every lookup falls back to. A builtin
+called through a dot reads its receiver as the frame's subject; a plain call
+reads the subject of the frame that wrote it. Builtins take positional arguments
+only; a named argument is a runtime error.
 
-- Output and failures: `print` takes one argument, writes its rendered text,
-  and answers `nil`; `println` takes zero or one argument, writes the text and
-  a newline, and answers `nil`. Programs report recoverable failures with
+- **Output and failures**: `print` takes one argument, writes its rendered text
+  and answers `nil`; `println` takes zero or one argument, writes the text and a
+  newline and answers `nil`. Programs report recoverable failures with
   `fail($message)`, which renders its one argument, stores the text in the
-  interpreter's error slot, and answers `nil`; `why` takes no arguments and
-  answers the slot text, or `nil` when no failure was recorded, leaving the
-  slot unchanged. No builtin raises a runtime error explicitly: runtime errors
-  come from the interpreter and other builtins.
-- Values: `str` answers the rendered text of its receiver as a string; `type`
-  answers the receiver's type name (`nil`, `bool`, `number`, `string`,
-  `vector`, `map`, `env`); `length` and `is_empty` work on strings, vectors and
-  maps; equality and ordering are the operators of section 5.2.
-- Vectors: `get`, `set`, `push`, `pop`, `peek`, `concat`, `slice`, `take`,
+  interpreter's error slot and answers `nil`; `why` takes no arguments and
+  answers the slot text, or `nil` when no failure was recorded, leaving the slot
+  unchanged. No builtin raises a runtime error explicitly: runtime errors come
+  from the interpreter and other builtins.
+- **Values**: `str` answers the rendered text of its receiver as a string; `type`
+  answers the receiver's type name (`nil`, `bool`, `number`, `string`, `vector`,
+  `map`, `env`); `length` and `is_empty` work on strings, vectors and maps;
+  equality and ordering are the operators of section 5.2.
+- **Vectors**: `get`, `set`, `push`, `pop`, `peek`, `concat`, `slice`, `take`,
   `drop`, `rev`, `map`, `filter`, `fold`, `each`, `sort`, `sort_by`, `contains`,
-  `make`, `makei`, `singleton`, and `range`. `get` accepts any integer index
-  and answers `nil` when it is negative or out of range; `set` and `slice`
-  require non-negative, in-bounds indices; `take`/`drop` clip; `pop`/`peek` answer `nil` on an empty vector; `map` and
-  `filter` call their callback with the element; `fold` calls `f($acc, $item)`;
-  `each` answers `nil`; `sort` orders by the ordering of section 3.3 and is
-  stable; `sort_by` evaluates its key function once per element and is stable;
-  `contains` uses `==` (including an env's `&key`); `make($n, $x)` repeats `$x`,
-  `makei($n, &f)` calls `f($i)`, `singleton($x)` makes a one-element vector, and
-  `range($start, $end)` is an integer vector from `$start` (inclusive) to `$end`
-  (exclusive). `make`, `makei` and `range` refuse more than the documented item
-  limit with a runtime error.
-- Maps: `get`, `set`, `remove`, `merge`, `keys`, `values`, `contains`,
-  `is_empty`, `length`, `each`, `fold`, `map`, and `filter`; keys are normalized
+  `make`, `makei`, `singleton` and `range`. `get` accepts any integer index and
+  answers `nil` when it is negative or out of range; `set` and `slice` require
+  non-negative, in-bounds indices; `take`/`drop` clip; `pop`/`peek` answer `nil`
+  on an empty vector; `map` and `filter` call their callback with the element;
+  `fold` calls `f($acc, $item)`; `each` answers `nil`; `sort` orders by section
+  3.3 and is stable; `sort_by` evaluates its key function once per element and
+  is stable; `contains` uses `==` (including an env's `&key`); `make($n, $x)`
+  repeats `$x`, `makei($n, &f)` calls `f($i)`, `singleton($x)` makes a
+  one-element vector, and `range($start, $end)` is an integer vector from
+  `$start` (inclusive) to `$end` (exclusive). `make`, `makei` and `range` refuse
+  more than the documented item limit with a runtime error.
+- **Maps**: `get`, `set`, `remove`, `merge`, `keys`, `values`, `contains`,
+  `is_empty`, `length`, `each`, `fold`, `map` and `filter`. Keys are normalized
   as in section 3.2 and iterate in sorted key order (`keys` answers the string
   keys); `get` answers `nil` for a missing key; `merge($other)` lets `$other`'s
-  entries win; `map` and `filter` call their callback with `f($key, $value)`
-  (the key is a string) and keep the key set / keep matching entries; `fold`
+  entries win; `map` and `filter` call their callback with `f($key, $value)` (the
+  key is a string) and keep the same key set or the matching entries; `fold`
   calls `f($acc, $key, $value)`; `each` answers `nil`.
 - Vector and map `each` run their callback for its effects and answer `nil`.
-- Strings: `length`, `get`, `slice`, `take`, `drop`, `rev`, `concat`, `split`,
-  `join`, `trim`, `trim_start`, `trim_end`, `to_upper`, `to_lower`,
-  `has_prefix`, `has_suffix`, `replace`, `replace_all`, `repeat`, `contains`,
+- **Strings**: `length`, `get`, `slice`, `take`, `drop`, `rev`, `concat`,
+  `split`, `join`, `trim`, `trim_start`, `trim_end`, `to_upper`, `to_lower`,
+  `has_prefix`, `has_suffix`, `replace`, `replace_all`, `repeat`, `contains` and
   `parse_number`. String lengths, indices and slices count code points; `get`
   answers a one-character string or `nil` when out of range (or negative);
   `slice` requires an in-bounds range `0 <= start <= end <= length`; `take` and
@@ -785,10 +781,10 @@ arguments only; a named argument is a runtime error.
   `split` splits on a separator (an empty separator splits into code points);
   `join` joins a vector of strings; `replace` replaces the first occurrence and
   `replace_all` every occurrence; `repeat` takes a non-negative integer;
-  `parse_number` ignores surrounding whitespace and answers a number or `nil`
-  on failure; `contains` is a substring test.
-- Numbers: arithmetic, `abs`, `ceil`, `floor`, `round`, `trunc`, `sqrt`,
-  `signum`, `is_nan`, `is_inf`, `is_finite`, `min`, `max`, and `clamp`. Numeric
+  `parse_number` ignores surrounding whitespace and answers a number or `nil` on
+  failure; `contains` is a substring test.
+- **Numbers**: arithmetic, `abs`, `ceil`, `floor`, `round`, `trunc`, `sqrt`,
+  `signum`, `is_nan`, `is_inf`, `is_finite`, `min`, `max` and `clamp`. Numeric
   methods take numbers and validate their argument shapes.
 
 ### 9.2 Protocol hooks
@@ -800,9 +796,9 @@ the value's scope overlay; source writes them as definitions (`str = ...`,
 `get($i) = ...`, `set($i, $v) = ...`), which bind `&str`, `&key`, `&add`,
 `&sub`, `&mul`, `&div`, `&mod`, `&neg`, `&call`, `&get` and `&set`
 respectively. A scope with no such name has no hook. The hooks `&str`, `&key`,
-`&add`, `&sub`, `&mul`, `&div`, `&mod`, `&neg` and `&call` come from the
-value's own scope overlay; `&get` and `&set` are resolved by normal lookup in
-the current frame (section 4).
+`&add`, `&sub`, `&mul`, `&div`, `&mod`, `&neg` and `&call` come from the value's
+own scope overlay; `&get` and `&set` are resolved by normal lookup in the
+current frame (section 4).
 
 | Hook | Invoked by | Arguments | Answer |
 | --- | --- | --- | --- |
@@ -819,85 +815,82 @@ For every hook except `&call`, the interpreter passes the positional arguments
 listed above and never named ones; calling a callable value forwards the call's
 arguments to `&call`. Missing parameters take their default or `nil`, extra
 positional arguments are ignored, and a parameter default runs in the hook
-frame. Unless stated
-otherwise, a hook runs in a frame opened on the value: the value is the subject
-and `self`, its scope is `bindings`, and the caller's names are the ambient. A
-hook slot that holds a value that cannot be called raises the runtime error
-`` `&<name>` must be callable, got <type> ``; an error raised by a hook
-propagates unchanged to the operation that invoked it.
+frame. Unless stated otherwise, a hook runs in a frame opened on the value: the
+value is the subject and `self`, its scope is `bindings`, and the caller's names
+are the ambient. A hook slot that holds a value that cannot be called raises the
+runtime error `` `&<name>` must be callable, got <type> ``; an error raised by a
+hook propagates unchanged to the operation that invoked it.
 
-- `&str`: Rendering a value calls a custom `&str` in its scope with no
+- **`&str`**: Rendering a value calls a custom `&str` in its scope with no
   arguments. The answer MUST be a string; any other answer is a runtime error
-  `` `&str` must answer a string, got <type> ``. An environment without a
-  custom `&str` renders as `<env>`, and a custom `&str` replaces the display
-  form of any payload. Rendering that nests through `&str` past the render
-  depth limit (section 10) is a runtime error `` `&str` renders too deeply;
-  does it render `self`? ``. The shared builtin `str` is not a custom hook,
-  and the host-facing `Value::display` does not run Frost code.
-- `&key`: Only a pure `env` payload takes part in equality and ordering
+  `` `&str` must answer a string, got <type> ``. An environment without a custom
+  `&str` renders as `<env>`, and a custom `&str` replaces the display form of any
+  payload. Rendering that nests through `&str` past the render depth limit
+  (section 10) is a runtime error `` `&str` renders too deeply; does it render
+  `self`? ``. The shared builtin `str` is not a custom hook, and the host-facing
+  `Value::display` does not run Frost code.
+- **`&key`**: Only a pure `env` payload takes part in equality and ordering
   through `&key`; a data payload keeps its intrinsic equality and ordering even
-  when its scope binds `&key`. The key may be any value; a key that is itself
-  an `env` is followed through its own `&key`. A chain past the comparison
-  depth limit is a runtime error `` `&key` is nested too deeply; does it return
+  when its scope binds `&key`. The key may be any value; a key that is itself an
+  env is followed through its own `&key`. A chain past the comparison depth
+  limit is a runtime error `` `&key` is nested too deeply; does it return
   itself? ``, and nested collection comparison past the same limit reports
-  `` comparison is nested too deeply; a `&key` may return itself ``. An env whose
-  chain reaches no `&key` is never equal to anything and cannot be ordered:
-  ordering reports `` `<op>` needs an env with a `&key` hook to compare by, and
-  this env has none ``. Data payloads ignore `&key`; raw functions and `NaN`
-  follow section 3.3. `==` and `!=` never call arithmetic hooks.
-- `&add`, `&sub`, `&mul`, `&div`, `&mod`: The built-in operation applies
+  `` comparison is nested too deeply; a `&key` may return itself ``. An env
+  whose chain reaches no `&key` is never equal to anything and cannot be
+  ordered: ordering reports `` `<op>` needs an env with a `&key` hook to compare
+  by, and this env has none ``. Data payloads ignore `&key`; raw functions and
+  `NaN` follow section 3.3. `==` and `!=` never call arithmetic hooks.
+- **`&add`, `&sub`, `&mul`, `&div`, `&mod`**: The built-in operation applies
   whenever both payloads match a supported shape (section 5.1), even when the
-  left value carries scope hooks; the right operand's hooks are never
-  consulted. Otherwise the left operand's hook is called with the right
-  operand as its only positional argument and its answer is the operator's
-  answer. With no hook, `+` reports `` `+` expects two numbers, two strings, or
-  two vectors, got <left> and <right> `` and `-`, `*`, `/`, `%` report
-  `` `<op>` expects two numbers, got <left> and <right> ``. Division or
-  remainder by zero stays a runtime error.
-- `&neg`: A numeric payload is negated directly even when its scope binds
+  left value carries scope hooks; the right operand's hooks are never consulted.
+  Otherwise the left operand's hook is called with the right operand as its only
+  positional argument and its answer is the operator's answer. With no hook, `+`
+  reports `` `+` expects two numbers, two strings, or two vectors, got <left> and
+  <right> `` and `-`, `*`, `/`, `%` report `` `<op>` expects two numbers, got
+  <left> and <right> ``. Division or remainder by zero stays a runtime error.
+- **`&neg`**: A numeric payload is negated directly even when its scope binds
   `&neg`. For any other value the hook is called with no arguments and its
   answer is the answer of unary `-`; without a hook, `-` reports
   `` `-` expects a number or a `&neg` hook, got <type> ``.
-- `&call`: A value is callable when its payload is a plain function or builtin,
-  or when its scope binds `&call` (section 3). Calling a callable value opens
-  its scope as a frame (the value is the subject) and invokes the value bound
-  to `&call` with the call's arguments; if that value is itself
-  callable through its own `&call`, the chain is followed the same way until a
-  plain function or builtin runs. The answer of the chain is the call's
-  answer. Calling a value that is not callable reports `` cannot call a value
-  of type <type> ``; a `&call` slot that holds a non-callable value reports
+- **`&call`**: A value is callable when its payload is a plain function or
+  builtin, or when its scope binds `&call` (section 3). Calling a callable value
+  opens its scope as a frame (the value is the subject) and invokes the value
+  bound to `&call` with the call's arguments; if that value is itself callable
+  through its own `&call`, the chain is followed the same way until a plain
+  function or builtin runs. The answer of the chain is the call's answer. Calling
+  a value that is not callable reports `` cannot call a value of type <type> ``;
+  a `&call` slot that holds a non-callable value reports
   `` `&call` must be callable, got <type> ``.
-- `&get` and `&set`: `[i]`, `receiver.[i]` and path index reads lower to a
+- **`&get` and `&set`**: `[i]`, `receiver.[i]` and path index reads lower to a
   call of `&get` with the index, and `[i] = v` and path index writes lower to a
-  call of `&set` with the index and the new value.
-  They are resolved by normal lookup in the current frame, so a definition in
-  an enclosing frame or in a subject's scope takes precedence over the shared
-  builtins, and a value's own `get`/`set` answers indexing in frames on that
-  value. The answer of `&set` becomes the frame's new subject (section 4.1).
-  The shared builtin `get` takes one positional argument: on a string or
-  vector it requires an integer index and answers the character or element, or
-  `nil` when the index is missing, negative or out of range; on a map it
-  normalizes the key as in section 3.2 and answers `nil` for a missing key.
-  The shared builtin `set` takes an index and a value: on a vector it requires
-  a non-negative integer index inside the vector and answers the updated
-  vector; on a map it normalizes the key and answers the updated map with that
-  key set. Wrong receiver types, indices, arities or named arguments to the
-  shared builtins raise runtime errors naming `get` or `set`.
+  call of `&set` with the index and the new value. They are resolved by normal
+  lookup in the current frame, so a definition in an enclosing frame or in a
+  subject's scope takes precedence over the shared builtins, and a value's own
+  `get`/`set` answers indexing in frames on that value. The answer of `&set`
+  becomes the frame's new subject (section 4.1). The shared builtin `get` takes
+  one positional argument: on a string or vector it requires an integer index and
+  answers the character or element, or `nil` when the index is missing, negative
+  or out of range; on a map it normalizes the key as in section 3.2 and answers
+  `nil` for a missing key. The shared builtin `set` takes an index and a value:
+  on a vector it requires a non-negative integer index inside the vector and
+  answers the updated vector; on a map it normalizes the key and answers the
+  updated map with that key set. Wrong receiver types, indices, arities or named
+  arguments to the shared builtins raise runtime errors naming `get` or `set`.
 
-The interpreter-followed chains `&str` rendering and `&key` resolution are
-bounded by the limits in section 10 and MUST raise a runtime error instead of
-overflowing the host stack. Other hook recursion (for example an `&add` that
-applies `+` to `self`) is ordinary Frost recursion and follows the same call
-and stack rules as any other program.
+The interpreter-followed chains `&str` rendering and `&key` resolution are bounded
+by the limits in section 10 and MUST raise a runtime error instead of overflowing
+the host stack. Other hook recursion (for example an `&add` that applies `+` to
+`self`) is ordinary Frost recursion and follows the same call and stack rules as
+any other program.
 
 ### 9.3 Recoverable failures and the error slot
 
-- Recoverable operations answer a non-nil value on success and `nil` on
-  failure. An operation that can fail and has no meaningful result MUST answer
-  a non-nil success value (for example `true`) rather than `nil`.
-- The interpreter keeps one error slot, initially empty. Only `fail` writes it;
-  a later failure overwrites the earlier text. Successful operations, `why`,
-  and pattern matching do not clear it, and reading `why` leaves it unchanged.
+- Recoverable operations answer a non-nil value on success and `nil` on failure.
+  An operation that can fail and has no meaningful result MUST answer a non-nil
+  success value (for example `true`) rather than `nil`.
+- The interpreter keeps one error slot, initially empty. Only `fail` writes it; a
+  later failure overwrites the earlier text. Successful operations, `why` and
+  pattern matching do not clear it, and reading `why` leaves it unchanged.
 - `why` answers the slot text, or `nil` when the slot is empty. It is the
   diagnostic of the most recent recoverable failure, not the cause of every
   `nil` value.
@@ -915,29 +908,28 @@ The public error model has three cases:
 - `RuntimeError(Position, String)`: evaluation failed at a source position;
 - `IncompleteInput(String)`: input ended while more source could complete it.
 
-Positions are one-based line and column values and also record which source
-they belong to: the top-level source of an `eval`, or a registered module
-source. `message` produces a summary: `syntax error: line L, column C: ...`,
+Positions are one-based line and column values and also record which source they
+belong to: the top-level source of an `eval`, or a registered module source.
+`message` produces a summary: `syntax error: line L, column C: ...`,
 `runtime error: line L: ...`, or `incomplete input: ...`. `render(source)` adds
 the quoted source line and a caret under the column only for a position in the
 top-level source; a module position renders as its message alone, and an
 `IncompleteInput` has no source position. `Interpreter::render_error(error,
 source)` renders an error against the source it belongs to, quoting a registered
-module's own source with its canonical id above the snippet. For a runtime
-error, when the interpreter's error slot holds text, `render_error` appends a
-line `last failure: <text>` after the rendered diagnostic; `message` and
-`FrostError::render` do not read the slot. `is_incomplete()`
-tells whether more input could complete the program; the REPL uses it to decide
-whether to keep reading. `FrostError` implements `Show` with the same text as
-`message`.
+module's own source with its canonical id above the snippet. For a runtime error,
+when the interpreter's error slot holds text, `render_error` appends a line
+`last failure: <text>` after the rendered diagnostic; `message` and
+`FrostError::render` do not read the slot. `is_incomplete()` tells whether more
+input could complete the program; the REPL uses it to decide whether to keep
+reading. `FrostError` implements `Show` with the same text as `message`.
 
 Runtime errors include, at least: calling a non-callable value, a non-callable
-hook slot, wrong argument shapes where a builtin requires
-a shape, invalid types, index/slice bounds where checked, division by zero,
-invalid comparisons, cyclic or overly deep comparison keys, duplicate named
-arguments, module loading failures and resource-limit failures. Env pattern
-field evaluation that raises an evaluation error is a runtime error (section
-5.3). Hook errors propagate unchanged (section 9.2).
+hook slot, wrong argument shapes where a builtin requires a shape, invalid
+types, index/slice bounds where checked, division by zero, invalid comparisons,
+cyclic or overly deep comparison keys, duplicate named arguments, module loading
+failures and resource-limit failures. Env pattern field evaluation that raises an
+evaluation error is a runtime error (section 5.3). Hook errors propagate unchanged
+(section 9.2).
 
 An implementation MAY enforce documented limits on collection sizes, traversal
 depth, rendering depth and other interpreter-followed chains, but MUST report
