@@ -6,80 +6,67 @@ fn version() -> String {
 ///|
 fn usage() -> String {
   let text =
-    $|Frost \{version()} — a small environment-based language
+    $|Frost \{version()} — first-class environments, immutable data
     $|
     $|Usage:
-    $|  frost                Start the interactive REPL
-    $|  frost FILE           Run a Frost source file
-    $|  frost -              Read a program from standard input
-    $|  frost -e SOURCE      Evaluate SOURCE and print its value
-    $|  frost --help         Show this help
-    $|  frost --version      Show the version
+    $|  frost                  Start the interactive REPL
+    $|  frost FILE             Run a source file
+    $|  frost -                Run a program read from standard input
+    $|  frost -e SOURCE        Evaluate SOURCE and print its value
+    $|  frost -h, --help       Show this help
+    $|  frost -V, --version    Show the version
     $|
-    $|Language:
-    $|  $x = expr;                immutable value binding (global at top level)
-    $|  &x = value;               bind an `&` name: `x` calls it, `&x` reads it
-    $|  f($x) = expr;             bind a function under &f
-    $|  f = expr;                 zero-parameter function: f calls expr
-    $|  $a = 1, &b = 2;           bind several names at once
-    $|  $x += 1; &x += 1;         sugar for name = name + 1, either sigil
-    $|  $x .= rev; &x .= rev;     sugar for name = name.rev; any dot tail works
-    $|  > expr;                   print it: println $ expr, the whole expression
-    $|  { stmt; stmt; expr }      block: new scope, value is last expression
-    $|  { stmt; $x = v }          current value with $x added to its scope
-    $|  f($a, $b = 1) = expr;     parameters with defaults
-    $|  f($b = 1)                 call with a named argument
-    $|  f $ x                     apply to the rest: f(x); f(a) $ b is f(a, b)
-    $|  { -> body }               lambda: current value with &call = function
-    $|  { $x, $y -> body }        lambda: sugar for { call($x, $y) = body }
-    $|  f(args) {..} {..}         trailing blocks become lambdas
-    $|  $x, $y <- f(args); rest   the rest of the block is f's last argument
-    $|  <- f(args); rest          the same, with no parameters to hand it
-    $|  value.f, value.f(args)    dot call: f runs in the frame on value
-    $|  e.$x, e.f(..), e.{ .. }   one form: a frame on the receiver, e or any value
-    $|  v.[i]                     read one element of v: get(i) in that frame
-    $|  v.{ stmt; expr }          run a block with self = v
-    $|  self, self = v            the subject: read it, or open a frame on v
-    $|  if cond then a else b        conditional expression
-    $|  p | q, (p with $x = v)       or-pattern: first match wins; with adds bindings
-    $|  @{1, 2, 3}, @{..$xs}     immutable vector; .. spreads a vector (nil: empty)
-    $|  $xs.[0]                   sugar for $xs.get(0)
-    $|  [0]                       sugar for get(0): reads the current subject
-    $|  [0] = v                   sugar for self = set(0, v)
-    $|  [0] += v, [0] .= f        the binding sugar on one element
-    $|  $e.$x = v, $e.$x += v     write a field, rebinding $e
-    $|  $e.[0] = v, $e.[0] .= f   write one index under the path
-    $|  [0].$x = v, [0].[0] += v  write inside the subject's element
-    $|  $e.f($x) = body           define a function field; $e.f = body takes none
-    $|  ./math                      module value: ./math.frost or ./math/math.frost
-    $|  #{"a": 1}                 immutable map
-    $|  "n = "(1 + 1)             string interpolation: "n = 2"
-    $|  ?{expr, ...}              labelled: "{expr = value, ...}", text taken from source
+    $|Syntax at a glance:
+    $|  $x = expr              bind a value name; $x reads it
+    $|  &f = value             bind a callable name; f calls it, &f reads it
+    $|  f($x, $y = 1) = expr   define a function under &f, with defaults
+    $|  f = expr               define a zero-parameter function
+    $|  $a = 1, &b = 2;        bind several names in one statement
+    $|  $x += 1; $x .= rev;    update sugar for = name op value / = name.tail
+    $|  > expr                 print like println and answer nil
+    $|  { stmt; expr }         block: local scope, answers its last statement
+    $|  if cond then a else b  conditional expression; and chains conditions
+    $|  expr is pattern        test and capture names for later conditions
+    $|  if? cond then a; rest  use rest as the fallback branch
+    $|  if! cond else b; rest  run rest on success, b on failure
+    $|  #{ "a": 1 }            persistent map
+    $|  @{ 1, 2, ..$xs }       persistent vector; .. spreads a vector or nil
+    $|  "n = "(expr)           interpolation; adjacent string literals concatenate
+    $|  ?{ expr, ... }         labelled interpolation: "{expr = value, ...}"
+    $|  ./math                 module value: ./math.frost or ./math/math.frost
     $|
-    $|Values are dynamically typed and immutable; each value is a payload plus an
-    $|optional scope. Every env captures every name, and a name no table holds
-    $|reads as nil; calling a nil value is a runtime error. A bare name is a call,
-    $|`$x` is a value and `&f` a callable name, and the two sigils never share a
-    $|slot. A call is always a name, so a function is given one before it is
-    $|called, and a zero-argument call is written without parentheses. A lambda desugars to the current value with `&call` in
-    $|its scope; calling a name whose value has `&call` opens that value's scope
-    $|and calls `call` there, so a lambda closes over the value it was written on.
-    $|A plain function carries no environment: a direct call extends the caller's
-    $|frame with the parameters (dynamic scope), and reading it as a value wraps it
-    $|in a callable value over the current payload and scope. Reading a builtin
-    $|through a dot binds its receiver: `$xs.&map` is `$xs.{ &call = &map }`. A dot
-    $|reaches a builtin before any binding of that name. A dot frame sees only the
-    $|receiver's scope; `^$x`, `^&f` and `^f(...)` read a caller name explicitly.
-    $|There is no assignment and no mutable variable: `$e.$x = v` is
-    $|`$e = $e.{ $x = v }`, a block that writes the name in the frame the receiver
-    $|opens and answers the receiver value with its scope extended. Bindings use
-    $|`$x = value;`, or `$a = 1, $b = 2;` to bind several names at once; a block
-    $|introduces a local scope, and a block that ends in a name binding answers the
-    $|current value with those names in its scope: on top-level that is an `env`
-    $|value (`e.$x` reads from it, `e.f(args)` calls in it, `e.{ ... }` runs a block
-    $|there); on any other value `v.{ ... }` keeps that value's payload. A `nil`
-    $|receiver resolves to the current `self`, so `nil.{ ... }` is `self.{ ... }`
-    $|and `self = nil` is `self = self`.
+    $|Frames and values:
+    $|  Every value is an immutable payload with an optional scope. An environment
+    $|  is a value whose payload is a scope, so fields, methods and namespaces are
+    $|  just names attached to values. $x and &f are distinct name slots; a bare f
+    $|  calls &f with no arguments. Calls always go through a name, and a
+    $|  zero-argument call is written without parentheses.
+    $|
+    $|  Code runs in a frame around self. A dot opens a frame on the receiver:
+    $|  value.f(args) is value.{ f(args) }, value.$x reads a field, value.[i]
+    $|  calls get(i), and value.{ ... } runs a block with value as self.
+    $|  self = value switches the subject; a nil receiver resolves to the current
+    $|  self. Lookup checks the frame, the subject's scope, the builtins, then
+    $|  nil; ^name reads a caller name from the ambient frame.
+    $|
+    $|  A function called directly is dynamic: its parameters extend the caller's
+    $|  frame. Reading &f as a value wraps it in a callable value over the current
+    $|  payload and scope with &call bound. Lambdas { $x -> body } are sugar for
+    $|  a value with call($x) = body; trailing blocks become lambda arguments,
+    $|  $x, $y <- f(a); rest passes the rest of the block as a lambda, and tail
+    $|  calls use constant stack space.
+    $|
+    $|  Bindings are immutable. $e.$x = v rebuilds the value along a path in a new
+    $|  frame; $e.[i] = v, $e.$x += v and $e.$x .= f follow the same rule. A
+    $|  binding list evaluates every right-hand side before applying writes.
+    $|  $xs.[0] reads one element; [0] reads get(0) on the current subject.
+    $|
+    $|  Patterns include literals, $x/&f captures, non-nil captures $x?/&f?,
+    $|  vector and map patterns, env patterns { $x, $y = pattern }, or-patterns
+    $|  p | q, as, and (p with $x = value). Recoverable failures return nil;
+    $|  fail($msg) records a reason and why reads the latest one.
+    $|
+    $|See SPEC.md for the full language.
   text
 }
 
@@ -87,13 +74,12 @@ fn usage() -> String {
 fn repl_help() -> String {
   let text =
     $|Commands:
-    $|  :help    show this help
-    $|  :clear   clear the screen (also :cls)
-    $|  :quit    leave the REPL (also :q)
+    $|  :help    Show this help
+    $|  :clear   Clear the screen (also :cls)
+    $|  :quit    Exit the REPL (also :q)
     $|
-    $|Enter an expression to evaluate it. Multi-line input continues until the
-    $|program is complete. Top level `name = value;` bindings persist between
-    $|inputs.
+    $|Enter a Frost expression or statement sequence. Input continues on the next
+    $|line until it is complete. Top-level definitions persist between inputs.
   "\{text}\n"
 }
 
@@ -281,12 +267,12 @@ priv enum Probe {
 async fn probe_module_file(spec : String, chosen : String) -> Probe {
   let id = @fs.realpath(chosen) catch {
     @os_error.OsError(_, ..) as error =>
-      return ProbeFailed("module `\{spec}`: \{error}")
+      return ProbeFailed("cannot load module `\{spec}`: \{error}")
     error => raise error
   }
   let source = @fs.read_text(chosen) catch {
     @os_error.OsError(_, ..) as error =>
-      return ProbeFailed("module `\{spec}`: \{error}")
+      return ProbeFailed("cannot load module `\{spec}`: \{error}")
     error => raise error
   }
   ProbeFound({ id, base_dir: path_dir(id), source, })
@@ -301,7 +287,7 @@ async fn resolve_module(base_dir : String, spec : String) -> Probe {
     RegularFile => return probe_module_file(spec, file_path)
     NotRegular =>
       return ProbeFailed(
-        "module `\{spec}`: `\{file_path}` is not a regular file",
+        "cannot load module `\{spec}`: `\{file_path}` is not a regular file",
       )
     Missing => ()
   }
@@ -311,11 +297,13 @@ async fn resolve_module(base_dir : String, spec : String) -> Probe {
   match module_candidate_kind(dir_file) {
     RegularFile => probe_module_file(spec, dir_file)
     NotRegular =>
-      ProbeFailed("module `\{spec}`: `\{dir_file}` is not a regular file")
+      ProbeFailed(
+        "cannot load module `\{spec}`: `\{dir_file}` is not a regular file",
+      )
     Missing =>
       if @fs.exists(dir_path) {
         ProbeFailed(
-          "module `\{spec}`: directory `\{dir_path}` has no `\{name}.frost` entry (tried `\{file_path}` and `\{dir_file}`)",
+          "cannot load module `\{spec}`: directory `\{dir_path}` has no `\{name}.frost` entry (tried `\{file_path}` and `\{dir_file}`)",
         )
       } else {
         ProbeFailed(
@@ -460,12 +448,12 @@ async fn run_repl() -> Unit {
   let visited : Array[String] = []
   let interpreter = interpreter_for(base_dir, table)
   write_stdout(
-    "Frost \{version()} — environments, immutable data. Type :quit to exit.\n",
+    "Frost \{version()} — first-class environments, immutable data.\nType :help for commands, or :quit to exit.\n",
   )
   let buffer = StringBuilder()
   let mut pending = false
   while true {
-    let prompt = if pending { "   ... " } else { "frost> " }
+    let prompt = if pending { "  ...> " } else { "frost> " }
     let line = read_line(prompt)
     if line is Some(text) {
       let trimmed = text.trim()
@@ -528,18 +516,18 @@ fn main {
   }
   let command = @argparse.Command(
     "frost",
-    about="A small environment-based language",
+    about="A small language with first-class environments and immutable data",
     options=[
       @argparse.OptionArg(
         "eval",
         short='e',
-        about="Evaluate SOURCE and print its value",
+        about="Evaluate SOURCE and print its result",
       ),
     ],
     positionals=[
       @argparse.PositionArg(
         "input",
-        about="Script file, or `-` to read standard input",
+        about="Source file, or `-` for standard input",
       ),
     ],
     disable_help_flag=true,
@@ -555,7 +543,7 @@ fn main {
   let input = matches.values.get("input")
   if source is Some([text, ..]) {
     if input is Some(_) {
-      report_error("-e does not take a file argument")
+      report_error("cannot combine `-e` with a file argument")
       @env.exit(1)
     }
     run_source(text, true)

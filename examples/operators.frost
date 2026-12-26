@@ -1,8 +1,9 @@
-// Values that answer for themselves: `str` tells the interpreter how to print an
-// scope, and `add`, `sub`, `mul`, `div` and `mod` tell it what an operator means
-// for one. Both are ordinary names in the scope, so the operator calls the hook
-// the left value brings, in a frame on it; a block that ends in a binding answers
-// the value with its scope extended, so an operator returns a new value.
+// Values that answer for themselves: `str` tells the interpreter how to render
+// a value, and `add`, `sub`, `mul`, `div` and `mod` define an operator for one.
+// These are ordinary names in the value's scope, so an operator calls the hook
+// its left operand carries, in a frame on that value. A block ending in a
+// binding answers the value with its scope extended, so an operator returns a
+// new value and leaves the old value untouched.
 // Run with: moon run cmd/main -- examples/operators.frost
 
 vector($x, $y) = {

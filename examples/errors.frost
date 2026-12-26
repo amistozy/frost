@@ -1,7 +1,6 @@
-// Recoverable failures: fail records a reason and answers nil, and why reads
-// the last recorded reason. Non-nil captures $x? make each successful step bind
-// only when the value is not nil; a failed condition short-circuits the rest of
-// its `and` chain.
+// Recoverable failures: `fail` records a reason and answers nil, and `why`
+// reads the last recorded reason. Non-nil captures `$x?` bind a value only when
+// it is not nil; a failed condition short-circuits the rest of its `and` chain.
 // Run with: moon run cmd/main -- examples/errors.frost
 
 div($x, $y) =

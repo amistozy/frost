@@ -1,3 +1,7 @@
+// Strings: adjacent literals concatenate, and `(expr)` holes interpolate values.
+// Write `\r\n` and `\n` explicitly to keep the HTTP response layout in the value.
+// Run with: moon run cmd/main -- examples/strings.frost
+
 $body = "Hello from Frost!\n";
 
 $response =

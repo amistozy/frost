@@ -1,7 +1,7 @@
 {
   "name": "frost-language",
   "displayName": "Frost",
-  "description": "Frost: syntax highlighting and brackets for the Frost language.",
+  "description": "Syntax highlighting and brackets for Frost, a small language with first-class environments and immutable data.",
   "version": "0.1.0",
   "publisher": "amistozy",
   "license": "Apache-2.0",

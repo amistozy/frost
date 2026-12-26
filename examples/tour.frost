@@ -70,7 +70,7 @@ $total *= 2;
 greet($name, $greeting = "Hello") = $greeting + ", " + $name;
 > greet("Frost");
 
-// `f $ x` passes everything on the right as one argument.
+// Trailing blocks and named arguments keep calls compact.
 > @{1, 2, 3}.map { $x -> $x * 2 };
 > greet($greeting = "Hi", $name = "Frost");
 > @{3, 1, 2}.rev;
@@ -122,6 +122,6 @@ $point.$x += 10;
 $point.describe = "a shifted point";
 > @{$point.$x, $point.describe};
 
-// Recursion replaces loops.
+// Recursion computes the sum directly; `=>` and `<=` are explicit loop forms.
 sum_to($n) = if $n <= 0 then 0 else $n + sum_to($n - 1);
 > sum_to(10);
