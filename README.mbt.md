@@ -128,7 +128,7 @@ $ys = $xs.{[0] = [2], [2] = [0]};
 rest of the block as fallback, and `if! <condition> [else fallback]; rest` runs
 `rest` on success with captures in scope.
 
-Patterns include literals, `$x`/`!$x` captures, vector patterns with `..$rest`,
+Patterns include literals, `$x`/`$x?` captures, vector patterns with `..$rest`,
 map patterns with a trailing `..`, always-partial env patterns
 `{ expr = pattern, ... }` whose fields evaluate in a frame on the matched value,
 or-patterns `p1 | p2` with `(p with $x = expr)` defaults, and `as`. Literal,

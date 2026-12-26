@@ -2878,7 +2878,7 @@ test "missing names read as nil" {
   assert_eq(run("$e = {}; $e.$missing.$next"), "=> nil")
   assert_eq(run("$e = {}; $e.{ $missing }"), "=> nil")
   assert_eq(run("$e = {}; if $e is { $missing } then 1 else 2"), "=> 1")
-  assert_eq(run("$e = {}; if $e is { !$missing } then 1 else 2"), "=> 2")
+  assert_eq(run("$e = {}; if $e is { $missing? } then 1 else 2"), "=> 2")
   assert_true(
     runtime_error_of("missing(1)").contains("cannot call a value of type nil"),
   )

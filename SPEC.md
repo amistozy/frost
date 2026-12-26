@@ -425,7 +425,7 @@ call must go through a name.
 - Patterns are:
   - `_`, which matches any value without binding;
   - `$x` and `&f` captures, which match any value and bind it in the named slot;
-  - `!$x` and `!&f`, which match only non-`nil` values and bind them in the
+  - `$x?` and `&f?`, which match only non-`nil` values and bind them in the
     named slot (`false` is non-`nil` and matches);
   - `p as $x`, which matches `p` and also binds the whole value to `$x`
     (`as` binds only a `$` name);
@@ -440,8 +440,8 @@ call must go through a name.
     number (including negative) or string and is matched by the pure text form
     of section 3.2 (`nil`, `true`/`false`, the number text, or the string
     itself), without hooks. Without `..`, the key set MUST match exactly;
-  - env patterns `{ expr = pattern, ... }`. `$x` abbreviates `$x = $x`, `!$x`
-    abbreviates `$x = !$x`, and `&f` / `!&f` abbreviate `&f = &f` / `&f = !&f`.
+  - env patterns `{ expr = pattern, ... }`. `$x` abbreviates `$x = $x`, `$x?`
+    abbreviates `$x = $x?`, and `&f` / `&f?` abbreviate `&f = &f` / `&f = &f?`.
     An env pattern has at least one field and no `..`: it is always partial, and
     extra bindings of the matched value are ignored. A `nil` matched value does
     not match an env pattern, and its field expressions are not evaluated.
@@ -450,14 +450,14 @@ call must go through a name.
     (the value's scope overlay, `v` as subject, the caller's ambient, and the
     shared builtin fallback), and the result is matched against `pattern`.
     Missing names read as `nil` by ordinary lookup, so `{ $x }` matches an
-    absent field as `nil` while `!$x` requires a non-nil value. Other evaluation
+    absent field as `nil` while `$x?` requires a non-nil value. Other evaluation
     errors are runtime errors and MUST NOT be treated as mismatches. Field
     expressions may call methods and hooks. Captures are bound only after all
     fields match and do not affect the evaluation of later field expressions; a
     mismatch stops the remaining fields.
   A `{` after `is` begins an env pattern when its top-level contents use
   env-field syntax (a field `expr = pattern`, commas, or a single
-  `$x` / `&f` / `!$x` / `!&f` shorthand) and otherwise begins a pattern branch
+  `$x` / `&f` / `$x?` / `&f?` shorthand) and otherwise begins a pattern branch
   block; `{}` is an empty branch block;
   - or patterns `p1 | p2 | ...`: alternatives are tried left to right; the first
     matching alternative supplies the captures, and captures collected by failed

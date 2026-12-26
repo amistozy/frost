@@ -193,7 +193,7 @@ test "UCS env patterns" {
     run("$e = {}; if $e is { $missing } then $missing else 1"),
     "=> nil",
   )
-  assert_eq(run("$e = {}; if $e is { !$missing } then 1 else 2"), "=> 2")
+  assert_eq(run("$e = {}; if $e is { $missing? } then 1 else 2"), "=> 2")
   assert_eq(run("$e = {}; if $e is { $missing = nil } then 1 else 2"), "=> 1")
 }
 
@@ -292,42 +292,44 @@ test "UCS nested pattern splits" {
 
 ///|
 test "UCS non-nil capture patterns" {
-  assert_eq(run("if 1 is !$x then $x else 0"), "=> 1")
-  assert_eq(run("if false is !$x then $x else 0"), "=> false")
-  assert_eq(run("if nil is !$x then $x else 0"), "=> 0")
-  assert_eq(run("if nil is !$x then 1 else 2"), "=> 2")
+  assert_eq(run("if 1 is $x? then $x else 0"), "=> 1")
+  assert_eq(run("if false is $x? then $x else 0"), "=> false")
+  assert_eq(run("if nil is $x? then $x else 0"), "=> 0")
+  assert_eq(run("if nil is $x? then 1 else 2"), "=> 2")
   assert_eq(
-    run("$m = #{\"a\": 1}; if $m.[\"a\"] is !$value then $value else 0"),
+    run("$m = #{\"a\": 1}; if $m.[\"a\"] is $value? then $value else 0"),
     "=> 1",
   )
   assert_eq(
-    run("$m = #{\"a\": nil}; if $m.[\"a\"] is !$value then $value else 0"),
+    run("$m = #{\"a\": nil}; if $m.[\"a\"] is $value? then $value else 0"),
     "=> 0",
   )
   assert_eq(
-    run("$m = #{}; if $m.[\"a\"] is !$value then $value else 0"),
+    run("$m = #{}; if $m.[\"a\"] is $value? then $value else 0"),
     "=> 0",
   )
-  assert_eq(run("if @{1, nil} is @{ $a, !$b } then 1 else 0"), "=> 0")
-  assert_eq(run("if @{1, 2} is @{ !$a, $b } then $a + $b else 0"), "=> 3")
+  assert_eq(run("if @{1, nil} is @{ $a, $b? } then 1 else 0"), "=> 0")
+  assert_eq(run("if @{1, 2} is @{ $a?, $b } then $a + $b else 0"), "=> 3")
   assert_eq(
-    run("if 1 is !$x as $whole then @{$x, $whole} else 0"),
+    run("if 1 is $x? as $whole then @{$x, $whole} else 0"),
     "=> @{1, 1}",
   )
-  assert_eq(run("if nil is !$x as $whole then 1 else 2"), "=> 2")
-  assert_eq(run("$p = { $x = 1 }; if $p is { !$x } then $x else 0"), "=> 1")
-  assert_eq(run("$p = { $x = nil }; if $p is { !$x } then 1 else 2"), "=> 2")
+  assert_eq(run("if nil is $x? as $whole then 1 else 2"), "=> 2")
+  assert_eq(run("$p = { $x = 1 }; if $p is { $x? } then $x else 0"), "=> 1")
+  assert_eq(run("$p = { $x = nil }; if $p is { $x? } then 1 else 2"), "=> 2")
   assert_eq(run("$p = { $x = nil }; if $p is { $x } then 1 else 2"), "=> 1")
   assert_eq(
-    run("$p = { $x = nil }; if $p is { $x = !$v } then 1 else 2"),
+    run("$p = { $x = nil }; if $p is { $x = $v? } then 1 else 2"),
     "=> 2",
   )
   assert_eq(
-    run("$p = { $x = 1 }; if $p is { $x = !$v } then $v else 0"),
+    run("$p = { $x = 1 }; if $p is { $x = $v? } then $v else 0"),
     "=> 1",
   )
-  assert_eq(run("$p = { &f = 3 }; if $p is { !&f } then &f else 0"), "=> 3")
-  assert_eq(run("$p = { &f = nil }; if $p is { !&f } then 1 else 2"), "=> 2")
+  assert_eq(run("$p = { &f = 3 }; if $p is { &f? } then &f else 0"), "=> 3")
+  assert_eq(run("$p = { &f = nil }; if $p is { &f? } then 1 else 2"), "=> 2")
+  assert_eq(run("if 1 is { $x? then $x } else 0"), "=> 1")
+  assert_eq(run("if nil is { $x? then $x } else 0"), "=> 0")
 }
 
 ///|
@@ -470,7 +472,12 @@ test "UCS syntax errors" {
   )
   assert_true(
     syntax_error_of("if 1 is !_ then 1 else 0").contains(
-      "expected a variable pattern after `!`",
+      "expected a pattern, found `!`",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if 1 is !$x then 1 else 0").contains(
+      "expected a pattern, found `!`",
     ),
   )
 }
@@ -497,7 +504,7 @@ test "or patterns and with defaults" {
   // Alternatives may bind different names; unbound names read the frame.
   assert_eq(run("$x = 5; if 1 is 1 | $x then $x else 0"), "=> 5")
   assert_eq(run("if 1 is $x | (nil with $x = 0) then $x else 99"), "=> 1")
-  assert_eq(run("if nil is !$x | (nil with $x = 0) then $x else 99"), "=> 0")
+  assert_eq(run("if nil is $x? | (nil with $x = 0) then $x else 99"), "=> 0")
   assert_eq(
     run("if nil is true | (nil with $x = 1, &f = 2) then @{$x, &f} else 0"),
     "=> @{1, 2}",

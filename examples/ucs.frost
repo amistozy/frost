@@ -42,7 +42,7 @@ describe_user($user) =
 // 3. Parsing keeps string operations and pattern tests in one flat chain.
 parse_address($text) =
   if $text.split(":") is @{ $host, $port_text }
-    and $port_text.parse_number is !$port
+    and $port_text.parse_number is $port?
     and 0 < $port
     and $port <= 65535
     then @{ $host, $port }
@@ -121,7 +121,7 @@ priority($ticket) = {
 
 // 8. Env patterns: every field evaluates an expression in a frame on the env
 //    and matches its result; `$x` / `&f` are shorthands for `$x = $x` and
-//    `&f = &f`, while `!$x` / `!&f` also require a non-nil value. Extra
+//    `&f = &f`, while `$x?` / `&f?` also require a non-nil value. Extra
 //    bindings are ignored.
 $point = { $x = 2; $y = 3 };
 > if $point is { $x, $y = $n, $x + $y = 5 } then @{$x, $n} else 0;
@@ -130,5 +130,5 @@ $box = { $value = 10; scale($k) = $value * $k };
 > if $box is { &scale } then scale(2) else 0;
 
 $conf = { $host = "localhost"; $port = nil };
-> if $conf is { !$host, $port } then @{$host, $port} else nil;
-> if $conf is { !$port } then "has port" else "no port";
+> if $conf is { $host?, $port } then @{$host, $port} else nil;
+> if $conf is { $port? } then "has port" else "no port";
