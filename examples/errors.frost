@@ -1,0 +1,25 @@
+// Recoverable failures: fail records a reason and answers nil, and why reads
+// the last recorded reason. Non-nil captures $x? make each successful step bind
+// only when the value is not nil; a failed condition short-circuits the rest of
+// its `and` chain.
+// Run with: moon run cmd/main -- examples/errors.frost
+
+div($x, $y) =
+  if $y == 0
+  then fail("division by zero")
+  else $x / $y;
+
+foo($x, $y) =
+  if div(42, $x) is $r1?
+  and div(42, $y) is $r2?
+  then $r1 + $r2;
+
+test($x, $y) =
+  if foo($x, $y) is $v?
+  then "result: "($v)
+  else "error: "(why);
+
+> test(2, 3);
+> test(0, 3);
+> test(2, 0);
+> test(0, 0);
