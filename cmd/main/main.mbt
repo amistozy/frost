@@ -115,12 +115,6 @@ async fn display_result(
   value : @frost.Value,
 ) -> String? {
   let text = interpreter.display(value) catch {
-    @frost.RuntimeError(_, _) as error => {
-      report_error(interpreter.render_error(error, ""))
-      return None
-    }
-    // Rendering only runs Frost code, whose errors are runtime ones; report any
-    // other kind the same way rather than losing it.
     error => {
       report_error(interpreter.render_error(error, ""))
       return None
@@ -146,12 +140,9 @@ async fn show_value(
   value : @frost.Value,
 ) -> Bool {
   guard !value.is_nil() else { return true }
-  if display_result(interpreter, value) is Some(text) {
-    write_stdout("\{text}\n")
-    true
-  } else {
-    false
-  }
+  guard display_result(interpreter, value) is Some(text) else { return false }
+  write_stdout("\{text}\n")
+  true
 }
 
 ///|
@@ -163,8 +154,7 @@ type ModuleTable = Array[(String, @frost.ModuleLoad)]
 /// has no directory.
 fn path_dir(path : String) -> String {
   let found = match (path.rev_find("/"), path.rev_find("\\")) {
-    (Some(slash), Some(backslash)) =>
-      Some(if slash > backslash { slash } else { backslash })
+    (Some(slash), Some(backslash)) => Some(Int32::max(slash, backslash))
     (Some(at), None) | (None, Some(at)) => Some(at)
     (None, None) => None
   }
@@ -306,11 +296,7 @@ async fn preload_source(
   table : ModuleTable,
   visited : Array[String],
 ) -> Unit {
-  let specs = @frost.module_paths(source) catch {
-    @frost.IncompleteInput(_)
-    | @frost.SyntaxError(_, _)
-    | @frost.RuntimeError(_, _) => return
-  }
+  let specs = @frost.module_paths(source) catch { _ => return }
   for spec in specs {
     let key = module_key(base_dir, spec)
     if module_table_get(table, key) is Some(_) || visited.contains(key) {
@@ -397,10 +383,6 @@ async fn run_source(source : String, show_result : Bool) -> Unit {
 /// Run a script file; its module paths resolve from the file's directory.
 async fn run_file(path : String) -> Unit {
   let source = @fs.read_text(path) catch {
-    @os_error.OsError(_, ..) as error => {
-      report_error("\{error}")
-      @env.exit(1)
-    }
     error => {
       report_error("\{error}")
       @env.exit(1)

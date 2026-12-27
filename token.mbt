@@ -331,7 +331,7 @@ fn Lexer::scan_module_path(self : Lexer) -> TokenKind raise FrostError {
   } else {
     path[:]
   }
-  if name.length() == 0 || name == "." || name == ".." {
+  if name.is_empty() || name == "." || name == ".." {
     raise syntax_at(position, "module path needs a name, like `./math`")
   }
   Path(path)

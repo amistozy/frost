@@ -190,26 +190,20 @@ fn Interpreter::resume_continuation(
   }
   let value = call_function(self, env, function, [argument], pos) catch {
     error => {
-      match task {
-        Some(current) if current.id != 0 =>
-          if !current.is_finished() {
-            current.error = Some(error.message())
-            self.complete_task(current, Value::nil())
-          }
-        _ =>
-          if self.runtime.failure is None {
-            self.runtime.failure = Some(error)
-          }
+      if task is Some(current) && current.id != 0 {
+        if !current.is_finished() {
+          current.error = Some(error.message())
+          self.complete_task(current, Value::nil())
+        }
+      } else if self.runtime.failure is None {
+        self.runtime.failure = Some(error)
       }
       Value::nil()
     }
   }
-  match task {
-    Some(current) if current.id == 0 => {
-      self.runtime.root_value = value
-      self.runtime.root_continued = true
-    }
-    _ => ()
+  if task is Some(current) && current.id == 0 {
+    self.runtime.root_value = value
+    self.runtime.root_continued = true
   }
   value
 }
@@ -217,9 +211,10 @@ fn Interpreter::resume_continuation(
 ///|
 /// Whether the current non-root task has finished.
 fn Interpreter::current_task_finished(self : Interpreter) -> Bool {
-  match self.runtime.current_task {
-    Some(task) if task.id != 0 => task.is_finished()
-    _ => false
+  if self.runtime.current_task is Some(task) && task.id != 0 {
+    task.is_finished()
+  } else {
+    false
   }
 }
 
@@ -354,10 +349,8 @@ fn async_host_builtin_fn(
       raise eval_error(pos, "`\{display_name}` expects a continuation argument")
     }
     let op_arguments : Array[Value] = Array(capacity=count - 1)
-    let mut index = 0
-    while index < count - 1 {
+    for index in 0..<(count - 1) {
       op_arguments.push(call.arguments[index])
-      index += 1
     }
     let continuation = call.arguments[count - 1]
     expect_function(continuation, display_name, pos)
@@ -370,12 +363,11 @@ fn async_host_builtin_fn(
     let task = interp.runtime.current_task
     let operation = group.spawn(async fn() {
       let result = run_async_host(f, op_arguments)
-      let stopped = match task {
-        Some(current) => {
-          current.pending_op = None
-          current.is_finished()
-        }
-        None => false
+      let stopped = if task is Some(current) {
+        current.pending_op = None
+        current.is_finished()
+      } else {
+        false
       }
       if !stopped {
         match result {
@@ -641,10 +633,7 @@ fn builtin_wait_any(call : BuiltinCall) -> Value raise FrostError {
   if interp.current_task_finished() {
     return Value::nil()
   }
-  let tasks : Array[FrostTask] = Array(capacity=items.length())
-  for item in items {
-    tasks.push(expect_task(item, "wait_any", pos))
-  }
+  let tasks = items.map(item => expect_task(item, "wait_any", pos))
   if tasks.is_empty() {
     raise eval_error(pos, "`wait_any` expects at least one task")
   }
@@ -728,18 +717,14 @@ pub async fn Interpreter::eval_async(
       self.runtime.current_task = None
     })
     self.runtime.current_task = Some(root)
-    let _initial = eval_core(self, self.global, program) catch {
-      error => {
-        failure[0] = Some(
-          match error {
-            SyntaxError(position, message) => SyntaxError(position, message)
-            RuntimeError(position, message) => RuntimeError(position, message)
-            IncompleteInput(message) => IncompleteInput(message)
-          },
-        )
-        Value::nil()
-      }
-    }
+    ignore(
+      eval_core(self, self.global, program) catch {
+        error => {
+          failure[0] = Some(error)
+          Value::nil()
+        }
+      },
+    )
     self.runtime.current_task = None
     if failure[0] is None {
       guard self.captured_env is Some(captured) else {

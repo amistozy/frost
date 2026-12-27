@@ -50,10 +50,10 @@ fn builtin_read_dir(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
   let arguments = expect_arguments(call, "read_dir", 1)
   let path = expect_string(arguments[0], "read_dir", pos)
-  let names = (@fs.read_dir(path) catch {
+  let names = @fs.read_dir(path) catch {
     error => raise fs_failure(pos, "read_dir", error)
-  }).to_owned()
-  string_vector_value(names)
+  }
+  string_vector_value(names.to_owned())
 }
 
 ///|

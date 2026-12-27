@@ -194,7 +194,7 @@ fn method_builtins() -> Array[BuiltinEntry] {
 /// disjoint. They are listed separately so the method namespace stays visible in
 /// one place.
 fn plain_builtins() -> Array[BuiltinEntry] {
-  let entries : Array[BuiltinEntry] = [
+  [
     ("print", Pure, builtin_print),
     ("println", Pure, builtin_println),
     ("make", Pure, builtin_make),
@@ -205,14 +205,9 @@ fn plain_builtins() -> Array[BuiltinEntry] {
     ("why", Pure, builtin_why),
     ("spawn", Callback, builtin_spawn),
     ("wait_any", Callback, builtin_wait_any),
+    ..async_plain_builtin_entries(),
+    ..fs_plain_builtin_entries(),
   ]
-  for entry in async_plain_builtin_entries() {
-    entries.push(entry)
-  }
-  for entry in fs_plain_builtin_entries() {
-    entries.push(entry)
-  }
-  entries
 }
 
 ///|
@@ -942,11 +937,7 @@ fn builtin_sort_by(call : BuiltinCall) -> Value raise FrostError {
     ) => compare_values(interp, caller, left.0, right.0, "sort_by", pos, 0)
     sort_values(entries, compare)
   }
-  let ordered : Array[Value] = Array(capacity=entries.length())
-  for (_, item) in entries {
-    ordered.push(item)
-  }
-  Value::vector(@vector.from_array(ordered))
+  Value::vector(@vector.from_array(entries.map(entry => entry.1)))
 }
 
 ///|
@@ -1049,9 +1040,9 @@ fn builtin_keys(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   expect_no_arguments(call, "keys")
   let entries = expect_map(receiver, "keys", pos)
-  let keys : Array[Value] = Array(capacity=entries.length())
-  entries.each((key, _) => keys.push(Value::string(key)))
-  Value::vector(@vector.from_array(keys))
+  Value::vector(
+    @vector.from_iter(entries.keys().map(key => Value::string(key))),
+  )
 }
 
 ///|
@@ -1060,9 +1051,7 @@ fn builtin_values(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   expect_no_arguments(call, "values")
   let entries = expect_map(receiver, "values", pos)
-  let values : Array[Value] = Array(capacity=entries.length())
-  entries.each((_, value) => values.push(value))
-  Value::vector(@vector.from_array(values))
+  Value::vector(@vector.from_iter(entries.values()))
 }
 
 ///|
@@ -1072,11 +1061,13 @@ fn builtin_split(call : BuiltinCall) -> Value raise FrostError {
   let arguments = expect_arguments(call, "split", 1)
   let text = expect_string(receiver, "split", pos)
   let separator = expect_string(arguments[0], "split", pos)
-  let parts : Array[Value] = []
-  for part in text.split(separator.to_string_view()) {
-    parts.push(Value::string(part.to_owned()))
-  }
-  Value::vector(@vector.from_array(parts))
+  Value::vector(
+    @vector.from_iter(
+      text
+      .split(separator.to_string_view())
+      .map(part => Value::string(part.to_owned())),
+    ),
+  )
 }
 
 ///|

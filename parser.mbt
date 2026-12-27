@@ -1344,7 +1344,7 @@ fn Parser::parse_string(
       let hole = self.parse_expression()
       self.expect(RParen, "`)` after an interpolated expression")
       let pending = builder.to_string()
-      if pending.length() > 0 {
+      if !pending.is_empty() {
         pieces.push(StrText(pending))
       }
       builder.reset()
@@ -1358,7 +1358,7 @@ fn Parser::parse_string(
     return { expr: StringLit(builder.to_string()), pos: token.position(), }
   }
   let trailing = builder.to_string()
-  if trailing.length() > 0 {
+  if !trailing.is_empty() {
     pieces.push(StrText(trailing))
   }
   { expr: Interpolated(pieces), pos: token.position(), }
@@ -2093,7 +2093,7 @@ fn Parser::parse_env_pattern(self : Parser) -> Pattern raise FrostError {
       raise self.error("expected `,` or `}` in an env pattern")
     }
   }
-  if fields.length() == 0 {
+  if fields.is_empty() {
     raise self.error("an env pattern needs at least one field")
   }
   self.expect(RBrace, "`}`")

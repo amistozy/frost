@@ -1,4 +1,13 @@
 ///|
+/// Write and clear whatever the example program printed so far.
+async fn flush_output(interpreter : @frost.Interpreter) -> Unit {
+  let output = interpreter.take_output()
+  if !output.is_empty() {
+    @stdio.stdout.write(@utf8.encode(output))
+  }
+}
+
+///|
 /// Report one failed example script and its output so far.
 async fn report_example_failure(
   interpreter : @frost.Interpreter,
@@ -6,10 +15,7 @@ async fn report_example_failure(
   source : String,
   error : @frost.FrostError,
 ) -> Bool {
-  let output = interpreter.take_output()
-  if !output.is_empty() {
-    @stdio.stdout.write(@utf8.encode(output))
-  }
+  flush_output(interpreter)
   @stdio.stderr.write(
     @utf8.encode("\{path}: \{interpreter.render_error(error, source)}\n"),
   )
@@ -29,18 +35,10 @@ async fn run_one(name : String) -> Bool {
   let source = @fs.read_text(path)
   let interpreter = @frost.Interpreter::new()
   let value = interpreter.eval_async(source) catch {
-    @frost.SyntaxError(_, _) as error =>
-      return report_example_failure(interpreter, path, source, error)
-    @frost.RuntimeError(_, _) as error =>
-      return report_example_failure(interpreter, path, source, error)
-    @frost.IncompleteInput(_) as error =>
-      return report_example_failure(interpreter, path, source, error)
+    error => return report_example_failure(interpreter, path, source, error)
   }
   ignore(value)
-  let output = interpreter.take_output()
-  if !output.is_empty() {
-    @stdio.stdout.write(@utf8.encode(output))
-  }
+  flush_output(interpreter)
   true
 }
 
