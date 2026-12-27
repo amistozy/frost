@@ -181,6 +181,7 @@ fn method_builtins() -> Array[BuiltinEntry] {
     ("min", Pure, builtin_min),
     ("max", Pure, builtin_max),
     ("clamp", Pure, builtin_clamp),
+    ("wait", Callback, builtin_wait),
   ]
 }
 
@@ -191,7 +192,7 @@ fn method_builtins() -> Array[BuiltinEntry] {
 /// disjoint. They are listed separately so the method namespace stays visible in
 /// one place.
 fn plain_builtins() -> Array[BuiltinEntry] {
-  [
+  let entries : Array[BuiltinEntry] = [
     ("print", Pure, builtin_print),
     ("println", Pure, builtin_println),
     ("make", Pure, builtin_make),
@@ -202,6 +203,10 @@ fn plain_builtins() -> Array[BuiltinEntry] {
     ("why", Pure, builtin_why),
     ("spawn", Callback, builtin_spawn),
   ]
+  for entry in async_plain_builtin_entries() {
+    entries.push(entry)
+  }
+  entries
 }
 
 ///|

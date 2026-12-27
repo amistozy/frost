@@ -235,8 +235,8 @@ async fn run_async_host(
 /// last Frost argument is the continuation; the preceding arguments are passed
 /// to the MoonBit function. The continuation always runs with the task context
 /// that called the operation.
-fn async_builtin_value(display_name : String, f : AsyncHostFn) -> Value {
-  let builtin : BuiltinFn = call => {
+fn async_host_builtin_fn(display_name : String, f : AsyncHostFn) -> BuiltinFn {
+  call => {
     let { interp, caller, pos, .. } = call
     let count = call.arguments.length()
     if count < 1 {
@@ -284,7 +284,6 @@ fn async_builtin_value(display_name : String, f : AsyncHostFn) -> Value {
     )
     Value::nil()
   }
-  Value::function(Builtin(display_name, Callback, builtin))
 }
 
 ///|
@@ -310,8 +309,10 @@ pub fn Interpreter::register_async_fn(
     name
   }
   let key = if name.has_prefix("&") { name } else { "&\{name}" }
-  let value = async_builtin_value(display_name, f)
-  self.host_builtins = self.host_builtins.insert(key, value)
+  let value = Value::function(
+    Builtin(display_name, Callback, async_host_builtin_fn(display_name, f)),
+  )
+  self.initial = self.initial.insert(key, value)
 }
 
 ///|
@@ -428,14 +429,15 @@ fn builtin_spawn(call : BuiltinCall) -> Value raise FrostError {
 }
 
 ///|
-/// `wait($task, &k)` registers a continuation to run when the task completes.
-/// A failed task passes `nil` and transfers its reason to the waiting task's
+/// `$task.wait` registers a continuation to run when the task completes. A
+/// failed task passes `nil` and transfers its reason to the waiting task's
 /// error slot.
 fn builtin_wait(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
-  let arguments = expect_arguments(call, "wait", 2)
-  let task = expect_task(arguments[0], "wait", pos)
-  let continuation = arguments[1]
+  let receiver = receiver_of(call)
+  let task = expect_task(receiver, "wait", pos)
+  let arguments = expect_arguments(call, "wait", 1)
+  let continuation = arguments[0]
   expect_function(continuation, "wait", pos)
   let waiter : TaskWaiter = {
     active: true,
@@ -467,35 +469,18 @@ fn builtin_wait(call : BuiltinCall) -> Value raise FrostError {
 }
 
 ///|
-/// The builtin async operations available on every supported target. `wait` is
-/// a callback builtin of its own rather than a pooled host operation.
-fn builtin_async_entries() -> Array[(String, AsyncHostFn)] {
-  let entries : Array[(String, AsyncHostFn)] = [
-    ("sleep", builtin_async_sleep),
-    ("pause", builtin_async_pause),
+/// The plain builtins backed by MoonBit async host functions. They are
+/// installed into the same shared builtin table as every other builtin.
+fn async_plain_builtin_entries() -> Array[BuiltinEntry] {
+  let entries : Array[BuiltinEntry] = [
+    ("sleep", Pure, async_host_builtin_fn("sleep", builtin_async_sleep)),
+    ("pause", Pure, async_host_builtin_fn("pause", builtin_async_pause)),
   ]
-  for entry in platform_async_builtins() {
-    entries.push(entry)
+  for (name, f) in platform_async_builtins() {
+    entries.push((name, Pure, async_host_builtin_fn(name, f)))
   }
   entries
 }
-
-///|
-fn build_async_builtin_table() -> EnvTable {
-  let pairs : ValueEntries = []
-  for (name, f) in builtin_async_entries() {
-    pairs.push(("&\{name}", async_builtin_value(name, f)))
-  }
-  pairs.push(
-    ("&wait", Value::function(Builtin("wait", Callback, builtin_wait))),
-  )
-  @sorted_map.SortedMap(pairs)
-}
-
-///|
-/// The built-in host async table every interpreter starts with. It is shared
-/// like the synchronous builtin table because every entry is immutable.
-let default_async_builtins : EnvTable = build_async_builtin_table()
 
 ///|
 /// Evaluate a program with callback-driven host async operations. The Frost

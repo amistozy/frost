@@ -12,7 +12,7 @@ struct Interpreter {
   /// from. A dot on a value searches it before any scope, which is what keeps a
   /// binding from taking over `length`, `map` or `println` for a value; a subject
   /// that is not an env brings it back as its table.
-  initial : EnvTable
+  mut initial : EnvTable
   /// The text `print` and `println` produced since the last `take_output`, in
   /// the interpreter rather than on the process's standard output so that
   /// evaluation stays deterministic and the CLI can order it around prompts.
@@ -63,10 +63,6 @@ struct Interpreter {
   mut sources : SourceTable
   /// The next module source number to hand out.
   mut next_source : Int32
-  /// Host asynchronous functions registered for this interpreter, keyed by
-  /// their `&name` slot. A frame's own names win over these, and these win over
-  /// the shared initial builtin table.
-  mut host_builtins : EnvTable
   /// Shared async task group and fixed-size coroutine concurrency pool.
   runtime : AsyncRuntime
 }
@@ -96,7 +92,6 @@ fn Interpreter::make(
     module_stack: [],
     sources: @sorted_map.SortedMap::empty(),
     next_source: 1,
-    host_builtins: default_async_builtins,
     runtime: AsyncRuntime::new(),
   }
 }
@@ -405,8 +400,6 @@ fn bind_name(env : Env, name : String, value : Value) -> Env {
 #inline
 fn lookup_name(interp : Interpreter, env : Env, name : String) -> Value {
   if env.lookup(name) is Some(value) {
-    value
-  } else if interp.host_builtins.get(name) is Some(value) {
     value
   } else if interp.initial.get(name) is Some(value) {
     value
@@ -1909,8 +1902,6 @@ fn lookup_in_frame(
   name : String,
 ) -> Value? {
   if receiver.scope is Some(table) && table.get(name) is Some(value) {
-    Some(value)
-  } else if interp.host_builtins.get(name) is Some(value) {
     Some(value)
   } else {
     interp.initial.get(name)

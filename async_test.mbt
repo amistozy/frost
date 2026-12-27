@@ -131,7 +131,7 @@ async test "spawn and wait with explicit done and a fixed coroutine pool" {
   interpreter.set_async_pool_size(1)
   interpreter.register_async_fn("host_double", host_double)
   let value = interpreter.eval_async(
-    "$inner = spawn { &done -> $x <- host_double(20); done($x + 2) }; $outer = spawn { &done -> $r <- wait($inner); done($r + 1) }; $t <- wait($outer); > $t; $t",
+    "$inner = spawn { &done -> $x <- host_double(20); done($x + 2) }; $outer = spawn { &done -> $r <- $inner.wait; done($r + 1) }; $t <- $outer.wait; > $t; $t",
   ) catch {
     error => fail("unexpected error: \{error.message()}")
   }
@@ -153,7 +153,7 @@ async test "spawn and wait with explicit done and a fixed coroutine pool" {
   })
   ignore(
     tracked_interp.eval_async(
-      "$t1 = spawn { &done -> $x <- tracked(1); done($x) }; $t2 = spawn { &done -> $x <- tracked(2); done($x) }; $t3 = spawn { &done -> $x <- tracked(3); done($x) }; $t4 = spawn { &done -> $x <- tracked(4); done($x) }; $t5 = spawn { &done -> $x <- tracked(5); done($x) }; $t6 = spawn { &done -> $x <- tracked(6); done($x) }; $a <- wait($t1); $b <- wait($t2); $c <- wait($t3); $d <- wait($t4); $e <- wait($t5); $f <- wait($t6); $a + $b + $c + $d + $e + $f",
+      "$t1 = spawn { &done -> $x <- tracked(1); done($x) }; $t2 = spawn { &done -> $x <- tracked(2); done($x) }; $t3 = spawn { &done -> $x <- tracked(3); done($x) }; $t4 = spawn { &done -> $x <- tracked(4); done($x) }; $t5 = spawn { &done -> $x <- tracked(5); done($x) }; $t6 = spawn { &done -> $x <- tracked(6); done($x) }; $a <- $t1.wait; $b <- $t2.wait; $c <- $t3.wait; $d <- $t4.wait; $e <- $t5.wait; $f <- $t6.wait; $a + $b + $c + $d + $e + $f",
     ) catch {
       error => fail("unexpected error: \{error.message()}")
     },
@@ -167,7 +167,7 @@ async test "task failure transfers to the waiting task" {
   let interpreter = @frost.Interpreter::new()
   ignore(
     interpreter.eval_async(
-      "$t = spawn { &done -> fail(\"child failed\"); done(nil) }; $r <- wait($t); > @{$r, why}; nil",
+      "$t = spawn { &done -> fail(\"child failed\"); done(nil) }; $r <- $t.wait; > @{$r, why}; nil",
     ) catch {
       error => fail("unexpected error: \{error.message()}")
     },
@@ -214,7 +214,7 @@ async test "spawned task output is shared and tasks finish before eval_async ret
 async test "task handles are opaque" {
   let interpreter = @frost.Interpreter::new()
   let value = interpreter.eval_async(
-    "$t = spawn { &done -> done(1) }; $r = @{$t.type, $t.str, $t == $t}; <- wait($t); $r",
+    "$t = spawn { &done -> done(1) }; $r = @{$t.type, $t.str, $t == $t}; <- $t.wait; $r",
   ) catch {
     error => fail("unexpected error: \{error.message()}")
   }

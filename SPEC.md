@@ -229,10 +229,10 @@ normal name lookup resolves in this order:
 
 1. `own`;
 2. the subject's scope overlay (`bindings`);
-3. host async functions registered with `Interpreter::register_async_fn`
+3. the shared builtin table, including async builtins and host functions
+   replacing or adding entries through `Interpreter::register_async_fn`
    (section 11);
-4. the shared builtin table;
-5. `nil`.
+4. `nil`.
 
 A bare function call extends the caller's frame by adding parameter bindings to
 `own`; it does not open a fresh frame, change `bindings`, or change `subject`.
@@ -954,8 +954,8 @@ A host wraps a MoonBit async function with
 `Interpreter::register_async_fn(name, f)`, where `AsyncHostFn` is
 `async (Array[Value]) -> AsyncResult` and `AsyncResult` is `AsyncOk(Value)` or
 `AsyncFailed(String)`. A leading `&` on `name` is optional; the function is
-installed in the interpreter's host-async table, which resolves after frame
-`own` names and the subject's scope overlay and before the shared builtin table
+installed into the interpreter's builtin table alongside the other builtins,
+which resolves after frame `own` names and the subject's scope overlay
 (section 4).
 
 - A host async operation takes a trailing continuation argument. Frost writes
@@ -987,15 +987,17 @@ installed in the interpreter's host-async table, which resolves after frame
   opaque handle of type `task` (displayed as `<task>`, not data, never equal and
   not orderable). `$body` is called in the caller's frame with one `done`
   callback; it completes the task by calling `done(value)` (or `done()` for
-  `nil`). `wait($task, &k)` waits for the task and resumes its continuation with
-  the result, usually written `$result <- wait($task); rest`. A task that
+  `nil`). The task method `$task.wait` waits for the task and resumes its
+  continuation with the result, usually written `$result <- $task.wait; rest`. A
+  task that
   finishes with `nil` while its own error slot holds text, or raises a runtime
   error, transfers its failure reason to the waiting task and yields `nil`.
   `eval_async` waits for all spawned tasks before returning; tasks share the
   interpreter's output buffer.
-- Every interpreter starts with callback-style built-in host async operations;
-  they take the continuation as their last Frost argument, and wrong argument
-  shapes and operational failures use `AsyncFailed`:
+- Every interpreter starts with callback-style built-in host async operations
+  in the shared builtin table; they take the continuation as their last Frost
+  argument, and wrong argument shapes and operational failures use
+  `AsyncFailed`:
   - `sleep($ms)` waits for `$ms` non-negative integer milliseconds on MoonBit's
     async timer and resumes its continuation with `nil`.
   - `pause` yields once to MoonBit's async runtime and resumes its continuation

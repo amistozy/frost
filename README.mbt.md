@@ -37,10 +37,10 @@ with no arguments. Code runs in a frame around a **subject** (`self`):
 - A dot opens a frame whose subject is the receiver and whose scope is the
   receiver's scope. `receiver.f(args)` is `receiver.{ f(args) }`,
   `receiver.$x` reads a field, and `receiver.[i]` is `receiver.{ get(i) }`.
-- Lookup checks the frame's own names, then the subject's scope, then host
-  async functions registered with `register_async_fn`, then the builtins, then
-  answers `nil`. `^name` reads the caller's names through the ambient table
-  instead.
+- Lookup checks the frame's own names, then the subject's scope, then the
+  builtin table (including async builtins and host functions installed with
+  `register_async_fn`), then answers `nil`. `^name` reads the caller's names
+  through the ambient table instead.
 - `self = value` or `[i] = value` switches the subject; a `nil` receiver or a
   `nil` assigned value resolves to the current `self`, so `self = nil` is
   `self = self`.
@@ -262,18 +262,18 @@ operations and reports a runtime error if one is called. Host async operations
 are limited by a fixed-size coroutine pool, configured with
 `interpreter.set_async_pool_size(n)` (default 8).
 
-`spawn` and `wait` provide coroutine tasks on top of the same runtime. `spawn`
-returns an opaque `task` handle; its body receives a `done` callback and calls
-`done(result)` when finished. `wait($task)` is also called through `<-`:
+`spawn` provides coroutine tasks on top of the same runtime. `spawn` returns an
+opaque `task` handle; its body receives a `done` callback and calls
+`done(result)` when finished. A task's `.wait` method is called through `<-`:
 
 ```frost
 $t = spawn { &done -> $text <- fs_read_text("notes.txt"); done($text) };
-$value <- wait($t);
+$value <- $t.wait;
 ```
 
 Every interpreter already includes callback-style built-in async operations:
-`sleep($ms)`, `pause`, `wait($task)`, and on the supported native and wasm
-backends `fs_read_text($path)`, `fs_write_text($path, $text)`,
+`sleep($ms)`, `pause`, the `$task.wait` task method, and on the supported native
+and wasm backends `fs_read_text($path)`, `fs_write_text($path, $text)`,
 `fs_exists($path)` and `fs_readdir($path)`. They take the continuation as their
 last Frost argument and are normally written with `<-`. They can be shadowed by
 ordinary bindings or replaced with `register_async_fn`:
