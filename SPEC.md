@@ -984,3 +984,21 @@ with `Interpreter::eval_async` instead. Synchronous `eval` and the existing CPS
 `Value::string`, together with the accessors `Value::as_bool`,
 `Value::as_number` and `Value::as_string`, are available to host functions that
 decode Frost arguments or construct results.
+- Every interpreter starts with these built-in host async functions in its
+host-async table; they use the same CPS calling convention, run under
+`eval_async`, and report failures through `AsyncFailed`:
+  - `sleep($ms, &k)` waits for `$ms` non-negative integer milliseconds using
+    MoonBit's async timer, then resumes with `nil`. A wrong argument shape or
+    non-integer/negative value produces an `AsyncFailed` reason.
+  - `pause(&k)` yields once to MoonBit's async runtime, then resumes with `nil`.
+    It takes no operation arguments.
+  - On targets where `moonbitlang/core/async/fs` is implemented (`native` and
+    `wasm`), the file operations are also installed:
+    `fs_read_text($path, &k)` answers the file text as a string;
+    `fs_write_text($path, $text, &k)` writes the text and answers `nil`;
+    `fs_exists($path, &k)` answers a boolean; and
+    `fs_readdir($path, &k)` answers a vector of entry names as strings.
+    Wrong argument shapes produce `AsyncFailed`, and filesystem errors are
+    converted to `AsyncFailed` with their rendered text.
+- Built-in async functions may be shadowed by frame bindings or replaced by a
+host calling `register_async_fn` with the same name.

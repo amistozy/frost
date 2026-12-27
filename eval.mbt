@@ -101,7 +101,7 @@ fn Interpreter::make(
     module_stack: [],
     sources: @sorted_map.SortedMap::empty(),
     next_source: 1,
-    host_builtins: empty_env_table,
+    host_builtins: default_async_builtins,
     async_mode: false,
     pending_async: [],
     pending_async_head: 0,

@@ -28,31 +28,10 @@ priv struct PendingAsyncCall {
 }
 
 ///|
-/// Register a MoonBit async function as the Frost builtin `name`. Frost calls
-/// it as a CPS function whose last argument is the continuation, usually via
-/// `<-`:
-///
-/// ```frost
-/// $body <- host_fetch($url); rest
-/// ```
-///
-/// The wrapper removes that last continuation argument and queues the call.
-/// `Interpreter::eval_async` awaits the MoonBit function, then invokes the
-/// continuation with `AsyncOk`'s value, or records the failure reason and
-/// invokes it with `nil`. Calling such a function under the synchronous
-/// `Interpreter::eval` raises a runtime error telling the host to use
-/// `eval_async`.
-pub fn Interpreter::register_async_fn(
-  self : Interpreter,
-  name : String,
-  f : AsyncHostFn,
-) -> Unit {
-  let display_name = if name.has_prefix("&") {
-    name[1:].to_owned()
-  } else {
-    name
-  }
-  let key = if name.has_prefix("&") { name } else { "&\{name}" }
+/// Build the callable builtin value for one host async function. The wrapper
+/// removes the trailing continuation argument, queues the call, and answers
+/// `nil` immediately; `eval_async` later awaits the MoonBit function.
+fn async_builtin_value(display_name : String, f : AsyncHostFn) -> Value {
   let builtin : BuiltinFn = call => {
     let { interp, caller, pos, .. } = call
     if !interp.async_mode {
@@ -82,9 +61,102 @@ pub fn Interpreter::register_async_fn(
     })
     Value::nil()
   }
-  let value = Value::function(Builtin(display_name, Callback, builtin))
+  Value::function(Builtin(display_name, Callback, builtin))
+}
+
+///|
+/// Register a MoonBit async function as the Frost builtin `name`. Frost calls
+/// it as a CPS function whose last argument is the continuation, usually via
+/// `<-`:
+///
+/// ```frost
+/// $body <- host_fetch($url); rest
+/// ```
+///
+/// The wrapper removes that last continuation argument and queues the call.
+/// `Interpreter::eval_async` awaits the MoonBit function, then invokes the
+/// continuation with `AsyncOk`'s value, or records the failure reason and
+/// invokes it with `nil`. Calling such a function under the synchronous
+/// `Interpreter::eval` raises a runtime error telling the host to use
+/// `eval_async`.
+pub fn Interpreter::register_async_fn(
+  self : Interpreter,
+  name : String,
+  f : AsyncHostFn,
+) -> Unit {
+  let display_name = if name.has_prefix("&") {
+    name[1:].to_owned()
+  } else {
+    name
+  }
+  let key = if name.has_prefix("&") { name } else { "&\{name}" }
+  let value = async_builtin_value(display_name, f)
   self.host_builtins = self.host_builtins.insert(key, value)
 }
+
+///|
+/// The real-time `sleep($ms, &k)` builtin: waits for non-negative integer
+/// milliseconds on MoonBit's async runtime, then resumes with `nil`.
+async fn builtin_async_sleep(args : Array[Value]) -> AsyncResult {
+  if args.length() != 1 {
+    return AsyncFailed("`sleep` expects 1 argument, got \{args.length()}")
+  }
+  guard args[0].as_number() is Some(ms) else {
+    return AsyncFailed(
+      "`sleep` expects a non-negative integer number of milliseconds",
+    )
+  }
+  if ms.is_nan() ||
+    ms.is_inf() ||
+    ms < 0.0 ||
+    ms != ms.floor() ||
+    ms > 2147483647.0 {
+    return AsyncFailed(
+      "`sleep` expects a non-negative integer number of milliseconds",
+    )
+  }
+  @async.sleep(ms.to_int())
+  AsyncOk(Value::nil())
+}
+
+///|
+/// The `pause(&k)` builtin: yields once to MoonBit's async runtime, then
+/// resumes with `nil`.
+async fn builtin_async_pause(args : Array[Value]) -> AsyncResult {
+  if !args.is_empty() {
+    return AsyncFailed("`pause` takes no arguments")
+  }
+  @async.pause()
+  AsyncOk(Value::nil())
+}
+
+///|
+/// The builtin async functions available on every target: real async `sleep`
+/// and `pause`, plus the platform operations selected for this target.
+fn builtin_async_entries() -> Array[(String, AsyncHostFn)] {
+  let entries : Array[(String, AsyncHostFn)] = [
+    ("sleep", builtin_async_sleep),
+    ("pause", builtin_async_pause),
+  ]
+  for entry in platform_async_builtins() {
+    entries.push(entry)
+  }
+  entries
+}
+
+///|
+fn build_async_builtin_table() -> EnvTable {
+  let pairs : ValueEntries = []
+  for (name, f) in builtin_async_entries() {
+    pairs.push(("&\{name}", async_builtin_value(name, f)))
+  }
+  @sorted_map.SortedMap(pairs)
+}
+
+///|
+/// The built-in host async table every interpreter starts with. It is shared
+/// like the synchronous builtin table because every entry is immutable.
+let default_async_builtins : EnvTable = build_async_builtin_table()
 
 ///|
 /// Parse and evaluate a program while awaiting the MoonBit async host

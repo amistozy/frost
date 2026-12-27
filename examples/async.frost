@@ -6,6 +6,7 @@
 // Run with: moon run cmd/examples
 
 report($url, &k) = {
+  $tick <- sleep(1);
   $body <- host_fetch($url);
   if $body is $b? then k("ok: "($b)) else k("error: "(why))
 };

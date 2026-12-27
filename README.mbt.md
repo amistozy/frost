@@ -259,6 +259,23 @@ call records its reason in the interpreter's error slot before passing `nil` to
 the continuation, so `why` explains it. Synchronous `eval` does not await host
 async functions and reports a runtime error if one is called.
 
+Every interpreter already includes a few built-in async functions:
+`sleep($ms, &k)` waits real milliseconds on MoonBit's async timer, and
+`pause(&k)` yields once to the MoonBit runtime. On native and wasm targets,
+`fs_read_text($path, &k)`, `fs_write_text($path, $text, &k)`,
+`fs_exists($path, &k)` and `fs_readdir($path, &k)` wrap the async filesystem
+operations (`fs_readdir` answers a vector of strings). They follow the same CPS
+convention and can be shadowed by ordinary bindings or replaced with
+`register_async_fn`:
+
+```frost
+load($path, &k) = {
+  $tick <- sleep(1);
+  $text <- fs_read_text($path);
+  if $text is $body? then k($body) else k("error: "(why))
+};
+```
+
 ## Modules are values
 
 A module path expression such as `./math` evaluates to the module's value,

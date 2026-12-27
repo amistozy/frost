@@ -127,6 +127,22 @@ async test "host async MoonBit errors become AsyncFailed" {
 }
 
 ///|
+async test "built-in async sleep and pause" {
+  let interpreter = @frost.Interpreter::new()
+  ignore(
+    interpreter.eval_async(
+      "$a <- sleep(1); > \"slept\"; $b <- pause; > \"paused\"; $bad <- sleep(-1); > @{$bad, why}; nil",
+    ) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(
+    interpreter.take_output(),
+    "slept\npaused\n@{nil, `sleep` expects a non-negative integer number of milliseconds}\n",
+  )
+}
+
+///|
 test "sync eval rejects host async functions" {
   let interpreter = @frost.Interpreter::new()
   interpreter.register_async_fn("host_double", host_double)
