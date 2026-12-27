@@ -85,16 +85,6 @@ struct Value {
 priv enum FuncKind {
   Plain(Array[CoreParam], CoreNode)
   Builtin(String, BuiltinShape, BuiltinFn)
-  AsyncHost(String, AsyncHostMode, AsyncHostFn)
-}
-
-///|
-/// Whether a direct-style host async call takes a slot in the interpreter's
-/// fixed-size coroutine concurrency pool. Host operations are pooled; the
-/// `wait` primitive is unpooled so it cannot exhaust the pool by waiting.
-priv enum AsyncHostMode {
-  Pooled
-  Unpooled
 }
 
 ///|
@@ -417,7 +407,6 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
     PScope => builder.write_string("<env>")
     PTask(_) => builder.write_string("<task>")
     PFunction(Builtin(name, _, _)) => builder.write_string("<builtin \{name}>")
-    PFunction(AsyncHost(name, _, _)) => builder.write_string("<async \{name}>")
     PFunction(Plain(_)) =>
       abort("a plain function escapes only as a callable value")
   }

@@ -219,17 +219,17 @@ test($x, $y) =
 
 ## Host async functions
 
-A host can wrap a MoonBit `async fn` as a direct-style Frost builtin with
-`Interpreter::register_async_fn(name, f)`. The wrapper receives ordinary Frost
-arguments and returns `AsyncOk(value)` or `AsyncFailed(reason)`. Calling it is
-an ordinary expression: the resumable evaluator suspends the current Frost
-coroutine and resumes right there when the MoonBit function finishes. No
-`&k` parameter or `<-` is needed:
+A host can wrap a MoonBit `async fn` as a callback-style Frost operation with
+`Interpreter::register_async_fn(name, f)`. The wrapper receives the ordinary
+Frost operation arguments and returns `AsyncOk(value)` or `AsyncFailed(reason)`.
+Frost calls it through an explicit continuation, normally written with `<-`;
+`$body <- host_fetch($url); rest` is sugar for
+`host_fetch($url) { $body -> rest }`. The evaluator itself stays synchronous:
 
 ```frost
 report($url) = {
-  sleep(1);
-  $body = host_fetch($url);
+  <- sleep(1);
+  $body <- host_fetch($url);
   if $body is $b? then "ok: "($b) else "error: "(why)
 };
 ```
@@ -254,32 +254,34 @@ interpreter.register_async_fn("host_fetch", host_fetch)
 let value = interpreter.eval_async(source)
 ```
 
-`Interpreter::eval_async` drives the resumable evaluator on MoonBit's async
-runtime. A failed call records its reason in the interpreter's error slot and
-evaluates to `nil`, so `why` explains it. Synchronous `eval` does not await host
-async functions and reports a runtime error if one is called. Host async calls
+`Interpreter::eval_async` runs the program inside MoonBit's async runtime and
+waits for pending host operations and spawned tasks. A failed operation records
+its reason in the current task's error slot, resumes its continuation with
+`nil`, and lets `why` explain it. Synchronous `eval` does not run async host
+operations and reports a runtime error if one is called. Host async operations
 are limited by a fixed-size coroutine pool, configured with
 `interpreter.set_async_pool_size(n)` (default 8).
 
-`spawn` and `wait` provide direct-style coroutine tasks on top of the same
-runtime. `spawn` returns an opaque `task` handle and `wait` suspends until the
-task result is ready:
+`spawn` and `wait` provide coroutine tasks on top of the same runtime. `spawn`
+returns an opaque `task` handle; its body receives a `done` callback and calls
+`done(result)` when finished. `wait($task)` is also called through `<-`:
 
 ```frost
-$t = spawn { fs_read_text("notes.txt") };
-$text = wait($t);
+$t = spawn { &done -> $text <- fs_read_text("notes.txt"); done($text) };
+$value <- wait($t);
 ```
 
-Every interpreter already includes direct-style built-in async functions:
+Every interpreter already includes callback-style built-in async operations:
 `sleep($ms)`, `pause`, `wait($task)`, and on the supported native and wasm
 backends `fs_read_text($path)`, `fs_write_text($path, $text)`,
-`fs_exists($path)` and `fs_readdir($path)`. They can be shadowed by ordinary
-bindings or replaced with `register_async_fn`:
+`fs_exists($path)` and `fs_readdir($path)`. They take the continuation as their
+last Frost argument and are normally written with `<-`. They can be shadowed by
+ordinary bindings or replaced with `register_async_fn`:
 
 ```frost
 load($path) = {
-  sleep(1);
-  $text = fs_read_text($path);
+  <- sleep(1);
+  $text <- fs_read_text($path);
   if $text is $body? then $body else "error: "(why)
 };
 ```

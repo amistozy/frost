@@ -949,56 +949,64 @@ implementation-defined.
 
 ## 11. Host Async Functions and Coroutines
 
-Frost exposes asynchronous host functionality in direct style. A host wraps a
-MoonBit async function with `Interpreter::register_async_fn(name, f)`, where
-`AsyncHostFn` is `async (Array[Value]) -> AsyncResult` and `AsyncResult` is
-`AsyncOk(Value)` or `AsyncFailed(String)`. A leading `&` on `name` is optional;
-the function is installed in the interpreter's host-async table, which resolves
-after frame `own` names and the subject's scope overlay and before the shared
-builtin table (section 4).
+Frost exposes asynchronous host functionality through explicit continuations.
+A host wraps a MoonBit async function with
+`Interpreter::register_async_fn(name, f)`, where `AsyncHostFn` is
+`async (Array[Value]) -> AsyncResult` and `AsyncResult` is `AsyncOk(Value)` or
+`AsyncFailed(String)`. A leading `&` on `name` is optional; the function is
+installed in the interpreter's host-async table, which resolves after frame
+`own` names and the subject's scope overlay and before the shared builtin table
+(section 4).
 
-- A call to a registered host async function is an ordinary call. It has no
-  continuation parameter, and the caller does not need `&k` or `<-`. Evaluation
-  suspends the current Frost coroutine until the MoonBit function completes and
-  resumes the same expression with its result, for example
-  `$body = host_fetch($url); rest`. Ordinary Frost functions, conditionals,
-  loops and callback builtins such as `map`/`filter`/`fold`/`each`/`sort_by`
-  propagate suspension transparently.
-- `Interpreter::eval_async(source)` drives the resumable evaluator on MoonBit's
-  async runtime and answers the root program's value, like `eval`. The
-  synchronous `Interpreter::eval` does not await host async functions and raises
-  a runtime error if such a call is reached. The existing `<-` continuation
-  syntax remains available as ordinary trailing-lambda sugar, but host async
-  functions do not require it.
-- On `AsyncOk(value)`, the call answers `value`. On `AsyncFailed(reason)`,
-  `reason` is recorded in the interpreter's error slot and the call answers
-  `nil`, so `why` observes the failure. A MoonBit error raised by the host
-  function is converted to `AsyncFailed` using its rendered text.
-- `eval_async` limits the number of pooled host async calls in flight to a
+- A host async operation takes a trailing continuation argument. Frost writes
+  it with a continuation statement: `$body <- host_fetch($url); rest` is sugar
+  for `host_fetch($url) { $body -> rest }`. The host function receives the
+  arguments before the continuation; the evaluator remains synchronous. The
+  call expression answers `nil` immediately, and when the MoonBit function
+  completes its continuation runs with the result. Ordinary Frost expressions
+  and callback builtins such as `map`/`filter`/`fold`/`each`/`sort_by` stay
+  synchronous; after an asynchronous operation, write the following steps in
+  the continuation block reached through `<-`.
+- `Interpreter::eval_async(source)` establishes a MoonBit task group, runs the
+  program, and waits for all pending host operations and spawned tasks. It
+  answers the root task's final continuation value, or the initial program value
+  when no continuation ran. Synchronous `Interpreter::eval` does not start the
+  async runtime; a host async operation reached there raises a runtime error
+  telling the caller to use `eval_async`.
+- On `AsyncOk(value)`, the continuation receives `value`. On
+  `AsyncFailed(reason)`, `reason` is recorded in the calling task's error slot
+  and the continuation receives `nil`, so `why` observes the failure. A MoonBit
+  error raised by the host function is converted to `AsyncFailed` using its
+  rendered text.
+- `eval_async` limits the number of pooled host async operations in flight to a
   fixed-size coroutine pool. The pool size defaults to 8 and is configured with
-  `Interpreter::set_async_pool_size(n)` before the next `eval_async`. Waiting
-  calls suspend cooperatively; this provides bounded concurrency and backpressure
-  without OS threads, not CPU parallelism.
+  `Interpreter::set_async_pool_size(n)` before the next `eval_async`. This
+  provides bounded concurrency and backpressure without OS threads, not CPU
+  parallelism.
 - `spawn($body)` starts a structured-concurrency Frost task and answers an
   opaque handle of type `task` (displayed as `<task>`, not data, never equal and
-  not orderable). `$body` is a callable invoked with no arguments in the
-  caller's frame. `wait($task)` is an unpooled async operation that awaits the
-  task and answers its result. A task that finishes with `nil` while its own
-  error slot holds text, or raises a runtime error, transfers its failure reason
-  to the waiting task and yields `nil`. `eval_async` waits for all spawned tasks
-  before returning; tasks share the interpreter's output buffer.
-- Every interpreter starts with direct-style built-in host async functions;
-  wrong argument shapes and operational failures use `AsyncFailed`:
+  not orderable). `$body` is called in the caller's frame with one `done`
+  callback; it completes the task by calling `done(value)` (or `done()` for
+  `nil`). `wait($task, &k)` waits for the task and resumes its continuation with
+  the result, usually written `$result <- wait($task); rest`. A task that
+  finishes with `nil` while its own error slot holds text, or raises a runtime
+  error, transfers its failure reason to the waiting task and yields `nil`.
+  `eval_async` waits for all spawned tasks before returning; tasks share the
+  interpreter's output buffer.
+- Every interpreter starts with callback-style built-in host async operations;
+  they take the continuation as their last Frost argument, and wrong argument
+  shapes and operational failures use `AsyncFailed`:
   - `sleep($ms)` waits for `$ms` non-negative integer milliseconds on MoonBit's
-    async timer and answers `nil`.
-  - `pause` yields once to MoonBit's async runtime and answers `nil`.
+    async timer and resumes its continuation with `nil`.
+  - `pause` yields once to MoonBit's async runtime and resumes its continuation
+    with `nil`.
   - `fs_read_text($path)` answers the file text as a string;
     `fs_write_text($path, $text)` writes the text and answers `nil`;
     `fs_exists($path)` answers a boolean; and `fs_readdir($path)` answers a
     vector of entry names as strings. The supported `native` and `wasm`
     backends install these file operations; filesystem errors are converted to
     `AsyncFailed` with their rendered text.
-- Built-in async functions may be shadowed by frame bindings or replaced by a
+- Built-in async operations may be shadowed by frame bindings or replaced by a
   host calling `register_async_fn` with the same name. Constructors
   `Value::nil`, `Value::boolean`, `Value::number` and `Value::string`, together
   with accessors `Value::as_bool`, `Value::as_number` and `Value::as_string`,

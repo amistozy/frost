@@ -1001,11 +1001,6 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
           current_arg1 = record.arg1
         }
       }
-      PFunction(AsyncHost(name, _, _)) =>
-        raise eval_error(
-          current_position,
-          "`\{name}` is a host async function and cannot be called from a synchronous callback; call it directly under Interpreter::eval_async",
-        )
       PFunction(Builtin(builtin_name, _, builtin)) => {
         // A builtin reads positional arguments only, so a call that named one is
         // rejected before it runs; the values a call evaluated are already in
