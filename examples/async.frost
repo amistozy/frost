@@ -29,5 +29,6 @@ $failed <- $broken.wait;
 > "answer: "($value);
 
 // The failed task passes nil to its waiter and transfers its reason to the
-// waiting task's error slot, where `why` reads it.
-> if $failed is $v? then $v else "broken: "(why);
+// waiting task's error slot, where `why` reads it. Since nil is falsy, `||`
+// selects the message when the wait produced no value.
+> $failed || "broken: "(why);
