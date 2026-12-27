@@ -65,9 +65,9 @@ fn main {
 ///|
 /// Run one case and return what the CLI would print, plus the error message it
 /// would report (empty when the program succeeded).
-fn run_case(source : String) -> (String, String) {
+async fn run_case(source : String) -> (String, String) {
   let interpreter = @frost.Interpreter::new()
-  let value = interpreter.eval(source) catch {
+  let value = interpreter.eval_async(source) catch {
     error => return (interpreter.take_output(), error.message())
   }
   let output = interpreter.take_output()

@@ -121,11 +121,11 @@ async fn read_line(prompt : String) -> String? {
 /// Evaluate one input and classify its outcome: the value, the message of the
 /// error the input raised, and whether more input could still complete it. The
 /// REPL uses the last field to keep reading; a file run reports the message.
-fn eval_capture(
+async fn eval_capture(
   interpreter : @frost.Interpreter,
   source : String,
 ) -> (@frost.Value?, String, Bool) {
-  let value = interpreter.eval(source) catch {
+  let value = interpreter.eval_async(source) catch {
     @frost.IncompleteInput(_) as error => return (None, error.message(), true)
     // Render against the source the error came from: the program, or a module
     // source it points into. An incomplete input has no line to point at yet.
