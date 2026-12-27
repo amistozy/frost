@@ -1,6 +1,6 @@
 ///|
 /// A Frost interpreter with its own global environment. Reusing one interpreter
-/// across `eval` calls is what makes the REPL stateful; `new` installs the
+/// across `eval_async` calls is what makes the REPL stateful; `new` installs the
 /// builtins and starts from the environment they define.
 struct Interpreter {
   /// The environment the program runs in: the builtins as its table, the builtins
@@ -59,7 +59,7 @@ struct Interpreter {
   /// Canonical ids currently being evaluated, outermost first, for cycles.
   module_stack : Array[String]
   /// Module sources registered for position resolution, keyed by source number;
-  /// source 0 is the top-level source passed to `eval`.
+  /// source 0 is the top-level source passed to `eval_async`.
   mut sources : SourceTable
   /// The next module source number to hand out.
   mut next_source : Int32
@@ -110,7 +110,7 @@ pub fn Interpreter::with_loader(loader : ModuleLoader) -> Interpreter {
 }
 
 ///|
-/// The directory a relative module path in the next `eval` resolves against.
+/// The directory a relative module path in the next `eval_async` resolves against.
 ///
 /// The interpreter switches the base directory to a module's own directory
 /// while that module is evaluated and restores it afterwards.
@@ -353,32 +353,6 @@ pub fn Interpreter::take_output(self : Interpreter) -> String {
   let text = self.output.to_string()
   self.output.reset()
   text
-}
-
-///|
-/// Parse and evaluate a program. Top level bindings and function definitions
-/// extend the interpreter's immutable global environment for later items and
-/// later `eval` calls, which is what makes the REPL stateful. A program that
-/// uses an async operation must be run with `eval_async` instead.
-pub fn Interpreter::eval(
-  self : Interpreter,
-  source : String,
-) -> Value raise FrostError {
-  self.captured_env = None
-  defer {
-    self.captured_env = None
-  }
-  let program = lower_program(parse_program(source))
-  ignore(eval_core(self, self.global, program))
-  guard self.captured_env is Some(captured) else {
-    abort("a program did not record its final frame")
-  }
-  guard captured.prepare.length() == 1 else {
-    abort("a program did not record its answer")
-  }
-  let value = captured.prepare[0]
-  self.global = captured.with_prepare([])
-  value
 }
 
 ///|

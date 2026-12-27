@@ -6,11 +6,11 @@ fn remove_test_file(path : String) -> Unit {
 }
 
 ///|
-test "built-in file functions are synchronous" {
+async test "built-in file functions are synchronous" {
   let path = ".frost_fs_test.txt"
   remove_test_file(path)
   let interpreter = @frost.Interpreter::new()
-  let value = interpreter.eval(
+  let value = interpreter.eval_async(
     "write_text(\".frost_fs_test.txt\", \"hello frost\"); $t = read_text(\".frost_fs_test.txt\"); $e = exists(\".frost_fs_test.txt\"); $d = read_dir(\".\"); @{$t, $e, $d.contains(\".frost_fs_test.txt\")}",
   ) catch {
     error => {
@@ -23,11 +23,11 @@ test "built-in file functions are synchronous" {
 }
 
 ///|
-fn file_error_message(
+async fn file_error_message(
   interpreter : @frost.Interpreter,
   source : String,
-) -> String raise {
-  let value = interpreter.eval(source) catch {
+) -> String {
+  let value = interpreter.eval_async(source) catch {
     @frost.RuntimeError(_, message) => return message
     @frost.SyntaxError(_, message) =>
       fail("expected runtime error, got syntax: \{message}")
@@ -38,7 +38,7 @@ fn file_error_message(
 }
 
 ///|
-test "file builtin failures are runtime errors" {
+async test "file builtin failures are runtime errors" {
   let interpreter = @frost.Interpreter::new()
   let message = file_error_message(interpreter, "read_text(42)")
   assert_true(message.contains("`read_text` expects a string, got number"))

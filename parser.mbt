@@ -136,7 +136,7 @@ fn Parser::parse_program_body(self : Parser) -> Array[Stmt] raise FrostError {
 ///|
 /// Parse a whole program into top level statements. Top level bindings and
 /// function definitions extend the interpreter's global environment for later
-/// items and later `eval` calls.
+/// items and later `eval_async` calls.
 fn parse_program(source : StringView) -> Array[Stmt] raise FrostError {
   parse_program_at(source, 0)
 }

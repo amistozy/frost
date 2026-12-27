@@ -129,7 +129,7 @@ priv enum StrPiece {
 /// A program or block statement.
 ///
 /// At the top level, `Bind` extends the interpreter's global environment for
-/// later items and later `eval` calls. Inside a block, `Bind` extends the
+/// later items and later `eval_async` calls. Inside a block, `Bind` extends the
 /// block's local environment for the rest of that block. `BindMany` is the
 /// `$a = 1, $b = 2;` form of the same statement.
 priv enum Stmt {

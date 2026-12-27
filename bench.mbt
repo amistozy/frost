@@ -1,8 +1,20 @@
 ///|
+/// Evaluate one source in a benchmark without the async runtime wrapper.
+fn bench_eval(interpreter : Interpreter, source : String) -> Unit {
+  let program = lower_program(parse_program(source)) catch { _ => return }
+  interpreter.captured_env = None
+  ignore(
+    eval_core(interpreter, interpreter.global, program) catch {
+      _ => Value::nil()
+    },
+  )
+}
+
+///|
 /// Benchmark one source in a fresh interpreter, discarding the value.
 fn bench_source(b : @bench.T, source : String) -> Unit {
   let interpreter = Interpreter::new()
-  b.bench(fn() { ignore(interpreter.eval(source) catch { _ => Value::nil() }) })
+  b.bench(fn() { bench_eval(interpreter, source) })
 }
 
 ///|
@@ -65,7 +77,7 @@ test "printing" (b : @bench.T) {
   let interpreter = Interpreter::new()
   let source = "range(0, 2000).fold(0) { $acc, $x -> { println($x); $acc } }"
   b.bench(fn() {
-    ignore(interpreter.eval(source) catch { _ => Value::nil() })
+    bench_eval(interpreter, source)
     ignore(interpreter.take_output())
   })
 }

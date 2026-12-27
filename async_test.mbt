@@ -1,19 +1,4 @@
 ///|
-fn sync_eval_message(
-  interpreter : @frost.Interpreter,
-  source : String,
-) -> String raise {
-  let value = interpreter.eval(source) catch {
-    @frost.RuntimeError(_, message) => return message
-    @frost.SyntaxError(_, message) =>
-      fail("expected runtime error, got syntax: \{message}")
-    @frost.IncompleteInput(message) =>
-      fail("expected runtime error, got incomplete: \{message}")
-  }
-  fail("expected runtime error, got \{value.display()}")
-}
-
-///|
 async test "built-in async sleep and yield in continuation style" {
   let interpreter = @frost.Interpreter::new()
   ignore(
@@ -66,13 +51,6 @@ async test "task failure transfers to the waiting task" {
 }
 
 ///|
-test "sync eval rejects callback async operations" {
-  let interpreter = @frost.Interpreter::new()
-  let message = sync_eval_message(interpreter, "<- sleep(1); nil")
-  assert_true(message.contains("eval_async"))
-}
-
-///|
 async test "spawned task output is shared and tasks finish before eval_async returns" {
   let interpreter = @frost.Interpreter::new()
   ignore(
@@ -110,7 +88,7 @@ async test "continuation async values flow through statements and interpolation"
 }
 
 ///|
-async test "sync evaluator keeps tail calls iterative" {
+async test "evaluator keeps tail calls iterative" {
   let interpreter = @frost.Interpreter::new()
   let value = interpreter.eval_async(
     "sum($n, $acc = 0) = if $n == 0 then $acc else sum($n - 1, $acc + $n); sum(100000)",

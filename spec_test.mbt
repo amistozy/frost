@@ -2,17 +2,17 @@
 /// Run `source` through a fresh interpreter and render output plus value the way
 /// the other blackbox tests do. The spec tests are grouped by section number in
 /// their test names so a spec change and its conformance cases stay together.
-fn spec_run(source : String) -> String raise @frost.FrostError {
+async fn spec_run(source : String) -> String raise @frost.FrostError {
   let interpreter = @frost.Interpreter::new()
-  let value = interpreter.eval(source)
+  let value = interpreter.eval_async(source)
   let output = interpreter.take_output()
   "\{output}=> \{interpreter.display(value)}"
 }
 
 ///|
-fn spec_runtime_error(source : String) -> String raise {
+async fn spec_runtime_error(source : String) -> String {
   let interpreter = @frost.Interpreter::new()
-  let value = interpreter.eval(source) catch {
+  let value = interpreter.eval_async(source) catch {
     @frost.RuntimeError(_, _) as error => return error.message()
     @frost.SyntaxError(_, message) =>
       fail("expected a runtime error, got syntax: \{message}")
@@ -23,9 +23,9 @@ fn spec_runtime_error(source : String) -> String raise {
 }
 
 ///|
-fn spec_syntax_error(source : String) -> String raise {
+async fn spec_syntax_error(source : String) -> String {
   let interpreter = @frost.Interpreter::new()
-  let value = interpreter.eval(source) catch {
+  let value = interpreter.eval_async(source) catch {
     @frost.SyntaxError(_, _) as error => return error.message()
     @frost.RuntimeError(_, message) =>
       fail("expected a syntax error, got runtime: \{message}")
@@ -36,9 +36,9 @@ fn spec_syntax_error(source : String) -> String raise {
 }
 
 ///|
-fn spec_incomplete(source : String) -> String raise {
+async fn spec_incomplete(source : String) -> String {
   let interpreter = @frost.Interpreter::new()
-  let value = interpreter.eval(source) catch {
+  let value = interpreter.eval_async(source) catch {
     @frost.IncompleteInput(message) => return message
     @frost.SyntaxError(_, message) =>
       fail("expected incomplete input, got syntax: \{message}")
@@ -49,7 +49,7 @@ fn spec_incomplete(source : String) -> String raise {
 }
 
 ///|
-test "spec 2 lexical structure" {
+async test "spec 2 lexical structure" {
   assert_eq(spec_run("$x = 1; // trailing comment\n $x + 1"), "=> 2")
   assert_eq(spec_run("// comment only\n1"), "=> 1")
   assert_eq(spec_run("\"a\\n\"(\"b\")"), "=> a\nb")
@@ -70,7 +70,7 @@ test "spec 2 lexical structure" {
 }
 
 ///|
-test "spec 3 values truthiness and persistence" {
+async test "spec 3 values truthiness and persistence" {
   assert_eq(
     spec_run(
       "@{nil, true.type, 1.type, \"\".type, @{}.type, #{}.type, {}.type, { -> 1 }.type}",
@@ -100,7 +100,7 @@ test "spec 3 values truthiness and persistence" {
 }
 
 ///|
-test "spec 3.3 equality and ordering" {
+async test "spec 3.3 equality and ordering" {
   assert_eq(spec_run("@{\"z\" < \"aa\", @{2} < @{1, 9}}"), "=> @{true, true}")
   assert_eq(
     spec_run("@{nil < true, true < 1, 1 < \"1\"}"),
@@ -124,7 +124,7 @@ test "spec 3.3 equality and ordering" {
 }
 
 ///|
-test "spec 4 lookup and frame rules" {
+async test "spec 4 lookup and frame rules" {
   assert_eq(spec_run("$x = 1; $e = { $x = 2 }; $e.$x"), "=> 2")
   assert_eq(spec_run("$x = 1; $e = {}; $e.{ ^$x }"), "=> 1")
   assert_eq(spec_run("$x = 1; $e = 1; $e.$x"), "=> nil")
@@ -142,7 +142,7 @@ test "spec 4 lookup and frame rules" {
 }
 
 ///|
-test "spec 5 expressions and operators" {
+async test "spec 5 expressions and operators" {
   assert_eq(spec_run("1 + 2 * 3 == 7 && 2 < 3"), "=> true")
   assert_eq(spec_run("@{1 + 2, 2 * 3, 10 / 4, 10 % 4}"), "=> @{3, 6, 2.5, 2}")
   assert_eq(
@@ -180,7 +180,7 @@ test "spec 5 expressions and operators" {
 }
 
 ///|
-test "spec 6 binding lists evaluate values in the starting frame" {
+async test "spec 6 binding lists evaluate values in the starting frame" {
   assert_eq(spec_run("$x = 10; { $x = 1, $y = $x; $y }"), "=> 10")
   assert_eq(spec_run("$x = 0; $x += 1, $x += 10; $x"), "=> 10")
   assert_eq(spec_run("$x = 1, $x = 2; $x"), "=> 2")
@@ -207,7 +207,7 @@ test "spec 6 binding lists evaluate values in the starting frame" {
 }
 
 ///|
-test "spec 6 subject and index writes compose" {
+async test "spec 6 subject and index writes compose" {
   assert_eq(spec_run("$xs = @{1, 2}; $xs.{[0] = 9, [1] = 8}"), "=> @{9, 8}")
   assert_eq(spec_run("$xs = @{1, 2}; $xs.{[0] = [1], [1] = [0]}"), "=> @{2, 1}")
   assert_eq(
@@ -224,7 +224,7 @@ test "spec 6 subject and index writes compose" {
 }
 
 ///|
-test "spec 7 functions parameters and dynamic scope" {
+async test "spec 7 functions parameters and dynamic scope" {
   assert_eq(
     spec_run("add($a, $b = 2) = $a + $b; @{add(1), add($b = 5, $a = 1)}"),
     "=> @{3, 6}",
@@ -265,7 +265,7 @@ test "spec 7 functions parameters and dynamic scope" {
 }
 
 ///|
-test "spec 8 dot forms and path wiring" {
+async test "spec 8 dot forms and path wiring" {
   assert_eq(
     spec_run(
       "note($w) = { println($w); 0 }; note(\"recv\").{ ^note(\"body\") }",
@@ -287,7 +287,7 @@ test "spec 8 dot forms and path wiring" {
 }
 
 ///|
-test "spec 9 control flow and blocks" {
+async test "spec 9 control flow and blocks" {
   assert_eq(spec_run("if false then \"yes\""), "=> nil")
   assert_eq(spec_run("1.{ if? true then self; 2 }"), "=> 1")
   assert_eq(spec_run("1.{ if! false; 2 }"), "=> nil")
@@ -325,7 +325,7 @@ test "spec 9 control flow and blocks" {
 }
 
 ///|
-test "spec 9 hooks and callable values" {
+async test "spec 9 hooks and callable values" {
   assert_eq(
     spec_run(
       "$p = { $x = 1; str = \"p(\"($x)\")\"; add($o) = $x + $o; key = $x }; @{$p, $p + 1, $p == 1, $p < 2}",
@@ -349,7 +349,7 @@ test "spec 9 hooks and callable values" {
 }
 
 ///|
-test "spec 10 errors and diagnostics" {
+async test "spec 10 errors and diagnostics" {
   assert_true(spec_syntax_error("$x = ;").contains("line 1, column 6"))
   assert_true(spec_incomplete("\"abc").contains("unterminated string literal"))
   assert_true(
@@ -360,14 +360,14 @@ test "spec 10 errors and diagnostics" {
 }
 
 ///|
-test "spec host evaluation keeps top-level bindings" {
+async test "spec host evaluation keeps top-level bindings" {
   let interpreter = @frost.Interpreter::new()
-  ignore(interpreter.eval("$x = 1"))
-  assert_eq(interpreter.display(interpreter.eval("$x + 1")), "2")
+  ignore(interpreter.eval_async("$x = 1"))
+  assert_eq(interpreter.display(interpreter.eval_async("$x + 1")), "2")
 }
 
 ///|
-test "spec 9 string builtins" {
+async test "spec 9 string builtins" {
   assert_eq(spec_run("\"héllo\".length"), "=> 5")
   assert_eq(spec_run("\"héllo\".get(1)"), "=> é")
   assert_eq(spec_run("\"abc\".get(3)"), "=> nil")
@@ -388,7 +388,7 @@ test "spec 9 string builtins" {
 }
 
 ///|
-test "spec 9 map and number builtins" {
+async test "spec 9 map and number builtins" {
   assert_eq(spec_run("#{\"a\": 1}.set(\"b\", 2)"), "=> #{a: 1, b: 2}")
   assert_eq(
     spec_run("#{\"a\": 1, \"b\": 2}.map { $key, $value -> $value * 2 }"),
@@ -406,7 +406,7 @@ test "spec 9 map and number builtins" {
 }
 
 ///|
-test "spec 5.3 UCS conditionals and patterns" {
+async test "spec 5.3 UCS conditionals and patterns" {
   assert_eq(
     spec_run("if { 1 < 0 then \"neg\"; 1 == 0 then \"zero\" } else \"pos\""),
     "=> pos",
@@ -437,7 +437,7 @@ test "spec 5.3 UCS conditionals and patterns" {
 }
 
 ///|
-test "spec 9 protocol hook contracts" {
+async test "spec 9 protocol hook contracts" {
   // `str` renders in the language, must answer a string, and its render chain
   // is bounded; a non-callable hook slot reports the hook.
   assert_eq(
@@ -625,7 +625,7 @@ test "spec 9 protocol hook contracts" {
 }
 
 ///|
-test "spec 9 recoverable failure slot" {
+async test "spec 9 recoverable failure slot" {
   assert_eq(spec_run("why"), "=> nil")
   assert_eq(spec_run("fail(\"nope\")"), "=> nil")
   assert_eq(spec_run("fail(\"nope\"); why"), "=> nope")

@@ -1,21 +1,21 @@
 // Blackbox tests for module path expressions and the host module loader.
 
 ///|
-fn module_run(
+async fn module_run(
   interpreter : @frost.Interpreter,
   source : String,
-) -> String raise {
-  let value = interpreter.eval(source)
+) -> String {
+  let value = interpreter.eval_async(source)
   let output = interpreter.take_output()
   "\{output}=> \{interpreter.display(value)}"
 }
 
 ///|
-fn module_runtime_error(
+async fn module_runtime_error(
   interpreter : @frost.Interpreter,
   source : String,
-) -> String raise {
-  let value = interpreter.eval(source) catch {
+) -> String {
+  let value = interpreter.eval_async(source) catch {
     @frost.RuntimeError(_, message) => return message
     error => fail("expected a runtime error, got \{error.message()}")
   }
@@ -23,20 +23,20 @@ fn module_runtime_error(
 }
 
 ///|
-fn module_render_error(
+async fn module_render_error(
   interpreter : @frost.Interpreter,
   source : String,
-) -> String raise {
-  let value = interpreter.eval(source) catch {
+) -> String {
+  let value = interpreter.eval_async(source) catch {
     error => return interpreter.render_error(error, source)
   }
   fail("expected an error, got \{value.display()}")
 }
 
 ///|
-fn module_syntax_error(source : String) -> String raise {
+async fn module_syntax_error(source : String) -> String {
   let interpreter = @frost.Interpreter::new()
-  let value = interpreter.eval(source) catch {
+  let value = interpreter.eval_async(source) catch {
     @frost.SyntaxError(_, _) as error => return error.message()
     @frost.RuntimeError(_, message) =>
       fail("expected a syntax error, got runtime: \{message}")
@@ -47,7 +47,7 @@ fn module_syntax_error(source : String) -> String raise {
 }
 
 ///|
-test "module path expressions load values and namespaces" {
+async test "module path expressions load values and namespaces" {
   let loader : @frost.ModuleLoader = (base_dir, spec) => {
     ignore(base_dir)
     match spec {
@@ -95,7 +95,7 @@ test "module path expressions load values and namespaces" {
 }
 
 ///|
-test "modules evaluate once and resolve relative to their own directory" {
+async test "modules evaluate once and resolve relative to their own directory" {
   let seen : Array[String] = []
   let loader : @frost.ModuleLoader = (base_dir, spec) => {
     seen.push("\{base_dir}|\{spec}")
@@ -128,7 +128,7 @@ test "modules evaluate once and resolve relative to their own directory" {
 }
 
 ///|
-test "module failures are runtime errors with their cause" {
+async test "module failures are runtime errors with their cause" {
   let loader : @frost.ModuleLoader = (base_dir, spec) => {
     ignore(base_dir)
     match spec {
@@ -175,7 +175,7 @@ test "module failures are runtime errors with their cause" {
 }
 
 ///|
-test "a module frame is isolated from the caller" {
+async test "a module frame is isolated from the caller" {
   let loader : @frost.ModuleLoader = (base_dir, spec) => {
     ignore(base_dir)
     if spec == "./probe" {
@@ -194,7 +194,7 @@ test "a module frame is isolated from the caller" {
 }
 
 ///|
-test "module path syntax and module_paths" {
+async test "module path syntax and module_paths" {
   assert_true(
     module_syntax_error("./math.frost").contains("omit the `.frost` extension"),
   )

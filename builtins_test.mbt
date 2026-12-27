@@ -4,7 +4,7 @@
 // makes — through the same `run` and `runtime_error_of` helpers.
 
 ///|
-test "push, pop and peek extend a vector" {
+async test "push, pop and peek extend a vector" {
   assert_eq(run("@{1, 2}.push(3)"), "=> @{1, 2, 3}")
   assert_eq(run("@{}.push(1)"), "=> @{1}")
   assert_eq(run("$xs = @{1}; $xs.push(2); $xs"), "=> @{1}")
@@ -15,7 +15,7 @@ test "push, pop and peek extend a vector" {
 }
 
 ///|
-test "slice, take and drop cut a vector" {
+async test "slice, take and drop cut a vector" {
   assert_eq(run("@{1, 2, 3, 4}.slice(1, 3)"), "=> @{2, 3}")
   assert_eq(run("@{1, 2, 3}.slice(0, 0)"), "=> @{}")
   assert_eq(run("@{1, 2, 3}.slice(3, 3)"), "=> @{}")
@@ -27,7 +27,7 @@ test "slice, take and drop cut a vector" {
 }
 
 ///|
-test "set patches a vector or a map" {
+async test "set patches a vector or a map" {
   assert_eq(run("@{1, 2}.set(0, 9)"), "=> @{9, 2}")
   assert_eq(
     run("$xs = @{1, 2}; $ys = $xs.set(0, 9); @{$xs, $ys}"),
@@ -38,7 +38,7 @@ test "set patches a vector or a map" {
 }
 
 ///|
-test "contains asks a collection or a string" {
+async test "contains asks a collection or a string" {
   assert_eq(run("@{1, 2}.contains(2)"), "=> true")
   assert_eq(run("@{1, 2}.contains(3)"), "=> false")
   assert_eq(run("#{\"a\": 1}.contains(\"a\")"), "=> true")
@@ -48,7 +48,7 @@ test "contains asks a collection or a string" {
 }
 
 ///|
-test "is_empty and length ask every sized value" {
+async test "is_empty and length ask every sized value" {
   assert_eq(run("\"\".is_empty"), "=> true")
   assert_eq(run("@{}.is_empty"), "=> true")
   assert_eq(run("#{}.is_empty"), "=> true")
@@ -61,7 +61,7 @@ test "is_empty and length ask every sized value" {
 }
 
 ///|
-test "a map hands out its keys and values" {
+async test "a map hands out its keys and values" {
   assert_eq(run("#{\"a\": 1, \"b\": 2}.keys"), "=> @{a, b}")
   assert_eq(run("#{\"a\": 1, \"b\": 2}.values"), "=> @{1, 2}")
   assert_eq(run("#{}.keys"), "=> @{}")
@@ -90,7 +90,7 @@ test "a map hands out its keys and values" {
 }
 
 ///|
-test "each walks a collection for what the callback does" {
+async test "each walks a collection for what the callback does" {
   // A vector hands the callback its element, in order; callback results are
   // ignored and the walk answers nil.
   assert_eq(run("@{1, 2}.each { $x -> > $x }"), "1\n2\n=> nil")
@@ -134,7 +134,7 @@ test "each walks a collection for what the callback does" {
 }
 
 ///|
-test "strings split, join, trim and change case" {
+async test "strings split, join, trim and change case" {
   assert_eq(run("\"a,b\".split(\",\")"), "=> @{a, b}")
   assert_eq(run("\"abc\".split(\"b\")"), "=> @{a, c}")
   assert_eq(run("\"abc\".split(\"z\")"), "=> @{abc}")
@@ -150,7 +150,7 @@ test "strings split, join, trim and change case" {
 }
 
 ///|
-test "string slice counts characters, not code units" {
+async test "string slice counts characters, not code units" {
   assert_eq(run("\"abcdef\".slice(1, 4)"), "=> bcd")
   assert_eq(run("\"abc\".slice(0, 0)"), "=> ")
   assert_eq(run("\"abc\".slice(3, 3)"), "=> ")
@@ -158,7 +158,7 @@ test "string slice counts characters, not code units" {
 }
 
 ///|
-test "has_prefix, has_suffix and parse_number" {
+async test "has_prefix, has_suffix and parse_number" {
   assert_eq(run("\"hello\".has_prefix(\"he\")"), "=> true")
   assert_eq(run("\"hello\".has_prefix(\"lo\")"), "=> false")
   assert_eq(run("\"hello\".has_suffix(\"lo\")"), "=> true")
@@ -169,7 +169,7 @@ test "has_prefix, has_suffix and parse_number" {
 }
 
 ///|
-test "make, makei, singleton and range build vectors" {
+async test "make, makei, singleton and range build vectors" {
   assert_eq(run("make(2, 7)"), "=> @{7, 7}")
   assert_eq(run("make(0, 7)"), "=> @{}")
   assert_eq(run("makei(3, { $i -> $i * 2 })"), "=> @{0, 2, 4}")
@@ -181,7 +181,7 @@ test "make, makei, singleton and range build vectors" {
 }
 
 ///|
-test "number methods wrap Double" {
+async test "number methods wrap Double" {
   assert_eq(run("2.min(3)"), "=> 2")
   assert_eq(run("2.max(3)"), "=> 3")
   assert_eq(run("5.clamp(1, 3)"), "=> 3")
@@ -202,7 +202,7 @@ test "number methods wrap Double" {
 }
 
 ///|
-test "assert and panic are not builtins" {
+async test "assert and panic are not builtins" {
   assert_true(
     runtime_error_of("assert(true, \"ok\")").contains(
       "cannot call a value of type nil",
@@ -216,7 +216,7 @@ test "assert and panic are not builtins" {
 }
 
 ///|
-test "a builtin rejects the wrong number of arguments" {
+async test "a builtin rejects the wrong number of arguments" {
   assert_true(
     runtime_error_of("make(1)").contains("`make` expects 2 argument(s), got 1"),
   )
@@ -254,7 +254,7 @@ test "a builtin rejects the wrong number of arguments" {
 }
 
 ///|
-test "a builtin rejects the wrong type" {
+async test "a builtin rejects the wrong type" {
   assert_true(
     runtime_error_of("\"a\".abs").contains("`abs` expects a number, got string"),
   )
@@ -311,7 +311,7 @@ test "a builtin rejects the wrong type" {
 }
 
 ///|
-test "a builtin rejects an index it cannot use" {
+async test "a builtin rejects an index it cannot use" {
   assert_true(
     runtime_error_of("@{1}.get(1.5)").contains(
       "`get` expects an integer, got 1.5",
@@ -340,7 +340,7 @@ test "a builtin rejects an index it cannot use" {
 }
 
 ///|
-test "a builtin refuses a size it would have to allocate" {
+async test "a builtin refuses a size it would have to allocate" {
   assert_true(
     runtime_error_of("make(1000001, 0)").contains("the limit is 1000000"),
   )
@@ -357,7 +357,7 @@ test "a builtin refuses a size it would have to allocate" {
 }
 
 ///|
-test "a keyless env keys as <env>, wherever a key is taken" {
+async test "a keyless env keys as <env>, wherever a key is taken" {
   // A keyless env renders as `<env>`, and that text is its key in every
   // operation.
   assert_eq(run("#{}.get({})"), "=> nil")
@@ -368,7 +368,7 @@ test "a keyless env keys as <env>, wherever a key is taken" {
 }
 
 ///|
-test "fold and contains reject wrong receivers" {
+async test "fold and contains reject wrong receivers" {
   assert_true(
     runtime_error_of("1.fold(0, { $a -> $a })").contains(
       "`fold` expects a vector or map, got number",
@@ -382,7 +382,7 @@ test "fold and contains reject wrong receivers" {
 }
 
 ///|
-test "sort puts a vector in the language's own order" {
+async test "sort puts a vector in the language's own order" {
   assert_eq(run("@{3, 1, 2}.sort"), "=> @{1, 2, 3}")
   assert_eq(run("@{1, 2, 1}.sort"), "=> @{1, 1, 2}")
   assert_eq(run("@{\"b\", \"a\", \"C\"}.sort"), "=> @{C, a, b}")
@@ -400,7 +400,7 @@ test "sort puts a vector in the language's own order" {
 }
 
 ///|
-test "sort_by compares what the function answers" {
+async test "sort_by compares what the function answers" {
   assert_eq(
     run(
       "$people = @{{ $name = \"b\"; $age = 30 }, { $name = \"a\"; $age = 20 }}; $people.sort_by { $p -> $p.$age }.map { $p -> $p.$name }",
@@ -424,7 +424,7 @@ test "sort_by compares what the function answers" {
 }
 
 ///|
-test "sort reports a value with no place in the order" {
+async test "sort reports a value with no place in the order" {
   // Every function value — lambda, escaped definition or builtin — is a value
   // with a scope and answers the env rule.
   assert_true(
@@ -470,7 +470,7 @@ test "sort reports a value with no place in the order" {
 }
 
 ///|
-test "sort_by reports the first comparison failure" {
+async test "sort_by reports the first comparison failure" {
   assert_true(
     runtime_error_of("@{3, 2, 1}.sort_by { $x -> 1 / 0 }").contains(
       "division by zero",
@@ -484,7 +484,7 @@ test "sort_by reports the first comparison failure" {
 }
 
 ///|
-test "strings index, slice, take, drop and concat in code points" {
+async test "strings index, slice, take, drop and concat in code points" {
   assert_eq(run("\"abc\".get(0)"), "=> a")
   assert_eq(run("\"héllo\".get(1)"), "=> é")
   assert_eq(run("\"a😀b\".get(1)"), "=> 😀")
@@ -536,7 +536,7 @@ test "strings index, slice, take, drop and concat in code points" {
 }
 
 ///|
-test "string reverse, replace and repeat" {
+async test "string reverse, replace and repeat" {
   assert_eq(run("\"a😀b\".rev"), "=> b😀a")
   assert_eq(run("\"abab\".replace(\"a\", \"x\")"), "=> xbab")
   assert_eq(run("\"abab\".replace_all(\"a\", \"x\")"), "=> xbxb")
@@ -555,7 +555,7 @@ test "string reverse, replace and repeat" {
 }
 
 ///|
-test "fail records a reason and why reads it" {
+async test "fail records a reason and why reads it" {
   assert_eq(run("why"), "=> nil")
   assert_eq(run("fail(\"boom\")"), "=> nil")
   assert_eq(run("fail(\"boom\"); why"), "=> boom")

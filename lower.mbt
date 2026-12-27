@@ -60,7 +60,7 @@ fn nil_node(pos : Position) -> CoreNode {
 
 ///|
 /// Wrap a top-level program's final answer in a one-slot `CPrepare` whose body is
-/// `CEnvValue`: the prepare slot carries the value `eval` answers with, and the
+/// `CEnvValue`: the prepare slot carries the value `eval_async` answers with, and the
 /// `CEnvValue` records the frame the program ended in.
 fn program_answer(node : CoreNode, pos : Position) -> CoreNode {
   { core: CPrepare([node], { core: CEnvValue, pos, }), pos, }

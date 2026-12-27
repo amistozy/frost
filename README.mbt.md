@@ -220,7 +220,7 @@ test($x, $y) =
 
 `read_text($path)`, `write_text($path, $text)`, `exists($path)` and
 `read_dir($path)` are synchronous builtins in the shared builtin table, backed
-by `moonbitlang/x/fs`. They work in both `eval` and `eval_async`:
+by `moonbitlang/x/fs`:
 
 ```frost
 write_text("notes.txt", "hello");
@@ -249,11 +249,10 @@ in the shared builtin table:
 > "after sleep";
 ```
 
-`Interpreter::eval_async` runs the program inside MoonBit's async runtime and
-waits for pending operations and spawned tasks. A failed operation records its
-reason in the current task's error slot, resumes its continuation with `nil`,
-and lets `why` explain it. Synchronous `eval` does not run async operations and
-reports a runtime error if one is reached.
+`Interpreter::eval_async` is the interpreter's evaluation entry point: it runs
+the program inside MoonBit's async runtime and waits for pending operations and
+spawned tasks. A failed operation records its reason in the current task's
+error slot, resumes its continuation with `nil`, and lets `why` explain it.
 
 One-shot host operations use the same continuation form.
 `run_process($command, $args)` runs a child process with empty stdin, collects

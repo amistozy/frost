@@ -750,8 +750,8 @@ only; a named argument is a runtime error.
   `write_text($path, $text)` writes the text and answers `nil`;
   `exists($path)` answers a boolean; and `read_dir($path)` answers a vector of
   entry names as strings. They use synchronous host calls on the supported
-  `native` and `wasm` backends and work in both `eval` and `eval_async`; wrong
-  argument shapes and filesystem failures raise runtime errors.
+  `native` and `wasm` backends; wrong argument shapes and filesystem failures
+  raise runtime errors.
 - **Values**: `str` answers the rendered text of its receiver as a string; `type`
   answers the receiver's type name (`nil`, `bool`, `number`, `string`, `vector`,
   `map`, `env`); `length` and `is_empty` work on strings, vectors and maps;
@@ -916,7 +916,7 @@ The public error model has three cases:
 - `IncompleteInput(String)`: input ended while more source could complete it.
 
 Positions are one-based line and column values and also record which source they
-belong to: the top-level source of an `eval`, or a registered module source.
+belong to: the top-level source of an `eval_async`, or a registered module source.
 `message` produces a summary: `syntax error: line L, column C: ...`,
 `runtime error: line L: ...`, or `incomplete input: ...`. `render(source)` adds
 the quoted source line and a caret under the column only for a position in the
@@ -966,12 +966,10 @@ dynamic host registration API.
   and callback builtins such as `map`/`filter`/`fold`/`each`/`sort_by` stay
   synchronous; after an asynchronous operation, write the following steps in
   the continuation block reached through `<-`.
-- `Interpreter::eval_async(source)` establishes a MoonBit task group, runs the
-  program, and waits for all pending operations and spawned tasks. It answers
-  the root task's final continuation value, or the initial program value when no
-  continuation ran. Synchronous `Interpreter::eval` does not start the async
-  runtime; an async operation reached there raises a runtime error telling the
-  caller to use `eval_async`.
+- `Interpreter::eval_async(source)` is the interpreter's public evaluation
+  entry point. It establishes a MoonBit task group, runs the program, and waits
+  for all pending operations and spawned tasks. It answers the root task's final
+  continuation value, or the initial program value when no continuation ran.
 - A successful operation resumes its continuation with the result. A failed
   operation records its reason in the calling task's error slot and resumes the
   continuation with `nil`, so `why` observes the failure. Operational errors use

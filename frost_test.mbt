@@ -3,15 +3,15 @@
 // output.
 
 ///|
-fn run(source : String) -> String raise @frost.FrostError {
+async fn run(source : String) -> String raise @frost.FrostError {
   let interpreter = @frost.Interpreter::new()
-  let value = interpreter.eval(source)
+  let value = interpreter.eval_async(source)
   let output = interpreter.take_output()
   "\{output}=> \{interpreter.display(value)}"
 }
 
 ///|
-test "arithmetic and precedence" {
+async test "arithmetic and precedence" {
   assert_eq(run("1 + 2 * 3"), "=> 7")
   assert_eq(run("(1 + 2) * 3"), "=> 9")
   assert_eq(run("10 / 4"), "=> 2.5")
@@ -21,7 +21,7 @@ test "arithmetic and precedence" {
 }
 
 ///|
-test "strings and output" {
+async test "strings and output" {
   assert_eq(run("\"Hello, \" + \"Frost\""), "=> Hello, Frost")
   assert_eq(run("println(\"hi\"); 40 + 2"), "hi\n=> 42")
   assert_eq(run("print(\"a\"); print(\"b\"); nil"), "ab=> nil")
@@ -36,7 +36,7 @@ test "strings and output" {
 }
 
 ///|
-test "vectors are persistent" {
+async test "vectors are persistent" {
   assert_eq(run("$xs = @{1, 2, 3}; @{0}.concat($xs)"), "=> @{0, 1, 2, 3}")
   assert_eq(
     run("$xs = @{1, 2, 3}; @{$xs.length, $xs.get(0), $xs.drop(1)}"),
@@ -47,7 +47,7 @@ test "vectors are persistent" {
 }
 
 ///|
-test "maps are persistent and ordered" {
+async test "maps are persistent and ordered" {
   assert_eq(
     run(
       "$m = #{\"a\": 1}; $n = $m.set(\"b\", 2); @{$m.get(\"b\"), $n.get(\"b\"), $m.length, $n.length}",
@@ -62,7 +62,7 @@ test "maps are persistent and ordered" {
 }
 
 ///|
-test "plain functions are dynamically scoped" {
+async test "plain functions are dynamically scoped" {
   // A plain function carries no environment; a call extends the caller's frame
   // with its parameters, so free names resolve where it is called.
   assert_eq(run("$x = 1; f = $x; g = { $x = 2; f }; g"), "=> 2")
@@ -98,7 +98,7 @@ test "plain functions are dynamically scoped" {
 }
 
 ///|
-test "blocks scope immutable bindings" {
+async test "blocks scope immutable bindings" {
   assert_eq(run("$x = 1; { $x = 2; $x }"), "=> 2")
   assert_eq(run("$x = 1; { $x = 2; $x }; $x"), "=> 1")
   assert_eq(run("$x = 1; $y = { $x = 2; $x + 1 }; @{$x, $y}"), "=> @{1, 3}")
@@ -109,7 +109,7 @@ test "blocks scope immutable bindings" {
 }
 
 ///|
-test "block expressions" {
+async test "block expressions" {
   // A block that ends in a binding, and the empty block, is the environment it
   // built; every other block is its last expression.
   assert_eq(run("{}"), "=> <env>")
@@ -125,7 +125,7 @@ test "block expressions" {
 }
 
 ///|
-test "block arguments and trailing lambdas" {
+async test "block arguments and trailing lambdas" {
   assert_eq(run("apply0(&thunk) = thunk; apply0({ -> 41 + 1 })"), "=> 42")
   assert_eq(run("apply0(&thunk) = thunk; apply0 { 41 + 1 }"), "=> 42")
   assert_eq(run("apply0(&thunk) = thunk; 1 + apply0 { 41 }"), "=> 42")
@@ -145,7 +145,7 @@ test "block arguments and trailing lambdas" {
 }
 
 ///|
-test "parameterized block lambdas" {
+async test "parameterized block lambdas" {
   assert_eq(run("&inc = { $x -> $x + 1 }; inc(2)"), "=> 3")
   assert_eq(run("&add = { $x, $y -> $x + $y }; add(2, 3)"), "=> 5")
   assert_eq(run("&thunk = { -> 41 + 1 }; thunk"), "=> 42")
@@ -157,7 +157,7 @@ test "parameterized block lambdas" {
 }
 
 ///|
-test "multiple trailing lambdas" {
+async test "multiple trailing lambdas" {
   assert_eq(run("pair(&f, &g) = @{f, g}; pair { 1 } { 2 }"), "=> @{1, 2}")
   assert_eq(
     run("both(&f, &g) = @{f(1), g(2)}; both { $x -> $x + 1 } { $y -> $y * 10 }"),
@@ -170,7 +170,7 @@ test "multiple trailing lambdas" {
 }
 
 ///|
-test "recursion and higher order builtins" {
+async test "recursion and higher order builtins" {
   assert_eq(
     run("fact($n) = if $n <= 1 then 1 else $n * fact($n - 1); fact(5)"),
     "=> 120",
@@ -181,7 +181,7 @@ test "recursion and higher order builtins" {
 }
 
 ///|
-test "truthiness" {
+async test "truthiness" {
   assert_eq(run("if nil then 1 else 2"), "=> 2")
   assert_eq(run("if false then 1 else 2"), "=> 2")
   assert_eq(run("if 0 then 1 else 2"), "=> 1")
@@ -191,11 +191,11 @@ test "truthiness" {
 }
 
 ///|
-fn runtime_error_with(
+async fn runtime_error_with(
   interpreter : @frost.Interpreter,
   source : String,
-) -> String raise {
-  let value = interpreter.eval(source) catch {
+) -> String {
+  let value = interpreter.eval_async(source) catch {
     @frost.RuntimeError(_, _) as error => return error.message()
     @frost.SyntaxError(_, message) =>
       fail("expected a runtime error, got syntax: \{message}")
@@ -206,21 +206,21 @@ fn runtime_error_with(
 }
 
 ///|
-fn runtime_error_of(source : String) -> String raise {
+async fn runtime_error_of(source : String) -> String {
   runtime_error_with(@frost.Interpreter::new(), source)
 }
 
 ///|
-test "runtime errors carry positions" {
+async test "runtime errors carry positions" {
   let message = runtime_error_of("x = 1;\nnope + 1")
   assert_true(message.contains("line 2"))
   assert_true(message.contains("cannot call a value of type nil"))
 }
 
 ///|
-fn syntax_error_of(source : String) -> String raise {
+async fn syntax_error_of(source : String) -> String {
   let interpreter = @frost.Interpreter::new()
-  let value = interpreter.eval(source) catch {
+  let value = interpreter.eval_async(source) catch {
     @frost.SyntaxError(_, _) as error => return error.message()
     @frost.RuntimeError(_, message) =>
       fail("expected a syntax error, got runtime: \{message}")
@@ -231,9 +231,9 @@ fn syntax_error_of(source : String) -> String raise {
 }
 
 ///|
-fn incomplete_of(source : String) -> String raise {
+async fn incomplete_of(source : String) -> String {
   let interpreter = @frost.Interpreter::new()
-  let value = interpreter.eval(source) catch {
+  let value = interpreter.eval_async(source) catch {
     @frost.IncompleteInput(message) => return message
     @frost.SyntaxError(_, message) =>
       fail("expected incomplete input, got syntax: \{message}")
@@ -244,13 +244,13 @@ fn incomplete_of(source : String) -> String raise {
 }
 
 ///|
-test "top level statements are separated by semicolons" {
+async test "top level statements are separated by semicolons" {
   assert_eq(run("f = 1; f"), "=> 1")
   assert_eq(run("$x = 1; $y = 2; 3"), "=> 3")
 }
 
 ///|
-test "a semicolon is needed between two statements" {
+async test "a semicolon is needed between two statements" {
   assert_true(
     syntax_error_of("$xs = @{1, 2}\n$ys = 3").contains(
       "expected `;` between statements",
@@ -272,7 +272,7 @@ test "a semicolon is needed between two statements" {
 }
 
 ///|
-test "former keywords are ordinary identifiers" {
+async test "former keywords are ordinary identifiers" {
   assert_eq(
     run("let = 1; fn = 2; in = 3; while = 4; @{let, fn, in, while}"),
     "=> @{1, 2, 3, 4}",
@@ -280,7 +280,7 @@ test "former keywords are ordinary identifiers" {
 }
 
 ///|
-test "lexical details" {
+async test "lexical details" {
   assert_eq(run("// a comment\n1 + 1"), "=> 2")
   assert_eq(run("1e3 + 2"), "=> 1002")
   assert_eq(run("@{1, 2, 3,}"), "=> @{1, 2, 3}")
@@ -290,7 +290,7 @@ test "lexical details" {
 }
 
 ///|
-test "bindings and recursion" {
+async test "bindings and recursion" {
   assert_eq(run("{ $x = 1; $y = 2; $x + $y }"), "=> 3")
   assert_eq(run("if 1 < 2 then \"yes\" else \"no\""), "=> yes")
   assert_eq(run("if 1 > 2 then \"yes\""), "=> nil")
@@ -306,7 +306,7 @@ test "bindings and recursion" {
 }
 
 ///|
-test "short circuit evaluation" {
+async test "short circuit evaluation" {
   assert_eq(run("false && (1 / 0)"), "=> false")
   assert_eq(run("true || (1 / 0)"), "=> true")
   assert_eq(run("true && 7"), "=> 7")
@@ -314,7 +314,7 @@ test "short circuit evaluation" {
 }
 
 ///|
-test "function values and rebinding" {
+async test "function values and rebinding" {
   assert_eq(run("&f = { $x -> $x + 1 }; f(4)"), "=> 5")
   assert_eq(run("$x = 1; $x = $x + 1; $x"), "=> 2")
   assert_eq(run("{ &f = { $a, $b -> $a + $b }; f(2, 3) }"), "=> 5")
@@ -328,7 +328,7 @@ test "function values and rebinding" {
 }
 
 ///|
-test "plain functions are dynamic and escaping captures the scope" {
+async test "plain functions are dynamic and escaping captures the scope" {
   assert_eq(run("make = { $x = 1; { -> $x } }; &f = make; $x = 2; f"), "=> 1")
   // A direct plain call is dynamic: f sees g's $x.
   assert_eq(run("$x = 1; f = $x; g = { $x = 42; f }; g"), "=> 42")
@@ -346,7 +346,7 @@ test "plain functions are dynamic and escaping captures the scope" {
 }
 
 ///|
-test "an escaping function becomes a callable value over the current scope" {
+async test "an escaping function becomes a callable value over the current scope" {
   assert_eq(
     run("f($x) = $x * 2; &g = &f; @{&f.type, &g.type, g(3)}"),
     "=> @{env, env, 6}",
@@ -368,7 +368,7 @@ test "an escaping function becomes a callable value over the current scope" {
 }
 
 ///|
-test "string builtins" {
+async test "string builtins" {
   assert_eq(run("\"你好\".length"), "=> 2")
   assert_eq(run("\"你好世界\".slice(1, 3)"), "=> 好世")
   // A surrogate pair is one code point, one character for `length`, and one
@@ -388,13 +388,13 @@ test "string builtins" {
 }
 
 ///|
-test "numeric helpers and range" {
+async test "numeric helpers and range" {
   assert_eq(run("@{range(-2, 2), range(3, 1)}"), "=> @{@{-2, -1, 0, 1}, @{}}")
   assert_eq(run("@{(-3).abs, 2.min(5), 2.max(5)}"), "=> @{3, 2, 5}")
 }
 
 ///|
-test "map operations" {
+async test "map operations" {
   assert_eq(
     run(
       "$m = #{\"a\": 1}; $n = $m.set(\"b\", 2).remove(\"a\"); @{$n.contains(\"a\"), $n.contains(\"b\"), $n.keys, $n.values}",
@@ -426,7 +426,7 @@ test "map operations" {
 }
 
 ///|
-test "a lambda is a closure over its environment" {
+async test "a lambda is a closure over its environment" {
   assert_eq(run("&f = { $x -> { $y -> $x + $y } }; &g = f(2); g(3)"), "=> 5")
   assert_eq(run("&f = { $x -> &g = { $y -> $x + $y }; g(3) }; f(2)"), "=> 5")
   // A lambda stored in an env field closes over that env, and its subject is
@@ -438,7 +438,7 @@ test "a lambda is a closure over its environment" {
 }
 
 ///|
-test "immutable data structures" {
+async test "immutable data structures" {
   assert_eq(
     run("$xs = @{1, 2}; $ys = $xs.concat(@{3}); @{$xs, $ys}"),
     "=> @{@{1, 2}, @{1, 2, 3}}",
@@ -454,7 +454,7 @@ test "immutable data structures" {
 }
 
 ///|
-test "runtime failures" {
+async test "runtime failures" {
   assert_true(runtime_error_of("1 / 0").contains("division by zero"))
   assert_true(runtime_error_of("1 + \"a\"").contains("`+` expects"))
   assert_true(runtime_error_of("@{}.set(0, 1)").contains("out of range"))
@@ -467,7 +467,7 @@ test "runtime failures" {
 }
 
 ///|
-test "syntax and incomplete errors" {
+async test "syntax and incomplete errors" {
   assert_true(syntax_error_of("$x = ;").contains("line 1"))
   assert_true(syntax_error_of("1 + * 2").contains("expected an expression"))
   assert_true(
@@ -486,12 +486,12 @@ test "syntax and incomplete errors" {
 }
 
 ///|
-test "interpreter state persists across eval calls" {
+async test "interpreter state persists across eval calls" {
   let interpreter = @frost.Interpreter::new()
-  ignore(interpreter.eval("$x = 1"))
-  ignore(interpreter.eval("println(\"first\")"))
+  ignore(interpreter.eval_async("$x = 1"))
+  ignore(interpreter.eval_async("println(\"first\")"))
   assert_eq(interpreter.take_output(), "first\n")
-  assert_eq(interpreter.eval("$x + 1").display(), "2")
+  assert_eq(interpreter.eval_async("$x + 1").display(), "2")
   // An error inside a binding list unwinds past its slot restore; the next
   // evaluation still starts from clean prepared state.
   assert_true(
@@ -499,11 +499,11 @@ test "interpreter state persists across eval calls" {
       "`+` expects",
     ),
   )
-  assert_eq(interpreter.eval("@{1, 2}.{[0] = 9}").display(), "@{9, 2}")
+  assert_eq(interpreter.eval_async("@{1, 2}.{[0] = 9}").display(), "@{9, 2}")
 }
 
 ///|
-test "a binding list binds several names in one statement" {
+async test "a binding list binds several names in one statement" {
   assert_eq(run("$x = 1, $y = 2; $x + $y"), "=> 3")
   assert_eq(run("$a = 1, $b = 2, $c = 3; $a + $b + $c"), "=> 6")
   assert_eq(run("{ $w = 2, $h = 3; $w * $h }"), "=> 6")
@@ -519,7 +519,7 @@ test "a binding list binds several names in one statement" {
 }
 
 ///|
-test "a binding list allows a repeated name but no stray commas" {
+async test "a binding list allows a repeated name but no stray commas" {
   // A name may appear twice: the elements are applied in order, so the last
   // binding wins while every value still reads the frame the statement started
   // in.
@@ -537,7 +537,7 @@ test "a binding list allows a repeated name but no stray commas" {
 }
 
 ///|
-test "function definitions join a binding list" {
+async test "function definitions join a binding list" {
   assert_eq(run("f($x) = $x * 2, g = 10; f(g)"), "=> 20")
   assert_eq(run("f($x) = $x + 1, g($x) = $x * 2; g(f(1))"), "=> 4")
   assert_eq(run("{ f($x) = $x + 1, $y = 2; f($y) }"), "=> 3")
@@ -558,19 +558,19 @@ test "function definitions join a binding list" {
 }
 
 ///|
-test "values print and compare through the standard traits" {
+async test "values print and compare through the standard traits" {
   let interpreter = @frost.Interpreter::new()
-  let nested = interpreter.eval("@{1, @{2}, #{\"a\": 3}}")
-  let same = interpreter.eval("@{1, @{2}, #{\"a\": 3}}")
-  let other = interpreter.eval("@{1, @{2}, #{\"a\": 4}}")
+  let nested = interpreter.eval_async("@{1, @{2}, #{\"a\": 3}}")
+  let same = interpreter.eval_async("@{1, @{2}, #{\"a\": 3}}")
+  let other = interpreter.eval_async("@{1, @{2}, #{\"a\": 4}}")
   assert_true(nested == same)
   assert_true(nested != other)
   assert_eq("\{nested}", "@{1, @{2}, #{a: 3}}")
-  assert_eq("\{interpreter.eval("\"text\"")}", "text")
+  assert_eq("\{interpreter.eval_async("\"text\"")}", "text")
 }
 
 ///|
-test "a dot makes the receiver the subject" {
+async test "a dot makes the receiver the subject" {
   assert_eq(run("@{1, 2, 3}.map { $x -> $x * 2 }"), "=> @{2, 4, 6}")
   assert_eq(run("\"abc\".to_upper"), "=> ABC")
   assert_eq(run("@{1, 2}.length"), "=> 2")
@@ -611,7 +611,7 @@ test "a dot makes the receiver the subject" {
 }
 
 ///|
-test "maps compare equal regardless of insertion order or key spelling" {
+async test "maps compare equal regardless of insertion order or key spelling" {
   assert_eq(run("#{\"a\": 1, \"b\": 2} == #{\"b\": 2, \"a\": 1}"), "=> true")
   assert_eq(run("#{1: \"x\"} == #{1.0: \"x\"}"), "=> true")
   assert_eq(run("#{1: \"x\"} == #{\"1\": \"x\"}"), "=> true")
@@ -620,7 +620,7 @@ test "maps compare equal regardless of insertion order or key spelling" {
 }
 
 ///|
-test "parameters take defaults and can be named" {
+async test "parameters take defaults and can be named" {
   assert_eq(run("f($a, $b = 10) = $a + $b; f(1)"), "=> 11")
   assert_eq(run("f($a, $b = 10) = $a + $b; f(1, 2)"), "=> 3")
   assert_eq(run("f($a, $b = 10) = $a + $b; f($b = 5, $a = 1)"), "=> 6")
@@ -631,7 +631,7 @@ test "parameters take defaults and can be named" {
 }
 
 ///|
-test "wildcard parameters consume arguments without binding" {
+async test "wildcard parameters consume arguments without binding" {
   assert_eq(run("f(_, _, $x) = $x; f(1, 2, 3)"), "=> 3")
   assert_eq(run("f(_, $x = 5) = $x; @{f(1, 2), f(1), f}"), "=> @{2, 5, 5}")
   assert_eq(run("f(_, $x) = $x; f(1)"), "=> nil")
@@ -653,7 +653,7 @@ test "wildcard parameters consume arguments without binding" {
 }
 
 ///|
-test "named arguments bind first, then positionals fill the rest" {
+async test "named arguments bind first, then positionals fill the rest" {
   assert_eq(run("foo = $a + $b; foo($a = 1, $b = 2, $c = 3)"), "=> 3")
   assert_eq(run("f($a) = $a; f(1, 2)"), "=> 1")
   assert_eq(run("f($a) = $a; f($b = 1)"), "=> nil")
@@ -673,7 +673,7 @@ test "named arguments bind first, then positionals fill the rest" {
 }
 
 ///|
-test "the dollar operator applies to the rest of the expression" {
+async test "the dollar operator applies to the rest of the expression" {
   assert_eq(run("inc($x) = $x + 1; inc $ 41"), "=> 42")
   assert_eq(run("inc($x) = $x + 1; inc $ inc $ 40"), "=> 42")
   assert_eq(run("f($a) = $a; f $ 1 + 2 * 3"), "=> 7")
@@ -690,7 +690,7 @@ test "the dollar operator applies to the rest of the expression" {
 }
 
 ///|
-test "tail calls do not grow the stack" {
+async test "tail calls do not grow the stack" {
   assert_eq(
     run(
       "sum($n, $acc = 0) = if $n == 0 then $acc else sum($n - 1, $acc + $n); sum(100000)",
@@ -726,16 +726,16 @@ test "tail calls do not grow the stack" {
 
 ///|
 /// Evaluate `source` and render whatever error it raises against it.
-fn rendered_error(source : String) -> String raise {
+async fn rendered_error(source : String) -> String {
   let interpreter = @frost.Interpreter::new()
-  let value = interpreter.eval(source) catch {
+  let value = interpreter.eval_async(source) catch {
     error => return error.render(source)
   }
   fail("expected an error, got \{value.display()}")
 }
 
 ///|
-test "an error quotes the source line and points at the column" {
+async test "an error quotes the source line and points at the column" {
   let variable =
     #|runtime error: line 2: cannot call a value of type nil
     #|  2 | nope + 1
@@ -755,7 +755,7 @@ test "an error quotes the source line and points at the column" {
 }
 
 ///|
-test "the one line message stays one line" {
+async test "the one line message stays one line" {
   assert_false(runtime_error_of("nope + 1").contains("\n"))
   // An unfinished input has no line to point at yet.
   let message = rendered_error("(1 + 2")
@@ -764,7 +764,7 @@ test "the one line message stays one line" {
 }
 
 ///|
-test "indexing is sugar for get" {
+async test "indexing is sugar for get" {
   assert_eq(run("@{10, 20, 30}.[1]"), "=> 20")
   assert_eq(run("$xs = @{1, 2}; $xs.[0] + $xs.[1]"), "=> 3")
   assert_eq(run("@{@{1, 2}, @{3}}.[0].[1]"), "=> 2")
@@ -778,7 +778,7 @@ test "indexing is sugar for get" {
 }
 
 ///|
-test "an env is the environment a block built" {
+async test "an env is the environment a block built" {
   assert_eq(run("{}.type"), "=> env")
   assert_eq(run("{}"), "=> <env>")
   assert_eq(run("{ $x = 1; $y = 2 }"), "=> <env>")
@@ -796,7 +796,7 @@ test "an env is the environment a block built" {
 }
 
 ///|
-test "an env reads its own names before the caller's" {
+async test "an env reads its own names before the caller's" {
   assert_eq(run("$e = { $x = 1; $y = 2 }; @{$e.$x, $e.$y}"), "=> @{1, 2}")
   assert_eq(run("$e = { $x = 1; m = $x }; $e.m"), "=> 1")
   // The receiver is not passed: `m` sees `$v` beside its own `$x`.
@@ -838,7 +838,7 @@ test "an env reads its own names before the caller's" {
 }
 
 ///|
-test "a dot block runs a body in an env" {
+async test "a dot block runs a body in an env" {
   assert_eq(run("$e = { $x = 1; $y = 2 }; $e.{ $x + $y }"), "=> 3")
   assert_eq(run("$e = { $x = 1 }; $e.{ println($x); 0 }"), "1\n=> 0")
   assert_eq(run("$e = { $x = 1 }; $e.{ $x = 2; $x }"), "=> 2")
@@ -874,7 +874,7 @@ test "a dot block runs a body in an env" {
 }
 
 ///|
-test "a dot reads a builtin method before a binding" {
+async test "a dot reads a builtin method before a binding" {
   // The dot resolves `&name` in the builtin table first, so an ordinary
   // binding of the same name cannot take a method away from every value.
   assert_eq(run("abs = \"hello\"; 42.abs"), "=> 42")
@@ -902,7 +902,7 @@ test "a dot reads a builtin method before a binding" {
 }
 
 ///|
-test "a dot block on a value has it as its subject" {
+async test "a dot block on a value has it as its subject" {
   assert_eq(run("2.{ self * 10 + 1 }"), "=> 21")
   assert_eq(run("@{1, 2, 3}.{ map { $x -> $x * 2 } }"), "=> @{2, 4, 6}")
   assert_eq(run("\"abc\".{ to_upper }"), "=> ABC")
@@ -926,7 +926,7 @@ test "a dot block on a value has it as its subject" {
 }
 
 ///|
-test "a function name holds the reference" {
+async test "a function name holds the reference" {
   // `&f = reference` binds a callable: `f` calls it and `&f` is the value. A
   // definition stores a plain function in the env; reading it as a value wraps
   // it into a callable value over the current payload and scope.
@@ -991,7 +991,7 @@ test "a function name holds the reference" {
 }
 
 ///|
-test "augmented assignment rebinds a name" {
+async test "augmented assignment rebinds a name" {
   assert_eq(run("$x = 1; $x += 2; $x"), "=> 3")
   assert_eq(run("$x = 10; $x -= 4; $x"), "=> 6")
   assert_eq(run("$x = 3; $x *= 4; $x"), "=> 12")
@@ -1003,7 +1003,7 @@ test "augmented assignment rebinds a name" {
 }
 
 ///|
-test "augmented assignment is sugar, not mutation" {
+async test "augmented assignment is sugar, not mutation" {
   // The value is one expression, so the operator keeps its precedence.
   assert_eq(run("$n = 2; $n *= 1 + 2; $n"), "=> 6")
   assert_eq(run("$n = 1; $n += 2 * 3; $n"), "=> 7")
@@ -1028,7 +1028,7 @@ test "augmented assignment is sugar, not mutation" {
 }
 
 ///|
-test "a dot block can be a lambda" {
+async test "a dot block can be a lambda" {
   assert_eq(run("$e = { $x = 10 }; &g = $e.{ $y -> $x + $y }; g(5)"), "=> 15")
   assert_eq(
     run("$e = { $x = 10 }; &g = $e.{ $y -> self.$x + $y }; g(5)"),
@@ -1042,7 +1042,7 @@ test "a dot block can be a lambda" {
 }
 
 ///|
-test "a dot binding rebinds a name" {
+async test "a dot binding rebinds a name" {
   assert_eq(run("$xs = @{1}; $xs .= push(2); $xs"), "=> @{1, 2}")
   assert_eq(run("$xs = @{1, 2, 3}; $xs .= rev; $xs"), "=> @{3, 2, 1}")
   // The tail is one dot form, and a chain continues from it.
@@ -1062,7 +1062,7 @@ test "a dot binding rebinds a name" {
 }
 
 ///|
-test "a dot binding is sugar, not mutation" {
+async test "a dot binding is sugar, not mutation" {
   // The name is read before it is bound, so the block's `$x` is its own.
   assert_eq(run("$x = 1; { $x .= str; $x }; $x"), "=> 1")
   assert_eq(run("{ $x = 1; $x .= str; $x }"), "=> 1")
@@ -1085,7 +1085,7 @@ test "a dot binding is sugar, not mutation" {
 }
 
 ///|
-test "a zero-parameter definition wraps its body" {
+async test "a zero-parameter definition wraps its body" {
   // `f = expr` binds a zero-parameter function whose body is `expr`. A lambda
   // literal is the current value with a call field, so at top level it has an
   // env payload.
@@ -1099,7 +1099,7 @@ test "a zero-parameter definition wraps its body" {
 }
 
 ///|
-test "the unary operators negate and invert" {
+async test "the unary operators negate and invert" {
   assert_eq(run("@{-(-3), -3, -2 * -3}"), "=> @{3, -3, 6}")
   // Only `false` and `nil` are false, so inverting them and every other value
   // is the rule of `if` applied to one operand.
@@ -1110,7 +1110,7 @@ test "the unary operators negate and invert" {
 }
 
 ///|
-test "equality covers every pair of data values" {
+async test "equality covers every pair of data values" {
   assert_eq(
     run(
       "@{nil == nil, nil != nil, true == true, true == 1, 1 == 1.0, \"a\" == \"a\", @{1, @{2}} == @{1, @{2}}, #{\"a\": 1} == #{\"a\": 1}, #{\"a\": 1} == #{\"b\": 1}}",
@@ -1120,7 +1120,7 @@ test "equality covers every pair of data values" {
 }
 
 ///|
-test "type names every value the language has" {
+async test "type names every value the language has" {
   // A dot on nil resolves to the current `self`, so `nil.type` reads the type
   // of the current subject rather than a type of its own.
   assert_eq(run("nil.type"), "=> env")
@@ -1134,7 +1134,7 @@ test "type names every value the language has" {
 }
 
 ///|
-test "comparison orders numbers and strings" {
+async test "comparison orders numbers and strings" {
   assert_eq(
     run(
       "@{1 < 2, 2 <= 2, 3 > 2, 3 >= 3, 1 >= 2, \"a\" < \"b\", \"b\" <= \"b\", \"c\" > \"b\", \"b\" >= \"b\"}",
@@ -1144,7 +1144,7 @@ test "comparison orders numbers and strings" {
 }
 
 ///|
-test "an operator names the types it cannot take" {
+async test "an operator names the types it cannot take" {
   assert_true(
     runtime_error_of("1 + true").contains(
       "`+` expects two numbers, two strings, or two vectors, got number and bool",
@@ -1181,7 +1181,7 @@ test "an operator names the types it cannot take" {
 }
 
 ///|
-test "a field read is one of an env's names" {
+async test "a field read is one of an env's names" {
   // A field read hands back a name the env recorded; it binds nothing.
   assert_eq(run("$e = { $y = 1 }; $e.$y"), "=> 1")
   // `self` is the scope, so a dot block on an env reads its names through it
@@ -1198,7 +1198,7 @@ test "a field read is one of an env's names" {
 }
 
 ///|
-test "a body ends in a tail call whatever it ends in" {
+async test "a body ends in a tail call whatever it ends in" {
   // A body whose last statement is a binding is the env it built.
   assert_eq(run("f = { $a = 1, $b = 2 }; f"), "=> <env>")
   // The statements before the last one run first.
@@ -1212,13 +1212,13 @@ test "a body ends in a tail call whatever it ends in" {
 }
 
 ///|
-test "a function parameter takes the function form" {
+async test "a function parameter takes the function form" {
   // A `&g` parameter is called by name, a `$x` one is a value.
   assert_eq(run("&f = { &g -> g(2) }; f({ $x -> $x + 1 })"), "=> 3")
 }
 
 ///|
-test "a named argument takes a lambda, not a definition" {
+async test "a named argument takes a lambda, not a definition" {
   assert_eq(run("use(&inc) = inc(3); use(&inc = { $x -> $x + 1 })"), "=> 4")
   assert_eq(run("use(&g) = g(1); use(&g = { -> 2 })"), "=> 2")
   assert_true(
@@ -1229,7 +1229,7 @@ test "a named argument takes a lambda, not a definition" {
 }
 
 ///|
-test "a method call binds the receiver beside named arguments" {
+async test "a method call binds the receiver beside named arguments" {
   assert_eq(
     run("$e = { f($a) = @{self.type, $a} }; $e.f($a = 2)"),
     "=> @{env, 2}",
@@ -1237,22 +1237,22 @@ test "a method call binds the receiver beside named arguments" {
 }
 
 ///|
-test "a host asks whether a result is nil" {
+async test "a host asks whether a result is nil" {
   let interpreter = @frost.Interpreter::new()
-  assert_true(interpreter.eval("nil").is_nil())
-  assert_false(interpreter.eval("0").is_nil())
+  assert_true(interpreter.eval_async("nil").is_nil())
+  assert_false(interpreter.eval_async("0").is_nil())
 }
 
 ///|
 /// Evaluate `source` and return the error it raises.
-fn raised_error(source : String) -> @frost.FrostError raise {
+async fn raised_error(source : String) -> @frost.FrostError {
   let interpreter = @frost.Interpreter::new()
-  ignore(interpreter.eval(source) catch { error => return error })
+  ignore(interpreter.eval_async(source) catch { error => return error })
   fail("expected an error, got a value")
 }
 
 ///|
-test "an error knows whether more input could finish it" {
+async test "an error knows whether more input could finish it" {
   assert_true(raised_error("(1 + 2").is_incomplete())
   assert_false(raised_error("$x = ;").is_incomplete())
   // `Show` prints the one line message the CLI reports.
@@ -1263,7 +1263,7 @@ test "an error knows whether more input could finish it" {
 }
 
 ///|
-test "an error renders against a source that has no such line" {
+async test "an error renders against a source that has no such line" {
   // A host may hold a text other than the one that failed; when the line the
   // error points at is not in it, the message stands alone.
   let error = raised_error("1;\n$x = ;")
@@ -1276,7 +1276,7 @@ test "an error renders against a source that has no such line" {
 }
 
 ///|
-test "a tab in the source line is copied into the caret line" {
+async test "a tab in the source line is copied into the caret line" {
   let rendered = rendered_error("\t1 / 0")
   let lines = rendered.split("\n").collect()
   assert_eq(lines[0].to_owned(), "runtime error: line 1: division by zero")
@@ -1287,7 +1287,7 @@ test "a tab in the source line is copied into the caret line" {
 }
 
 ///|
-test "an env receiver reports a missing method as a nil call" {
+async test "an env receiver reports a missing method as a nil call" {
   assert_eq(run("$e = {}; $e.$nope"), "=> nil")
   assert_true(
     runtime_error_of("$e = {}; $e.nope(1)").contains(
@@ -1304,7 +1304,7 @@ test "an env receiver reports a missing method as a nil call" {
 }
 
 ///|
-test "an `&` name takes the same binding forms as `$`" {
+async test "an `&` name takes the same binding forms as `$`" {
   assert_eq(run("&x = 42; &x += 1; &x"), "=> 43")
   assert_eq(run("&x = @{1}; &x .= push(2); &x"), "=> @{1, 2}")
   assert_eq(run("&x = 1; &x .= str; &x"), "=> 1")
@@ -1314,12 +1314,12 @@ test "an `&` name takes the same binding forms as `$`" {
 }
 
 ///|
-test "a binding list can hold a function name" {
+async test "a binding list can hold a function name" {
   assert_eq(run("$a = 2, &inc = { $x -> $x + 1 }; @{$a, inc(1)}"), "=> @{2, 2}")
 }
 
 ///|
-test "a trailing block attaches to a call, not to a name read" {
+async test "a trailing block attaches to a call, not to a name read" {
   // A bare identifier is a call, so `f { ... }` appends the block to it.
   assert_eq(run("&f = { &g -> g(1) }; f { 20 }"), "=> 20")
   // A dot call takes one too: the block is the last value the form evaluates.
@@ -1338,7 +1338,7 @@ test "a trailing block attaches to a call, not to a name read" {
 }
 
 ///|
-test "a string interpolates the expressions written after it" {
+async test "a string interpolates the expressions written after it" {
   assert_eq(run("\"n = \"(1 + 1)"), "=> n = 2")
   assert_eq(run("\"n = \"(1 + 1)\"!\""), "=> n = 2!")
   assert_eq(run("\"a\"(1)\"b\"(2)\"c\""), "=> a1b2c")
@@ -1357,7 +1357,7 @@ test "a string interpolates the expressions written after it" {
 }
 
 ///|
-test "an interpolation writes a value the way str does" {
+async test "an interpolation writes a value the way str does" {
   // A string is its own text and a collection its notation, as `println`
   // writes them.
   assert_eq(run("\"say \"(\"hi\")"), "=> say hi")
@@ -1370,7 +1370,7 @@ test "an interpolation writes a value the way str does" {
 }
 
 ///|
-test "a hole is an expression with the call site in scope" {
+async test "a hole is an expression with the call site in scope" {
   // A block can bind names for the hole.
   assert_eq(run("\"total: \"({ $n = 3; $n * 2 })"), "=> total: 6")
   // Dynamic scope: the hole sees the caller's names.
@@ -1387,7 +1387,7 @@ test "a hole is an expression with the call site in scope" {
 }
 
 ///|
-test "an interpolation reports what it is missing" {
+async test "an interpolation reports what it is missing" {
   assert_true(syntax_error_of("\"a\"()").contains("expected an expression"))
   assert_true(
     incomplete_of("\"a\"(1").contains("`)` after an interpolated expression"),
@@ -1400,7 +1400,7 @@ test "an interpolation reports what it is missing" {
 }
 
 ///|
-test "a builtin is in the program's table" {
+async test "a builtin is in the program's table" {
   // The program's frame is the table the builtins live in, and a call extends
   // the caller's table, so a builtin is reachable at any depth.
   assert_eq(
@@ -1417,7 +1417,7 @@ test "a builtin is in the program's table" {
 }
 
 ///|
-test "a bracket reads the subject" {
+async test "a bracket reads the subject" {
   assert_eq(run("@{1, 2, 3}.length"), "=> 3")
   assert_eq(run("@{1, 2, 3}.[1]"), "=> 2")
   assert_eq(run("$xs = @{1, 2, 3}; $xs.[5]"), "=> nil")
@@ -1431,7 +1431,7 @@ test "a bracket reads the subject" {
 }
 
 ///|
-test "a bracket needs a subject and a vector is `@{...}`" {
+async test "a bracket needs a subject and a vector is `@{...}`" {
   // At the top level the subject is the root environment.
   assert_true(runtime_error_of("[0]").contains("`get` expects"))
   // Brackets read one element, so a list of them and an index after a value
@@ -1449,7 +1449,7 @@ test "a bracket needs a subject and a vector is `@{...}`" {
 }
 
 ///|
-test "self is the subject a dot set" {
+async test "self is the subject a dot set" {
   // A dot hands the receiver to the body as `self`, and the body reads it
   // wherever a value belongs.
   assert_eq(run("2.{ self }"), "=> 2")
@@ -1477,7 +1477,7 @@ test "self is the subject a dot set" {
 }
 
 ///|
-test "self writes the subject and the table it brings" {
+async test "self writes the subject and the table it brings" {
   assert_eq(run("self = 3; self"), "=> 3")
   assert_eq(run("self = @{1, 2}; self.length"), "=> 2")
   // The augmented and dotted forms are the same sugar they are for a name.
@@ -1503,12 +1503,12 @@ test "self writes the subject and the table it brings" {
   // A subject a top-level binding set survives into the next input, the way the
   // rest of the program's frame does.
   let interpreter = @frost.Interpreter::new()
-  ignore(interpreter.eval("self = @{1, 2}"))
-  assert_eq(interpreter.eval("self.length").display(), "2")
+  ignore(interpreter.eval_async("self = @{1, 2}"))
+  assert_eq(interpreter.eval_async("self.length").display(), "2")
 }
 
 ///|
-test "an index entry updates the subject" {
+async test "an index entry updates the subject" {
   // `[i] = value` is `self = set(i, value)`, applied when it is reached, so a
   // block on a vector answers the vector it built.
   assert_eq(run("@{1, 2, 3}.{[0] = 9}"), "=> @{9, 2, 3}")
@@ -1570,7 +1570,7 @@ test "an index entry updates the subject" {
 }
 
 ///|
-test "a block answers the value with its extended scope" {
+async test "a block answers the value with its extended scope" {
   // On an env: the scope the block built, so its names come along.
   assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2 }.$y"), "=> 2")
   assert_eq(run("$e = { $x = 1 }; $e.{}.$x"), "=> 1")
@@ -1603,7 +1603,7 @@ test "a block answers the value with its extended scope" {
 }
 
 ///|
-test "self = value opens the frame a dot would" {
+async test "self = value opens the frame a dot would" {
   // The two spellings run the same frame: `{ pre; $e.{ body } }` and
   // `{ pre; self = $e; body }`.
   assert_eq(
@@ -1625,7 +1625,7 @@ test "self = value opens the frame a dot would" {
 }
 
 ///|
-test "binding an env to self restores the environment it recorded" {
+async test "binding an env to self restores the environment it recorded" {
   // A snapshot is a block that ended in a binding, and binding it to `self` puts
   // its names in front again.
   assert_eq(
@@ -1658,7 +1658,7 @@ test "binding an env to self restores the environment it recorded" {
 }
 
 ///|
-test "a labelled list writes a record of the text and the value" {
+async test "a labelled list writes a record of the text and the value" {
   assert_eq(run("?{1 + 1}"), "=> {1 + 1 = 2}")
   assert_eq(run("$x = 1; $y = \"hi\"; ?{$x, $y}"), "=> {$x = 1, $y = hi}")
   // The label is the source text, so a call keeps its arguments and a block keeps
@@ -1680,7 +1680,7 @@ test "a labelled list writes a record of the text and the value" {
 }
 
 ///|
-test "a path writes a field under a value" {
+async test "a path writes a field under a value" {
   // `$e.$x = v` is `$e = set_field($e, $x, v)`: the env is copied, so nothing is
   // mutated and the base is rebound.
   assert_eq(run("$e = { $x = 1 }; $e.$x = 2; $e.$x"), "=> 2")
@@ -1714,7 +1714,7 @@ test "a path writes a field under a value" {
 }
 
 ///|
-test "a path takes the sugar forms" {
+async test "a path takes the sugar forms" {
   assert_eq(run("$e = { $x = 1 }; $e.$x += 10; $e.$x"), "=> 11")
   assert_eq(
     run("$e = { $xs = @{1, 2} }; $e.$xs.[1] *= 3; $e.$xs"),
@@ -1750,7 +1750,7 @@ test "a path takes the sugar forms" {
 }
 
 ///|
-test "a path writes vectors, maps and function fields" {
+async test "a path writes vectors, maps and function fields" {
   assert_eq(run("$xs = @{1, 2}; $xs.[0] = 9; $xs"), "=> @{9, 2}")
   assert_eq(run("$xs = @{@{1}}; $xs.[0].[0] = 5; $xs"), "=> @{@{5}}")
   assert_eq(run("$m = #{\"a\": 1}; $m.[\"a\"] = 2; $m"), "=> #{a: 2}")
@@ -1782,7 +1782,7 @@ test "a path writes vectors, maps and function fields" {
 }
 
 ///|
-test "a path under self writes the subject" {
+async test "a path under self writes the subject" {
   // `self.$x = v` is `self = set_field(self, $x, v)`, so the block answers the
   // env it produced, the `self =` rule included.
   assert_eq(run("$e = { $x = 1 }; $e.{ self.$x = 2 }.$x"), "=> 2")
@@ -1900,7 +1900,7 @@ test "a path under self writes the subject" {
 }
 
 ///|
-test "an env describes itself with its own str" {
+async test "an env describes itself with its own str" {
   // A `str` field is called when the env is written: interpolation, `println`
   // and a collection entry all use it, with the env as `self` and its names in
   // scope, the way `$e.str` calls it.
@@ -1937,13 +1937,20 @@ test "an env describes itself with its own str" {
 /// text when it succeeds. The caller reads what the program printed from the
 /// interpreter it passed in, which is what makes a write's evaluation order
 /// observable.
-fn raised_message(interpreter : @frost.Interpreter, source : String) -> String {
-  ignore(interpreter.eval(source) catch { error => return error.message() })
+async fn raised_message(
+  interpreter : @frost.Interpreter,
+  source : String,
+) -> String {
+  ignore(
+    interpreter.eval_async(source) catch {
+      error => return error.message()
+    },
+  )
   ""
 }
 
 ///|
-test "a dot form evaluates its receiver, then its values, then its block" {
+async test "a dot form evaluates its receiver, then its values, then its block" {
   // The receiver, then the arguments the form wrote, then the body, in the order
   // the source writes them.
   assert_eq(
@@ -1964,7 +1971,7 @@ test "a dot form evaluates its receiver, then its values, then its block" {
 }
 
 ///|
-test "a dot frame reads only the receiver table; ambient needs ^" {
+async test "a dot frame reads only the receiver table; ambient needs ^" {
   // An ordinary value brings the builtins; an outer name is ambient, not a
   // normal lookup.
   assert_eq(run("$x = 1; 42.{ ^$x }"), "=> 1")
@@ -1976,7 +1983,7 @@ test "a dot frame reads only the receiver table; ambient needs ^" {
 }
 
 ///|
-test "a write under a dot evaluates its values before the levels it reads" {
+async test "a write under a dot evaluates its values before the levels it reads" {
   let interpreter = @frost.Interpreter::new()
   let message = raised_message(
     interpreter, "note($w) = { println($w); $w }; $e = {}; $e.$missing.[note(\"index\")] = note(\"value\")",
@@ -1986,7 +1993,7 @@ test "a write under a dot evaluates its values before the levels it reads" {
 }
 
 ///|
-test "a dot tail evaluates its values beside the statement" {
+async test "a dot tail evaluates its values beside the statement" {
   // `$e.$x .= concat($y)` evaluates `$y` in the statement frame, not in the block
   // the tail runs in, so the caller's `$y` answers.
   assert_eq(
@@ -2014,7 +2021,7 @@ test "a dot tail evaluates its values beside the statement" {
 }
 
 ///|
-test "a `>` statement prints the expression after it" {
+async test "a `>` statement prints the expression after it" {
   // `> expr` is `println $ expr`, so everything after the `>` is one expression,
   // and the statement answers what `println` answers: nil.
   assert_eq(run("> 1 + 2"), "3\n=> nil")
@@ -2037,7 +2044,7 @@ test "a `>` statement prints the expression after it" {
 }
 
 ///|
-test "a call takes the rest of the block as its last argument" {
+async test "a call takes the rest of the block as its last argument" {
   // `apply1` calls its callback once with its argument, `twice` calls it twice,
   // `never` not at all: the rest runs as often as the call runs it.
   let prelude = "apply1($x, &f) = f($x); twice(&f) = @{f(1), f(2)}; never(&f) = 0; "
@@ -2057,7 +2064,7 @@ test "a call takes the rest of the block as its last argument" {
 }
 
 ///|
-test "a continuation takes a call, and `<-` is one token" {
+async test "a continuation takes a call, and `<-` is one token" {
   assert_true(
     syntax_error_of("$x <- 1;\n$x").contains("`<-` hands the rest of the block"),
   )
@@ -2076,7 +2083,7 @@ test "a continuation takes a call, and `<-` is one token" {
 }
 
 ///|
-test "the arrow may stand alone" {
+async test "the arrow may stand alone" {
   // `<- f(a); rest` is `f(a) { rest }`: the rest becomes a zero-argument lambda,
   // so it runs when the call runs it and `>` prints once per call.
   let prelude = "apply0(&thunk) = thunk; never(&f) = 0; twice(&f) = @{f(1), f(2)}; "
@@ -2090,7 +2097,7 @@ test "the arrow may stand alone" {
 }
 
 ///|
-test "an env answers the arithmetic operators with its own functions" {
+async test "an env answers the arithmetic operators with its own functions" {
   let points = "$p = { $x = 1; add($other) = @{self.$x + $other.$x} }; $q = { $x = 2 }; "
   // The env a `+` is written on carries `&add`, and `add` runs in a frame on it.
   assert_eq(run(points + "$p + $q"), "=> @{3}")
@@ -2129,7 +2136,7 @@ test "an env answers the arithmetic operators with its own functions" {
 }
 
 ///|
-test "an env answers the orderings with its key" {
+async test "an env answers the orderings with its key" {
   let points = "$a = { $k = 2; key = $k }; $b = { $k = 3; key = $k }; "
   assert_eq(run(points + "$a < $b"), "=> true")
   assert_eq(run(points + "$b < $a"), "=> false")
@@ -2166,7 +2173,7 @@ test "an env answers the orderings with its key" {
 }
 
 ///|
-test "equality reads the key an env answers" {
+async test "equality reads the key an env answers" {
   let points = "$a = { $k = 2; key = $k }; $b = { $k = 3; key = $k }; $c = { $k = 2; key = $k }; "
   // `==` and `!=` read both sides through `key`, the way the orderings do, so a
   // type's equality and its order cannot disagree.
@@ -2219,7 +2226,7 @@ test "equality reads the key an env answers" {
 }
 
 ///|
-test "every data value has a place in the order" {
+async test "every data value has a place in the order" {
   // The order follows the type table: nil, booleans, numbers, strings, vectors,
   // maps. Values of different types compare by that rank instead of reporting a
   // pair the operator cannot use.
@@ -2289,7 +2296,7 @@ test "every data value has a place in the order" {
 }
 
 ///|
-test "an env answers a map key with its &str" {
+async test "an env answers a map key with its &str" {
   // An env used as a key answers with its own `&str`, so a later entry with
   // that text names the same key.
   assert_eq(
@@ -2321,7 +2328,7 @@ test "an env answers a map key with its &str" {
 }
 
 ///|
-test "flat `if?` and `if!` take the rest of the block as one branch" {
+async test "flat `if?` and `if!` take the rest of the block as one branch" {
   // `if?` keeps then inline; the rest of the block is the else branch.
   assert_eq(run("if? true then { 1 }; 2"), "=> 1")
   assert_eq(run("if? false then { 1 }; 2"), "=> 2")
@@ -2365,7 +2372,7 @@ test "flat `if?` and `if!` take the rest of the block as one branch" {
 }
 
 ///|
-test "a `<=` label takes the rest of the block as a loop body" {
+async test "a `<=` label takes the rest of the block as a loop body" {
   // `<= f(...); rest` is `f(...) => { rest }`.
   assert_eq(run("<= f($x = 1); $x + 1"), "=> 2")
   assert_eq(run("$x = 5; <= f($x); $x * 2"), "=> 10")
@@ -2392,7 +2399,7 @@ test "a `<=` label takes the rest of the block as a loop body" {
 }
 
 ///|
-test "a `=>` loop defines and calls at once" {
+async test "a `=>` loop defines and calls at once" {
   // The parameters start from the values they were written with.
   assert_eq(run("f($x = 1) => $x + 1"), "=> 2")
   assert_eq(run("f($i = 10, $acc = 0) => $acc + $i"), "=> 10")
@@ -2417,7 +2424,7 @@ test "a `=>` loop defines and calls at once" {
 }
 
 ///|
-test "a `=>` loop carries the values a call leaves out" {
+async test "a `=>` loop carries the values a call leaves out" {
   // `f($i - 1)` sends a new `$i` and leaves `$acc` as it is.
   assert_eq(
     run(
@@ -2447,7 +2454,7 @@ test "a `=>` loop carries the values a call leaves out" {
 }
 
 ///|
-test "print and a missing else answer nil" {
+async test "print and a missing else answer nil" {
   // `print` and `println` write their argument and answer nil.
   assert_eq(run("print(\"a\")"), "a=> nil")
   assert_eq(run("@{1, 2}.{ [0] = 9; print(\"x\") }"), "x=> nil")
@@ -2463,7 +2470,7 @@ test "print and a missing else answer nil" {
 }
 
 ///|
-test "a binding can shadow a builtin in its frame" {
+async test "a binding can shadow a builtin in its frame" {
   // A frame on a value starts from the builtin table, but an inner binding can
   // still shadow one inside the frame; an outer binding does not change a dot.
   assert_eq(run("@{1, 2}.{ length($z) = 99; length(@{3}) }"), "=> 99")
@@ -2475,7 +2482,7 @@ test "a binding can shadow a builtin in its frame" {
 }
 
 ///|
-test "self = self keeps readings but rebuilds the frame" {
+async test "self = self keeps readings but rebuilds the frame" {
   // Switching the subject to the same value rebuilds the frame: names bound
   // before it sink into the ambient, `^` still reads them, and they do not join
   // the environment a block answers.
@@ -2504,7 +2511,7 @@ test "self = self keeps readings but rebuilds the frame" {
 }
 
 ///|
-test "a value-to-value subject switch rebuilds the frame" {
+async test "a value-to-value subject switch rebuilds the frame" {
   // A switch to another value sinks the names bound so far into the ambient:
   // `^` reads them, normal lookup does not, and they no longer appear in the
   // environment the block answers.
@@ -2543,7 +2550,7 @@ test "a value-to-value subject switch rebuilds the frame" {
 }
 
 ///|
-test "an env-to-value subject switch rebuilds the frame" {
+async test "an env-to-value subject switch rebuilds the frame" {
   // Switching from an env subject to a value brings the builtin table and
   // forgets the env's table; earlier own names sink into the ambient.
   assert_eq(run("$e = { $x = 1 }; $e.{ $y = 2; self = 0; ^$y }"), "=> 2")
@@ -2561,7 +2568,7 @@ test "an env-to-value subject switch rebuilds the frame" {
 }
 
 ///|
-test "explicit .e threads values as the subject" {
+async test "explicit .e threads values as the subject" {
   // An expression statement only evaluates for its value and effects; it does
   // not change the subject. A leading `.e` is sugar for `self = e` and threads
   // the value, so an env it answers updates the environment for what follows.
@@ -2595,7 +2602,7 @@ test "explicit .e threads values as the subject" {
 }
 
 ///|
-test "ambient names are read with the caret prefix" {
+async test "ambient names are read with the caret prefix" {
   // `^$x` and `^&f` read only the caller's tables; the receiver's table and the
   // frame's own names stay out of the way.
   assert_eq(run("$x = 1; $e = {}; $e.{ ^$x }"), "=> 1")
@@ -2630,7 +2637,7 @@ test "ambient names are read with the caret prefix" {
 }
 
 ///|
-test "the caret prefix needs a name and cannot be written" {
+async test "the caret prefix needs a name and cannot be written" {
   assert_true(incomplete_of("^").contains("expected a name after `^`"))
   assert_true(syntax_error_of("$e.^").contains("expected a name after `.`"))
   assert_true(syntax_error_of("$e.^$x").contains("expected a name after `.`"))
@@ -2644,7 +2651,7 @@ test "the caret prefix needs a name and cannot be written" {
 }
 
 ///|
-test "an ambient function keeps the caller's environment" {
+async test "an ambient function keeps the caller's environment" {
   assert_eq(run("$e = { $x = 7 }; $e.{ f($y) = $x + $y; 0.{ ^f(2) } }"), "=> 9")
   assert_eq(
     run("$e = { $x = 7 }; $e.{ f($y) = $x + $y; &g = 0.{ ^&f }; g(2) }"),
@@ -2654,7 +2661,7 @@ test "an ambient function keeps the caller's environment" {
 }
 
 ///|
-test "a value keeps its payload when a dot block extends it" {
+async test "a value keeps its payload when a dot block extends it" {
   // Extending a value only grows its scope; the payload stays 42.
   assert_eq(
     run("$x = 42; $y = $x.{ $z = 1 }; @{$y, $y.$z, $y.type, $y + 1, $y == 42}"),
@@ -2674,7 +2681,7 @@ test "a value keeps its payload when a dot block extends it" {
 }
 
 ///|
-test "a builtin read through a dot is a bound method value" {
+async test "a builtin read through a dot is a bound method value" {
   assert_eq(
     run("$xs = @{1, 2, 3}; foo(&f) = f { $x -> $x + 1 }; foo($xs.&map)"),
     "=> @{2, 3, 4}",
@@ -2696,7 +2703,7 @@ test "a builtin read through a dot is a bound method value" {
 }
 
 ///|
-test "data payload semantics win over scope protocol hooks" {
+async test "data payload semantics win over scope protocol hooks" {
   // A data payload keeps its intrinsic equality and order even when its scope
   // carries a `key` field.
   assert_eq(
@@ -2716,7 +2723,7 @@ test "data payload semantics win over scope protocol hooks" {
 }
 
 ///|
-test "expression statements evaluate for effects" {
+async test "expression statements evaluate for effects" {
   assert_eq(run("bump = { println(\"bump\"); 1 }; bump; 2"), "bump\n=> 2")
   assert_eq(
     run("note = { println(\"note\"); 2 }; f = { note; 1 }; f"),
@@ -2728,7 +2735,7 @@ test "expression statements evaluate for effects" {
 }
 
 ///|
-test "comparisons cover nil and env keys" {
+async test "comparisons cover nil and env keys" {
   assert_eq(
     run("@{nil < nil, nil <= nil, nil > nil, nil >= nil}"),
     "=> @{false, true, false, true}",
@@ -2769,7 +2776,7 @@ test "comparisons cover nil and env keys" {
 }
 
 ///|
-test "comparison depth bounds nested collections" {
+async test "comparison depth bounds nested collections" {
   let prelude = "wrap($n) = if $n == 0 then 0 else @{wrap($n - 1)}; $a = wrap(101); $b = wrap(101); "
   assert_true(
     runtime_error_of(prelude + "$a == $b").contains(
@@ -2784,7 +2791,7 @@ test "comparison depth bounds nested collections" {
 }
 
 ///|
-test "path and dot forms cover nested shapes" {
+async test "path and dot forms cover nested shapes" {
   assert_eq(
     run(
       "$xs = @{{ $x = 1 }}; $r = $xs.{ [0].$x = 2, $y = 3 }; @{$r.length, $r.[0].$x}",
@@ -2826,7 +2833,7 @@ test "path and dot forms cover nested shapes" {
 }
 
 ///|
-test "a dot method rejects a named argument for a builtin" {
+async test "a dot method rejects a named argument for a builtin" {
   assert_true(
     runtime_error_of("@{1}.get($i = 0)").contains(
       "builtin `get` does not take the named argument `$i`",
@@ -2835,7 +2842,7 @@ test "a dot method rejects a named argument for a builtin" {
 }
 
 ///|
-test "nil carries no scope and keeps the subject" {
+async test "nil carries no scope and keeps the subject" {
   // A receiver of nil resolves to the current `self`: the same values and
   // frame as a dot on `self`, whose frame sees the caller's own names as
   // ambient.
@@ -2869,7 +2876,7 @@ test "nil carries no scope and keeps the subject" {
 }
 
 ///|
-test "missing names read as nil" {
+async test "missing names read as nil" {
   assert_eq(run("$missing"), "=> nil")
   assert_eq(run("&missing"), "=> nil")
   assert_eq(run("^$missing"), "=> nil")
@@ -2885,7 +2892,7 @@ test "missing names read as nil" {
 }
 
 ///|
-test "vector literals spread vectors and nil" {
+async test "vector literals spread vectors and nil" {
   assert_eq(run("@{1, ..@{2, 3}, 4}"), "=> @{1, 2, 3, 4}")
   assert_eq(run("@{..nil}"), "=> @{}")
   assert_eq(run("@{..$missing, 9}"), "=> @{9}")
@@ -2913,16 +2920,16 @@ test "vector literals spread vectors and nil" {
 }
 
 ///|
-fn rendered_interpreter_error(source : String) -> String raise {
+async fn rendered_interpreter_error(source : String) -> String {
   let interpreter = @frost.Interpreter::new()
-  let value = interpreter.eval(source) catch {
+  let value = interpreter.eval_async(source) catch {
     error => return interpreter.render_error(error, source)
   }
   fail("expected an error, got \{value.display()}")
 }
 
 ///|
-test "render_error appends the last failure text" {
+async test "render_error appends the last failure text" {
   let text = rendered_interpreter_error("fail(\"cannot read\"); 1 + nil")
   assert_true(text.contains("runtime error: line 1"))
   assert_true(text.contains("last failure: cannot read"))

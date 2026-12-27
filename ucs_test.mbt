@@ -2,7 +2,7 @@
 // sections, condition chains and structural patterns.
 
 ///|
-test "UCS term and pattern if expressions" {
+async test "UCS term and pattern if expressions" {
   assert_eq(run("if 1 < 2 then \"yes\" else \"no\""), "=> yes")
   assert_eq(run("if 1 > 2 then \"yes\" else \"no\""), "=> no")
   assert_eq(run("if false then 1"), "=> nil")
@@ -32,7 +32,7 @@ test "UCS term and pattern if expressions" {
 }
 
 ///|
-test "UCS vector, map and alias patterns" {
+async test "UCS vector, map and alias patterns" {
   assert_eq(run("if @{} is @{} then \"empty\" else \"no\""), "=> empty")
   assert_eq(
     run("if @{1, 2} is @{ $a, ..$rest } then @{$a, $rest} else 0"),
@@ -91,7 +91,7 @@ test "UCS vector, map and alias patterns" {
 }
 
 ///|
-test "UCS env patterns" {
+async test "UCS env patterns" {
   assert_eq(
     run("$p = { $x = 1; $y = 2 }; if $p is { $x, $y } then $x + $y else 0"),
     "=> 3",
@@ -198,7 +198,7 @@ test "UCS env patterns" {
 }
 
 ///|
-test "UCS condition chains and nested and splits" {
+async test "UCS condition chains and nested and splits" {
   assert_eq(
     run(
       "if @{1, 2} is @{ $a, ..$rest } and $a > 0 and $a + 1 is $n then $n else 0",
@@ -251,7 +251,7 @@ test "UCS condition chains and nested and splits" {
 }
 
 ///|
-test "UCS nested pattern splits" {
+async test "UCS nested pattern splits" {
   assert_eq(
     run("if { false then 1; 42 is 43 then 2; 67 is { 1 then 3; 67 then 4; }; }"),
     "=> 4",
@@ -291,7 +291,7 @@ test "UCS nested pattern splits" {
 }
 
 ///|
-test "UCS non-nil capture patterns" {
+async test "UCS non-nil capture patterns" {
   assert_eq(run("if 1 is $x? then $x else 0"), "=> 1")
   assert_eq(run("if false is $x? then $x else 0"), "=> false")
   assert_eq(run("if nil is $x? then $x else 0"), "=> 0")
@@ -333,7 +333,7 @@ test "UCS non-nil capture patterns" {
 }
 
 ///|
-test "flat if? and if! with UCS conditions" {
+async test "flat if? and if! with UCS conditions" {
   assert_eq(run("if? true then \"a\"; \"b\""), "=> a")
   assert_eq(run("if? false then \"a\"; \"b\""), "=> b")
   assert_eq(run("if? { false then 1; false then 2 }; 3"), "=> 3")
@@ -371,7 +371,7 @@ test "flat if? and if! with UCS conditions" {
 }
 
 ///|
-test "UCS pattern matching does not call hooks" {
+async test "UCS pattern matching does not call hooks" {
   assert_eq(
     run(
       "$p = { $x = 1; str = { 1 / 0 }; key = { 1 / 0 }; get = { 1 / 0 } }; if $p is $x then 1 else 0",
@@ -387,7 +387,7 @@ test "UCS pattern matching does not call hooks" {
 }
 
 ///|
-test "UCS syntax errors" {
+async test "UCS syntax errors" {
   assert_true(
     syntax_error_of("if (false) 1 else 2").contains("`then` after a condition"),
   )
@@ -483,7 +483,7 @@ test "UCS syntax errors" {
 }
 
 ///|
-test "UCS branches keep tail calls flat" {
+async test "UCS branches keep tail calls flat" {
   assert_eq(
     run(
       "down($n, $acc = 0) = if $n == 0 then $acc else down($n - 1, $acc + $n); down(10000)",
@@ -493,7 +493,7 @@ test "UCS branches keep tail calls flat" {
 }
 
 ///|
-test "or patterns and with defaults" {
+async test "or patterns and with defaults" {
   assert_eq(run("if 2 is 1 | 2 then \"a\" else \"b\""), "=> a")
   assert_eq(run("if 3 is 1 | 2 then \"a\" else \"b\""), "=> b")
   // Alternatives are ordered and failed captures are rolled back.
