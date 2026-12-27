@@ -33,9 +33,9 @@ priv struct TaskWaiter {
 }
 
 ///|
-/// One spawned Frost task. The task is completed explicitly by its `done`
+/// One spawned Frost task. The task is completed explicitly by its completion
 /// callback; its error field belongs to the task itself and is transferred to
-/// waiting tasks when `done(nil)` finishes after a failure.
+/// waiting tasks when the callback finishes with `nil` after a failure.
 #unsafe_cycle_free
 priv struct FrostTask {
   id : Int32
@@ -296,13 +296,13 @@ async fn builtin_async_pause(args : Array[Value]) -> AsyncResult {
 }
 
 ///|
-/// The callable `done` value passed to a `spawn` body. Calling it completes
-/// the task; `done()` and `done(x)` send `nil` and `x` respectively.
+/// The callable completion callback passed to a `spawn` body. Calling it
+/// completes the task; `k()` and `k(x)` send `nil` and `x` respectively.
 fn builtin_task_done(call : BuiltinCall) -> Value raise FrostError {
   let { interp, pos, .. } = call
   let receiver = receiver_of(call)
   guard receiver.payload is PTask(TaskHandleValue(task)) else {
-    raise eval_error(pos, "`done` must be called through its task callback")
+    raise eval_error(pos, "`k` must be called through its task callback")
   }
   let count = call.arguments.length()
   let value = if count == 0 {
@@ -310,7 +310,7 @@ fn builtin_task_done(call : BuiltinCall) -> Value raise FrostError {
   } else if count == 1 {
     call.arguments[0]
   } else {
-    raise eval_error(pos, "`done` expects 0 or 1 argument(s), got \{count}")
+    raise eval_error(pos, "`k` expects 0 or 1 argument(s), got \{count}")
   }
   interp.complete_task(task, value)
   Value::nil()
@@ -324,7 +324,7 @@ fn Value::task(task : FrostTask) -> Value {
 ///|
 fn Value::task_done(task : FrostTask) -> Value {
   let table : EnvTable = @sorted_map.SortedMap([
-    ("&call", Value::function(Builtin("done", Callback, builtin_task_done))),
+    ("&call", Value::function(Builtin("k", Callback, builtin_task_done))),
   ])
   { payload: PTask(TaskHandleValue(task)), scope: Some(table), }
 }
@@ -343,8 +343,8 @@ fn expect_task(
 
 ///|
 /// `spawn($body)` starts a structured-concurrency Frost task and answers an
-/// opaque task handle. The body receives a `done` callback as its parameter;
-/// it completes the task by calling `done(value)`. The body runs in its own
+/// opaque task handle. The body receives a completion callback parameter;
+/// it completes the task by calling it with the result. The body runs in its own
 /// task context, so `fail` inside it is isolated until a waiter receives it.
 fn builtin_spawn(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
@@ -355,12 +355,12 @@ fn builtin_spawn(call : BuiltinCall) -> Value raise FrostError {
     raise eval_error(pos, "`spawn` requires Interpreter::eval_async")
   }
   let task = interp.new_task()
-  let done = Value::task_done(task)
+  let callback = Value::task_done(task)
   ignore(
     group.spawn(fn() {
       let previous = interp.runtime.current_task
       interp.runtime.current_task = Some(task)
-      ignore(call_function(interp, caller, body, [done], pos)) catch {
+      ignore(call_function(interp, caller, body, [callback], pos)) catch {
         error =>
           if !task.completed {
             task.error = Some(error.message())

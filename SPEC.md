@@ -978,9 +978,9 @@ dynamic host registration API.
   the operation's rendered failure text.
 - `spawn($body)` starts a structured-concurrency Frost task and answers an
   opaque handle of type `task` (displayed as `<task>`, not data, never equal and
-  not orderable). `$body` is called in the caller's frame with one `done`
-  callback; it completes the task by calling `done(value)` (or `done()` for
-  `nil`). The task method `$task.wait` waits for the task and resumes its
+  not orderable). `$body` is called in the caller's frame with one completion
+  callback parameter, conventionally `&k`; it completes the task by calling
+  `k(value)` (or `k()` for `nil`). The task method `$task.wait` waits for the task and resumes its
   continuation with the result, usually written `$result <- $task.wait; rest`.
   A task that finishes with `nil` while its own error slot holds text, or raises
   a runtime error, transfers its failure reason to the waiting task and yields

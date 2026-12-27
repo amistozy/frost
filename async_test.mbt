@@ -30,10 +30,10 @@ async test "built-in async sleep and pause in continuation style" {
 }
 
 ///|
-async test "spawn and wait with explicit done" {
+async test "spawn and wait with explicit callback" {
   let interpreter = @frost.Interpreter::new()
   let value = interpreter.eval_async(
-    "$inner = spawn { &done -> <- sleep(1); $x = 40; done($x + 2) }; $outer = spawn { &done -> $r <- $inner.wait; done($r + 1) }; $t <- $outer.wait; > $t; $t",
+    "$inner = spawn { &k -> <- sleep(1); $x = 40; k($x + 2) }; $outer = spawn { &k -> $r <- $inner.wait; k($r + 1) }; $t <- $outer.wait; > $t; $t",
   ) catch {
     error => fail("unexpected error: \{error.message()}")
   }
@@ -45,7 +45,7 @@ async test "spawn and wait with explicit done" {
 async test "many spawned tasks complete while waits run sequentially" {
   let interpreter = @frost.Interpreter::new()
   let value = interpreter.eval_async(
-    "$t1 = spawn { &done -> <- sleep(0); done(1) }; $t2 = spawn { &done -> <- sleep(0); done(2) }; $t3 = spawn { &done -> <- sleep(0); done(3) }; $t4 = spawn { &done -> <- sleep(0); done(4) }; $t5 = spawn { &done -> <- sleep(0); done(5) }; $t6 = spawn { &done -> <- sleep(0); done(6) }; $a <- $t1.wait; $b <- $t2.wait; $c <- $t3.wait; $d <- $t4.wait; $e <- $t5.wait; $f <- $t6.wait; $a + $b + $c + $d + $e + $f",
+    "$t1 = spawn { &k -> <- sleep(0); k(1) }; $t2 = spawn { &k -> <- sleep(0); k(2) }; $t3 = spawn { &k -> <- sleep(0); k(3) }; $t4 = spawn { &k -> <- sleep(0); k(4) }; $t5 = spawn { &k -> <- sleep(0); k(5) }; $t6 = spawn { &k -> <- sleep(0); k(6) }; $a <- $t1.wait; $b <- $t2.wait; $c <- $t3.wait; $d <- $t4.wait; $e <- $t5.wait; $f <- $t6.wait; $a + $b + $c + $d + $e + $f",
   ) catch {
     error => fail("unexpected error: \{error.message()}")
   }
@@ -57,7 +57,7 @@ async test "task failure transfers to the waiting task" {
   let interpreter = @frost.Interpreter::new()
   ignore(
     interpreter.eval_async(
-      "$t = spawn { &done -> fail(\"child failed\"); done(nil) }; $r <- $t.wait; > @{$r, why}; nil",
+      "$t = spawn { &k -> fail(\"child failed\"); k(nil) }; $r <- $t.wait; > @{$r, why}; nil",
     ) catch {
       error => fail("unexpected error: \{error.message()}")
     },
@@ -77,7 +77,7 @@ async test "spawned task output is shared and tasks finish before eval_async ret
   let interpreter = @frost.Interpreter::new()
   ignore(
     interpreter.eval_async(
-      "spawn { &done -> > \"from task\"; done(nil) }; > \"from main\"; nil",
+      "spawn { &k -> > \"from task\"; k(nil) }; > \"from main\"; nil",
     ) catch {
       error => fail("unexpected error: \{error.message()}")
     },
@@ -91,7 +91,7 @@ async test "spawned task output is shared and tasks finish before eval_async ret
 async test "task handles are opaque" {
   let interpreter = @frost.Interpreter::new()
   let value = interpreter.eval_async(
-    "$t = spawn { &done -> done(1) }; $r = @{$t.type, $t.str, $t == $t}; <- $t.wait; $r",
+    "$t = spawn { &k -> k(1) }; $r = @{$t.type, $t.str, $t == $t}; <- $t.wait; $r",
   ) catch {
     error => fail("unexpected error: \{error.message()}")
   }
@@ -102,7 +102,7 @@ async test "task handles are opaque" {
 async test "continuation async values flow through statements and interpolation" {
   let interpreter = @frost.Interpreter::new()
   let value = interpreter.eval_async(
-    "$t1 = spawn { &done -> done(21) }; $t2 = spawn { &done -> <- sleep(1); done(\"FROST\") }; $n <- $t1.wait; $s <- $t2.wait; $out = \"got \"($s) \" \"($n); @{$out, $n, $s}",
+    "$t1 = spawn { &k -> k(21) }; $t2 = spawn { &k -> <- sleep(1); k(\"FROST\") }; $n <- $t1.wait; $s <- $t2.wait; $out = \"got \"($s) \" \"($n); @{$out, $n, $s}",
   ) catch {
     error => fail("unexpected error: \{error.message()}")
   }

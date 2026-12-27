@@ -1,6 +1,6 @@
 // Async operations use explicit continuations: `<- op(...); rest` passes the
 // rest of the block as the operation's continuation. `spawn` starts a task that
-// calls its `done` callback, and `$task.wait` waits for it through `<-`.
+// receives a callback, and `$task.wait` waits for it through `<-`.
 // Run with: moon run cmd/examples
 
 // The continuation resumes after the sleep; later lines run only then.
@@ -10,14 +10,14 @@
 
 // Spawn both tasks before waiting so their sleeps overlap. Spawning and
 // immediately waiting would run the second task only after the first finished.
-$answer = spawn { &done ->
+$answer = spawn { &k ->
   <- sleep(20);
-  done(42)
+  k(42)
 };
-$broken = spawn { &done ->
+$broken = spawn { &k ->
   <- pause;
   fail("boom");
-  done(nil)
+  k(nil)
 };
 > "both tasks started";
 
