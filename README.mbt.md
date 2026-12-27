@@ -38,7 +38,7 @@ with no arguments. Code runs in a frame around a **subject** (`self`):
   receiver's scope. `receiver.f(args)` is `receiver.{ f(args) }`,
   `receiver.$x` reads a field, and `receiver.[i]` is `receiver.{ get(i) }`.
 - Lookup checks the frame's own names, then the subject's scope, then host
-  operations registered with `register_async_op`, then the builtins, then
+  async functions registered with `register_async_fn`, then the builtins, then
   answers `nil`. `^name` reads the caller's names through the ambient table
   instead.
 - `self = value` or `[i] = value` switches the subject; a `nil` receiver or a
@@ -199,11 +199,8 @@ Operations that can fail end in `nil` instead of raising. `fail($message)`
 records the rendered message in the interpreter's error slot and answers `nil`;
 `why` reads the most recent recorded text, or `nil` when the slot is empty.
 Success, `why` and pattern matching do not clear the slot, so `why` explains the
-latest recorded failure, not every `nil` result. Synchronous code and root
-continuations share the root slot; each spawned task has its own slot, and a
-failed child transfers its reason to the joining task just before the parent's
-continuation runs. When a runtime error is rendered, the root slot text is
-appended as a `last failure:` line.
+latest recorded failure, not every `nil` result. When a runtime error is
+rendered, the slot text is appended as a `last failure:` line.
 
 ```frost
 div($x, $y) =
@@ -220,50 +217,47 @@ test($x, $y) =
 > test(1, 0); // error: division by zero
 ```
 
-## Tasks and asynchronous continuations
+## Host async functions
 
-Frost calls asynchronous code with explicit continuations: a CPS function takes
-its continuation as its last parameter, a continuation receives one result
-value, and `<-` passes the rest of the block as the final argument. There is no
-hidden rewriting. `sleep($ms, &k)` queues a timer on the interpreter's virtual
-clock, `spawn { &done -> ... }` queues a child task with its own error slot, and
-`join($t)` / `await($t)` resume the waiting task when the child completes. A
-failed child passes `nil` and transfers its failure text to the parent; use
-`why` in the continuation to read it. `yield(&k)` yields to the ready queue and
-`cancel($t)` abandons a pending task. Task handles are opaque values of type
-`task`.
-
-A host can add its own CPS operation with
-`Interpreter::register_async_op(name, handler)`: the handler receives the
-arguments before the continuation and a completion callback taking
-`AsyncOk(value)` or `AsyncFailed(reason)`. `Interpreter::eval` drives the
-scheduler until idle after the root program; hosts with deferred completions
-can call `step()` or `run_until_idle()` when their operation finishes.
+A host can wrap a MoonBit `async fn` as a Frost builtin with
+`Interpreter::register_async_fn(name, f)`. The wrapper receives the arguments
+before the trailing Frost continuation and returns `AsyncOk(value)` or
+`AsyncFailed(reason)`. Frost calls it with the existing CPS syntax:
 
 ```frost
-fetch($url, &k) = {
-  if! $url.has_prefix("https://") else k(fail("invalid url"));
-  $tick <- sleep(10);
-  k("body: " + $url)
-};
-
 report($url, &k) = {
-  $body <- fetch($url);
+  $body <- host_fetch($url);
   if $body is $b? then k("ok: "($b)) else k("error: "(why))
 };
-
-both($left, $right, &k) = {
-  $t1 = spawn { &done -> $v <- fetch($left); done($v) };
-  $t2 = spawn { &done -> $w <- fetch($right); done($w) };
-  $x <- join($t1);
-  $y <- await($t2);
-  if $x is $p? and $y is $q? then k(@{$p, $q}) else k(nil)
-};
-
-report("http://bad") { $text -> > $text }; // error: invalid url
-both("https://a", "https://b") { $pair -> > $pair };
-// @{body: https://a, body: https://b}
 ```
+
+On the MoonBit side the real async work runs normally on MoonBit's event loop;
+use `Value::string`, `Value::number`, `Value::boolean`, `Value::nil` and the
+matching `as_*` accessors to encode and decode values. Concurrency and real
+delays come from MoonBit's own runtime (`@async.all`, `TaskGroup`,
+`@async.sleep`, ...), not from a Frost scheduler:
+
+```moonbit nocheck
+async fn host_fetch(args : Array[@frost.Value]) -> @frost.AsyncResult {
+  match args[0].as_string() {
+    Some(url) => {
+      let (_, body) = @http.get(url) // an ordinary MoonBit async call
+      @frost.AsyncOk(@frost.Value::string(body.text()))
+    }
+    None => @frost.AsyncFailed("url must be a string")
+  }
+}
+
+let interpreter = @frost.Interpreter::new()
+interpreter.register_async_fn("host_fetch", host_fetch)
+let value = interpreter.eval_async(source)
+```
+
+`Interpreter::eval_async` evaluates the root program, awaits queued host calls
+in call order, and runs their continuations until no host calls remain. A failed
+call records its reason in the interpreter's error slot before passing `nil` to
+the continuation, so `why` explains it. Synchronous `eval` does not await host
+async functions and reports a runtime error if one is called.
 
 ## Modules are values
 

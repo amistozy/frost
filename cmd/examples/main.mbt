@@ -17,6 +17,23 @@ async fn report_example_failure(
 }
 
 ///|
+/// A demo MoonBit async function exposed to Frost as `host_fetch`. It yields to
+/// MoonBit's event loop once and decodes the Frost argument through the public
+/// `Value` accessors.
+async fn host_fetch(args : Array[@frost.Value]) -> @frost.AsyncResult {
+  @async.pause()
+  if args[0].as_string() is Some(url) {
+    if url.has_prefix("https://frost.test") {
+      @frost.AsyncOk(@frost.Value::string("body of " + url))
+    } else {
+      @frost.AsyncFailed("invalid url: " + url)
+    }
+  } else {
+    @frost.AsyncFailed("url must be a string")
+  }
+}
+
+///|
 /// Run every `examples/*.frost` script through the interpreter. The CLI takes
 /// one file at a time, so the CI job uses this runner instead of listing them:
 /// a new example is picked up as soon as it is added.
@@ -28,7 +45,8 @@ async fn run_one(name : String) -> Bool {
   }
   let source = @fs.read_text(path)
   let interpreter = @frost.Interpreter::new()
-  let value = interpreter.eval(source) catch {
+  interpreter.register_async_fn("host_fetch", host_fetch)
+  let value = interpreter.eval_async(source) catch {
     @frost.SyntaxError(_, _) as error =>
       return report_example_failure(interpreter, path, source, error)
     @frost.RuntimeError(_, _) as error =>

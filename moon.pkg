@@ -4,3 +4,12 @@ import {
   "moonbitlang/core/immut/vector",
   "moonbitlang/core/string",
 }
+
+#cfg(any(target="native", target="wasm", target="js"))
+import {
+  "moonbitlang/core/async",
+} for "test"
+
+options(
+  targets: { "async_test.mbt": [ "native", "wasm", "js" ] },
+)

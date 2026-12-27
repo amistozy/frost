@@ -24,12 +24,11 @@ pub(all) enum AsyncResult {
 type Interpreter
 pub fn Interpreter::display(Self, Value) -> String raise FrostError
 pub fn Interpreter::eval(Self, String) -> Value raise FrostError
+pub async fn Interpreter::eval_async(Self, String) -> Value raise FrostError
 pub fn Interpreter::new() -> Self
-pub fn Interpreter::register_async_op(Self, String, (Array[Value], (AsyncResult) -> Unit) -> Unit) -> Unit
+pub fn Interpreter::register_async_fn(Self, String, async (Array[Value]) -> AsyncResult) -> Unit
 pub fn Interpreter::render_error(Self, FrostError, String) -> String
-pub fn Interpreter::run_until_idle(Self) -> Unit raise FrostError
 pub fn Interpreter::set_base_dir(Self, String) -> Unit
-pub fn Interpreter::step(Self) -> Bool raise FrostError
 pub fn Interpreter::take_output(Self) -> String
 pub fn Interpreter::with_loader((String, String) -> ModuleLoad) -> Self
 
@@ -51,15 +50,22 @@ pub fn Position::line(Self) -> Int32
 pub fn Position::new(Int32, Int32) -> Self
 
 type Value
+pub fn Value::as_bool(Self) -> Bool?
+pub fn Value::as_number(Self) -> Double?
+pub fn Value::as_string(Self) -> String?
+pub fn Value::boolean(Bool) -> Self
 pub fn Value::display(Self) -> String
 pub fn Value::is_nil(Self) -> Bool
 pub fn Value::is_truthy(Self) -> Bool
+pub fn Value::nil() -> Self
+pub fn Value::number(Double) -> Self
+pub fn Value::string(String) -> Self
 pub fn Value::type_name(Self) -> String
 pub impl Eq for Value
 pub impl Show for Value
 
 // Type aliases
-pub type AsyncOp = (Array[Value], (AsyncResult) -> Unit) -> Unit
+pub type AsyncHostFn = async (Array[Value]) -> AsyncResult
 
 pub type ModuleLoader = (String, String) -> ModuleLoad
 

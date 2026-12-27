@@ -45,9 +45,6 @@ priv enum Payload {
   PMap(MapValue)
   /// A pure scope/namespace value: the payload of an environment value.
   PScope
-  /// An opaque task handle, or the same task wearing the `&call` hook that
-  /// makes it the `done` continuation handed to a spawned body.
-  PTask(TaskValue)
   /// A plain function entry: a definition or a builtin.
   PFunction(FuncKind)
 }
@@ -110,13 +107,13 @@ let false_value : Value = { payload: PBool(false), scope: None, }
 
 ///|
 #inline
-fn Value::nil() -> Value {
+pub fn Value::nil() -> Value {
   nil_value
 }
 
 ///|
 #inline
-fn Value::boolean(value : Bool) -> Value {
+pub fn Value::boolean(value : Bool) -> Value {
   if value {
     true_value
   } else {
@@ -145,7 +142,7 @@ let small_numbers : Array[Value] = Array::makei(
 
 ///|
 #inline
-fn Value::number(value : Double) -> Value {
+pub fn Value::number(value : Double) -> Value {
   if value >= SMALL_NUMBER_MIN.to_double() &&
     value <= SMALL_NUMBER_MAX.to_double() {
     let whole = value.to_int()
@@ -158,7 +155,7 @@ fn Value::number(value : Double) -> Value {
 
 ///|
 #inline
-fn Value::string(value : String) -> Value {
+pub fn Value::string(value : String) -> Value {
   { payload: PString(value), scope: None, }
 }
 
@@ -249,8 +246,35 @@ pub fn Value::type_name(self : Value) -> String {
     PVector(_) => "vector"
     PMap(_) => "map"
     PScope => "env"
-    PTask(_) => "task"
     PFunction(_) => "function"
+  }
+}
+
+///|
+/// The string payload of a value, or `None` when it is not a string. A host
+/// wrapper uses this to decode arguments received from Frost.
+pub fn Value::as_string(self : Value) -> String? {
+  match self.payload {
+    PString(text) => Some(text)
+    _ => None
+  }
+}
+
+///|
+/// The number payload of a value, or `None` when it is not a number.
+pub fn Value::as_number(self : Value) -> Double? {
+  match self.payload {
+    PNumber(number) => Some(number)
+    _ => None
+  }
+}
+
+///|
+/// The boolean payload of a value, or `None` when it is not a boolean.
+pub fn Value::as_bool(self : Value) -> Bool? {
+  match self.payload {
+    PBool(value) => Some(value)
+    _ => None
   }
 }
 
@@ -378,7 +402,6 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
       builder.write_char('}')
     }
     PScope => builder.write_string("<env>")
-    PTask(_) => builder.write_string("<task>")
     PFunction(Builtin(name, _, _)) => builder.write_string("<builtin \{name}>")
     PFunction(Plain(_)) =>
       abort("a plain function escapes only as a callable value")
