@@ -3,7 +3,7 @@ async test "built-in async run_process" {
   let interpreter = @frost.Interpreter::new()
   let source =
     #|$r <- run_process("moon", @{"version"});
-    #|> @{$r.["code"], $r.["stdout"].contains("moon"), $r.["stderr"] == ""};
+    #|> @{$r.$code, $r.$stdout.contains("moon"), $r.$stderr == ""};
     #|$bad <- run_process(42, @{});
     #|> @{$bad, why};
     #|$bad_args <- run_process("moon", @{1});

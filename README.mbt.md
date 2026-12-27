@@ -258,16 +258,16 @@ reports a runtime error if one is reached.
 
 One-shot host operations use the same continuation form.
 `run_process($command, $args)` runs a child process with empty stdin, collects
-stdout and stderr, and answers a map with `"code"`, `"stdout"` and `"stderr"`;
+stdout and stderr, and answers an env with `$code`, `$stdout` and `$stderr`;
 `$args` is a vector of strings. `http_get($url)` performs an HTTP GET and
-answers a map with `"status"` and `"body"` (the decoded response text).
+answers an env with `$status` and `$body` (the decoded response text).
 Operational failures record their reason in the error slot and resume with
 `nil`.
 
 ```frost
 $result <- run_process("moon", @{"version"});
 $page <- http_get("http://example.com/");
-> @{$result.["code"], $page.["status"]};
+> @{$result.$code, $page.$status};
 ```
 
 `spawn` provides coroutine tasks on top of the same runtime. `spawn` returns an

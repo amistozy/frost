@@ -1,5 +1,5 @@
 ///|
-/// Run a child process and collect its output as a Frost map.
+/// Run a child process and collect its output as a Frost env.
 async fn builtin_async_run_process(args : Array[Value]) -> AsyncResult {
   if args.length() != 2 {
     return AsyncFailed(
@@ -29,11 +29,11 @@ async fn builtin_async_run_process(args : Array[Value]) -> AsyncResult {
   let stdout = result.stdout_text()
   let stderr = result.stderr_text()
   AsyncOk(
-    Value::map(
+    Value::env(
       @sorted_map.SortedMap([
-        ("code", Value::number(result.exit_code.to_double())),
-        ("stdout", Value::string(stdout)),
-        ("stderr", Value::string(stderr)),
+        ("$code", Value::number(result.exit_code.to_double())),
+        ("$stdout", Value::string(stdout)),
+        ("$stderr", Value::string(stderr)),
       ]),
     ),
   )
