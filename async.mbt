@@ -1,18 +1,9 @@
 ///|
-/// The result a MoonBit async operation returns to its callback wrapper.
-priv enum AsyncResult {
-  /// The operation succeeded with this Frost value.
-  AsyncOk(Value)
-  /// The operation failed with this reason; the continuation receives `nil`
-  /// and the reason is recorded in the current task's error slot.
-  AsyncFailed(String)
-}
-
-///|
 /// A MoonBit async function exposed to Frost through an explicit continuation.
 /// It receives the ordinary operation arguments (without the continuation) and
-/// answers an `AsyncResult`.
-type AsyncHostFn = async (Array[Value]) -> AsyncResult
+/// answers a `Result`, where `Err` carries the failure reason recorded in the
+/// calling task's error slot.
+type AsyncHostFn = async (Array[Value]) -> Result[Value, String]
 
 ///|
 /// A private box around a task, breaking the recursive value cycle.
@@ -38,23 +29,25 @@ priv struct TaskWaiter {
   env : Env
   task : FrostTask?
   pos : Position
-  any : Bool
+  wait_any : Bool
   mut timeout_task : @async.Task[Unit]?
 }
 
 ///|
+/// Build a waiter whose timeout task starts empty.
 fn TaskWaiter::new(
   token : WaitToken,
   function : Value,
   env : Env,
   task : FrostTask?,
   pos : Position,
-  any : Bool,
+  wait_any~ : Bool,
 ) -> TaskWaiter {
-  { token, function, env, task, pos, any, timeout_task: None, }
+  { token, function, env, task, pos, wait_any, timeout_task: None, }
 }
 
 ///|
+/// Cancel the waiter's timeout task, if any.
 fn TaskWaiter::cancel_timeout(self : TaskWaiter) -> Unit {
   if self.timeout_task is Some(timeout) {
     self.timeout_task = None
@@ -78,6 +71,12 @@ priv struct FrostTask {
   children : Array[FrostTask]
   mut pending_op : @async.Task[Unit]?
   pending_waiters : Array[TaskWaiter]
+}
+
+///|
+/// Whether the task has completed or been cancelled.
+fn FrostTask::is_finished(self : FrostTask) -> Bool {
+  self.completed || self.cancelled
 }
 
 ///|
@@ -172,7 +171,7 @@ fn Interpreter::resume_continuation(
     error => {
       match task {
         Some(current) if current.id != 0 =>
-          if !current.completed {
+          if !current.is_finished() {
             current.error = Some(error.message())
             self.complete_task(current, Value::nil())
           }
@@ -198,7 +197,7 @@ fn Interpreter::resume_continuation(
 ///|
 fn Interpreter::current_task_finished(self : Interpreter) -> Bool {
   match self.runtime.current_task {
-    Some(task) if task.id != 0 => task.completed || task.cancelled
+    Some(task) if task.id != 0 => task.is_finished()
     _ => false
   }
 }
@@ -215,7 +214,7 @@ fn Interpreter::resume_waiter(
   waiter.cancel_timeout()
   if waiter.task is Some(waiting) {
     waiting.pending_waiters.clear()
-    if waiting.completed || waiting.cancelled {
+    if waiting.is_finished() {
       return Value::nil()
     }
   }
@@ -243,7 +242,7 @@ fn Interpreter::deliver_completed_waiter(
   }
   let argument = if completed.failed {
     Value::nil()
-  } else if waiter.any {
+  } else if waiter.wait_any {
     Value::env(
       @sorted_map.SortedMap([
         ("$task", Value::task(completed)),
@@ -307,14 +306,14 @@ fn Interpreter::cancel_task(self : Interpreter, task : FrostTask) -> Unit {
 
 ///|
 /// Run one MoonBit async host operation and convert any raised error into an
-/// `AsyncFailed` result.
+/// `Err` result.
 async fn run_async_host(
   f : AsyncHostFn,
   arguments : Array[Value],
-) -> AsyncResult noraise {
+) -> Result[Value, String] noraise {
   f(arguments) catch {
-    Failure(message) => AsyncFailed(message)
-    error => AsyncFailed(error.to_string())
+    Failure(message) => Err(message)
+    error => Err(error.to_string())
   }
 }
 
@@ -323,7 +322,10 @@ async fn run_async_host(
 /// last Frost argument is the continuation; the preceding arguments are passed
 /// to the MoonBit function. The continuation always runs with the task context
 /// that called the operation.
-fn async_host_builtin_fn(display_name : String, f : AsyncHostFn) -> BuiltinFn {
+fn async_host_builtin_fn(
+  display_name : StringView,
+  f : AsyncHostFn,
+) -> BuiltinFn {
   call => {
     let { interp, caller, pos, .. } = call
     let count = call.arguments.length()
@@ -350,13 +352,13 @@ fn async_host_builtin_fn(display_name : String, f : AsyncHostFn) -> BuiltinFn {
       let stopped = match task {
         Some(current) => {
           current.pending_op = None
-          current.completed || current.cancelled
+          current.is_finished()
         }
         None => false
       }
       if !stopped {
         match result {
-          AsyncOk(value) =>
+          Ok(value) =>
             ignore(
               interp.resume_continuation(
                 continuation,
@@ -367,7 +369,7 @@ fn async_host_builtin_fn(display_name : String, f : AsyncHostFn) -> BuiltinFn {
                 pos,
               ),
             )
-          AsyncFailed(reason) =>
+          Err(reason) =>
             ignore(
               interp.resume_continuation(
                 continuation,
@@ -391,32 +393,28 @@ fn async_host_builtin_fn(display_name : String, f : AsyncHostFn) -> BuiltinFn {
 ///|
 /// The real-time `sleep($ms, &k)` operation: waits for non-negative integer
 /// milliseconds on MoonBit's async runtime before resuming its continuation.
-async fn builtin_async_sleep(args : Array[Value]) -> AsyncResult {
+async fn builtin_async_sleep(args : Array[Value]) -> Result[Value, String] {
   if args.length() != 1 {
-    return AsyncFailed("`sleep` expects 1 argument, got \{args.length()}")
+    return Err("`sleep` expects 1 argument, got \{args.length()}")
   }
   guard args[0].as_number() is Some(ms) else {
-    return AsyncFailed(
-      "`sleep` expects a non-negative integer number of milliseconds",
-    )
+    return Err("`sleep` expects a non-negative integer number of milliseconds")
   }
   if !ms.is_finite() || ms < 0.0 || ms != ms.floor() || ms > 2147483647.0 {
-    return AsyncFailed(
-      "`sleep` expects a non-negative integer number of milliseconds",
-    )
+    return Err("`sleep` expects a non-negative integer number of milliseconds")
   }
   @async.sleep(ms.to_int())
-  AsyncOk(Value::nil())
+  Ok(Value::nil())
 }
 
 ///|
 /// The `yield(&k)` operation: yields once to MoonBit's async runtime.
-async fn builtin_async_yield(args : Array[Value]) -> AsyncResult {
+async fn builtin_async_yield(args : Array[Value]) -> Result[Value, String] {
   if !args.is_empty() {
-    return AsyncFailed("`yield` takes no arguments")
+    return Err("`yield` takes no arguments")
   }
   @async.pause()
-  AsyncOk(Value::nil())
+  Ok(Value::nil())
 }
 
 ///|
@@ -485,7 +483,7 @@ fn builtin_spawn(call : BuiltinCall) -> Value raise FrostError {
   let callback = Value::task_done(task)
   ignore(
     group.spawn(fn() {
-      if !task.completed && !task.cancelled {
+      if !task.is_finished() {
         let previous = interp.runtime.current_task
         interp.runtime.current_task = Some(task)
         ignore(call_function(interp, caller, body, [callback], pos)) catch {
@@ -523,7 +521,7 @@ fn builtin_wait(call : BuiltinCall) -> Value raise FrostError {
     caller,
     interp.runtime.current_task,
     pos,
-    false,
+    wait_any=false,
   )
   if task.completed {
     return interp.deliver_completed_waiter(task, waiter)
@@ -580,7 +578,7 @@ fn builtin_wait_timeout(call : BuiltinCall) -> Value raise FrostError {
     caller,
     interp.runtime.current_task,
     pos,
-    false,
+    wait_any=false,
   )
   if task.completed {
     return interp.deliver_completed_waiter(task, waiter)
@@ -632,14 +630,24 @@ fn builtin_wait_any(call : BuiltinCall) -> Value raise FrostError {
   for task in tasks {
     if task.completed {
       let waiter = TaskWaiter::new(
-        token, continuation, caller, waiting, pos, true,
+        token,
+        continuation,
+        caller,
+        waiting,
+        pos,
+        wait_any=true,
       )
       return interp.deliver_completed_waiter(task, waiter)
     }
   }
   for task in tasks {
     let waiter = TaskWaiter::new(
-      token, continuation, caller, waiting, pos, true,
+      token,
+      continuation,
+      caller,
+      waiting,
+      pos,
+      wait_any=true,
     )
     task.waiters.push(waiter)
     if waiting is Some(waiting_task) {

@@ -1,21 +1,21 @@
 ///|
 /// Run a child process and collect its output as a Frost env.
-async fn builtin_async_run_process(args : Array[Value]) -> AsyncResult {
+async fn builtin_async_run_process(
+  args : Array[Value],
+) -> Result[Value, String] {
   if args.length() != 2 {
-    return AsyncFailed(
-      "`run_process` expects 2 arguments, got \{args.length()}",
-    )
+    return Err("`run_process` expects 2 arguments, got \{args.length()}")
   }
   guard args[0].as_string() is Some(command) else {
-    return AsyncFailed("`run_process` expects a string command")
+    return Err("`run_process` expects a string command")
   }
   guard args[1].payload is PVector(VectorValue(items)) else {
-    return AsyncFailed("`run_process` expects a vector of string arguments")
+    return Err("`run_process` expects a vector of string arguments")
   }
   let child_arguments : Array[String] = Array(capacity=items.length())
   for item in items {
     guard item.as_string() is Some(argument) else {
-      return AsyncFailed("`run_process` expects a vector of string arguments")
+      return Err("`run_process` expects a vector of string arguments")
     }
     child_arguments.push(argument)
   }
@@ -28,7 +28,7 @@ async fn builtin_async_run_process(args : Array[Value]) -> AsyncResult {
   )
   let stdout = result.stdout_text()
   let stderr = result.stderr_text()
-  AsyncOk(
+  Ok(
     Value::env(
       @sorted_map.SortedMap([
         ("$code", Value::number(result.exit_code.to_double())),
