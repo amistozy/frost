@@ -236,3 +236,14 @@ async test "direct async flows through control flow and interpolation" {
   }
   assert_eq(interpreter.display(again), "10")
 }
+
+///|
+async test "async evaluator keeps tail calls iterative" {
+  let interpreter = @frost.Interpreter::new()
+  let value = interpreter.eval_async(
+    "sum($n, $acc = 0) = if $n == 0 then $acc else sum($n - 1, $acc + $n); sum(100000)",
+  ) catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(value), "5000050000")
+}

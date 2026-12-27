@@ -375,7 +375,7 @@ pub fn Interpreter::eval(
     self.captured_env = None
   }
   let program = lower_program(parse_program(source))
-  ignore(machine_eval_program_sync(self, program))
+  ignore(eval_core(self, self.global, program))
   guard self.captured_env is Some(captured) else {
     abort("a program did not record its final frame")
   }

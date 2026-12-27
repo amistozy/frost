@@ -165,7 +165,7 @@ fn builtin_spawn(call : BuiltinCall) -> Value raise FrostError {
   let task_state : FrostTask = { task: None, error: None, }
   let task_interp = interp.clone_for_task()
   let task = group.spawn(async fn() {
-    let value = machine_run_task(task_interp, caller, body, pos) catch {
+    let value = async_run_task(task_interp, caller, body, pos) catch {
       error => {
         task_state.error = Some(error.message())
         Value::nil()
