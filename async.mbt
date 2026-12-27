@@ -43,6 +43,26 @@ priv struct TaskWaiter {
 }
 
 ///|
+fn TaskWaiter::new(
+  token : WaitToken,
+  function : Value,
+  env : Env,
+  task : FrostTask?,
+  pos : Position,
+  any : Bool,
+) -> TaskWaiter {
+  { token, function, env, task, pos, any, timeout_task: None, }
+}
+
+///|
+fn TaskWaiter::cancel_timeout(self : TaskWaiter) -> Unit {
+  if self.timeout_task is Some(timeout) {
+    self.timeout_task = None
+    timeout.cancel()
+  }
+}
+
+///|
 /// One spawned Frost task. The task is completed explicitly by its completion
 /// callback; its error field belongs to the task itself and is transferred to
 /// waiting tasks when the callback finishes with `nil` after a failure.
@@ -57,7 +77,7 @@ priv struct FrostTask {
   waiters : Array[TaskWaiter]
   children : Array[FrostTask]
   mut pending_op : @async.Task[Unit]?
-  mut pending_waiters : Array[TaskWaiter]
+  pending_waiters : Array[TaskWaiter]
 }
 
 ///|
@@ -192,12 +212,9 @@ fn Interpreter::resume_waiter(
   failure : String?,
 ) -> Value {
   waiter.token.active = false
-  if waiter.timeout_task is Some(timeout) {
-    waiter.timeout_task = None
-    timeout.cancel()
-  }
+  waiter.cancel_timeout()
   if waiter.task is Some(waiting) {
-    waiting.pending_waiters = []
+    waiting.pending_waiters.clear()
     if waiting.completed || waiting.cancelled {
       return Value::nil()
     }
@@ -253,11 +270,8 @@ fn Interpreter::complete_task(
   task.completed = true
   task.result = value
   task.failed = value.is_nil() && task.error is Some(_)
-  let waiters : Array[TaskWaiter] = []
-  for waiter in task.waiters {
-    waiters.push(waiter)
-  }
-  task.waiters.truncate(0)
+  let waiters = task.waiters.copy()
+  task.waiters.clear()
   for waiter in waiters {
     if waiter.token.active {
       ignore(self.deliver_completed_waiter(task, waiter))
@@ -278,22 +292,13 @@ fn Interpreter::cancel_task(self : Interpreter, task : FrostTask) -> Unit {
     task.pending_op = None
     operation.cancel()
   }
-  let pending : Array[TaskWaiter] = []
-  for waiter in task.pending_waiters {
-    pending.push(waiter)
-  }
-  task.pending_waiters.truncate(0)
+  let pending = task.pending_waiters.copy()
+  task.pending_waiters.clear()
   for waiter in pending {
     waiter.token.active = false
-    if waiter.timeout_task is Some(timeout) {
-      waiter.timeout_task = None
-      timeout.cancel()
-    }
+    waiter.cancel_timeout()
   }
-  let children : Array[FrostTask] = []
-  for child in task.children {
-    children.push(child)
-  }
+  let children = task.children.copy()
   for child in children {
     self.cancel_task(child)
   }
@@ -395,11 +400,7 @@ async fn builtin_async_sleep(args : Array[Value]) -> AsyncResult {
       "`sleep` expects a non-negative integer number of milliseconds",
     )
   }
-  if ms.is_nan() ||
-    ms.is_inf() ||
-    ms < 0.0 ||
-    ms != ms.floor() ||
-    ms > 2147483647.0 {
+  if !ms.is_finite() || ms < 0.0 || ms != ms.floor() || ms > 2147483647.0 {
     return AsyncFailed(
       "`sleep` expects a non-negative integer number of milliseconds",
     )
@@ -516,15 +517,14 @@ fn builtin_wait(call : BuiltinCall) -> Value raise FrostError {
     return Value::nil()
   }
   let token : WaitToken = { active: true, }
-  let waiter : TaskWaiter = {
+  let waiter = TaskWaiter::new(
     token,
-    function: continuation,
-    env: caller,
-    task: interp.runtime.current_task,
+    continuation,
+    caller,
+    interp.runtime.current_task,
     pos,
-    any: false,
-    timeout_task: None,
-  }
+    false,
+  )
   if task.completed {
     return interp.deliver_completed_waiter(task, waiter)
   }
@@ -549,13 +549,9 @@ fn builtin_cancel(call : BuiltinCall) -> Value raise FrostError {
 
 ///|
 /// Parse the timeout argument of `wait_timeout`.
-fn wait_timeout_ms(value : Value, pos : Position) -> Int32 raise FrostError {
+fn expect_timeout_ms(value : Value, pos : Position) -> Int32 raise FrostError {
   let ms = expect_number(value, "wait_timeout", pos)
-  if ms.is_nan() ||
-    ms.is_inf() ||
-    ms < 0.0 ||
-    ms != ms.floor() ||
-    ms > 2147483647.0 {
+  if !ms.is_finite() || ms < 0.0 || ms != ms.floor() || ms > 2147483647.0 {
     raise eval_error(
       pos, "`wait_timeout` expects a non-negative integer number of milliseconds",
     )
@@ -571,22 +567,21 @@ fn builtin_wait_timeout(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   let task = expect_task(receiver, "wait_timeout", pos)
   let arguments = expect_arguments(call, "wait_timeout", 2)
-  let ms = wait_timeout_ms(arguments[0], pos)
+  let ms = expect_timeout_ms(arguments[0], pos)
   let continuation = arguments[1]
   expect_function(continuation, "wait_timeout", pos)
   if interp.current_task_finished() {
     return Value::nil()
   }
   let token : WaitToken = { active: true, }
-  let waiter : TaskWaiter = {
+  let waiter = TaskWaiter::new(
     token,
-    function: continuation,
-    env: caller,
-    task: interp.runtime.current_task,
+    continuation,
+    caller,
+    interp.runtime.current_task,
     pos,
-    any: false,
-    timeout_task: None,
-  }
+    false,
+  )
   if task.completed {
     return interp.deliver_completed_waiter(task, waiter)
   }
@@ -636,28 +631,16 @@ fn builtin_wait_any(call : BuiltinCall) -> Value raise FrostError {
   let waiting = interp.runtime.current_task
   for task in tasks {
     if task.completed {
-      let waiter : TaskWaiter = {
-        token,
-        function: continuation,
-        env: caller,
-        task: waiting,
-        pos,
-        any: true,
-        timeout_task: None,
-      }
+      let waiter = TaskWaiter::new(
+        token, continuation, caller, waiting, pos, true,
+      )
       return interp.deliver_completed_waiter(task, waiter)
     }
   }
   for task in tasks {
-    let waiter : TaskWaiter = {
-      token,
-      function: continuation,
-      env: caller,
-      task: waiting,
-      pos,
-      any: true,
-      timeout_task: None,
-    }
+    let waiter = TaskWaiter::new(
+      token, continuation, caller, waiting, pos, true,
+    )
     task.waiters.push(waiter)
     if waiting is Some(waiting_task) {
       waiting_task.pending_waiters.push(waiter)
