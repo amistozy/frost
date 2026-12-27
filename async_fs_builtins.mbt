@@ -64,8 +64,8 @@ async fn builtin_async_fs_readdir(args : Array[Value]) -> AsyncResult {
 }
 
 ///|
-/// Platform file operations compiled where `moonbitlang/core/async/fs` is
-/// implemented.
+/// The built-in async file operations shared by the supported native and wasm
+/// backends.
 fn platform_async_builtins() -> Array[(String, AsyncHostFn)] {
   [
     ("fs_read_text", builtin_async_fs_read_text),

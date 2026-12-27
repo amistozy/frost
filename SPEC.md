@@ -992,8 +992,7 @@ host-async table; they use the same CPS calling convention, run under
     non-integer/negative value produces an `AsyncFailed` reason.
   - `pause(&k)` yields once to MoonBit's async runtime, then resumes with `nil`.
     It takes no operation arguments.
-  - On targets where `moonbitlang/core/async/fs` is implemented (`native` and
-    `wasm`), the file operations are also installed:
+  - The supported backends also install these file operations:
     `fs_read_text($path, &k)` answers the file text as a string;
     `fs_write_text($path, $text, &k)` writes the text and answers `nil`;
     `fs_exists($path, &k)` answers a boolean; and

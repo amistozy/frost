@@ -261,10 +261,11 @@ async functions and reports a runtime error if one is called.
 
 Every interpreter already includes a few built-in async functions:
 `sleep($ms, &k)` waits real milliseconds on MoonBit's async timer, and
-`pause(&k)` yields once to the MoonBit runtime. On native and wasm targets,
-`fs_read_text($path, &k)`, `fs_write_text($path, $text, &k)`,
-`fs_exists($path, &k)` and `fs_readdir($path, &k)` wrap the async filesystem
-operations (`fs_readdir` answers a vector of strings). They follow the same CPS
+`pause(&k)` yields once to the MoonBit runtime. The supported native and wasm
+backends also include `fs_read_text($path, &k)`,
+`fs_write_text($path, $text, &k)`, `fs_exists($path, &k)` and
+`fs_readdir($path, &k)`, which wrap the async filesystem operations
+(`fs_readdir` answers a vector of strings). They follow the same CPS
 convention and can be shadowed by ordinary bindings or replaced with
 `register_async_fn`:
 
