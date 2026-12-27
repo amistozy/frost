@@ -120,6 +120,7 @@ priv struct AsyncRuntime {
 }
 
 ///|
+/// Build an empty runtime state.
 fn AsyncRuntime::new() -> AsyncRuntime {
   {
     group: None,
@@ -153,6 +154,7 @@ fn Interpreter::failure_reason(self : Interpreter) -> String? {
 }
 
 ///|
+/// Allocate the next task id.
 fn Interpreter::next_task_id(self : Interpreter) -> Int32 {
   let id = self.runtime.next_task_id
   self.runtime.next_task_id += 1
@@ -160,6 +162,7 @@ fn Interpreter::next_task_id(self : Interpreter) -> Int32 {
 }
 
 ///|
+/// Create a fresh task with the next id.
 fn Interpreter::new_task(self : Interpreter) -> FrostTask {
   FrostTask::new(self.next_task_id())
 }
@@ -179,6 +182,9 @@ fn Interpreter::resume_continuation(
 ) -> Value {
   let previous = self.runtime.current_task
   self.runtime.current_task = task
+  defer {
+    self.runtime.current_task = previous
+  }
   if failure is Some(reason) {
     self.record_failure(reason)
   }
@@ -205,11 +211,11 @@ fn Interpreter::resume_continuation(
     }
     _ => ()
   }
-  self.runtime.current_task = previous
   value
 }
 
 ///|
+/// Whether the current non-root task has finished.
 fn Interpreter::current_task_finished(self : Interpreter) -> Bool {
   match self.runtime.current_task {
     Some(task) if task.id != 0 => task.is_finished()
@@ -501,6 +507,9 @@ fn builtin_spawn(call : BuiltinCall) -> Value raise FrostError {
       if !task.is_finished() {
         let previous = interp.runtime.current_task
         interp.runtime.current_task = Some(task)
+        defer {
+          interp.runtime.current_task = previous
+        }
         ignore(call_function(interp, caller, body, [callback], pos)) catch {
           error =>
             if !task.is_finished() {
@@ -508,7 +517,6 @@ fn builtin_spawn(call : BuiltinCall) -> Value raise FrostError {
               interp.complete_task(task, Value::nil())
             }
         }
-        interp.runtime.current_task = previous
       }
     }),
   )
