@@ -21,6 +21,12 @@ priv struct WaitToken {
 }
 
 ///|
+/// Create an active wait token.
+fn WaitToken::new() -> WaitToken {
+  { active: true, }
+}
+
+///|
 /// One pending wait continuation on a spawned task.
 #unsafe_cycle_free
 priv struct TaskWaiter {
@@ -56,16 +62,22 @@ fn TaskWaiter::cancel_timeout(self : TaskWaiter) -> Unit {
 }
 
 ///|
+/// Lifecycle state of a spawned Frost task.
+#unsafe_cycle_free
+priv enum TaskState {
+  Running
+  Finished(Value)
+  Failed(String)
+}
+
+///|
 /// One spawned Frost task. The task is completed explicitly by its completion
 /// callback; its error field belongs to the task itself and is transferred to
 /// waiting tasks when the callback finishes with `nil` after a failure.
 #unsafe_cycle_free
 priv struct FrostTask {
   id : Int32
-  mut completed : Bool
-  mut failed : Bool
-  mut cancelled : Bool
-  mut result : Value
+  mut state : TaskState
   mut error : String?
   waiters : Array[TaskWaiter]
   children : Array[FrostTask]
@@ -76,7 +88,21 @@ priv struct FrostTask {
 ///|
 /// Whether the task has completed or been cancelled.
 fn FrostTask::is_finished(self : FrostTask) -> Bool {
-  self.completed || self.cancelled
+  !(self.state is Running)
+}
+
+///|
+/// Build a fresh, unfinished task with the given id.
+fn FrostTask::new(id : Int32) -> FrostTask {
+  {
+    id,
+    state: Running,
+    error: None,
+    waiters: [],
+    children: [],
+    pending_op: None,
+    pending_waiters: [],
+  }
 }
 
 ///|
@@ -135,18 +161,7 @@ fn Interpreter::next_task_id(self : Interpreter) -> Int32 {
 
 ///|
 fn Interpreter::new_task(self : Interpreter) -> FrostTask {
-  {
-    id: self.next_task_id(),
-    completed: false,
-    failed: false,
-    cancelled: false,
-    result: Value::nil(),
-    error: None,
-    waiters: [],
-    children: [],
-    pending_op: None,
-    pending_waiters: [],
-  }
+  FrostTask::new(self.next_task_id())
 }
 
 ///|
@@ -235,22 +250,22 @@ fn Interpreter::deliver_completed_waiter(
   completed : FrostTask,
   waiter : TaskWaiter,
 ) -> Value {
-  let failure = if completed.failed {
-    Some(completed.error.unwrap_or("task failed"))
-  } else {
-    None
-  }
-  let argument = if completed.failed {
-    Value::nil()
-  } else if waiter.wait_any {
-    Value::env(
-      @sorted_map.SortedMap([
-        ("$task", Value::task(completed)),
-        ("$value", completed.result),
-      ]),
-    )
-  } else {
-    completed.result
+  let (argument, failure) = match completed.state {
+    Running => abort("cannot deliver a running task")
+    Failed(reason) => (Value::nil(), Some(reason))
+    Finished(value) => {
+      let argument = if waiter.wait_any {
+        Value::env(
+          @sorted_map.SortedMap([
+            ("$task", Value::task(completed)),
+            ("$value", value),
+          ]),
+        )
+      } else {
+        value
+      }
+      (argument, None)
+    }
   }
   self.resume_waiter(waiter, argument, failure)
 }
@@ -263,12 +278,13 @@ fn Interpreter::complete_task(
   task : FrostTask,
   value : Value,
 ) -> Unit {
-  if task.completed {
+  if task.is_finished() {
     return
   }
-  task.completed = true
-  task.result = value
-  task.failed = value.is_nil() && task.error is Some(_)
+  task.state = match task.error {
+    Some(reason) if value.is_nil() => Failed(reason)
+    _ => Finished(value)
+  }
   let waiters = task.waiters.copy()
   task.waiters.clear()
   for waiter in waiters {
@@ -282,10 +298,9 @@ fn Interpreter::complete_task(
 /// Cancel one task: fail it, cancel any pending host operation and waiters, and
 /// propagate cancellation to child tasks.
 fn Interpreter::cancel_task(self : Interpreter, task : FrostTask) -> Unit {
-  if task.completed {
+  if task.is_finished() {
     return
   }
-  task.cancelled = true
   task.error = Some("task cancelled")
   if task.pending_op is Some(operation) {
     task.pending_op = None
@@ -488,7 +503,7 @@ fn builtin_spawn(call : BuiltinCall) -> Value raise FrostError {
         interp.runtime.current_task = Some(task)
         ignore(call_function(interp, caller, body, [callback], pos)) catch {
           error =>
-            if !task.completed {
+            if !task.is_finished() {
               task.error = Some(error.message())
               interp.complete_task(task, Value::nil())
             }
@@ -514,7 +529,7 @@ fn builtin_wait(call : BuiltinCall) -> Value raise FrostError {
   if interp.current_task_finished() {
     return Value::nil()
   }
-  let token : WaitToken = { active: true, }
+  let token = WaitToken::new()
   let waiter = TaskWaiter::new(
     token,
     continuation,
@@ -523,7 +538,7 @@ fn builtin_wait(call : BuiltinCall) -> Value raise FrostError {
     pos,
     wait_any=false,
   )
-  if task.completed {
+  if task.is_finished() {
     return interp.deliver_completed_waiter(task, waiter)
   }
   task.waiters.push(waiter)
@@ -571,7 +586,7 @@ fn builtin_wait_timeout(call : BuiltinCall) -> Value raise FrostError {
   if interp.current_task_finished() {
     return Value::nil()
   }
-  let token : WaitToken = { active: true, }
+  let token = WaitToken::new()
   let waiter = TaskWaiter::new(
     token,
     continuation,
@@ -580,7 +595,7 @@ fn builtin_wait_timeout(call : BuiltinCall) -> Value raise FrostError {
     pos,
     wait_any=false,
   )
-  if task.completed {
+  if task.is_finished() {
     return interp.deliver_completed_waiter(task, waiter)
   }
   guard interp.runtime.group is Some(group) else {
@@ -625,10 +640,10 @@ fn builtin_wait_any(call : BuiltinCall) -> Value raise FrostError {
   if tasks.is_empty() {
     raise eval_error(pos, "`wait_any` expects at least one task")
   }
-  let token : WaitToken = { active: true, }
+  let token = WaitToken::new()
   let waiting = interp.runtime.current_task
   for task in tasks {
-    if task.completed {
+    if task.is_finished() {
       let waiter = TaskWaiter::new(
         token,
         continuation,
@@ -693,18 +708,7 @@ pub async fn Interpreter::eval_async(
   let program = lower_program(parse_program(source))
   let failure : Array[FrostError?] = [None]
   @async.with_task_group(fn(group) {
-    let root : FrostTask = {
-      id: 0,
-      completed: false,
-      failed: false,
-      cancelled: false,
-      result: Value::nil(),
-      error: None,
-      waiters: [],
-      children: [],
-      pending_op: None,
-      pending_waiters: [],
-    }
+    let root = FrostTask::new(0)
     self.runtime.group = Some(group)
     self.runtime.current_task = None
     self.runtime.root_value = Value::nil()

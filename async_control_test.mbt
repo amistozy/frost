@@ -122,27 +122,11 @@ async test "wait_any transfers the first failure" {
 }
 
 ///|
-async fn async_error_message(
-  interpreter : @frost.Interpreter,
-  source : String,
-) -> String {
-  let value = interpreter.eval_async(source) catch {
-    @frost.RuntimeError(_, message) => return message
-    @frost.SyntaxError(_, message) =>
-      fail("expected runtime error, got syntax: \{message}")
-    @frost.IncompleteInput(message) =>
-      fail("expected runtime error, got incomplete: \{message}")
-  }
-  fail("expected runtime error, got \{value.display()}")
-}
-
-///|
 async test "async control validates arguments" {
-  let interpreter = @frost.Interpreter::new()
-  let empty = async_error_message(interpreter, "$v <- wait_any(@{}); nil")
+  let empty = runtime_error_of("$v <- wait_any(@{}); nil")
   assert_true(empty.contains("`wait_any` expects at least one task"))
-  let timeout = async_error_message(
-    interpreter, "$t = spawn { &k -> k(1) }; $v <- $t.wait_timeout(-1); nil",
+  let timeout = runtime_error_of(
+    "$t = spawn { &k -> k(1) }; $v <- $t.wait_timeout(-1); nil",
   )
   assert_true(
     timeout.contains(

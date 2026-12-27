@@ -23,28 +23,12 @@ async test "built-in file functions are synchronous" {
 }
 
 ///|
-async fn file_error_message(
-  interpreter : @frost.Interpreter,
-  source : String,
-) -> String {
-  let value = interpreter.eval_async(source) catch {
-    @frost.RuntimeError(_, message) => return message
-    @frost.SyntaxError(_, message) =>
-      fail("expected runtime error, got syntax: \{message}")
-    @frost.IncompleteInput(message) =>
-      fail("expected runtime error, got incomplete: \{message}")
-  }
-  fail("expected runtime error, got \{value.display()}")
-}
-
-///|
 async test "file builtin failures are runtime errors" {
-  let interpreter = @frost.Interpreter::new()
-  let message = file_error_message(interpreter, "read_text(42)")
+  let message = runtime_error_of("read_text(42)")
   assert_true(message.contains("`read_text` expects a string, got number"))
   let missing = ".frost_missing_file_for_test.txt"
   remove_test_file(missing)
-  let message = file_error_message(interpreter, "read_text(\"{missing}\")")
+  let message = runtime_error_of("read_text(\"{missing}\")")
   assert_true(message.contains("`read_text` failed:"))
 }
 
