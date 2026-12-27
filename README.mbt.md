@@ -272,21 +272,25 @@ $page <- http_get("http://example.com/");
 `spawn` provides concurrent tasks on top of the same runtime. `spawn` returns
 an opaque `task` handle; its body receives a callback parameter `&k` and calls
 `k(result)` when finished. Spawn tasks before waiting so their work can
-overlap, then wait through `$task.wait` with `<-`:
+overlap; their prints interleave while each task is suspended:
 
 ```frost
-$double = spawn { &k ->
-  <- sleep(20);
+$first = spawn { &k ->
+  > "first: start";
+  <- yield;
+  > "first: resume";
   k(21 * 2)
 };
-$greeting = spawn { &k ->
+$second = spawn { &k ->
+  > "second: start";
   <- yield;
+  > "second: resume";
   k("hello")
 };
-> "both tasks started";
+> "main: waiting";
 
-$number <- $double.wait;
-$message <- $greeting.wait;
+$number <- $first.wait;
+$message <- $second.wait;
 > @{$number, $message};
 ```
 

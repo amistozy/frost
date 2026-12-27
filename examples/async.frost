@@ -8,18 +8,21 @@
 <- sleep(10);
 > "after sleep";
 
-// Spawn both tasks before waiting so their sleeps overlap. Spawning and
-// immediately waiting would run the second task only after the first finished.
+// Both tasks print around `yield`, so their lines interleave while each task is
+// suspended. Waiting only starts after both tasks are spawned.
 $answer = spawn { &k ->
-  <- sleep(20);
+  > "answer: start";
+  <- yield;
+  > "answer: resume";
   k(42)
 };
 $broken = spawn { &k ->
+  > "broken: start";
   <- yield;
-  fail("boom");
-  k(nil)
+  > "broken: resume";
+  k(fail("boom"))
 };
-> "both tasks started";
+> "main: waiting";
 
 $value <- $answer.wait;
 $failed <- $broken.wait;
