@@ -1,24 +1,21 @@
-// Wrapping MoonBit async functions as Frost CPS builtins. The host in
-// cmd/examples registers `host_fetch` from an `async fn`; `<-` passes the rest
-// of the block as its continuation, and `eval_async` awaits the MoonBit
-// function on its event loop. A failed host call records its reason and hands
-// the continuation nil, so `why` explains it.
+// Direct-style async builtins. The host in cmd/examples registers `host_fetch`
+// from a MoonBit async function; calling it is an ordinary expression and
+// suspends/resumes the evaluator transparently. `spawn` starts a task and
+// `wait` awaits its result, all backed by MoonBit coroutines.
 // Run with: moon run cmd/examples
 
-report($url, &k) = {
-  $tick <- sleep(1);
-  $body <- host_fetch($url);
-  if $body is $b? then k("ok: "($b)) else k("error: "(why))
+report($url) = {
+  sleep(1);
+  $body = host_fetch($url);
+  if $body is $b? then "ok: "($b) else "error: "(why)
 };
 
-load_pair($left, $right, &k) = {
-  $a <- host_fetch($left);
-  $b <- host_fetch($right);
-  if $a is $x? and $b is $y? then k(@{$x, $y}) else k(nil)
+load_pair($left, $right) = {
+  $a = host_fetch($left);
+  $b = host_fetch($right);
+  if $a is $x? and $b is $y? then @{$x, $y} else nil
 };
 
-report("https://frost.test/guide") { $text -> > $text };
-report("http://frost.test/plain") { $text -> > $text };
-load_pair("https://frost.test/a", "https://frost.test/b") { $pages ->
-  > "pair: "($pages)
-};
+> report("https://frost.test/guide");
+> report("http://frost.test/plain");
+> load_pair("https://frost.test/a", "https://frost.test/b");

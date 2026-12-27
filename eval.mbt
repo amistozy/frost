@@ -67,13 +67,8 @@ struct Interpreter {
   /// their `&name` slot. A frame's own names win over these, and these win over
   /// the shared initial builtin table.
   mut host_builtins : EnvTable
-  /// Whether an `eval_async` call is currently driving this interpreter. An
-  /// async host function refuses to queue work during a synchronous `eval`.
-  mut async_mode : Bool
-  /// Host async calls collected during an async evaluation, in call order.
-  pending_async : Array[PendingAsyncCall]
-  /// The next pending host async call to await.
-  mut pending_async_head : Int32
+  /// Shared async task group and fixed-size coroutine concurrency pool.
+  runtime : AsyncRuntime
 }
 
 ///|
@@ -102,9 +97,7 @@ fn Interpreter::make(
     sources: @sorted_map.SortedMap::empty(),
     next_source: 1,
     host_builtins: default_async_builtins,
-    async_mode: false,
-    pending_async: [],
-    pending_async_head: 0,
+    runtime: AsyncRuntime::new(),
   }
 }
 
@@ -368,30 +361,6 @@ pub fn Interpreter::take_output(self : Interpreter) -> String {
 }
 
 ///|
-/// Parse and evaluate a program in the current global frame. This is the core
-/// both `eval` and `eval_async` share; it never awaits host async calls.
-fn Interpreter::evaluate_program(
-  self : Interpreter,
-  source : String,
-) -> Value raise FrostError {
-  self.captured_env = None
-  defer {
-    self.captured_env = None
-  }
-  let program = lower_program(parse_program(source))
-  ignore(eval_core(self, self.global, program))
-  guard self.captured_env is Some(captured) else {
-    abort("a program did not record its final frame")
-  }
-  guard captured.prepare.length() == 1 else {
-    abort("a program did not record its answer")
-  }
-  let value = captured.prepare[0]
-  self.global = captured.with_prepare([])
-  value
-}
-
-///|
 /// Parse and evaluate a program. Top level bindings and function definitions
 /// extend the interpreter's immutable global environment for later items and
 /// later `eval` calls, which is what makes the REPL stateful. A program that
@@ -401,7 +370,21 @@ pub fn Interpreter::eval(
   self : Interpreter,
   source : String,
 ) -> Value raise FrostError {
-  self.evaluate_program(source)
+  self.captured_env = None
+  defer {
+    self.captured_env = None
+  }
+  let program = lower_program(parse_program(source))
+  ignore(machine_eval_program_sync(self, program))
+  guard self.captured_env is Some(captured) else {
+    abort("a program did not record its final frame")
+  }
+  guard captured.prepare.length() == 1 else {
+    abort("a program did not record its answer")
+  }
+  let value = captured.prepare[0]
+  self.global = captured.with_prepare([])
+  value
 }
 
 ///|
@@ -1018,6 +1001,11 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
           current_arg1 = record.arg1
         }
       }
+      PFunction(AsyncHost(name, _, _)) =>
+        raise eval_error(
+          current_position,
+          "`\{name}` is a host async function and cannot be called from a synchronous callback; call it directly under Interpreter::eval_async",
+        )
       PFunction(Builtin(builtin_name, _, builtin)) => {
         // A builtin reads positional arguments only, so a call that named one is
         // rejected before it runs; the values a call evaluated are already in
@@ -1722,7 +1710,7 @@ fn order_rank(value : Value) -> Int32 {
     PString(_) => 3
     PVector(_) => 4
     PMap(_) => 5
-    PScope | PFunction(_) => abort("only a data value has a rank")
+    PScope | PTask(_) | PFunction(_) => abort("only a data value has a rank")
   }
 }
 
@@ -1785,6 +1773,12 @@ fn compare_values(
     raise eval_error(
       position,
       "`\{label}` cannot compare a function; a function is not data",
+    )
+  }
+  if left_key.payload is PTask(_) || right_key.payload is PTask(_) {
+    raise eval_error(
+      position,
+      "`\{label}` cannot compare a task; a task is not data",
     )
   }
   let left_rank = order_rank(left_key)

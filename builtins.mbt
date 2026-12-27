@@ -200,6 +200,7 @@ fn plain_builtins() -> Array[BuiltinEntry] {
     ("range", Pure, builtin_range),
     ("fail", Pure, builtin_fail),
     ("why", Pure, builtin_why),
+    ("spawn", Callback, builtin_spawn),
   ]
 }
 

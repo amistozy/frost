@@ -219,23 +219,24 @@ test($x, $y) =
 
 ## Host async functions
 
-A host can wrap a MoonBit `async fn` as a Frost builtin with
-`Interpreter::register_async_fn(name, f)`. The wrapper receives the arguments
-before the trailing Frost continuation and returns `AsyncOk(value)` or
-`AsyncFailed(reason)`. Frost calls it with the existing CPS syntax:
+A host can wrap a MoonBit `async fn` as a direct-style Frost builtin with
+`Interpreter::register_async_fn(name, f)`. The wrapper receives ordinary Frost
+arguments and returns `AsyncOk(value)` or `AsyncFailed(reason)`. Calling it is
+an ordinary expression: the resumable evaluator suspends the current Frost
+coroutine and resumes right there when the MoonBit function finishes. No
+`&k` parameter or `<-` is needed:
 
 ```frost
-report($url, &k) = {
-  $body <- host_fetch($url);
-  if $body is $b? then k("ok: "($b)) else k("error: "(why))
+report($url) = {
+  sleep(1);
+  $body = host_fetch($url);
+  if $body is $b? then "ok: "($b) else "error: "(why)
 };
 ```
 
 On the MoonBit side the real async work runs normally on MoonBit's event loop;
 use `Value::string`, `Value::number`, `Value::boolean`, `Value::nil` and the
-matching `as_*` accessors to encode and decode values. Concurrency and real
-delays come from MoonBit's own runtime (`@async.all`, `TaskGroup`,
-`@async.sleep`, ...), not from a Frost scheduler:
+matching `as_*` accessors to encode and decode values:
 
 ```moonbit nocheck
 async fn host_fetch(args : Array[@frost.Value]) -> @frost.AsyncResult {
@@ -253,27 +254,33 @@ interpreter.register_async_fn("host_fetch", host_fetch)
 let value = interpreter.eval_async(source)
 ```
 
-`Interpreter::eval_async` evaluates the root program, awaits queued host calls
-in call order, and runs their continuations until no host calls remain. A failed
-call records its reason in the interpreter's error slot before passing `nil` to
-the continuation, so `why` explains it. Synchronous `eval` does not await host
-async functions and reports a runtime error if one is called.
+`Interpreter::eval_async` drives the resumable evaluator on MoonBit's async
+runtime. A failed call records its reason in the interpreter's error slot and
+evaluates to `nil`, so `why` explains it. Synchronous `eval` does not await host
+async functions and reports a runtime error if one is called. Host async calls
+are limited by a fixed-size coroutine pool, configured with
+`interpreter.set_async_pool_size(n)` (default 8).
 
-Every interpreter already includes a few built-in async functions:
-`sleep($ms, &k)` waits real milliseconds on MoonBit's async timer, and
-`pause(&k)` yields once to the MoonBit runtime. The supported native and wasm
-backends also include `fs_read_text($path, &k)`,
-`fs_write_text($path, $text, &k)`, `fs_exists($path, &k)` and
-`fs_readdir($path, &k)`, which wrap the async filesystem operations
-(`fs_readdir` answers a vector of strings). They follow the same CPS
-convention and can be shadowed by ordinary bindings or replaced with
-`register_async_fn`:
+`spawn` and `wait` provide direct-style coroutine tasks on top of the same
+runtime. `spawn` returns an opaque `task` handle and `wait` suspends until the
+task result is ready:
 
 ```frost
-load($path, &k) = {
-  $tick <- sleep(1);
-  $text <- fs_read_text($path);
-  if $text is $body? then k($body) else k("error: "(why))
+$t = spawn { fs_read_text("notes.txt") };
+$text = wait($t);
+```
+
+Every interpreter already includes direct-style built-in async functions:
+`sleep($ms)`, `pause`, `wait($task)`, and on the supported native and wasm
+backends `fs_read_text($path)`, `fs_write_text($path, $text)`,
+`fs_exists($path)` and `fs_readdir($path)`. They can be shadowed by ordinary
+bindings or replaced with `register_async_fn`:
+
+```frost
+load($path) = {
+  sleep(1);
+  $text = fs_read_text($path);
+  if $text is $body? then $body else "error: "(why)
 };
 ```
 

@@ -1,6 +1,7 @@
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/semaphore",
   "moonbitlang/core/bench",
   "moonbitlang/core/immut/sorted_map",
   "moonbitlang/core/immut/vector",

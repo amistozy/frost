@@ -66,11 +66,11 @@ async fn builtin_async_fs_readdir(args : Array[Value]) -> AsyncResult {
 ///|
 /// The built-in async file operations shared by the supported native and wasm
 /// backends.
-fn platform_async_builtins() -> Array[(String, AsyncHostFn)] {
+fn platform_async_builtins() -> Array[(String, AsyncHostMode, AsyncHostFn)] {
   [
-    ("fs_read_text", builtin_async_fs_read_text),
-    ("fs_write_text", builtin_async_fs_write_text),
-    ("fs_exists", builtin_async_fs_exists),
-    ("fs_readdir", builtin_async_fs_readdir),
+    ("fs_read_text", Pooled, builtin_async_fs_read_text),
+    ("fs_write_text", Pooled, builtin_async_fs_write_text),
+    ("fs_exists", Pooled, builtin_async_fs_exists),
+    ("fs_readdir", Pooled, builtin_async_fs_readdir),
   ]
 }
