@@ -226,7 +226,7 @@ in the shared builtin table:
 
 ```frost
 <- sleep(1);
-$text <- fs_read_text("notes.txt");
+$text <- read_text("notes.txt");
 > if $text is $body? then $body else "error: "(why)
 ```
 
@@ -241,14 +241,14 @@ opaque `task` handle; its body receives a `done` callback and calls
 `done(result)` when finished. A task's `.wait` method is called through `<-`:
 
 ```frost
-$t = spawn { &done -> $text <- fs_read_text("notes.txt"); done($text) };
+$t = spawn { &done -> $text <- read_text("notes.txt"); done($text) };
 $value <- $t.wait;
 ```
 
 Every interpreter includes callback-style built-in async operations:
 `sleep($ms)`, `pause`, the `$task.wait` task method, and on the supported native
-and wasm backends `fs_read_text($path)`, `fs_write_text($path, $text)`,
-`fs_exists($path)` and `fs_readdir($path)`. They take the continuation as their
+and wasm backends `read_text($path)`, `write_text($path, $text)`,
+`exists($path)` and `read_dir($path)`. They take the continuation as their
 last Frost argument and are normally written with `<-`; ordinary frame bindings
 can shadow their names.
 

@@ -987,9 +987,9 @@ dynamic host registration API.
     async timer and resumes its continuation with `nil`.
   - `pause` yields once to MoonBit's async runtime and resumes its continuation
     with `nil`.
-  - `fs_read_text($path)` answers the file text as a string;
-    `fs_write_text($path, $text)` writes the text and answers `nil`;
-    `fs_exists($path)` answers a boolean; and `fs_readdir($path)` answers a
+  - `read_text($path)` answers the file text as a string;
+    `write_text($path, $text)` writes the text and answers `nil`;
+    `exists($path)` answers a boolean; and `read_dir($path)` answers a
     vector of entry names as strings. The supported `native` and `wasm`
     backends install these file operations; filesystem errors become failure
     reasons with their rendered text.
