@@ -206,6 +206,9 @@ fn plain_builtins() -> Array[BuiltinEntry] {
   for entry in async_plain_builtin_entries() {
     entries.push(entry)
   }
+  for entry in fs_plain_builtin_entries() {
+    entries.push(entry)
+  }
   entries
 }
 

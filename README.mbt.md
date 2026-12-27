@@ -216,6 +216,25 @@ test($x, $y) =
 > test(1, 0); // error: division by zero
 ```
 
+## Files
+
+`read_text($path)`, `write_text($path, $text)`, `exists($path)` and
+`read_dir($path)` are synchronous builtins in the shared builtin table, backed
+by `moonbitlang/x/fs`. They work in both `eval` and `eval_async`:
+
+```frost
+write_text("notes.txt", "hello");
+$text = read_text("notes.txt");
+$found = exists("notes.txt");
+$names = read_dir(".");
+> @{$text, $found, $names.contains("notes.txt")}
+```
+
+`read_text` answers the file text as a string, `write_text` writes UTF-8 text
+and answers `nil`, `exists` answers a boolean, and `read_dir` answers a vector
+of entry names as strings. Wrong argument shapes and filesystem errors raise
+runtime errors.
+
 ## Async operations
 
 Async operations use explicit continuations. The continuation statement
@@ -226,8 +245,9 @@ in the shared builtin table:
 
 ```frost
 <- sleep(1);
-$text <- read_text("notes.txt");
-> if $text is $body? then $body else "error: "(why)
+$t = spawn { &done -> <- pause; done("finished") };
+$value <- $t.wait;
+> $value;
 ```
 
 `Interpreter::eval_async` runs the program inside MoonBit's async runtime and
@@ -241,16 +261,14 @@ opaque `task` handle; its body receives a `done` callback and calls
 `done(result)` when finished. A task's `.wait` method is called through `<-`:
 
 ```frost
-$t = spawn { &done -> $text <- read_text("notes.txt"); done($text) };
+$t = spawn { &done -> <- pause; done(42) };
 $value <- $t.wait;
 ```
 
 Every interpreter includes callback-style built-in async operations:
-`sleep($ms)`, `pause`, the `$task.wait` task method, and on the supported native
-and wasm backends `read_text($path)`, `write_text($path, $text)`,
-`exists($path)` and `read_dir($path)`. They take the continuation as their
-last Frost argument and are normally written with `<-`; ordinary frame bindings
-can shadow their names.
+`sleep($ms)`, `pause` and the `$task.wait` task method. They take the
+continuation as their last Frost argument and are normally written with `<-`;
+ordinary frame bindings can shadow their names.
 
 ## Modules are values
 

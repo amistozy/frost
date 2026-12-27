@@ -2341,7 +2341,7 @@ test "nil never carries a scope" {
 }
 
 ///|
-test "async builtins live in the shared builtin table" {
+test "async and file builtins live in the shared builtin table" {
   for
     name in [
       "&sleep", "&pause", "&wait", "&spawn", "&read_text", "&write_text", "&exists",

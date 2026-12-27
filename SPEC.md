@@ -746,6 +746,12 @@ only; a named argument is a runtime error.
   answers the slot text, or `nil` when no failure was recorded, leaving the slot
   unchanged. No builtin raises a runtime error explicitly: runtime errors come
   from the interpreter and other builtins.
+- **Files**: `read_text($path)` answers the file text as a string;
+  `write_text($path, $text)` writes the text and answers `nil`;
+  `exists($path)` answers a boolean; and `read_dir($path)` answers a vector of
+  entry names as strings. They use synchronous host calls on the supported
+  `native` and `wasm` backends and work in both `eval` and `eval_async`; wrong
+  argument shapes and filesystem failures raise runtime errors.
 - **Values**: `str` answers the rendered text of its receiver as a string; `type`
   answers the receiver's type name (`nil`, `bool`, `number`, `string`, `vector`,
   `map`, `env`); `length` and `is_empty` work on strings, vectors and maps;
@@ -888,9 +894,10 @@ any other program.
 - Recoverable operations answer a non-nil value on success and `nil` on failure.
   An operation that can fail and has no meaningful result MUST answer a non-nil
   success value (for example `true`) rather than `nil`.
-- The interpreter keeps one error slot, initially empty. Only `fail` writes it; a
-  later failure overwrites the earlier text. Successful operations, `why` and
-  pattern matching do not clear it, and reading `why` leaves it unchanged.
+- The interpreter keeps one error slot, initially empty. `fail` and failed
+  asynchronous operations write it (section 11); a later failure overwrites the
+  earlier text. Successful operations, `why` and pattern matching do not clear
+  it, and reading `why` leaves it unchanged.
 - `why` answers the slot text, or `nil` when the slot is empty. It is the
   diagnostic of the most recent recoverable failure, not the cause of every
   `nil` value.
@@ -987,9 +994,3 @@ dynamic host registration API.
     async timer and resumes its continuation with `nil`.
   - `pause` yields once to MoonBit's async runtime and resumes its continuation
     with `nil`.
-  - `read_text($path)` answers the file text as a string;
-    `write_text($path, $text)` writes the text and answers `nil`;
-    `exists($path)` answers a boolean; and `read_dir($path)` answers a
-    vector of entry names as strings. The supported `native` and `wasm`
-    backends install these file operations; filesystem errors become failure
-    reasons with their rendered text.

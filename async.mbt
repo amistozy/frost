@@ -417,14 +417,10 @@ fn builtin_wait(call : BuiltinCall) -> Value raise FrostError {
 /// The plain builtins backed by MoonBit async host functions. They are
 /// installed into the same shared builtin table as every other builtin.
 fn async_plain_builtin_entries() -> Array[BuiltinEntry] {
-  let entries : Array[BuiltinEntry] = [
+  [
     ("sleep", Pure, async_host_builtin_fn("sleep", builtin_async_sleep)),
     ("pause", Pure, async_host_builtin_fn("pause", builtin_async_pause)),
   ]
-  for (name, f) in platform_async_builtins() {
-    entries.push((name, Pure, async_host_builtin_fn(name, f)))
-  }
-  entries
 }
 
 ///|

@@ -1,6 +1,6 @@
 import {
   "moonbitlang/core/async",
-  "moonbitlang/core/async/fs",
+  "moonbitlang/x/fs",
   "moonbitlang/core/bench",
   "moonbitlang/core/immut/sorted_map",
   "moonbitlang/core/immut/vector",
@@ -12,7 +12,7 @@ import {
 } for "test"
 
 import {
-  "moonbitlang/core/async/fs",
+  "moonbitlang/x/fs",
 } for "test"
 
 supported_targets = "+native+wasm"

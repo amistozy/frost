@@ -26,3 +26,7 @@ preferred_target = "wasm"
 supported_targets = "+native+wasm"
 
 description = "Frost is a small dynamically typed language with first-class environments, immutable persistent data, UCS-style pattern conditionals and host async bindings"
+
+import {
+  "moonbitlang/x@0.5.10",
+}
