@@ -13,6 +13,12 @@ struct Interpreter {
   /// binding from taking over `length`, `map` or `println` for a value; a subject
   /// that is not an env brings it back as its table.
   initial : EnvTable
+  /// The last name the shared builtin table resolved, and what it found. The
+  /// table never changes, and a hot loop keeps resolving the same builtin name,
+  /// so one remembered answer spares a tree walk; a remembered miss is kept the
+  /// same way.
+  mut initial_cache_name : String?
+  mut initial_cache_value : Value?
   /// The text `print` and `println` produced since the last `take_output`, in
   /// the interpreter rather than on the process's standard output so that
   /// evaluation stays deterministic and the CLI can order it around prompts.
@@ -76,6 +82,8 @@ fn Interpreter::make(
   {
     global: Env::new(empty_env_table, Value::env(empty_env_table)),
     initial: builtin_table,
+    initial_cache_name: None,
+    initial_cache_value: None,
     output: StringBuilder(),
     last_error: None,
     call: CallRecord::new(),
@@ -366,6 +374,22 @@ fn bind_name(env : Env, name : String, value : Value) -> Env {
 }
 
 ///|
+/// Look `name` up in the shared builtin table, remembering the last name and
+/// answer. The table never changes, and a loop that calls one builtin again and
+/// again resolves the same name every step, so the cache turns the repeated
+/// tree walk into one string comparison. A miss is remembered too: a dot on a
+/// literal naming no builtin asks the same question every step.
+fn Interpreter::initial_lookup(self : Interpreter, name : String) -> Value? {
+  if self.initial_cache_name is Some(cached) && cached == name {
+    return self.initial_cache_value
+  }
+  let value = self.initial.get(name)
+  self.initial_cache_name = Some(name)
+  self.initial_cache_value = value
+  value
+}
+
+///|
 /// Look up a normal name in the frame's own names, its subject scope overlay,
 /// or the shared builtin table. Every frame logically captures every name, so
 /// a name that none of them holds reads as `nil`.
@@ -373,7 +397,7 @@ fn bind_name(env : Env, name : String, value : Value) -> Env {
 fn lookup_name(interp : Interpreter, env : Env, name : String) -> Value {
   if env.lookup(name) is Some(value) {
     value
-  } else if interp.initial.get(name) is Some(value) {
+  } else if interp.initial_lookup(name) is Some(value) {
     value
   } else {
     Value::nil()
@@ -1875,7 +1899,7 @@ fn lookup_in_frame(
   if receiver.scope is Some(table) && table.get(name) is Some(value) {
     Some(value)
   } else {
-    interp.initial.get(name)
+    interp.initial_lookup(name)
   }
 }
 

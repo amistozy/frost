@@ -2350,3 +2350,55 @@ test "async and file builtins live in the shared builtin table" {
     assert_true(builtin_table.get(name) is Some(_))
   }
 }
+
+///|
+test "number writing groups digits correctly" {
+  let render = fn(number : Double) {
+    let builder = StringBuilder()
+    write_number(builder, number)
+    builder.to_string()
+  }
+  let cases : Array[(Double, String)] = [
+    (0.0, "0"),
+    (5.0, "5"),
+    (10.0, "10"),
+    (99.0, "99"),
+    (100.0, "100"),
+    (999.0, "999"),
+    (1000.0, "1000"),
+    (9999.0, "9999"),
+    (10000.0, "10000"),
+    (12345.0, "12345"),
+    (99999.0, "99999"),
+    (100000.0, "100000"),
+    (999999.0, "999999"),
+    (1000000.0, "1000000"),
+    (10000000.0, "10000000"),
+    (100000000.0, "100000000"),
+    (999999999.0, "999999999"),
+    (1000000000.0, "1000000000"),
+    (2000000000.0, "2000000000"),
+    (2147483647.0, "2147483647"),
+    (-1.0, "-1"),
+    (-999.0, "-999"),
+    (-9999.0, "-9999"),
+    (-10000.0, "-10000"),
+    (-100000.0, "-100000"),
+    (-2147483648.0, "-2147483648"),
+    (1.5, "1.5"),
+  ]
+  for (number, expected) in cases {
+    assert_eq(render(number), expected)
+  }
+}
+
+///|
+test "builtin lookup cache resolves each name" {
+  let interpreter = Interpreter::new()
+  assert_true(interpreter.initial_lookup("&length") is Some(_))
+  assert_true(interpreter.initial_lookup("&get") is Some(_))
+  assert_true(interpreter.initial_lookup("&missing") is None)
+  assert_true(interpreter.initial_lookup("&missing") is None)
+  assert_true(interpreter.initial_lookup("&length") is Some(_))
+  assert_true(interpreter.initial_lookup("&range") is Some(_))
+}

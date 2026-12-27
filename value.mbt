@@ -320,22 +320,72 @@ pub fn Value::display(self : Value) -> String {
 }
 
 ///|
-/// Write an unsigned integer in decimal, most significant digit first.
+/// Write one decimal digit.
+#inline
+fn write_digit(builder : StringBuilder, digit : Int32) -> Unit {
+  builder.write_char(('0'.to_int() + digit).unsafe_to_char())
+}
+
+///|
+/// Write a two-digit group `00`..`99`, zero padded.
+#inline
+fn write_pair(builder : StringBuilder, value : Int32) -> Unit {
+  let tens = value / 10
+  write_digit(builder, tens)
+  write_digit(builder, value - tens * 10)
+}
+
+///|
+/// Write a four-digit group `0000`..`9999`, zero padded.
+#inline
+fn write_four(builder : StringBuilder, value : Int32) -> Unit {
+  let high = value / 100
+  write_pair(builder, high)
+  write_pair(builder, value - high * 100)
+}
+
+///|
+/// Write an unsigned value below `10000` without leading zeros.
+fn write_small(builder : StringBuilder, value : Int32) -> Unit {
+  if value >= 1000 {
+    let thousands = value / 1000
+    let rest = value - thousands * 1000
+    write_digit(builder, thousands)
+    let high = rest / 10
+    write_pair(builder, high)
+    write_digit(builder, rest - high * 10)
+  } else if value >= 100 {
+    let hundreds = value / 100
+    write_digit(builder, hundreds)
+    write_pair(builder, value - hundreds * 100)
+  } else if value >= 10 {
+    write_pair(builder, value)
+  } else {
+    write_digit(builder, value)
+  }
+}
+
+///|
+/// Write an unsigned integer in decimal, most significant digit first. The
+/// caller's range gives it at most ten digits, so it splits into at most three
+/// four-digit groups the way the standard library's decimal writer groups
+/// digits. Every divisor is a constant, which lets the compiler strength-reduce
+/// the division instead of running a variable-divisor loop per digit.
 fn write_digits(builder : StringBuilder, value : Int64) -> Unit {
-  if value == 0L {
-    builder.write_char('0')
-    return
-  }
-  let mut divisor : Int64 = 1_000_000_000L
-  while divisor > value {
-    divisor /= 10
-  }
-  let mut rest = value
-  while divisor > 0L {
-    let digit = rest / divisor
-    rest -= digit * divisor
-    builder.write_char(('0'.to_int() + digit.to_int()).unsafe_to_char())
-    divisor /= 10
+  if value >= 100_000_000L {
+    let high = (value / 100_000_000L).to_int()
+    let rest = (value - high.to_int64() * 100_000_000L).to_int()
+    write_small(builder, high)
+    let middle = rest / 10000
+    write_four(builder, middle)
+    write_four(builder, rest - middle * 10000)
+  } else if value >= 10_000L {
+    let small = value.to_int()
+    let high = small / 10000
+    write_small(builder, high)
+    write_four(builder, small - high * 10000)
+  } else {
+    write_small(builder, value.to_int())
   }
 }
 
