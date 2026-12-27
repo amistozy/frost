@@ -12,7 +12,7 @@ struct Interpreter {
   /// from. A dot on a value searches it before any scope, which is what keeps a
   /// binding from taking over `length`, `map` or `println` for a value; a subject
   /// that is not an env brings it back as its table.
-  mut initial : EnvTable
+  initial : EnvTable
   /// The text `print` and `println` produced since the last `take_output`, in
   /// the interpreter rather than on the process's standard output so that
   /// evaluation stays deterministic and the CLI can order it around prompts.
@@ -359,8 +359,7 @@ pub fn Interpreter::take_output(self : Interpreter) -> String {
 /// Parse and evaluate a program. Top level bindings and function definitions
 /// extend the interpreter's immutable global environment for later items and
 /// later `eval` calls, which is what makes the REPL stateful. A program that
-/// calls a host async function registered with `register_async_fn` must be run
-/// with `eval_async` instead.
+/// uses an async operation must be run with `eval_async` instead.
 pub fn Interpreter::eval(
   self : Interpreter,
   source : String,
@@ -394,9 +393,8 @@ fn bind_name(env : Env, name : String, value : Value) -> Env {
 
 ///|
 /// Look up a normal name in the frame's own names, its subject scope overlay,
-/// this interpreter's registered host async functions, or the shared builtin
-/// table. Every frame logically captures every name, so a name that none of
-/// them holds reads as `nil`.
+/// or the shared builtin table. Every frame logically captures every name, so
+/// a name that none of them holds reads as `nil`.
 #inline
 fn lookup_name(interp : Interpreter, env : Env, name : String) -> Value {
   if env.lookup(name) is Some(value) {
@@ -1892,9 +1890,8 @@ fn with_env(env : Env, receiver : Value) -> Env {
 
 ///|
 /// The value a dot body reads, resolved without opening the frame the dot would
-/// build: the receiver's scope overlay first, then host async functions
-/// registered on this interpreter, then the shared initial builtin table.
-/// Ambient names use the explicit `^` forms through the general path.
+/// build: the receiver's scope overlay first, then the shared initial builtin
+/// table. Ambient names use the explicit `^` forms through the general path.
 #inline
 fn lookup_in_frame(
   interp : Interpreter,

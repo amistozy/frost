@@ -2339,3 +2339,14 @@ test "nil never carries a scope" {
   assert_eq(bound.type_name(), "env")
   assert_eq(bound.scope.unwrap().get("$x").unwrap().display(), "1")
 }
+
+///|
+test "async builtins live in the shared builtin table" {
+  for
+    name in [
+      "&sleep", "&pause", "&wait", "&spawn", "&fs_read_text", "&fs_write_text", "&fs_exists",
+      "&fs_readdir",
+    ] {
+    assert_true(builtin_table.get(name) is Some(_))
+  }
+}

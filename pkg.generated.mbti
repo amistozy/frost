@@ -16,17 +16,11 @@ pub fn FrostError::render(Self, String) -> String
 pub impl Show for FrostError
 
 // Types and methods
-pub(all) enum AsyncResult {
-  AsyncOk(Value)
-  AsyncFailed(String)
-}
-
 type Interpreter
 pub fn Interpreter::display(Self, Value) -> String raise FrostError
 pub fn Interpreter::eval(Self, String) -> Value raise FrostError
 pub async fn Interpreter::eval_async(Self, String) -> Value raise FrostError
 pub fn Interpreter::new() -> Self
-pub fn Interpreter::register_async_fn(Self, String, async (Array[Value]) -> AsyncResult) -> Unit
 pub fn Interpreter::render_error(Self, FrostError, String) -> String
 pub fn Interpreter::set_async_pool_size(Self, Int32) -> Unit
 pub fn Interpreter::set_base_dir(Self, String) -> Unit
@@ -66,8 +60,6 @@ pub impl Eq for Value
 pub impl Show for Value
 
 // Type aliases
-pub type AsyncHostFn = async (Array[Value]) -> AsyncResult
-
 pub type ModuleLoader = (String, String) -> ModuleLoad
 
 // Traits

@@ -1,6 +1,6 @@
 ///|
-/// The result a host asynchronous function returns to the evaluator.
-pub(all) enum AsyncResult {
+/// The result a MoonBit async operation returns to its callback wrapper.
+priv enum AsyncResult {
   /// The operation succeeded with this Frost value.
   AsyncOk(Value)
   /// The operation failed with this reason; the continuation receives `nil`
@@ -12,7 +12,7 @@ pub(all) enum AsyncResult {
 /// A MoonBit async function exposed to Frost through an explicit continuation.
 /// It receives the ordinary operation arguments (without the continuation) and
 /// answers an `AsyncResult`.
-pub type AsyncHostFn = async (Array[Value]) -> AsyncResult
+type AsyncHostFn = async (Array[Value]) -> AsyncResult
 
 ///|
 /// A private box around a task, breaking the recursive value cycle.
@@ -284,35 +284,6 @@ fn async_host_builtin_fn(display_name : String, f : AsyncHostFn) -> BuiltinFn {
     )
     Value::nil()
   }
-}
-
-///|
-/// Register a MoonBit async function as the callback-style Frost builtin
-/// `name`. Call it through `<-`, for example:
-///
-/// ```frost
-/// $body <- host_fetch($url);
-/// ```
-///
-/// The final Frost argument is the continuation and the earlier arguments are
-/// passed to `f`. `AsyncOk(value)` resumes the continuation with `value`;
-/// `AsyncFailed(reason)` records `reason` in the caller's error slot and
-/// resumes it with `nil`.
-pub fn Interpreter::register_async_fn(
-  self : Interpreter,
-  name : String,
-  f : AsyncHostFn,
-) -> Unit {
-  let display_name = if name.has_prefix("&") {
-    name[1:].to_owned()
-  } else {
-    name
-  }
-  let key = if name.has_prefix("&") { name } else { "&\{name}" }
-  let value = Value::function(
-    Builtin(display_name, Callback, async_host_builtin_fn(display_name, f)),
-  )
-  self.initial = self.initial.insert(key, value)
 }
 
 ///|

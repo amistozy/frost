@@ -1,25 +1,15 @@
-// Callback-style async builtins. The host in cmd/examples registers
-// `host_fetch` from a MoonBit async function; Frost calls it through the `<-`
+// Callback-style async builtins. Frost calls async operations through the `<-`
 // continuation statement, which passes the rest of the block as a callback.
-// `spawn` starts a task with a `done` callback and `wait` waits via `<-`.
+// `spawn` starts a task with a `done` callback, and `$task.wait` waits via `<-`.
 // Run with: moon run cmd/examples
 
-report($url) = {
+sleepy($value, &k) = {
   <- sleep(1);
-  $body <- host_fetch($url);
-  if $body is $b? then "ok: "($b) else "error: "(why)
+  > "slept";
+  k($value)
 };
 
-load_pair($left, $right) = {
-  $a <- host_fetch($left);
-  $b <- host_fetch($right);
-  if $a is $x? and $b is $y? then @{$x, $y} else nil
-};
-
-$first <- report("https://frost.test/guide");
-> $first;
-$second <- report("http://frost.test/plain");
-> $second;
-$pair <- load_pair("https://frost.test/a", "https://frost.test/b");
-> $pair;
+$t = spawn { &done -> $v <- sleepy(41); done($v + 1) };
+$result <- $t.wait;
+> $result;
 nil

@@ -1,44 +1,4 @@
 ///|
-async fn host_double(args : Array[@frost.Value]) -> @frost.AsyncResult {
-  @async.pause()
-  if args[0].as_number() is Some(n) {
-    @frost.AsyncOk(@frost.Value::number(n * 2.0))
-  } else {
-    @frost.AsyncFailed("expected a number")
-  }
-}
-
-///|
-async fn host_add(args : Array[@frost.Value]) -> @frost.AsyncResult {
-  @async.pause()
-  match (args[0].as_number(), args[1].as_number()) {
-    (Some(a), Some(b)) => @frost.AsyncOk(@frost.Value::number(a + b))
-    _ => @frost.AsyncFailed("expected two numbers")
-  }
-}
-
-///|
-async fn host_upper(args : Array[@frost.Value]) -> @frost.AsyncResult {
-  @async.pause()
-  if args[0].as_string() is Some(text) {
-    @frost.AsyncOk(@frost.Value::string(text.to_upper()))
-  } else {
-    @frost.AsyncFailed("expected a string")
-  }
-}
-
-///|
-suberror HostBoom {
-  HostBoom
-}
-
-///|
-async fn host_raises(_args : Array[@frost.Value]) -> @frost.AsyncResult {
-  @async.pause()
-  raise HostBoom
-}
-
-///|
 fn sync_eval_message(
   interpreter : @frost.Interpreter,
   source : String,
@@ -51,62 +11,6 @@ fn sync_eval_message(
       fail("expected runtime error, got incomplete: \{message}")
   }
   fail("expected runtime error, got \{value.display()}")
-}
-
-///|
-async test "continuation host async calls resume transparently" {
-  let interpreter = @frost.Interpreter::new()
-  interpreter.register_async_fn("host_double", host_double)
-  let value = interpreter.eval_async("$n <- host_double(21); > $n; $n") catch {
-    error => fail("unexpected error: \{error.message()}")
-  }
-  assert_eq(interpreter.take_output(), "42\n")
-  assert_eq(interpreter.display(value), "42")
-
-  let nested = @frost.Interpreter::new()
-  nested.register_async_fn("host_add", host_add)
-  let value = nested.eval_async(
-    "add3($a, $b, $c) = { $x <- host_add($a, $b); $y <- host_add($x, $c); $y }; add3(1, 2, 3)",
-  ) catch {
-    error => fail("unexpected error: \{error.message()}")
-  }
-  assert_eq(nested.display(value), "6")
-}
-
-///|
-async test "host async failures use the error slot and Value conversions" {
-  let interpreter = @frost.Interpreter::new()
-  interpreter.register_async_fn("host_add", host_add)
-  interpreter.register_async_fn("host_upper", host_upper)
-  ignore(
-    interpreter.eval_async(
-      "$s <- host_upper(\"frost\"); $n <- host_add(2, 3); > @{$s, $n}; $v <- host_add(\"x\", 1); > @{$v, why}; nil",
-    ) catch {
-      error => fail("unexpected error: \{error.message()}")
-    },
-  )
-  assert_eq(
-    interpreter.take_output(),
-    "@{FROST, 5}\n@{nil, expected two numbers}\n",
-  )
-  assert_eq(@frost.Value::string("abc").as_string(), Some("abc"))
-  assert_eq(@frost.Value::number(42).as_number(), Some(42.0))
-  assert_eq(@frost.Value::boolean(true).as_bool(), Some(true))
-  assert_eq(@frost.Value::nil().as_bool(), None)
-}
-
-///|
-async test "host async MoonBit errors become failures" {
-  let interpreter = @frost.Interpreter::new()
-  interpreter.register_async_fn("host_raises", host_raises)
-  ignore(
-    interpreter.eval_async("$v <- host_raises; > @{$v, why}; nil") catch {
-      error => fail("unexpected error: \{error.message()}")
-    },
-  )
-  let output = interpreter.take_output()
-  assert_true(output.has_prefix("@{nil, "))
-  assert_true(output.contains("HostBoom"))
 }
 
 ///|
@@ -126,40 +30,27 @@ async test "built-in async sleep and pause in continuation style" {
 }
 
 ///|
-async test "spawn and wait with explicit done and a fixed coroutine pool" {
+async test "spawn and wait with explicit done" {
   let interpreter = @frost.Interpreter::new()
-  interpreter.set_async_pool_size(1)
-  interpreter.register_async_fn("host_double", host_double)
   let value = interpreter.eval_async(
-    "$inner = spawn { &done -> $x <- host_double(20); done($x + 2) }; $outer = spawn { &done -> $r <- $inner.wait; done($r + 1) }; $t <- $outer.wait; > $t; $t",
+    "$inner = spawn { &done -> <- sleep(1); $x = 40; done($x + 2) }; $outer = spawn { &done -> $r <- $inner.wait; done($r + 1) }; $t <- $outer.wait; > $t; $t",
   ) catch {
     error => fail("unexpected error: \{error.message()}")
   }
   assert_eq(interpreter.take_output(), "43\n")
   assert_eq(interpreter.display(value), "43")
+}
 
-  // Six tasks share a two-slot pool; tracked operations never exceed it.
-  let tracked_interp = @frost.Interpreter::new()
-  tracked_interp.set_async_pool_size(2)
-  let counters : Array[Int32] = [0, 0]
-  tracked_interp.register_async_fn("tracked", async fn(args) {
-    counters[0] += 1
-    if counters[0] > counters[1] {
-      counters[1] = counters[0]
-    }
-    @async.sleep(5)
-    counters[0] -= 1
-    @frost.AsyncOk(args[0])
-  })
-  ignore(
-    tracked_interp.eval_async(
-      "$t1 = spawn { &done -> $x <- tracked(1); done($x) }; $t2 = spawn { &done -> $x <- tracked(2); done($x) }; $t3 = spawn { &done -> $x <- tracked(3); done($x) }; $t4 = spawn { &done -> $x <- tracked(4); done($x) }; $t5 = spawn { &done -> $x <- tracked(5); done($x) }; $t6 = spawn { &done -> $x <- tracked(6); done($x) }; $a <- $t1.wait; $b <- $t2.wait; $c <- $t3.wait; $d <- $t4.wait; $e <- $t5.wait; $f <- $t6.wait; $a + $b + $c + $d + $e + $f",
-    ) catch {
-      error => fail("unexpected error: \{error.message()}")
-    },
-  )
-  assert_eq(counters[1], 2)
-  assert_eq(counters[0], 0)
+///|
+async test "spawned tasks share the fixed operation pool without deadlock" {
+  let interpreter = @frost.Interpreter::new()
+  interpreter.set_async_pool_size(1)
+  let value = interpreter.eval_async(
+    "$t1 = spawn { &done -> <- sleep(0); done(1) }; $t2 = spawn { &done -> <- sleep(0); done(2) }; $t3 = spawn { &done -> <- sleep(0); done(3) }; $t4 = spawn { &done -> <- sleep(0); done(4) }; $t5 = spawn { &done -> <- sleep(0); done(5) }; $t6 = spawn { &done -> <- sleep(0); done(6) }; $a <- $t1.wait; $b <- $t2.wait; $c <- $t3.wait; $d <- $t4.wait; $e <- $t5.wait; $f <- $t6.wait; $a + $b + $c + $d + $e + $f",
+  ) catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(value), "21")
 }
 
 ///|
@@ -176,23 +67,10 @@ async test "task failure transfers to the waiting task" {
 }
 
 ///|
-test "sync eval rejects callback host async calls" {
+test "sync eval rejects callback async operations" {
   let interpreter = @frost.Interpreter::new()
-  interpreter.register_async_fn("host_double", host_double)
-  let message = sync_eval_message(interpreter, "$n <- host_double(21); $n")
+  let message = sync_eval_message(interpreter, "<- sleep(1); nil")
   assert_true(message.contains("eval_async"))
-}
-
-///|
-async test "host async calls can be sequenced around callback builtins" {
-  let interpreter = @frost.Interpreter::new()
-  interpreter.register_async_fn("host_double", host_double)
-  let value = interpreter.eval_async(
-    "$ys = @{1, 2, 3}.map { $x -> $x * 2 }; $a <- host_double(2); $b <- host_double(3); @{$ys, $a, $b}",
-  ) catch {
-    error => fail("unexpected error: \{error.message()}")
-  }
-  assert_eq(interpreter.display(value), "@{@{2, 4, 6}, 4, 6}")
 }
 
 ///|
@@ -222,21 +100,14 @@ async test "task handles are opaque" {
 }
 
 ///|
-async test "continuation async flows through statements and interpolation" {
+async test "continuation async values flow through statements and interpolation" {
   let interpreter = @frost.Interpreter::new()
-  interpreter.register_async_fn("host_double", host_double)
-  interpreter.register_async_fn("host_upper", host_upper)
   let value = interpreter.eval_async(
-    "$d <- host_double(21); $ok = if $d == 42 then \"yes\" else \"no\"; $u <- host_upper(\"frost\"); $out = \"got \"($u) \" \"($ok); $a <- host_double(2); $b <- host_double(3); @{$out, $a, $b}",
+    "$t1 = spawn { &done -> done(21) }; $t2 = spawn { &done -> <- sleep(1); done(\"FROST\") }; $n <- $t1.wait; $s <- $t2.wait; $out = \"got \"($s) \" \"($n); @{$out, $n, $s}",
   ) catch {
     error => fail("unexpected error: \{error.message()}")
   }
-  assert_eq(interpreter.display(value), "@{got FROST yes, 4, 6}")
-  // A second eval_async on the same interpreter starts a fresh task group.
-  let again = interpreter.eval_async("$v <- host_double(5); $v") catch {
-    error => fail("unexpected error: \{error.message()}")
-  }
-  assert_eq(interpreter.display(again), "10")
+  assert_eq(interpreter.display(value), "@{got FROST 21, 21, FROST}")
 }
 
 ///|
