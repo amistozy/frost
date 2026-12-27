@@ -420,6 +420,16 @@ fn async_plain_builtin_entries() -> Array[BuiltinEntry] {
   [
     ("sleep", Pure, async_host_builtin_fn("sleep", builtin_async_sleep)),
     ("pause", Pure, async_host_builtin_fn("pause", builtin_async_pause)),
+    (
+      "run_process",
+      Pure,
+      async_host_builtin_fn("run_process", builtin_async_run_process),
+    ),
+    (
+      "http_get",
+      Pure,
+      async_host_builtin_fn("http_get", builtin_async_http_get),
+    ),
   ]
 }
 

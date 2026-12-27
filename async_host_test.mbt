@@ -1,0 +1,52 @@
+///|
+async test "built-in async run_process" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$r <- run_process("moon", @{"version"});
+    #|> @{$r.["code"], $r.["stdout"].contains("moon"), $r.["stderr"] == ""};
+    #|$bad <- run_process(42, @{});
+    #|> @{$bad, why};
+    #|$bad_args <- run_process("moon", @{1});
+    #|> @{$bad_args, why};
+    #|$missing <- run_process("moon");
+    #|> @{$missing, why};
+    #|nil
+  ignore(
+    interpreter.eval_async(source) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(
+    interpreter.take_output(),
+    "@{0, true, true}\n@{nil, `run_process` expects a string command}\n@{nil, `run_process` expects a vector of string arguments}\n@{nil, `run_process` expects 2 arguments, got 1}\n",
+  )
+}
+
+///|
+async test "run_process records spawn failures" {
+  let interpreter = @frost.Interpreter::new()
+  ignore(
+    interpreter.eval_async(
+      "$bad <- run_process(\"frost_missing_command_for_test\", @{}); $reason = why; > @{$bad, $reason == nil}; nil",
+    ) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(interpreter.take_output(), "@{nil, false}\n")
+}
+
+///|
+async test "built-in async http_get validates arguments" {
+  let interpreter = @frost.Interpreter::new()
+  ignore(
+    interpreter.eval_async(
+      "$bad <- http_get(42); > @{$bad, why}; $missing <- http_get; > @{$missing, why}; nil",
+    ) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(
+    interpreter.take_output(),
+    "@{nil, `http_get` expects a string URL}\n@{nil, `http_get` expects 1 argument, got 0}\n",
+  )
+}

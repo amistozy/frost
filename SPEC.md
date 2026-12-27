@@ -994,3 +994,10 @@ dynamic host registration API.
     async timer and resumes its continuation with `nil`.
   - `pause` yields once to MoonBit's async runtime and resumes its continuation
     with `nil`.
+  - `run_process($command, $args)` runs a child process with empty stdin,
+    collects its stdout and stderr, and resumes with a map whose `"code"`,
+    `"stdout"` and `"stderr"` entries hold the exit code and decoded streams;
+    `$args` is a vector of strings.
+  - `http_get($url)` performs an HTTP GET and resumes with a map whose
+    `"status"` and `"body"` entries hold the response status code and decoded
+    response text.

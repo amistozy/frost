@@ -1,10 +1,12 @@
 import {
   "moonbitlang/core/async",
-  "moonbitlang/x/fs",
+  "moonbitlang/core/async/http",
+  "moonbitlang/core/async/process",
   "moonbitlang/core/bench",
   "moonbitlang/core/immut/sorted_map",
   "moonbitlang/core/immut/vector",
   "moonbitlang/core/string",
+  "moonbitlang/x/fs",
 }
 
 import {

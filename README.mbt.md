@@ -256,6 +256,20 @@ reason in the current task's error slot, resumes its continuation with `nil`,
 and lets `why` explain it. Synchronous `eval` does not run async operations and
 reports a runtime error if one is reached.
 
+One-shot host operations use the same continuation form.
+`run_process($command, $args)` runs a child process with empty stdin, collects
+stdout and stderr, and answers a map with `"code"`, `"stdout"` and `"stderr"`;
+`$args` is a vector of strings. `http_get($url)` performs an HTTP GET and
+answers a map with `"status"` and `"body"` (the decoded response text).
+Operational failures record their reason in the error slot and resume with
+`nil`.
+
+```frost
+$result <- run_process("moon", @{"version"});
+$page <- http_get("http://example.com/");
+> @{$result.["code"], $page.["status"]};
+```
+
 `spawn` provides coroutine tasks on top of the same runtime. `spawn` returns an
 opaque `task` handle; its body receives a `done` callback and calls
 `done(result)` when finished. A task's `.wait` method is called through `<-`:
@@ -266,9 +280,10 @@ $value <- $t.wait;
 ```
 
 Every interpreter includes callback-style built-in async operations:
-`sleep($ms)`, `pause` and the `$task.wait` task method. They take the
-continuation as their last Frost argument and are normally written with `<-`;
-ordinary frame bindings can shadow their names.
+`sleep($ms)`, `pause`, `run_process($command, $args)`, `http_get($url)` and the
+`$task.wait` task method. They take the continuation as their last Frost
+argument and are normally written with `<-`; ordinary frame bindings can shadow
+their names.
 
 ## Modules are values
 
