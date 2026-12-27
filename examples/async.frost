@@ -1,0 +1,52 @@
+// Cooperative async tasks. `<-` passes the rest of the block as the call's
+// last continuation argument; a continuation receives one result value.
+// `sleep` advances virtual time, `spawn` starts a child task with its own error
+// slot, and `join` waits for its result and transfers a child failure to the
+// waiting task.
+// Run with: moon run cmd/main -- examples/async.frost
+
+fetch($url, &k) = {
+  if! $url.has_prefix("https://") else k(fail("invalid url: " + $url));
+  $tick <- sleep(10);
+  k("body of " + $url)
+};
+
+parse($url, $body, &k) = {
+  if! $body.contains("frost") else k(fail("not a Frost page: " + $url));
+  k(@{$url, $body})
+};
+
+load($url, &k) = {
+  $body <- fetch($url);
+  if! $body is $b? else k(nil);
+  $doc <- parse($url, $b);
+  k($doc)
+};
+
+report($url, &k) = {
+  $doc <- load($url);
+  if $doc is $d? then k("ok: "($d)) else k("error: "(why))
+};
+
+both($left, $right, &k) = {
+  $t1 = spawn { &done -> $a <- fetch($left); done($a) };
+  $t2 = spawn { &done -> $b <- fetch($right); done($b) };
+  $a <- join($t1);
+  $b <- join($t2);
+  if $a is $x? and $b is $y? then k(@{$x, $y}) else k(nil)
+};
+
+with_default($url, $fallback, &k) = {
+  $t = spawn { &done -> $v <- fetch($url); done($v) };
+  $r <- join($t);
+  if $r is $v? then k($v) else k($fallback)
+};
+
+report("https://frost.test/guide") { $text -> > $text };
+report("http://frost.test/plain") { $text -> > $text };
+both("https://frost.test/a", "https://frost.test/b") { $pages ->
+  > "both: "($pages)
+};
+with_default("http://frost.test/plain", "cached page") { $body ->
+  > "fallback: "($body)
+};

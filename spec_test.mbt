@@ -632,3 +632,38 @@ test "spec 9 recoverable failure slot" {
   assert_eq(spec_run("fail(\"nope\"); 42; why"), "=> nope")
   assert_eq(spec_run("fail(\"nope\"); why; 1"), "=> 1")
 }
+
+///|
+test "spec 11 tasks and asynchronous continuations" {
+  assert_eq(spec_run("f($x, &k) = k($x + 1); { $y <- f(41); $y }"), "=> 42")
+  assert_eq(
+    spec_run("f($x, &k) = k(fail(\"bad\")); { $v <- f(1); > why; $v }"),
+    "bad\n=> nil",
+  )
+  assert_eq(
+    spec_run("$t = spawn { &done -> done(9) }; $v <- await($t); > $v; $v"),
+    "9\n=> nil",
+  )
+  assert_eq(
+    spec_run(
+      "f($x, &k) = k(fail(\"bad \" + $x)); $t = spawn { &done -> $v <- f(\"child\"); done($v) }; fail(\"root\"); > why; $r <- join($t); > why",
+    ),
+    "root\nbad child\n=> nil",
+  )
+  assert_eq(
+    spec_run(
+      "$t = spawn { &done -> > \"no\"; done }; cancel($t); $r <- join($t); > why",
+    ),
+    "cancelled\n=> nil",
+  )
+  assert_eq(
+    spec_run("$t = spawn { &done -> done }; @{$t.type, $t == $t, $t.str}"),
+    "=> @{task, false, <task>}",
+  )
+  assert_true(
+    spec_runtime_error("$t = spawn { &done -> done }; $t < $t").contains(
+      "cannot compare a task",
+    ),
+  )
+  assert_eq(spec_run("@{\"a\", \"b\"}.join(\"-\")"), "=> a-b")
+}

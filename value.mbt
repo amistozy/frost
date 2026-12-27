@@ -45,6 +45,9 @@ priv enum Payload {
   PMap(MapValue)
   /// A pure scope/namespace value: the payload of an environment value.
   PScope
+  /// An opaque task handle, or the same task wearing the `&call` hook that
+  /// makes it the `done` continuation handed to a spawned body.
+  PTask(TaskValue)
   /// A plain function entry: a definition or a builtin.
   PFunction(FuncKind)
 }
@@ -246,6 +249,7 @@ pub fn Value::type_name(self : Value) -> String {
     PVector(_) => "vector"
     PMap(_) => "map"
     PScope => "env"
+    PTask(_) => "task"
     PFunction(_) => "function"
   }
 }
@@ -374,6 +378,7 @@ fn Value::write_text(self : Value, builder : StringBuilder) -> Unit {
       builder.write_char('}')
     }
     PScope => builder.write_string("<env>")
+    PTask(_) => builder.write_string("<task>")
     PFunction(Builtin(name, _, _)) => builder.write_string("<builtin \{name}>")
     PFunction(Plain(_)) =>
       abort("a plain function escapes only as a callable value")

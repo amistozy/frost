@@ -63,6 +63,15 @@ struct Interpreter {
   mut sources : SourceTable
   /// The next module source number to hand out.
   mut next_source : Int32
+  /// The cooperative task scheduler: its ready queue, timers and next task id.
+  scheduler : Scheduler
+  /// The task whose callback is running now, or `None` for the root/sync
+  /// context, whose error slot is the interpreter's global `last_error`.
+  mut current_task : Task?
+  /// Host asynchronous operations registered for this interpreter, keyed by
+  /// their `&name` slot. A frame's own names win over these, and these win over
+  /// the shared initial builtin table.
+  mut host_builtins : EnvTable
 }
 
 ///|
@@ -90,6 +99,9 @@ fn Interpreter::make(
     module_stack: [],
     sources: @sorted_map.SortedMap::empty(),
     next_source: 1,
+    scheduler: Scheduler::new(),
+    current_task: None,
+    host_builtins: empty_env_table,
   }
 }
 
@@ -374,6 +386,8 @@ pub fn Interpreter::eval(
   }
   let value = captured.prepare[0]
   self.global = captured.with_prepare([])
+  self.captured_env = None
+  self.run_until_idle()
   value
 }
 
@@ -389,11 +403,14 @@ fn bind_name(env : Env, name : String, value : Value) -> Env {
 
 ///|
 /// Look up a normal name in the frame's own names, its subject scope overlay,
-/// or the shared builtin table. Every frame logically captures every name, so
-/// a name that none of them holds reads as `nil`.
+/// this interpreter's host operations, or the shared builtin table. Every frame
+/// logically captures every name, so a name that none of them holds reads as
+/// `nil`.
 #inline
 fn lookup_name(interp : Interpreter, env : Env, name : String) -> Value {
   if env.lookup(name) is Some(value) {
+    value
+  } else if interp.host_builtins.get(name) is Some(value) {
     value
   } else if interp.initial.get(name) is Some(value) {
     value
@@ -1692,7 +1709,7 @@ fn order_rank(value : Value) -> Int32 {
     PString(_) => 3
     PVector(_) => 4
     PMap(_) => 5
-    PScope | PFunction(_) => abort("only a data value has a rank")
+    PScope | PTask(_) | PFunction(_) => abort("only a data value has a rank")
   }
 }
 
@@ -1755,6 +1772,12 @@ fn compare_values(
     raise eval_error(
       position,
       "`\{label}` cannot compare a function; a function is not data",
+    )
+  }
+  if left_key.payload is PTask(_) || right_key.payload is PTask(_) {
+    raise eval_error(
+      position,
+      "`\{label}` cannot compare a task; a task is not data",
     )
   }
   let left_rank = order_rank(left_key)
@@ -1880,8 +1903,9 @@ fn with_env(env : Env, receiver : Value) -> Env {
 
 ///|
 /// The value a dot body reads, resolved without opening the frame the dot would
-/// build: the receiver's scope overlay first, then the shared initial builtin
-/// table. Ambient names use the explicit `^` forms through the general path.
+/// build: the receiver's scope overlay first, then host operations registered
+/// on this interpreter, then the shared initial builtin table. Ambient names
+/// use the explicit `^` forms through the general path.
 #inline
 fn lookup_in_frame(
   interp : Interpreter,
@@ -1889,6 +1913,8 @@ fn lookup_in_frame(
   name : String,
 ) -> Value? {
   if receiver.scope is Some(table) && table.get(name) is Some(value) {
+    Some(value)
+  } else if interp.host_builtins.get(name) is Some(value) {
     Some(value)
   } else {
     interp.initial.get(name)

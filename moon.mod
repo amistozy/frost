@@ -23,4 +23,4 @@ keywords = [ "interpreter", "language", "dynamic-scoping", "immutable" ]
 
 preferred_target = "wasm"
 
-description = "Frost is a small dynamically typed language with first-class environments, immutable persistent data and UCS-style pattern conditionals"
+description = "Frost is a small dynamically typed language with first-class environments, immutable persistent data, UCS-style pattern conditionals and cooperative tasks"

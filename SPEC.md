@@ -17,7 +17,7 @@ A conforming implementation MUST:
 - accept the syntax and evaluate the program forms described here, including
   UCS conditionals, patterns, nested splits and module paths;
 - preserve immutability of values and persistent collections;
-- follow the evaluation order and frame rules in sections 3 through 8;
+- follow the evaluation order and frame rules in sections 3 through 8 and the task rules in section 11;
 - report syntax, runtime and incomplete-input failures through the public error
   model in section 10.
 
@@ -128,6 +128,7 @@ pure `env` value with that scope.
 | `vector` | persistent indexed sequence | Indexed `get` answers `nil` when out of range; `set` and `slice` validate bounds. |
 | `map` | persistent map with string keys | Keys are normalized as in section 3.2; entries iterate in sorted key order. |
 | `env` | pure scope payload | First-class environment; prints as `<env>` unless it supplies a custom `&str` hook. |
+| `task` | opaque cooperative task handle | Printed as `<task>`; not callable or data, and never equal or ordered (section 11). |
 
 - Every value other than `nil` MAY carry a scope overlay: an immutable name
   table. Extending a value's scope produces a new value sharing the same
@@ -165,6 +166,7 @@ Display text is for a reader, not for reading back as source:
 - a map renders as `#{key: value, ...}` with entries in sorted key order and
   values rendered recursively;
 - an environment without a custom `&str` hook renders as `<env>`;
+- a task handle renders as `<task>`;
 - `nil`, booleans and numbers use their literal spellings; a number prints as
   the standard library writes a `Double`, without a trailing `.0` when integral.
 
@@ -202,15 +204,15 @@ Map entries iterate in sorted key order, where keys compare as strings do
 - Data payloads keep their intrinsic equality and ordering even when their
   scope carries a `&key` hook: numbers, strings, booleans, vectors and maps
   compare by payload.
-- An environment whose `&key` chain reaches no key, and a raw function, are
-  never equal to anything (not even to themselves); callable values follow the
-  rule of their payload. `==` and `!=` produce a boolean using these rules and
-  never call arithmetic hooks.
+- An environment whose `&key` chain reaches no key, a raw function, and a task
+  handle are never equal to anything (not even to themselves); callable values
+  follow the rule of their payload. `==` and `!=` produce a boolean using these
+  rules and never call arithmetic hooks.
 - `<`, `<=`, `>` and `>=` order data values by type rank: `nil` < `bool` <
   `number` < `string` < `vector` < `map`, then by payload contents as above. An
-  env is first reduced through its `&key` chain; an env with no key, a function
-  and `NaN` cannot be ordered and produce a runtime error when an ordering needs
-  them. A comparison that nests beyond the implementation's documented depth
+  env is first reduced through its `&key` chain; an env with no key, a function,
+  a task and `NaN` cannot be ordered and produce a runtime error when an ordering
+  needs them. A comparison that nests beyond the implementation's documented depth
   limit MUST report a runtime error rather than recurse forever.
 - Signed zeroes compare equal.
 
@@ -229,8 +231,10 @@ normal name lookup resolves in this order:
 
 1. `own`;
 2. the subject's scope overlay (`bindings`);
-3. the shared builtin table;
-4. `nil`.
+3. the host asynchronous operations registered with
+   `Interpreter::register_async_op` (section 11);
+4. the shared builtin table;
+5. `nil`.
 
 A bare function call extends the caller's frame by adding parameter bindings to
 `own`; it does not open a fresh frame, change `bindings`, or change `subject`.
@@ -742,14 +746,15 @@ only; a named argument is a runtime error.
   and answers `nil`; `println` takes zero or one argument, writes the text and a
   newline and answers `nil`. Programs report recoverable failures with
   `fail($message)`, which renders its one argument, stores the text in the
-  interpreter's error slot and answers `nil`; `why` takes no arguments and
-  answers the slot text, or `nil` when no failure was recorded, leaving the slot
-  unchanged. No builtin raises a runtime error explicitly: runtime errors come
-  from the interpreter and other builtins.
+  current task's error slot (or the interpreter's root slot when no task
+  callback is running, section 11) and answers `nil`; `why` takes no arguments
+  and answers the current slot text, or `nil` when no failure was recorded,
+  leaving the slot unchanged. No builtin raises a runtime error explicitly:
+  runtime errors come from the interpreter and other builtins.
 - **Values**: `str` answers the rendered text of its receiver as a string; `type`
   answers the receiver's type name (`nil`, `bool`, `number`, `string`, `vector`,
-  `map`, `env`); `length` and `is_empty` work on strings, vectors and maps;
-  equality and ordering are the operators of section 5.2.
+  `map`, `env`, `task`); `length` and `is_empty` work on strings, vectors and
+  maps; equality and ordering are the operators of section 5.2.
 - **Vectors**: `get`, `set`, `push`, `pop`, `peek`, `concat`, `slice`, `take`,
   `drop`, `rev`, `map`, `filter`, `fold`, `each`, `sort`, `sort_by`, `contains`,
   `make`, `makei`, `singleton` and `range`. `get` accepts any integer index and
@@ -772,7 +777,8 @@ only; a named argument is a runtime error.
   calls `f($acc, $key, $value)`; `each` answers `nil`.
 - Vector and map `each` run their callback for its effects and answer `nil`.
 - **Strings**: `length`, `get`, `slice`, `take`, `drop`, `rev`, `concat`,
-  `split`, `join`, `trim`, `trim_start`, `trim_end`, `to_upper`, `to_lower`,
+  `split`, `join` (the string method taking one separator argument; see also the
+  task form of `join` below), `trim`, `trim_start`, `trim_end`, `to_upper`, `to_lower`,
   `has_prefix`, `has_suffix`, `replace`, `replace_all`, `repeat`, `contains` and
   `parse_number`. String lengths, indices and slices count code points; `get`
   answers a one-character string or `nil` when out of range (or negative);
@@ -786,6 +792,12 @@ only; a named argument is a runtime error.
 - **Numbers**: arithmetic, `abs`, `ceil`, `floor`, `round`, `trunc`, `sqrt`,
   `signum`, `is_nan`, `is_inf`, `is_finite`, `min`, `max` and `clamp`. Numeric
   methods take numbers and validate their argument shapes.
+- **Tasks**: `spawn($body)` answers a task handle and queues the body; `join`
+  and its alias `await` wait for a task with a continuation; `sleep($ms, &k)`
+  queues a timer; `yield(&k)` yields to the ready queue; `cancel($task)` cancels
+  a pending task. The task form of `join($task, &k)` takes two arguments (or a
+  task as its first argument), which distinguishes it from the one-argument
+  string method; see section 11 for their contracts.
 
 ### 9.2 Protocol hooks
 
@@ -888,17 +900,20 @@ any other program.
 - Recoverable operations answer a non-nil value on success and `nil` on failure.
   An operation that can fail and has no meaningful result MUST answer a non-nil
   success value (for example `true`) rather than `nil`.
-- The interpreter keeps one error slot, initially empty. Only `fail` writes it; a
-  later failure overwrites the earlier text. Successful operations, `why` and
-  pattern matching do not clear it, and reading `why` leaves it unchanged.
-- `why` answers the slot text, or `nil` when the slot is empty. It is the
-  diagnostic of the most recent recoverable failure, not the cause of every
+- The interpreter keeps a root error slot, initially empty, for synchronous
+  evaluation; each spawned task has an error slot of its own (section 11).
+  `fail` writes the current task slot when it runs in a task callback, and the
+  root slot otherwise; a later failure overwrites the earlier text. Successful
+  operations, `why` and pattern matching do not clear a slot, and reading `why`
+  leaves it unchanged.
+- `why` answers the current slot text, or `nil` when the slot is empty. It is
+  the diagnostic of the most recent recoverable failure, not the cause of every
   `nil` value.
 - Builtins that use `nil` for absence (`get`, `pop`, `peek`, `parse_number`) do
   not write the slot. `fail` is how a program records a reason before answering
   `nil`. Runtime errors are raised only by the interpreter and builtins; when
-  `Interpreter::render_error` renders a runtime error while the slot holds text,
-  it appends that text as a `last failure: <text>` line (section 10).
+  `Interpreter::render_error` renders a runtime error while the root slot holds
+  text, it appends that text as a `last failure: <text>` line (section 10).
 
 ## 10. Errors and Resource Limits
 
@@ -917,7 +932,7 @@ top-level source; a module position renders as its message alone, and an
 `IncompleteInput` has no source position. `Interpreter::render_error(error,
 source)` renders an error against the source it belongs to, quoting a registered
 module's own source with its canonical id above the snippet. For a runtime error,
-when the interpreter's error slot holds text, `render_error` appends a line
+when the interpreter's root error slot holds text, `render_error` appends a line
 `last failure: <text>` after the rendered diagnostic; `message` and
 `FrostError::render` do not read the slot. `is_incomplete()` tells whether more
 input could complete the program; the REPL uses it to decide whether to keep
@@ -944,3 +959,131 @@ implementation enforces these limits:
 
 Message texts beyond the formats above and the errors named in this section are
 implementation-defined.
+
+## 11. Tasks and Asynchronous Execution
+
+Frost's asynchronous form is an ordinary call with an explicit continuation.
+There is no `async` keyword and no `await` syntax (`await` is an ordinary builtin
+alias of `join`) and no implicit continuation rewriting: a CPS function takes
+its continuation as its last parameter, and a continuation
+receives one result value. The existing `<-` statement and trailing-block call
+rule (sections 6.3 and 7.2) provide the convenient spelling:
+`$v <- f(args); rest` is `f(args) { $v -> rest }`. A function conventionally
+names its last continuation parameter `&k` and ends with `k(value)` on success;
+on failure it calls `fail(message)` (which records the reason and answers
+`nil`) and passes that `nil` on with `k(nil)`.
+
+### 11.1 Scheduler and root driver
+
+- Each interpreter owns a single-threaded, cooperative scheduler with a FIFO
+  ready queue and a timer queue over a virtual millisecond clock. Immutable
+  Frost values are shared by tasks without locks.
+- A queued callback runs synchronously to completion before the next callback
+  starts. Callbacks do not block; an operation such as `sleep` registers a
+  continuation and returns `nil` immediately.
+- `Interpreter::eval` evaluates the root program synchronously as before and
+  then runs the scheduler until idle: until there is neither a ready callback
+  nor a timer. The value of `eval` is still the value the root program produced.
+  `Interpreter::step()` runs at most one scheduled callback or awakened timer
+  and answers whether it made progress; `Interpreter::run_until_idle()` runs
+  until idle. A synchronous program leaves the scheduler empty, so its behavior
+  is unchanged.
+- Ready callbacks run in FIFO order. Timers become ready only after the ready
+  queue is empty: the clock advances to the earliest timer deadline, and every
+  timer due then becomes ready in insertion order. Earlier deadlines run before
+  later ones; equal deadlines keep FIFO order.
+- Every scheduled callback remembers the caller frame it was written in, so
+  dynamic scope is preserved when it resumes, and the logical task whose error
+  slot it uses (section 11.6).
+
+### 11.2 Tasks and `spawn`
+
+- `spawn($body)` expects a callable body, creates a pending child task, queues
+  the body as a ready callback and answers the opaque task handle immediately.
+  The body later receives one argument: a callable `done` continuation for that
+  task. Calling `done(value)` completes the task with `value`; calling `done`
+  with no argument completes it with `nil`. A later `done` call is ignored:
+  the first completion wins. A spawned task remains pending until its `done` is
+  called or the task is cancelled, even after the body itself returns (the body
+  normally returns while a suspended operation is pending).
+- Each task has its own error slot. `fail` in any callback, awaited call or
+  continuation running in that task writes this slot; `why` reads it
+  (section 11.6). A task whose completion value is `nil` while its slot holds
+  text is a failed task. A non-`nil` completion is successful even if the slot
+  holds an earlier failure text; a `nil` completion with an empty slot is a
+  successful `nil` result.
+- A task handle has type `task`, displays as `<task>`, is not callable, has no
+  readable fields, is never equal to anything (including itself), and cannot be
+  ordered; ordering a task is a runtime error. The `done` value handed to a
+  spawned body is the same task payload made callable through its internal
+  completion hook; it is passed to the body rather than installed as a global
+  builtin.
+
+### 11.3 `join`, `await` and `cancel`
+
+- `join($task, &k)` waits for `$task` and invokes continuation `k` once with
+  the task's result. `await` is an alias with the same contract. The call
+  answers `nil` immediately and always delivers the continuation through the
+  ready queue, even when the task has already completed. Called from inside the
+  task being joined raises a runtime error.
+- A continuation waiting on a succeeded task receives its result value and the
+  waiter's error slot is left unchanged. A failed child passes `nil`; just
+  before the waiter's continuation runs, the child's error text is recorded in
+  the waiting task's slot (or the root slot when waiting from synchronous root
+  code), so `why` there explains the child failure. This is how a `spawn`ed
+  task's isolated failure is transferred to its parent at `join`.
+- `cancel($task)` answers `nil`. Cancelling a pending task completes it as a
+  failed task with result `nil` and error text `cancelled`, wakes its waiters
+  with that failure, and causes queued callbacks and timers belonging to the
+  cancelled task to be discarded without running. Cancelling an already
+  completed task is a no-op, and a late `done` after cancellation is ignored.
+
+### 11.4 `sleep` and `yield`
+
+- `sleep($ms, &k)` requires a non-negative finite number of milliseconds and a
+  callable continuation. It registers a timer at the current virtual time plus
+  `$ms`, answers `nil` immediately, and later invokes the continuation with
+  `nil` in the same logical task context.
+- `yield(&k)` puts its continuation at the back of the ready queue without
+  advancing the clock and answers `nil` immediately; the continuation receives
+  `nil` in the same task context. `sleep(0, &k)` uses a timer at the current
+  time, so it runs after callbacks already ready at that point.
+
+### 11.5 Host asynchronous operations
+
+- A host registers an operation on one interpreter with
+  `Interpreter::register_async_op(name, op)`, where
+  `AsyncOp = (Array[Value], (AsyncResult) -> Unit) -> Unit` and
+  `AsyncResult` is `AsyncOk(Value)` or `AsyncFailed(String)`. The name may be
+  written with or without a leading `&`; it resolves after the frame's own
+  names and subject overlay and before the shared builtin table.
+- A Frost call to the operation passes its ordinary operation arguments followed
+  by the continuation as the last argument, usually through `<-`, for example
+  `$v <- host_get($url);`. The handler receives the prefix arguments without
+  that continuation and a completion callback that it may call once,
+  immediately or later from the host's single-threaded loop. A second completion
+  call is ignored.
+- Completion is always delivered by registering a ready callback, never
+  reentrantly during the handler. `AsyncOk(value)` invokes the continuation with
+  `value` in the captured task context. `AsyncFailed(reason)` records `reason` as
+  a failure in that task context (or the root slot) and invokes the continuation
+  with `nil`.
+- A deferred host operation that has not completed leaves no ready callback or
+  timer, so `eval` returns with the task waiting. When the host later calls the
+  completion callback, it drives the resulting callback with `step()` or
+  `run_until_idle()`.
+
+### 11.6 Task-level error slots
+
+- Synchronous evaluation and callbacks scheduled from root code use the
+  interpreter's root error slot, preserving the behavior of section 9.3.
+- Every spawned task has its own initially empty error slot. Its body and every
+  continuation resumed in that logical task read and write this slot; another
+  task's `fail` is invisible until joined.
+- A `<-` awaited CPS call continues in the same logical task: a callee that
+  calls `fail` before invoking its continuation makes that reason visible to
+  `why` at the continuation.
+- A host operation failure and a failed child joined from a waiting task both
+  record their reason in the waiting task's slot immediately before its
+  continuation runs, so the continuation's `why` observes the transferred
+  reason.

@@ -156,7 +156,7 @@ fn method_builtins() -> Array[BuiltinEntry] {
     ("keys", Pure, builtin_keys),
     ("values", Pure, builtin_values),
     ("split", Pure, builtin_split),
-    ("join", Pure, builtin_join),
+    ("join", Callback, builtin_join),
     ("trim", Pure, builtin_trim),
     ("trim_start", Pure, builtin_trim_start),
     ("trim_end", Pure, builtin_trim_end),
@@ -200,6 +200,11 @@ fn plain_builtins() -> Array[BuiltinEntry] {
     ("range", Pure, builtin_range),
     ("fail", Pure, builtin_fail),
     ("why", Pure, builtin_why),
+    ("spawn", Callback, builtin_spawn),
+    ("await", Callback, builtin_await),
+    ("sleep", Callback, builtin_sleep),
+    ("yield", Callback, builtin_yield),
+    ("cancel", Callback, builtin_cancel),
   ]
 }
 
@@ -1068,9 +1073,19 @@ fn builtin_split(call : BuiltinCall) -> Value raise FrostError {
 }
 
 ///|
+/// `join` carries both the string method on a vector receiver and the task
+/// continuation form `join($task, &k)`. A task first argument, or two or more
+/// arguments outside a vector receiver, selects the task form; a vector
+/// receiver keeps the one-argument string contract and its arity errors.
 fn builtin_join(call : BuiltinCall) -> Value raise FrostError {
-  let { pos, .. } = call
+  let count = call.arguments.length()
   let receiver = receiver_of(call)
+  let is_task_argument = count >= 1 && call.arguments[0].payload is PTask(_)
+  let receiver_is_vector = receiver.payload is PVector(_)
+  if is_task_argument || (count >= 2 && !receiver_is_vector) {
+    return async_join(call, "join")
+  }
+  let { pos, .. } = call
   let arguments = expect_arguments(call, "join", 1)
   let items = expect_vector(receiver, "join", pos)
   let separator = expect_string(arguments[0], "join", pos)
@@ -1311,7 +1326,7 @@ fn builtin_fail(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let arguments = expect_arguments(call, "fail", 1)
   let text = interp.display_in(caller, arguments[0], pos)
-  interp.last_error = Some(text)
+  interp.record_task_failure(text)
   Value::nil()
 }
 
@@ -1321,7 +1336,7 @@ fn builtin_fail(call : BuiltinCall) -> Value raise FrostError {
 fn builtin_why(call : BuiltinCall) -> Value raise FrostError {
   let { interp, .. } = call
   expect_no_arguments(call, "why")
-  if interp.last_error is Some(text) {
+  if interp.current_task_error() is Some(text) {
     Value::string(text)
   } else {
     Value::nil()
