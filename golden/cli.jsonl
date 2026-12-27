@@ -132,3 +132,4 @@
 {"src":"@{..$missing, 9}","out":"@{9}\n"}
 {"src":"@{..1}","err":"`..` expects a vector or nil"}
 {"src":"$t = spawn { &k -> <- yield; k(21) }; $r <- $t.wait; $r * 2","out":"42\n"}
+{"src":"$t = spawn { &k -> <- sleep(10000); k(1) }; $t.cancel; $v <- $t.wait; $v || why","out":"task cancelled\n"}

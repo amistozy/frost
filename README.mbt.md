@@ -293,11 +293,21 @@ $message <- $second.wait;
 > @{$number, $message};
 ```
 
+Task handles also control task lifetime: `$task.cancel` fails a running task
+with `task cancelled`, cancels its pending operation and child tasks, and wakes
+its waiters with `nil`. `$task.wait_timeout($ms)` waits like `.wait`, but resumes
+with `nil` and `wait timed out` if the task does not finish in `$ms`
+milliseconds; it does not cancel the task. `wait_any($tasks)` waits for the
+first completed task in a non-empty vector and resumes with an env holding
+`$task` and `$value` on success, or with `nil` and the transferred failure
+reason when that task failed.
+
 Every interpreter includes callback-style built-in async operations:
-`sleep($ms)`, `yield`, `run_process($command, $args)`, `http_get($url)` and the
-`$task.wait` task method. They take the continuation as their last Frost
-argument and are normally written with `<-`; ordinary frame bindings can shadow
-their names.
+`sleep($ms)`, `yield`, `run_process($command, $args)`, `http_get($url)` and
+`wait_any($tasks)`. Task handles provide `$task.wait`, `$task.cancel` and
+`$task.wait_timeout($ms)`. Operations and waits take the continuation as their
+last Frost argument and are normally written with `<-`; ordinary frame bindings
+can shadow their names.
 
 ## Modules are values
 

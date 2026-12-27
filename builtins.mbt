@@ -182,6 +182,8 @@ fn method_builtins() -> Array[BuiltinEntry] {
     ("max", Pure, builtin_max),
     ("clamp", Pure, builtin_clamp),
     ("wait", Callback, builtin_wait),
+    ("cancel", Callback, builtin_cancel),
+    ("wait_timeout", Callback, builtin_wait_timeout),
   ]
 }
 
@@ -202,6 +204,7 @@ fn plain_builtins() -> Array[BuiltinEntry] {
     ("fail", Pure, builtin_fail),
     ("why", Pure, builtin_why),
     ("spawn", Callback, builtin_spawn),
+    ("wait_any", Callback, builtin_wait_any),
   ]
   for entry in async_plain_builtin_entries() {
     entries.push(entry)

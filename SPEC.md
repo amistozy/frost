@@ -978,12 +978,28 @@ dynamic host registration API.
   opaque handle of type `task` (displayed as `<task>`, not data, never equal and
   not orderable). `$body` is called in the caller's frame with one completion
   callback parameter, conventionally `&k`; it completes the task by calling
-  `k(value)` (or `k()` for `nil`). The task method `$task.wait` waits for the task and resumes its
-  continuation with the result, usually written `$result <- $task.wait; rest`.
-  A task that finishes with `nil` while its own error slot holds text, or raises
-  a runtime error, transfers its failure reason to the waiting task and yields
-  `nil`. `eval_async` waits for all spawned tasks before returning; tasks share
-  the interpreter's output buffer.
+  `k(value)` (or `k()` for `nil`). The task method `$task.wait` waits for the task
+  and resumes its continuation with the result, usually written
+  `$result <- $task.wait; rest`. A task that finishes with `nil` while its own
+  error slot holds text, or raises a runtime error, transfers its failure reason
+  to the waiting task and yields `nil`. `eval_async` waits for all spawned tasks
+  before returning; tasks share the interpreter's output buffer.
+- `$task.cancel` fails a not-yet-completed task with reason `task cancelled`,
+  cancels its pending host operation and waits, marks pending waits inactive,
+  recursively cancels child tasks, and wakes waiters with `nil`; cancelling a
+  completed task is a no-op. Cancellation is cooperative: it takes effect at
+  suspension points and before a queued continuation runs, not in the middle of
+  synchronous Frost code.
+- `$task.wait_timeout($ms)` waits like `$task.wait`, but if the task has not
+  completed after `$ms` non-negative integer milliseconds it resumes with `nil`
+  and records `wait timed out` in the waiting task's error slot; it does not
+  cancel the task.
+- `wait_any($tasks)` takes a non-empty vector of task handles and resumes when
+  the first task completes. A successful completion resumes with an env whose
+  `$task` and `$value` fields hold the winning task and its result; if that task
+  failed, the waiter receives `nil` and the failure reason is transferred to the
+  waiting task's error slot. Empty vectors and non-task elements are runtime
+  errors.
 - Every interpreter includes callback-style async operations in the shared
   builtin table; they take the continuation as their last Frost argument, and
   wrong argument shapes and operational failures resume with `nil` and set the

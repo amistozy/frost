@@ -22,14 +22,24 @@ priv enum TaskHandleValue {
 }
 
 ///|
+/// Shared activation state for one wait registration. All waiters registered by
+/// a single `wait_any` share one token so only the first completion resumes.
+#unsafe_cycle_free
+priv struct WaitToken {
+  mut active : Bool
+}
+
+///|
 /// One pending wait continuation on a spawned task.
 #unsafe_cycle_free
 priv struct TaskWaiter {
-  mut active : Bool
+  token : WaitToken
   function : Value
   env : Env
   task : FrostTask?
   pos : Position
+  any : Bool
+  mut timeout_task : @async.Task[Unit]?
 }
 
 ///|
@@ -41,9 +51,13 @@ priv struct FrostTask {
   id : Int32
   mut completed : Bool
   mut failed : Bool
+  mut cancelled : Bool
   mut result : Value
   mut error : String?
   waiters : Array[TaskWaiter]
+  children : Array[FrostTask]
+  mut pending_op : @async.Task[Unit]?
+  mut pending_waiters : Array[TaskWaiter]
 }
 
 ///|
@@ -55,6 +69,7 @@ priv struct AsyncRuntime {
   mut group : @async.TaskGroup?
   mut current_task : FrostTask?
   mut root_value : Value
+  mut root_continued : Bool
   mut failure : FrostError?
   mut next_task_id : Int32
 }
@@ -65,6 +80,7 @@ fn AsyncRuntime::new() -> AsyncRuntime {
     group: None,
     current_task: None,
     root_value: Value::nil(),
+    root_continued: false,
     failure: None,
     next_task_id: 1,
   }
@@ -104,9 +120,13 @@ fn Interpreter::new_task(self : Interpreter) -> FrostTask {
     id: self.next_task_id(),
     completed: false,
     failed: false,
+    cancelled: false,
     result: Value::nil(),
     error: None,
     waiters: [],
+    children: [],
+    pending_op: None,
+    pending_waiters: [],
   }
 }
 
@@ -122,7 +142,7 @@ fn Interpreter::resume_continuation(
   argument : Value,
   failure : String?,
   pos : Position,
-) -> Unit {
+) -> Value {
   let previous = self.runtime.current_task
   self.runtime.current_task = task
   if failure is Some(reason) {
@@ -145,10 +165,78 @@ fn Interpreter::resume_continuation(
     }
   }
   match task {
-    Some(current) if current.id == 0 => self.runtime.root_value = value
+    Some(current) if current.id == 0 => {
+      self.runtime.root_value = value
+      self.runtime.root_continued = true
+    }
     _ => ()
   }
   self.runtime.current_task = previous
+  value
+}
+
+///|
+fn Interpreter::current_task_finished(self : Interpreter) -> Bool {
+  match self.runtime.current_task {
+    Some(task) if task.id != 0 => task.completed || task.cancelled
+    _ => false
+  }
+}
+
+///|
+/// Wake one waiter with a result or failure in the waiting task's context.
+fn Interpreter::resume_waiter(
+  self : Interpreter,
+  waiter : TaskWaiter,
+  argument : Value,
+  failure : String?,
+) -> Value {
+  waiter.token.active = false
+  if waiter.timeout_task is Some(timeout) {
+    waiter.timeout_task = None
+    timeout.cancel()
+  }
+  if waiter.task is Some(waiting) {
+    waiting.pending_waiters = []
+    if waiting.completed || waiting.cancelled {
+      return Value::nil()
+    }
+  }
+  self.resume_continuation(
+    waiter.function,
+    waiter.env,
+    waiter.task,
+    argument,
+    failure,
+    waiter.pos,
+  )
+}
+
+///|
+/// Deliver one completed task's result to a waiter.
+fn Interpreter::deliver_completed_waiter(
+  self : Interpreter,
+  completed : FrostTask,
+  waiter : TaskWaiter,
+) -> Value {
+  let failure = if completed.failed {
+    Some(completed.error.unwrap_or("task failed"))
+  } else {
+    None
+  }
+  let argument = if completed.failed {
+    Value::nil()
+  } else if waiter.any {
+    Value::env(
+      @sorted_map.SortedMap([
+        ("$task", Value::task(completed)),
+        ("$value", completed.result),
+      ]),
+    )
+  } else {
+    completed.result
+  }
+  self.resume_waiter(waiter, argument, failure)
 }
 
 ///|
@@ -171,24 +259,45 @@ fn Interpreter::complete_task(
   }
   task.waiters.truncate(0)
   for waiter in waiters {
-    if waiter.active {
-      waiter.active = false
-      let failure = if task.failed {
-        Some(task.error.unwrap_or("task failed"))
-      } else {
-        None
-      }
-      let argument = if task.failed { Value::nil() } else { task.result }
-      self.resume_continuation(
-        waiter.function,
-        waiter.env,
-        waiter.task,
-        argument,
-        failure,
-        waiter.pos,
-      )
+    if waiter.token.active {
+      ignore(self.deliver_completed_waiter(task, waiter))
     }
   }
+}
+
+///|
+/// Cancel one task: fail it, cancel any pending host operation and waiters, and
+/// propagate cancellation to child tasks.
+fn Interpreter::cancel_task(self : Interpreter, task : FrostTask) -> Unit {
+  if task.completed {
+    return
+  }
+  task.cancelled = true
+  task.error = Some("task cancelled")
+  if task.pending_op is Some(operation) {
+    task.pending_op = None
+    operation.cancel()
+  }
+  let pending : Array[TaskWaiter] = []
+  for waiter in task.pending_waiters {
+    pending.push(waiter)
+  }
+  task.pending_waiters.truncate(0)
+  for waiter in pending {
+    waiter.token.active = false
+    if waiter.timeout_task is Some(timeout) {
+      waiter.timeout_task = None
+      timeout.cancel()
+    }
+  }
+  let children : Array[FrostTask] = []
+  for child in task.children {
+    children.push(child)
+  }
+  for child in children {
+    self.cancel_task(child)
+  }
+  self.complete_task(task, Value::nil())
 }
 
 ///|
@@ -231,31 +340,45 @@ fn async_host_builtin_fn(display_name : String, f : AsyncHostFn) -> BuiltinFn {
       )
     }
     let task = interp.runtime.current_task
-    ignore(
-      group.spawn(async fn() {
-        let result = run_async_host(f, op_arguments)
+    let operation = group.spawn(async fn() {
+      let result = run_async_host(f, op_arguments)
+      let stopped = match task {
+        Some(current) => {
+          current.pending_op = None
+          current.completed || current.cancelled
+        }
+        None => false
+      }
+      if !stopped {
         match result {
           AsyncOk(value) =>
-            interp.resume_continuation(
-              continuation,
-              caller,
-              task,
-              value,
-              None,
-              pos,
+            ignore(
+              interp.resume_continuation(
+                continuation,
+                caller,
+                task,
+                value,
+                None,
+                pos,
+              ),
             )
           AsyncFailed(reason) =>
-            interp.resume_continuation(
-              continuation,
-              caller,
-              task,
-              Value::nil(),
-              Some(reason),
-              pos,
+            ignore(
+              interp.resume_continuation(
+                continuation,
+                caller,
+                task,
+                Value::nil(),
+                Some(reason),
+                pos,
+              ),
             )
         }
-      }),
-    )
+      }
+    })
+    if task is Some(current) {
+      current.pending_op = Some(operation)
+    }
     Value::nil()
   }
 }
@@ -355,19 +478,24 @@ fn builtin_spawn(call : BuiltinCall) -> Value raise FrostError {
     raise eval_error(pos, "`spawn` requires Interpreter::eval_async")
   }
   let task = interp.new_task()
+  if interp.runtime.current_task is Some(parent) {
+    parent.children.push(task)
+  }
   let callback = Value::task_done(task)
   ignore(
     group.spawn(fn() {
-      let previous = interp.runtime.current_task
-      interp.runtime.current_task = Some(task)
-      ignore(call_function(interp, caller, body, [callback], pos)) catch {
-        error =>
-          if !task.completed {
-            task.error = Some(error.message())
-            interp.complete_task(task, Value::nil())
-          }
+      if !task.completed && !task.cancelled {
+        let previous = interp.runtime.current_task
+        interp.runtime.current_task = Some(task)
+        ignore(call_function(interp, caller, body, [callback], pos)) catch {
+          error =>
+            if !task.completed {
+              task.error = Some(error.message())
+              interp.complete_task(task, Value::nil())
+            }
+        }
+        interp.runtime.current_task = previous
       }
-      interp.runtime.current_task = previous
     }),
   )
   Value::task(task)
@@ -384,31 +512,156 @@ fn builtin_wait(call : BuiltinCall) -> Value raise FrostError {
   let arguments = expect_arguments(call, "wait", 1)
   let continuation = arguments[0]
   expect_function(continuation, "wait", pos)
+  if interp.current_task_finished() {
+    return Value::nil()
+  }
+  let token : WaitToken = { active: true, }
   let waiter : TaskWaiter = {
-    active: true,
+    token,
     function: continuation,
     env: caller,
     task: interp.runtime.current_task,
     pos,
+    any: false,
+    timeout_task: None,
   }
   if task.completed {
-    waiter.active = false
-    let failure = if task.failed {
-      Some(task.error.unwrap_or("task failed"))
-    } else {
-      None
-    }
-    let argument = if task.failed { Value::nil() } else { task.result }
-    interp.resume_continuation(
-      continuation,
-      caller,
-      waiter.task,
-      argument,
-      failure,
-      pos,
+    return interp.deliver_completed_waiter(task, waiter)
+  }
+  task.waiters.push(waiter)
+  if interp.runtime.current_task is Some(waiting) {
+    waiting.pending_waiters.push(waiter)
+  }
+  Value::nil()
+}
+
+///|
+/// `$task.cancel` fails a still-running task with `task cancelled`, cancels its
+/// pending operation and waiters, and propagates to child tasks.
+fn builtin_cancel(call : BuiltinCall) -> Value raise FrostError {
+  let { interp, pos, .. } = call
+  let receiver = receiver_of(call)
+  let task = expect_task(receiver, "cancel", pos)
+  expect_no_arguments(call, "cancel")
+  interp.cancel_task(task)
+  Value::nil()
+}
+
+///|
+/// Parse the timeout argument of `wait_timeout`.
+fn wait_timeout_ms(value : Value, pos : Position) -> Int32 raise FrostError {
+  let ms = expect_number(value, "wait_timeout", pos)
+  if ms.is_nan() ||
+    ms.is_inf() ||
+    ms < 0.0 ||
+    ms != ms.floor() ||
+    ms > 2147483647.0 {
+    raise eval_error(
+      pos, "`wait_timeout` expects a non-negative integer number of milliseconds",
     )
-  } else {
+  }
+  ms.to_int()
+}
+
+///|
+/// `$task.wait_timeout($ms)` waits for a task or resumes with `nil` and
+/// `wait timed out` after `$ms` milliseconds. It does not cancel the task.
+fn builtin_wait_timeout(call : BuiltinCall) -> Value raise FrostError {
+  let { interp, caller, pos, .. } = call
+  let receiver = receiver_of(call)
+  let task = expect_task(receiver, "wait_timeout", pos)
+  let arguments = expect_arguments(call, "wait_timeout", 2)
+  let ms = wait_timeout_ms(arguments[0], pos)
+  let continuation = arguments[1]
+  expect_function(continuation, "wait_timeout", pos)
+  if interp.current_task_finished() {
+    return Value::nil()
+  }
+  let token : WaitToken = { active: true, }
+  let waiter : TaskWaiter = {
+    token,
+    function: continuation,
+    env: caller,
+    task: interp.runtime.current_task,
+    pos,
+    any: false,
+    timeout_task: None,
+  }
+  if task.completed {
+    return interp.deliver_completed_waiter(task, waiter)
+  }
+  guard interp.runtime.group is Some(group) else {
+    raise eval_error(pos, "`wait_timeout` requires Interpreter::eval_async")
+  }
+  task.waiters.push(waiter)
+  if interp.runtime.current_task is Some(waiting) {
+    waiting.pending_waiters.push(waiter)
+  }
+  let timeout_task = group.spawn(async fn() {
+    @async.sleep(ms)
+    if waiter.token.active {
+      waiter.timeout_task = None
+      ignore(interp.resume_waiter(waiter, Value::nil(), Some("wait timed out")))
+    }
+  })
+  if waiter.token.active {
+    waiter.timeout_task = Some(timeout_task)
+  }
+  Value::nil()
+}
+
+///|
+/// `wait_any($tasks)` resumes with an env holding `$task` and `$value` for the
+/// first completed task. A failed winner resumes with `nil` and transfers its
+/// failure reason.
+fn builtin_wait_any(call : BuiltinCall) -> Value raise FrostError {
+  let { interp, caller, pos, .. } = call
+  let arguments = expect_arguments(call, "wait_any", 2)
+  guard arguments[0].payload is PVector(VectorValue(items)) else {
+    raise type_error("wait_any", "a vector of tasks", arguments[0], pos)
+  }
+  let continuation = arguments[1]
+  expect_function(continuation, "wait_any", pos)
+  if interp.current_task_finished() {
+    return Value::nil()
+  }
+  let tasks : Array[FrostTask] = Array(capacity=items.length())
+  for item in items {
+    tasks.push(expect_task(item, "wait_any", pos))
+  }
+  if tasks.is_empty() {
+    raise eval_error(pos, "`wait_any` expects at least one task")
+  }
+  let token : WaitToken = { active: true, }
+  let waiting = interp.runtime.current_task
+  for task in tasks {
+    if task.completed {
+      let waiter : TaskWaiter = {
+        token,
+        function: continuation,
+        env: caller,
+        task: waiting,
+        pos,
+        any: true,
+        timeout_task: None,
+      }
+      return interp.deliver_completed_waiter(task, waiter)
+    }
+  }
+  for task in tasks {
+    let waiter : TaskWaiter = {
+      token,
+      function: continuation,
+      env: caller,
+      task: waiting,
+      pos,
+      any: true,
+      timeout_task: None,
+    }
     task.waiters.push(waiter)
+    if waiting is Some(waiting_task) {
+      waiting_task.pending_waiters.push(waiter)
+    }
   }
   Value::nil()
 }
@@ -453,13 +706,18 @@ pub async fn Interpreter::eval_async(
       id: 0,
       completed: false,
       failed: false,
+      cancelled: false,
       result: Value::nil(),
       error: None,
       waiters: [],
+      children: [],
+      pending_op: None,
+      pending_waiters: [],
     }
     self.runtime.group = Some(group)
     self.runtime.current_task = None
     self.runtime.root_value = Value::nil()
+    self.runtime.root_continued = false
     self.runtime.failure = None
     self.runtime.next_task_id = 1
     group.add_defer(fn() nocancel {
@@ -489,7 +747,9 @@ pub async fn Interpreter::eval_async(
       }
       let value = captured.prepare[0]
       self.global = captured.with_prepare([])
-      self.runtime.root_value = value
+      if !self.runtime.root_continued {
+        self.runtime.root_value = value
+      }
     }
   }) catch {
     Failure(message) =>
