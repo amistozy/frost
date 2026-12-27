@@ -609,3 +609,187 @@ async test "or patterns and with defaults" {
     syntax_error_of("1 | 2").contains("expected `;` between statements"),
   )
 }
+
+///|
+async test "UCS literal map keys and pattern mismatches" {
+  assert_eq(run("if false is false then 1 else 0"), "=> 1")
+  assert_eq(
+    run(
+      "if #{nil: \"n\", true: \"t\", false: \"f\", -1: \"neg\"} is #{nil: $a, true: $b, false: $c, -1: $d} then @{$a, $b, $c, $d} else 0",
+    ),
+    "=> @{n, t, f, neg}",
+  )
+  assert_eq(run("if #{\"a\": 1} is #{\"b\": $x} then 1 else 0"), "=> 0")
+  assert_eq(run("if #{\"a\": 1} is #{\"a\": 2} then 1 else 0"), "=> 0")
+  assert_eq(run("if 1 is #{} then 1 else 0"), "=> 0")
+  assert_eq(run("if @{1, 2} is @{ .._ } then \"any\" else 0"), "=> any")
+  assert_eq(run("if 1 is (2 with $x = 3) | 1 then 1 else 0"), "=> 1")
+  assert_eq(run("if 1 is true | ((1 | 2) with $y = 0) then 1 else 0"), "=> 1")
+}
+
+///|
+async test "UCS pattern syntax errors and incomplete input" {
+  assert_true(
+    syntax_error_of("if 1 is -$x then 1 else 0").contains(
+      "expected a number after `-` in a pattern",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if 1 is 1 as &f then 1 else 0").contains(
+      "expected a `$` name after `as`",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if #{} is #{ -$x: 1 } then 1 else 0").contains(
+      "expected a number after `-` in a map pattern key",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if #{} is #{ .., \"a\": 1 } then 1 else 0").contains(
+      "`..` must be the last item in a map pattern",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if #{} is #{ \"a\": 1 \"b\": 2 } then 1 else 0").contains(
+      "expected `,` or `}` in map pattern",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if @{} is @{ $x $y } then 1 else 0").contains(
+      "expected `,` or `}` in vector pattern",
+    ),
+  )
+  assert_true(
+    syntax_error_of("$e = { $x = 1 }; if $e is { , $x } then 1 else 0").contains(
+      "expected a field in an env pattern",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if { true then 1 false then 2 }").contains(
+      "expected `;` or `}` in branch block",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if 1 is { 1 then 2 3 then 4 }").contains(
+      "expected `;` or `}` in pattern branch block",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if 1 is { else 2 }").contains(
+      "`else` belongs after the closing `}`",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if! 1 is { 1 then 2 } else 3; 4").contains(
+      "`if!` takes one condition chain; write nested branches with `if`",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if! true and { true then 1 } else 3; 4").contains(
+      "`if!` takes one condition chain; write nested branches with `if`",
+    ),
+  )
+  assert_true(
+    syntax_error_of(
+      "if @{1} is true | (@{ $a, ..$rest, $b } with $a = 0) then 1 else 0",
+    ).contains("`with` cannot bind `$a`"),
+  )
+  assert_true(
+    syntax_error_of(
+      "if @{} is true | (@{ $a, ..$rest, $b } with $rest = 0) then 1 else 0",
+    ).contains("`with` cannot bind `$rest`"),
+  )
+  assert_true(
+    syntax_error_of(
+      "if #{\"a\": 1} is true | (#{ \"a\": $x } with $x = 0) then 1 else 0",
+    ).contains("`with` cannot bind `$x`"),
+  )
+  assert_true(
+    syntax_error_of("if 1 is ((nil with $a = 1) with $b = 2) then 1 else 0").contains(
+      "`with` is only allowed on an alternative of `|`",
+    ),
+  )
+  assert_true(
+    incomplete_of("if 1 is").contains("expected a pattern, found end of input"),
+  )
+  assert_true(
+    incomplete_of("if 1 is (1 with").contains("expected a binding after `with`"),
+  )
+  assert_true(
+    incomplete_of("$e = { $x = 1 }; if $e is { $x = 1").contains(
+      "unclosed env pattern",
+    ),
+  )
+  assert_true(
+    incomplete_of("$e = { $x = 1 }; if $e is { $x,").contains(
+      "unclosed env pattern",
+    ),
+  )
+  assert_true(incomplete_of("if @{} is @{").contains("unclosed vector pattern"))
+  assert_true(
+    incomplete_of("if @{} is @{ $x").contains("unclosed vector pattern"),
+  )
+  assert_true(incomplete_of("if #{} is #{").contains("unclosed map pattern"))
+  assert_true(
+    incomplete_of("if #{} is #{ \"a\": 1").contains("unclosed map pattern"),
+  )
+  assert_true(
+    incomplete_of("if { true then 1").contains("unclosed branch block"),
+  )
+  assert_true(
+    incomplete_of("if { true then 1;").contains("unclosed branch block"),
+  )
+  assert_true(
+    incomplete_of("if 1 is { 1 then 2").contains(
+      "unclosed pattern branch block",
+    ),
+  )
+  assert_true(
+    incomplete_of("if 1 is { 1 then 2;").contains(
+      "unclosed pattern branch block",
+    ),
+  )
+  assert_true(
+    incomplete_of("if true").contains(
+      "expected `then` after a condition, found end of input",
+    ),
+  )
+  assert_true(
+    incomplete_of("if true then").contains(
+      "expected an expression after `then`",
+    ),
+  )
+  assert_true(
+    incomplete_of("if! true").contains(
+      "expected `else` or `;` after `if!` condition",
+    ),
+  )
+}
+
+///|
+async test "UCS branch blocks keep tail calls flat" {
+  assert_eq(
+    run(
+      "down($n, $acc = 0) = if { $n == 0 then $acc; true then down($n - 1, $acc + $n) }; down(10000)",
+    ),
+    "=> 50005000",
+  )
+}
+
+///|
+async test "UCS env pattern field expressions can index and read" {
+  assert_eq(
+    run("$e = { $xs = @{7} }; if $e is { $xs.[0] = $v } then $v else 0"),
+    "=> 7",
+  )
+}
+
+///|
+async test "UCS nested with default placement and map pattern incompleteness" {
+  assert_true(
+    syntax_error_of(
+      "if 1 is ((nil with $a = 1) | true with $b = 2) then 1 else 0",
+    ).contains("`with` is only allowed on an alternative of `|`"),
+  )
+  assert_true(incomplete_of("if #{} is #{ ..").contains("unclosed map pattern"))
+}

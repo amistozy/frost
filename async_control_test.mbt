@@ -148,3 +148,29 @@ async test "wait_any on a completed task resumes immediately" {
   }
   assert_eq(interpreter.display(value), "7")
 }
+
+///|
+async test "async control validates task receivers and wait_any vectors" {
+  assert_true(
+    runtime_error_of("$v <- wait_any(42); nil").contains(
+      "`wait_any` expects a vector of tasks, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("42.wait").contains("`wait` expects a task, got number"),
+  )
+}
+
+///|
+async test "wait_timeout on a completed task resumes immediately" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$task = spawn { &k -> k(7) };
+    #|$first <- $task.wait;
+    #|$second <- $task.wait_timeout(100);
+    #|@{$first, $second}
+  let value = interpreter.eval_async(source) catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(value), "@{7, 7}")
+}

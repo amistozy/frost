@@ -569,3 +569,30 @@ async test "fail records a reason and why reads it" {
     runtime_error_of("fail").contains("`fail` expects 1 argument(s), got 0"),
   )
 }
+
+///|
+async test "a builtin rejects wrong receivers for concat, take, drop and filter" {
+  assert_true(
+    runtime_error_of("1.concat(2)").contains(
+      "`concat` expects a vector or string, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("1.take(1)").contains(
+      "`take` expects a vector or string, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("1.drop(1)").contains(
+      "`drop` expects a vector or string, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("1.filter({ $x -> true })").contains(
+      "`filter` expects a vector or map, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("\"abc\".slice(0, 1, $extra = 2)").contains("`slice`"),
+  )
+}

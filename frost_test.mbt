@@ -2938,3 +2938,45 @@ async test "render_error appends the last failure text" {
   let syntax = rendered_interpreter_error("fail(\"old\"); $x = ;")
   assert_false(syntax.contains("last failure"))
 }
+
+///|
+async test "host value accessors narrow payloads" {
+  let number = @frost.Value::number(1.5)
+  assert_true(number.as_number() is Some(value) && value == 1.5)
+  assert_true(number.as_bool() is None)
+  assert_true(number.as_string() is None)
+  let yes = @frost.Value::boolean(true)
+  assert_true(yes.as_bool() is Some(true))
+  assert_true(yes.as_number() is None)
+  let no = @frost.Value::boolean(false)
+  assert_true(no.as_bool() is Some(false))
+  let text = @frost.Value::string("x")
+  assert_true(text.as_string() is Some(value) && value == "x")
+  assert_true(text.as_bool() is None)
+  assert_true(@frost.Value::nil().as_number() is None)
+  assert_true(@frost.Value::nil().as_bool() is None)
+  assert_true(@frost.Value::nil().as_string() is None)
+}
+
+///|
+async test "render_error keeps incomplete input as a message" {
+  let text = rendered_interpreter_error("\"abc")
+  assert_true(text.has_prefix("incomplete input: "))
+  assert_true(text.contains("unterminated string literal"))
+  assert_false(text.contains("\n"))
+}
+
+///|
+async test "parser diagnostics describe module paths and pipe tokens" {
+  assert_true(
+    syntax_error_of("f($x, 1) = 2").contains(
+      "function parameters are names: `$x`, `&g`, or `_`",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if 1 is ./math then 1 else 0").contains(
+      "a module path `./math`",
+    ),
+  )
+  assert_true(syntax_error_of("if | then 1").contains("found `|`"))
+}

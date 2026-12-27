@@ -97,3 +97,83 @@ async test "evaluator keeps tail calls iterative" {
   }
   assert_eq(interpreter.display(value), "5000050000")
 }
+
+///|
+async test "task callbacks handle zero, extra arguments and repeated completion" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$zero = spawn { &k -> k };
+    #|$twice = spawn { &k -> k(1); k(2) };
+    #|$extra = spawn { &k -> k(1, 2) };
+    #|$a <- $zero.wait;
+    #|$b <- $twice.wait;
+    #|$c <- $extra.wait;
+    #|> @{$a, $b, $c, why};
+    #|nil
+  ignore(
+    interpreter.eval_async(source) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(
+    interpreter.take_output(),
+    "@{nil, 1, nil, runtime error: line 3: `k` expects 0 or 1 argument(s), got 2}\n",
+  )
+}
+
+///|
+async test "task-local why and continuation errors" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$inner = spawn { &k -> $x = fail("inside"); $w = why; k($w) };
+    #|$reason <- $inner.wait;
+    #|$bomb = spawn { &k -> <- yield; 1 / 0; k(1) };
+    #|$bad <- $bomb.wait;
+    #|> @{$reason, $bad};
+    #|> why.contains("division by zero");
+    #|nil
+  ignore(
+    interpreter.eval_async(source) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(interpreter.take_output(), "@{inside, nil}\ntrue\n")
+}
+
+///|
+async test "async builtin argument errors resume with why" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$a <- sleep(1, 2);
+    #|> @{$a, why};
+    #|$b <- sleep("x");
+    #|> @{$b, why};
+    #|nil
+  ignore(
+    interpreter.eval_async(source) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(
+    interpreter.take_output(),
+    "@{nil, `sleep` expects 1 argument, got 2}\n@{nil, `sleep` expects a non-negative integer number of milliseconds}\n",
+  )
+}
+
+///|
+async test "an async operation called without a continuation is a runtime error" {
+  assert_true(
+    runtime_error_of("sleep").contains(
+      "`sleep` expects a continuation argument",
+    ),
+  )
+}
+
+///|
+async test "task handles cannot be ordered" {
+  assert_true(
+    runtime_error_of("$t = spawn { &k -> k(1) }; $t < $t").contains(
+      "cannot compare a task",
+    ),
+  )
+}

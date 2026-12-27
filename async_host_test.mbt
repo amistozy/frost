@@ -50,3 +50,27 @@ async test "built-in async http_get validates arguments" {
     "@{nil, `http_get` expects a string URL}\n@{nil, `http_get` expects 1 argument, got 0}\n",
   )
 }
+
+///|
+async test "run_process validates arguments without starting a process" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$bad_cmd <- run_process(42, @{});
+    #|> @{$bad_cmd, why};
+    #|$bad_elem <- run_process("moon", @{1});
+    #|> @{$bad_elem, why};
+    #|$bad_args <- run_process("moon", 42);
+    #|> @{$bad_args, why};
+    #|$missing <- run_process("moon");
+    #|> @{$missing, why};
+    #|nil
+  ignore(
+    interpreter.eval_async(source) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(
+    interpreter.take_output(),
+    "@{nil, `run_process` expects a string command}\n@{nil, `run_process` expects a vector of string arguments}\n@{nil, `run_process` expects a vector of string arguments}\n@{nil, `run_process` expects 2 arguments, got 1}\n",
+  )
+}

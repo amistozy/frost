@@ -206,3 +206,61 @@ async test "module path syntax and module_paths" {
     ["./one", "../two", "./sub/three"],
   )
 }
+
+///|
+async fn raised_module_error(
+  interpreter : @frost.Interpreter,
+  source : String,
+) -> @frost.FrostError {
+  let value = interpreter.eval_async(source) catch { error => return error }
+  fail("expected an error, got \{value.display()}")
+}
+
+///|
+async test "set_base_dir sets the entry directory and module paths work in tail position" {
+  let seen : Array[String] = []
+  let loader : @frost.ModuleLoader = (base_dir, spec) => {
+    seen.push("\{base_dir}|\{spec}")
+    if spec == "./num" {
+      @frost.ModuleLoaded(@frost.ModuleSource::new("num", base_dir, "42"))
+    } else {
+      @frost.ModuleFailed("cannot find module `\{spec}`")
+    }
+  }
+  let interpreter = @frost.Interpreter::with_loader(loader)
+  interpreter.set_base_dir("/entry")
+  assert_eq(module_run(interpreter, "./num"), "=> 42")
+  assert_eq(seen, ["/entry|./num"])
+  assert_eq(
+    module_run(
+      interpreter, "pick($flag) = if { $flag then ./num; true then 0 }; pick(true)",
+    ),
+    "=> 42",
+  )
+}
+
+///|
+async test "module incomplete source and rendered module errors" {
+  let loader : @frost.ModuleLoader = (base_dir, spec) => {
+    ignore(base_dir)
+    match spec {
+      "./bad" =>
+        @frost.ModuleLoaded(
+          @frost.ModuleSource::new("bad", ".", "$x = 1;\n$x / 0"),
+        )
+      "./incomplete" =>
+        @frost.ModuleLoaded(
+          @frost.ModuleSource::new("incomplete", ".", "\"abc"),
+        )
+      _ => @frost.ModuleFailed("cannot find module `\{spec}`")
+    }
+  }
+  let interpreter = @frost.Interpreter::with_loader(loader)
+  let incomplete = module_runtime_error(interpreter, "./incomplete")
+  assert_true(incomplete.contains("cannot load module `./incomplete`"))
+  assert_true(incomplete.contains("unterminated string literal"))
+  let error = raised_module_error(interpreter, "./bad")
+  let rendered = error.render("ignored")
+  assert_true(rendered.contains("division by zero"))
+  assert_false(rendered.contains("ignored"))
+}

@@ -48,3 +48,36 @@ async test "file functions work inside eval_async" {
   remove_test_file(path)
   assert_eq(interpreter.display(value), "async")
 }
+
+///|
+async test "file builtins validate arguments and report write and read_dir failures" {
+  assert_true(
+    runtime_error_of("write_text(1, \"x\")").contains(
+      "`write_text` expects a string, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("write_text(\"a\", 1)").contains(
+      "`write_text` expects a string, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("exists(1)").contains(
+      "`exists` expects a string, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("read_dir(1)").contains(
+      "`read_dir` expects a string, got number",
+    ),
+  )
+  let missing = ".frost_missing_dir_for_test"
+  assert_true(
+    runtime_error_of("write_text(\"\{missing}/out.txt\", \"x\")").contains(
+      "`write_text` failed:",
+    ),
+  )
+  assert_true(
+    runtime_error_of("read_dir(\"\{missing}\")").contains("`read_dir` failed:"),
+  )
+}
