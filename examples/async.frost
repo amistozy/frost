@@ -1,15 +1,30 @@
-// Callback-style async builtins. Frost calls async operations through the `<-`
-// continuation statement, which passes the rest of the block as a callback.
-// `spawn` starts a task with a `done` callback, and `$task.wait` waits via `<-`.
+// Async operations use explicit continuations: `<- op(...); rest` passes the
+// rest of the block as the operation's continuation. `spawn` starts a task that
+// calls its `done` callback, and `$task.wait` waits for it through `<-`.
 // Run with: moon run cmd/examples
 
-sleepy($value, &k) = {
-  <- sleep(1);
-  > "slept";
-  k($value)
-};
+// The continuation resumes after the sleep; later lines run only then.
+> "starting";
+<- sleep(10);
+> "after sleep";
 
-$t = spawn { &done -> $v <- sleepy(41); done($v + 1) };
-$result <- $t.wait;
-> $result;
-nil
+// Spawn both tasks before waiting so their sleeps overlap. Spawning and
+// immediately waiting would run the second task only after the first finished.
+$answer = spawn { &done ->
+  <- sleep(20);
+  done(42)
+};
+$broken = spawn { &done ->
+  <- pause;
+  fail("boom");
+  done(nil)
+};
+> "both tasks started";
+
+$value <- $answer.wait;
+$failed <- $broken.wait;
+> "answer: "($value);
+
+// The failed task passes nil to its waiter and transfers its reason to the
+// waiting task's error slot, where `why` reads it.
+> if $failed is $v? then $v else "broken: "(why);

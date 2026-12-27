@@ -244,10 +244,9 @@ completes. No host registration is involved; every async operation is a builtin
 in the shared builtin table:
 
 ```frost
+> "starting";
 <- sleep(1);
-$t = spawn { &done -> <- pause; done("finished") };
-$value <- $t.wait;
-> $value;
+> "after sleep";
 ```
 
 `Interpreter::eval_async` runs the program inside MoonBit's async runtime and
@@ -270,13 +269,25 @@ $page <- http_get("http://example.com/");
 > @{$result.$code, $page.$status};
 ```
 
-`spawn` provides coroutine tasks on top of the same runtime. `spawn` returns an
-opaque `task` handle; its body receives a `done` callback and calls
-`done(result)` when finished. A task's `.wait` method is called through `<-`:
+`spawn` provides concurrent tasks on top of the same runtime. `spawn` returns
+an opaque `task` handle; its body receives a `done` callback and calls
+`done(result)` when finished. Spawn tasks before waiting so their work can
+overlap, then wait through `$task.wait` with `<-`:
 
 ```frost
-$t = spawn { &done -> <- pause; done(42) };
-$value <- $t.wait;
+$double = spawn { &done ->
+  <- sleep(20);
+  done(21 * 2)
+};
+$greeting = spawn { &done ->
+  <- pause;
+  done("hello")
+};
+> "both tasks started";
+
+$number <- $double.wait;
+$message <- $greeting.wait;
+> @{$number, $message};
 ```
 
 Every interpreter includes callback-style built-in async operations:
