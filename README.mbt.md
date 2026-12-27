@@ -280,7 +280,7 @@ $double = spawn { &k ->
   k(21 * 2)
 };
 $greeting = spawn { &k ->
-  <- pause;
+  <- yield;
   k("hello")
 };
 > "both tasks started";
@@ -291,7 +291,7 @@ $message <- $greeting.wait;
 ```
 
 Every interpreter includes callback-style built-in async operations:
-`sleep($ms)`, `pause`, `run_process($command, $args)`, `http_get($url)` and the
+`sleep($ms)`, `yield`, `run_process($command, $args)`, `http_get($url)` and the
 `$task.wait` task method. They take the continuation as their last Frost
 argument and are normally written with `<-`; ordinary frame bindings can shadow
 their names.

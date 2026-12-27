@@ -15,7 +15,7 @@ $answer = spawn { &k ->
   k(42)
 };
 $broken = spawn { &k ->
-  <- pause;
+  <- yield;
   fail("boom");
   k(nil)
 };

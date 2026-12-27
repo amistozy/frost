@@ -14,18 +14,18 @@ fn sync_eval_message(
 }
 
 ///|
-async test "built-in async sleep and pause in continuation style" {
+async test "built-in async sleep and yield in continuation style" {
   let interpreter = @frost.Interpreter::new()
   ignore(
     interpreter.eval_async(
-      "<- sleep(1); > \"slept\"; <- pause; > \"paused\"; $bad <- sleep(-1); > @{$bad, why}; nil",
+      "<- sleep(1); > \"slept\"; <- yield; > \"yielded\"; $bad_yield <- yield(1); > @{$bad_yield, why}; $bad <- sleep(-1); > @{$bad, why}; nil",
     ) catch {
       error => fail("unexpected error: \{error.message()}")
     },
   )
   assert_eq(
     interpreter.take_output(),
-    "slept\npaused\n@{nil, `sleep` expects a non-negative integer number of milliseconds}\n",
+    "slept\nyielded\n@{nil, `yield` takes no arguments}\n@{nil, `sleep` expects a non-negative integer number of milliseconds}\n",
   )
 }
 

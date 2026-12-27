@@ -992,7 +992,7 @@ dynamic host registration API.
   error slot:
   - `sleep($ms)` waits for `$ms` non-negative integer milliseconds on MoonBit's
     async timer and resumes its continuation with `nil`.
-  - `pause` yields once to MoonBit's async runtime and resumes its continuation
+  - `yield` yields once to MoonBit's async runtime and resumes its continuation
     with `nil`.
   - `run_process($command, $args)` runs a child process with empty stdin,
     collects its stdout and stderr, and resumes with an env whose `$code`,

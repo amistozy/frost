@@ -286,10 +286,10 @@ async fn builtin_async_sleep(args : Array[Value]) -> AsyncResult {
 }
 
 ///|
-/// The `pause(&k)` operation: yields once to MoonBit's async runtime.
-async fn builtin_async_pause(args : Array[Value]) -> AsyncResult {
+/// The `yield(&k)` operation: yields once to MoonBit's async runtime.
+async fn builtin_async_yield(args : Array[Value]) -> AsyncResult {
   if !args.is_empty() {
-    return AsyncFailed("`pause` takes no arguments")
+    return AsyncFailed("`yield` takes no arguments")
   }
   @async.pause()
   AsyncOk(Value::nil())
@@ -419,7 +419,7 @@ fn builtin_wait(call : BuiltinCall) -> Value raise FrostError {
 fn async_plain_builtin_entries() -> Array[BuiltinEntry] {
   [
     ("sleep", Pure, async_host_builtin_fn("sleep", builtin_async_sleep)),
-    ("pause", Pure, async_host_builtin_fn("pause", builtin_async_pause)),
+    ("yield", Pure, async_host_builtin_fn("yield", builtin_async_yield)),
     (
       "run_process",
       Pure,
