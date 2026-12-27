@@ -9,7 +9,6 @@ fn usage() -> String {
     $|Frost \{version()} — first-class environments, immutable data
     $|
     $|Usage:
-    $|  frost                  Start the interactive REPL
     $|  frost FILE             Run a source file
     $|  frost -                Run a program read from standard input
     $|  frost -e SOURCE        Evaluate SOURCE and print its value
@@ -71,19 +70,6 @@ fn usage() -> String {
 }
 
 ///|
-fn repl_help() -> String {
-  let text =
-    $|Commands:
-    $|  :help    Show this help
-    $|  :clear   Clear the screen (also :cls)
-    $|  :quit    Exit the REPL (also :q)
-    $|
-    $|Enter a Frost expression or statement sequence. Input continues on the next
-    $|line until it is complete. Top-level definitions persist between inputs.
-  "\{text}\n"
-}
-
-///|
 async fn write_stdout(text : String) -> Unit {
   @stdio.stdout.write(@utf8.encode(text))
 }
@@ -106,32 +92,18 @@ async fn read_stdin() -> String {
 }
 
 ///|
-/// Print a prompt and read one line without its newline. `None` means end of
-/// input.
-async fn read_line(prompt : String) -> String? {
-  @stdio.stdout.write(@utf8.encode(prompt))
-  let bytes = @stdio.stdin.read_until(@utf8.encode("\n"))
-  bytes.map(data => {
-    let text = @utf8.decode_lossy(data)
-    text.strip_suffix("\r").map(line => line.to_owned()).unwrap_or(text)
-  })
-}
-
-///|
-/// Evaluate one input and classify its outcome: the value, the message of the
-/// error the input raised, and whether more input could still complete it. The
-/// REPL uses the last field to keep reading; a file run reports the message.
+/// Evaluate one input and classify its outcome: the value, or the message of
+/// the error the input raised.
 async fn eval_capture(
   interpreter : @frost.Interpreter,
   source : String,
-) -> (@frost.Value?, String, Bool) {
+) -> (@frost.Value?, String) {
   let value = interpreter.eval_async(source) catch {
-    @frost.IncompleteInput(_) as error => return (None, error.message(), true)
     // Render against the source the error came from: the program, or a module
     // source it points into. An incomplete input has no line to point at yet.
-    error => return (None, interpreter.render_error(error, source), false)
+    error => return (None, interpreter.render_error(error, source))
   }
-  (Some(value), "", false)
+  (Some(value), "")
 }
 
 ///|
@@ -404,7 +376,7 @@ async fn run_source_at(
   let visited : Array[String] = []
   preload_source(base_dir, source, table, visited)
   let interpreter = interpreter_for(base_dir, table)
-  let (value, error_message, _) = eval_capture(interpreter, source)
+  let (value, error_message) = eval_capture(interpreter, source)
   flush_output(interpreter)
   if !error_message.is_empty() {
     report_error(error_message)
@@ -439,65 +411,6 @@ async fn run_file(path : String) -> Unit {
     error => raise error
   }
   run_source_at(path_dir(base_dir), source, false)
-}
-
-///|
-async fn run_repl() -> Unit {
-  let base_dir = @env.current_dir().unwrap_or(".")
-  let table : ModuleTable = []
-  let visited : Array[String] = []
-  let interpreter = interpreter_for(base_dir, table)
-  write_stdout(
-    "Frost \{version()} — first-class environments, immutable data.\nType :help for commands, or :quit to exit.\n",
-  )
-  let buffer = StringBuilder()
-  let mut pending = false
-  for ;; {
-    let prompt = if pending { "  ...> " } else { "frost> " }
-    let line = read_line(prompt)
-    if line is Some(text) {
-      let trimmed = text.trim()
-      if !pending {
-        match trimmed {
-          ":quit" | ":q" => break
-          ":help" => {
-            write_stdout(repl_help())
-            continue
-          }
-          ":clear" | ":cls" => {
-            // ANSI: erase the screen, then park the cursor in its top left
-            // corner so the next prompt starts there.
-            write_stdout("\u{1b}[2J\u{1b}[H")
-            continue
-          }
-          "" => continue
-          _ => ()
-        }
-      }
-      if pending {
-        buffer.write_char('\n')
-      }
-      buffer.write_string(text)
-      pending = true
-      let input = buffer.to_string()
-      preload_source(base_dir, input, table, visited)
-      let (value, error_message, incomplete) = eval_capture(interpreter, input)
-      if incomplete {
-        continue
-      }
-      pending = false
-      buffer.reset()
-      flush_output(interpreter)
-      if !error_message.is_empty() {
-        report_error(error_message)
-      } else if value is Some(result) {
-        ignore(show_value(interpreter, result))
-      }
-    } else {
-      write_stdout("\n")
-      break
-    }
-  }
 }
 
 ///|
@@ -553,6 +466,7 @@ fn main {
   } else if input is Some([path, ..]) {
     run_file(path)
   } else {
-    run_repl()
+    report_error("missing input; pass FILE, `-`, or `-e SOURCE`")
+    @env.exit(1)
   }
 }

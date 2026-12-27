@@ -251,8 +251,8 @@ fn builtin_environment() -> EnvTable {
 /// Nothing in it is per-interpreter — a builtin carries its name, its shape and
 /// its implementation, and the table is immutable — so a `new` shares it and
 /// only the frame that grows on top of it belongs to that interpreter. Building
-/// it per interpreter would cost some forty closures and a map each time a REPL
-/// starts or a host runs one more program.
+/// it per interpreter would cost some forty closures and a map each time a host
+/// starts a new interpreter.
 let builtin_table : EnvTable = builtin_environment()
 
 ///|

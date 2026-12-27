@@ -1,8 +1,7 @@
 ///|
 /// Every failure Frost can report. A single error type keeps the public API
-/// small: the interpreter is used from tests, a CLI and an interactive REPL,
-/// and all three need to tell "the program is wrong" from "the program is
-/// merely unfinished" (the latter only matters in the REPL).
+/// small: the interpreter is used from tests, a CLI and a host, and all of them
+/// need to tell "the program is wrong" from "the program is merely unfinished".
 ///
 /// A syntax or runtime error carries the `Position` where it happened, so a
 /// host that holds the source can point at the line; `message` is the summary,
@@ -15,8 +14,8 @@ pub suberror FrostError {
 }
 
 ///|
-/// `true` when more input could turn this error into a complete program. The
-/// REPL uses it to keep reading instead of reporting a failure.
+/// `true` when more input could turn this error into a complete program. A
+/// host can use it to keep reading instead of reporting a failure.
 pub fn FrostError::is_incomplete(self : FrostError) -> Bool {
   self is IncompleteInput(_)
 }
@@ -35,7 +34,7 @@ pub fn FrostError::message(self : FrostError) -> String {
 }
 
 ///|
-/// `Show` prints the message the CLI and the REPL report, so a host can
+/// `Show` prints the message the CLI reports, so a host can
 /// interpolate an error without calling `message` by name.
 pub impl Show for FrostError with fn to_string(self) {
   self.message()

@@ -703,8 +703,7 @@ path.
   sources using `module_paths(source)` (section 10) and resolves the loader from
   a table keyed by base directory and path, because its filesystem API is
   asynchronous while evaluation is synchronous. The entry base directory is a
-  script's directory, or the current directory for `-e`, standard input and the
-  REPL.
+  script's directory, or the current directory for `-e` and standard input.
 - A successfully evaluated module is cached per interpreter by canonical id and
   evaluated once; the cached value (of any type) is shared by later requests. A
   module id already on the evaluation stack is a circular import: a runtime
@@ -927,8 +926,8 @@ module's own source with its canonical id above the snippet. For a runtime error
 when the interpreter's error slot holds text, `render_error` appends a line
 `last failure: <text>` after the rendered diagnostic; `message` and
 `FrostError::render` do not read the slot. `is_incomplete()` tells whether more
-input could complete the program; the REPL uses it to decide whether to keep
-reading. `FrostError` implements `Show` with the same text as `message`.
+input could complete the program. `FrostError` implements `Show` with the same
+text as `message`.
 
 Runtime errors include, at least: calling a non-callable value, a non-callable
 hook slot, wrong argument shapes where a builtin requires a shape, invalid

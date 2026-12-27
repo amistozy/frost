@@ -526,7 +526,7 @@ fn is_callable(value : Value) -> Bool {
 
 ///|
 /// Whether this value is `nil`. Useful for hosts that print results only when
-/// there is a result to show (the REPL and `-e`).
+/// there is a result to show (for example `-e`).
 pub fn Value::is_nil(self : Value) -> Bool {
   self.payload is PNil
 }

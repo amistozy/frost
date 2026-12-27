@@ -607,7 +607,7 @@ test "a dot call parses as a form with its arguments hoisted" {
     Bind(_) | BindMany(_) | Continuation(_, _, _) | Print(_, _) =>
       fail("expected an expression statement")
   }
-  // `1.` is an unfinished dot form, so the REPL keeps reading.
+  // `1.` is an unfinished dot form, so it reports incomplete input.
   assert_true(incomplete_message("1.").contains("after `.`"))
 }
 

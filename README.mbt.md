@@ -15,7 +15,6 @@ moon run cmd/main -- examples/tour.frost   # run one example
 moon run cmd/examples                      # run all examples
 
 moon run cmd/main -- -e "1 + 2 * 3"        # evaluate and print
-moon run cmd/main                          # start the REPL
 
 moon test                                  # run the test suite
 ```

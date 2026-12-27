@@ -1,7 +1,7 @@
 ///|
 /// A Frost interpreter with its own global environment. Reusing one interpreter
-/// across `eval_async` calls is what makes the REPL stateful; `new` installs the
-/// builtins and starts from the environment they define.
+/// across `eval_async` calls keeps its definitions between them; `new` installs
+/// the builtins and starts from the environment they define.
 struct Interpreter {
   /// The environment the program runs in: the builtins as its table, the builtins
   /// as its subject, and every top-level binding made since. A program is a dot
@@ -21,7 +21,7 @@ struct Interpreter {
   mut initial_cache_value : Value?
   /// The text `print` and `println` produced since the last `take_output`, in
   /// the interpreter rather than on the process's standard output so that
-  /// evaluation stays deterministic and the CLI can order it around prompts.
+  /// evaluation stays deterministic and the CLI can flush it when it chooses.
   output : StringBuilder
   /// The text of the most recent recoverable failure recorded by `fail`, read
   /// by `why` and appended to rendered runtime errors as a diagnostic. Success
@@ -355,8 +355,8 @@ pub fn Interpreter::display(
 }
 
 ///|
-/// Take everything written since the last call. The CLI drains this after each
-/// input in the REPL and at the end of a script.
+/// Take everything written since the last call. The CLI drains this at the end
+/// of a run.
 pub fn Interpreter::take_output(self : Interpreter) -> String {
   let text = self.output.to_string()
   self.output.reset()
