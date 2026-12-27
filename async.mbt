@@ -48,13 +48,11 @@ priv struct FrostTask {
 
 ///|
 /// State shared by an interpreter during one async evaluation: the structured
-/// concurrency group, the fixed-size host-operation pool, the current task's
-/// error slot, and the root task whose continuation value `eval_async` returns.
+/// concurrency group, the current task's error slot, and the root task whose
+/// continuation value `eval_async` returns.
 #unsafe_cycle_free
 priv struct AsyncRuntime {
   mut group : @async.TaskGroup?
-  mut semaphore : @semaphore.Semaphore?
-  mut pool_size : Int32
   mut current_task : FrostTask?
   mut root_value : Value
   mut failure : FrostError?
@@ -65,25 +63,10 @@ priv struct AsyncRuntime {
 fn AsyncRuntime::new() -> AsyncRuntime {
   {
     group: None,
-    semaphore: None,
-    pool_size: 8,
     current_task: None,
     root_value: Value::nil(),
     failure: None,
     next_task_id: 1,
-  }
-}
-
-///|
-/// Set the fixed number of host asynchronous calls that may be in flight at
-/// once during `eval_async`. Values below one are ignored. The setting takes
-/// effect at the next `eval_async` call.
-pub fn Interpreter::set_async_pool_size(
-  self : Interpreter,
-  size : Int32,
-) -> Unit {
-  if size > 0 {
-    self.runtime.pool_size = size
   }
 }
 
@@ -209,24 +192,15 @@ fn Interpreter::complete_task(
 }
 
 ///|
-/// Run one MoonBit async host operation inside the configured coroutine pool.
+/// Run one MoonBit async host operation and convert any raised error into an
+/// `AsyncFailed` result.
 async fn run_async_host(
-  interp : Interpreter,
   f : AsyncHostFn,
   arguments : Array[Value],
 ) -> AsyncResult noraise {
-  if interp.runtime.semaphore is Some(semaphore) {
-    semaphore.acquire()
-    defer semaphore.release()
-    f(arguments) catch {
-      Failure(message) => AsyncFailed(message)
-      error => AsyncFailed(error.to_string())
-    }
-  } else {
-    f(arguments) catch {
-      Failure(message) => AsyncFailed(message)
-      error => AsyncFailed(error.to_string())
-    }
+  f(arguments) catch {
+    Failure(message) => AsyncFailed(message)
+    error => AsyncFailed(error.to_string())
   }
 }
 
@@ -259,7 +233,7 @@ fn async_host_builtin_fn(display_name : String, f : AsyncHostFn) -> BuiltinFn {
     let task = interp.runtime.current_task
     ignore(
       group.spawn(async fn() {
-        let result = run_async_host(interp, f, op_arguments)
+        let result = run_async_host(f, op_arguments)
         match result {
           AsyncOk(value) =>
             interp.resume_continuation(
@@ -478,14 +452,12 @@ pub async fn Interpreter::eval_async(
       waiters: [],
     }
     self.runtime.group = Some(group)
-    self.runtime.semaphore = Some(@semaphore.Semaphore(self.runtime.pool_size))
     self.runtime.current_task = None
     self.runtime.root_value = Value::nil()
     self.runtime.failure = None
     self.runtime.next_task_id = 1
     group.add_defer(fn() nocancel {
       self.runtime.group = None
-      self.runtime.semaphore = None
       self.runtime.current_task = None
     })
     self.runtime.current_task = Some(root)

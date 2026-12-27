@@ -234,9 +234,7 @@ $text <- fs_read_text("notes.txt");
 waits for pending operations and spawned tasks. A failed operation records its
 reason in the current task's error slot, resumes its continuation with `nil`,
 and lets `why` explain it. Synchronous `eval` does not run async operations and
-reports a runtime error if one is reached. Pooled async operations are limited
-by a fixed-size coroutine pool, configured with
-`interpreter.set_async_pool_size(n)` (default 8).
+reports a runtime error if one is reached.
 
 `spawn` provides coroutine tasks on top of the same runtime. `spawn` returns an
 opaque `task` handle; its body receives a `done` callback and calls

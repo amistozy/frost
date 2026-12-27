@@ -42,9 +42,8 @@ async test "spawn and wait with explicit done" {
 }
 
 ///|
-async test "spawned tasks share the fixed operation pool without deadlock" {
+async test "many spawned tasks complete while waits run sequentially" {
   let interpreter = @frost.Interpreter::new()
-  interpreter.set_async_pool_size(1)
   let value = interpreter.eval_async(
     "$t1 = spawn { &done -> <- sleep(0); done(1) }; $t2 = spawn { &done -> <- sleep(0); done(2) }; $t3 = spawn { &done -> <- sleep(0); done(3) }; $t4 = spawn { &done -> <- sleep(0); done(4) }; $t5 = spawn { &done -> <- sleep(0); done(5) }; $t6 = spawn { &done -> <- sleep(0); done(6) }; $a <- $t1.wait; $b <- $t2.wait; $c <- $t3.wait; $d <- $t4.wait; $e <- $t5.wait; $f <- $t6.wait; $a + $b + $c + $d + $e + $f",
   ) catch {

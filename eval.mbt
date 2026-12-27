@@ -63,7 +63,7 @@ struct Interpreter {
   mut sources : SourceTable
   /// The next module source number to hand out.
   mut next_source : Int32
-  /// Shared async task group and fixed-size coroutine concurrency pool.
+  /// Shared async task group and root-task state.
   runtime : AsyncRuntime
 }
 

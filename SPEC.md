@@ -969,11 +969,6 @@ dynamic host registration API.
   operation records its reason in the calling task's error slot and resumes the
   continuation with `nil`, so `why` observes the failure. Operational errors use
   the operation's rendered failure text.
-- `eval_async` limits the number of pooled async operations in flight to a
-  fixed-size coroutine pool. The pool size defaults to 8 and is configured with
-  `Interpreter::set_async_pool_size(n)` before the next `eval_async`. This
-  provides bounded concurrency and backpressure without OS threads, not CPU
-  parallelism.
 - `spawn($body)` starts a structured-concurrency Frost task and answers an
   opaque handle of type `task` (displayed as `<task>`, not data, never equal and
   not orderable). `$body` is called in the caller's frame with one `done`
