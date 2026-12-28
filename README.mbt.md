@@ -473,6 +473,12 @@ moon run cmd/host_demo
 moon publish --dry-run
 ```
 
+On Linux with GCC 15, native release builds may need
+`-Wno-error=incompatible-pointer-types` because the bundled core async fs and
+`moonbitlang/x/fs` currently bind the same native runtime symbol with different
+buffer types; CI wraps the compiler with that flag until the upstream fix is
+released.
+
 The repository includes a pre-commit hook that runs `moon check`. Enable it
 locally with `git config core.hooksPath .githooks` (see `.githooks/README.md`).
 

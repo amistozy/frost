@@ -38,6 +38,21 @@ jobs:
       - name: moon update
         run: moon update
 
+      # Bundled core async fs and moonbitlang/x/fs bind the same native runtime
+      # symbol with different buffer types; GCC 15 rejects the mismatch that
+      # MSVC and older GCC only warn about. Downgrade that diagnostic on Linux.
+      - name: Work around GCC 15 pointer-type error
+        if: runner.os == 'Linux'
+        run: |
+          cat > "$RUNNER_TEMP/moon-cc-wrapper" <<'EOF'
+          #!/bin/sh
+          compiler="$1"
+          shift
+          exec "$compiler" "$@" -Wno-error=incompatible-pointer-types
+          EOF
+          chmod +x "$RUNNER_TEMP/moon-cc-wrapper"
+          echo "MOON_CC_WRAPPER=$RUNNER_TEMP/moon-cc-wrapper" >> "$GITHUB_ENV"
+
       - name: moon check --deny-warn
         run: moon check --deny-warn
 
