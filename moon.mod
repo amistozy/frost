@@ -19,13 +19,22 @@ repository = "https://github.com/amistozy/frost"
 
 license = "Apache-2.0"
 
-keywords = [ "interpreter", "language", "dynamic-scoping", "immutable" ]
+keywords = [
+  "language",
+  "interpreter",
+  "dynamic-typing",
+  "first-class-environments",
+  "persistent-data",
+  "pattern-matching",
+  "async",
+  "embedding",
+]
 
 preferred_target = "wasm"
 
 supported_targets = "+native+wasm"
 
-description = "Frost is a small dynamically typed language with first-class environments, immutable persistent data, UCS-style pattern conditionals and host async bindings"
+description = "Frost is a small dynamically typed language with first-class environments, persistent immutable data, UCS-style pattern conditionals, explicit-continuation async, and a MoonBit host embedding API"
 
 import {
   "moonbitlang/x@0.5.10",
