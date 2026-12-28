@@ -5,7 +5,7 @@ async fn host_runtime_error(
   source : String,
 ) -> String {
   let value = interpreter.eval_async(source) catch {
-    @frost.RuntimeError(_, message) => return message
+    @frost.RuntimeError(_, message, _) => return message
     error => fail("expected a runtime error, got \{error.message()}")
   }
   fail("expected a runtime error, got \{value.display()}")
@@ -350,7 +350,7 @@ async fn host_runtime_error_at(
   source : String,
 ) -> (@frost.Position, String) {
   let value = interpreter.eval_async(source) catch {
-    @frost.RuntimeError(position, message) => return (position, message)
+    @frost.RuntimeError(position, message, _) => return (position, message)
     error => fail("expected a runtime error, got \{error.message()}")
   }
   fail("expected a runtime error, got \{interpreter.display(value)}")

@@ -11,9 +11,10 @@ pub fn module_paths(String) -> Array[String] raise FrostError
 // Errors
 pub suberror FrostError {
   SyntaxError(Position, String)
-  RuntimeError(Position, String)
+  RuntimeError(Position, String, CallTrace)
   IncompleteInput(String)
 }
+pub fn FrostError::call_trace(Self) -> CallTrace
 pub fn FrostError::is_incomplete(Self) -> Bool
 pub fn FrostError::message(Self) -> String
 pub fn FrostError::render(Self, String) -> String
@@ -23,6 +24,7 @@ pub impl Show for FrostError
 pub struct CallFrame {
   name : String
   position : Position
+  module_id : String?
 }
 
 pub struct CallTrace {
@@ -30,6 +32,7 @@ pub struct CallTrace {
   omitted : Int32
   task : Int32
 }
+pub fn CallTrace::empty() -> Self
 
 pub struct HostCall {
   receiver : Value

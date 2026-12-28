@@ -423,16 +423,19 @@ pending operation of the root task. `timeout_ms` also cancels pending
 asynchronous host operations.
 
 **Evaluating and rendering.** `eval_async(source)` evaluates a program and
-returns the root task's final value or raises `FrostError`. `take_output()`
-returns and clears buffered `print`/`println` output.
-`Interpreter::display(value)` renders a result using the interpreter (including
-any `&str` hook and raising if it fails), and `render_error(error, source)`
-renders a `FrostError` against the source or module it came from, including the
-call trace (at most 32 innermost frames) for runtime failures and the trace of
-the last recoverable failure when present. Host function errors in raise mode
-point at the host call site with the enclosing call trace. `last_trace()`
-returns that `CallTrace` (frames innermost first, omitted outer count and task
-id) for hosts that format diagnostics themselves. A runnable
+returns the root task's final value or raises `FrostError`. A runtime
+`FrostError` (`RuntimeError(position, message, trace)`) carries its bounded
+`CallTrace` (at most 32 innermost frames; `frames` innermost first, `omitted`
+outer count and `task` id); `FrostError::call_trace()` reads it and
+`FrostError::render` includes it. `take_output()` returns and clears buffered
+`print`/`println` output. `Interpreter::display(value)` renders a result using
+the interpreter (including any `&str` hook and raising if it fails), and
+`render_error(error, source)` renders a `FrostError` against the source or
+module it came from, including the attached call trace and the trace of the
+last recoverable failure when present. Host function errors in raise mode point
+at the host call site with the enclosing call trace. `last_trace()` returns the
+most recent failure's `CallTrace` (including recoverable failures) for hosts
+that format diagnostics themselves. A runnable
 embedding example is [cmd/host_demo/main.mbt](cmd/host_demo/main.mbt); run it
 with `moon run cmd/host_demo`.
 

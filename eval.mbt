@@ -23,18 +23,13 @@ struct Interpreter {
   /// the interpreter rather than on the process's standard output so that
   /// evaluation stays deterministic and the CLI can flush it when it chooses.
   output : StringBuilder
-  /// The text of the most recent recoverable failure recorded by `fail`, read
-  /// by `why` and appended to rendered runtime errors as a diagnostic. Success
-  /// does not clear it; only a later `fail` overwrites it.
-  mut last_error : String?
-  /// The trace captured for the most recent raised runtime error, paired with
-  /// the error signature so `render_error` can attach it to that error.
-  mut error_trace : ErrorTraceSlot?
+  /// The most recent recoverable failure recorded by `fail` or a failed
+  /// operation, read by `why` and appended to rendered runtime errors as a
+  /// diagnostic. Success does not clear it; only a later failure overwrites it.
+  mut last_failure : FailureRecord?
   /// The call trace of the most recent runtime failure of this evaluation,
   /// returned by `last_trace`.
   mut last_trace_snapshot : CallTrace?
-  /// The trace paired with `last_error` in the root task's failure slot.
-  mut last_error_trace : CallTrace?
   /// The root task's active call frames; a spawned task owns its own stack.
   frames : FrameStack
   /// The call a `CCall` hands to `apply`: one record per interpreter, rewritten
@@ -139,10 +134,8 @@ fn Interpreter::make_with(
     initial_cache_name: None,
     initial_cache_value: None,
     output: StringBuilder(),
-    last_error: None,
-    error_trace: None,
+    last_failure: None,
     last_trace_snapshot: None,
-    last_error_trace: None,
     frames: FrameStack::new(),
     call: CallRecord::new(),
     prepared: [],
@@ -1108,7 +1101,7 @@ fn hook_slot_name(name : String) -> Bool {
 fn apply(interp : Interpreter) -> Value raise FrostError {
   let record = interp.call
   let frames = interp.current_frame_stack()
-  frames.push({ name: record.name, position: record.position, })
+  frames.push({ name: record.name, position: record.position, module_id: None, })
   errdefer frames.pop()
   let value = apply_loop(interp) catch {
     error => raise_with_trace(interp, error)
@@ -1118,13 +1111,12 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
 }
 
 ///|
-/// Record `error`'s trace while its call frame is still active, then re-raise.
+/// Attach `error`'s trace while its call frame is still active, then re-raise.
 fn raise_with_trace(
   interp : Interpreter,
   error : FrostError,
 ) -> Value raise FrostError {
-  interp.capture_error_trace(error)
-  raise error
+  raise interp.attach_call_trace(error)
 }
 
 ///|
@@ -1168,7 +1160,11 @@ fn apply_loop(interp : Interpreter) -> Value raise FrostError {
         if eval_core_tail(interp, call_env, body) is Some(value) {
           return value
         } else {
-          frames.replace_top({ name: record.name, position: record.position, })
+          frames.replace_top({
+            name: record.name,
+            position: record.position,
+            module_id: None,
+          })
           current_caller = record.env
           current_self = record.receiver
           current_callee = record.callee
@@ -1229,7 +1225,11 @@ fn apply_loop(interp : Interpreter) -> Value raise FrostError {
             if eval_core_tail(interp, call_env, body) is Some(value) {
               return value
             }
-            frames.replace_top({ name: record.name, position: record.position, })
+            frames.replace_top({
+              name: record.name,
+              position: record.position,
+              module_id: None,
+            })
             current_caller = record.env
             current_self = record.receiver
             current_callee = record.callee

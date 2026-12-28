@@ -914,49 +914,58 @@ any other program.
 The public error model has three cases:
 
 - `SyntaxError(Position, String)`: malformed source at a source position;
-- `RuntimeError(Position, String)`: evaluation failed at a source position;
+- `RuntimeError(Position, String, CallTrace)`: evaluation failed at a source
+  position, with the call trace captured when it was raised;
 - `IncompleteInput(String)`: input ended while more source could complete it.
 
 Positions are one-based line and column values and also record which source they
 belong to: the top-level source of an `eval_async`, or a registered module source.
-`FrostError::message` produces a summary: `syntax error: line L, column C: ...`,
-`runtime error: line L: ...`, or `incomplete input: ...`. `render(source)` adds
-the quoted source line and a caret under the column only for a position in the
-top-level source; a module position renders as its message alone, and an
-`IncompleteInput` has no source position. `Interpreter::render_error(error,
-source)` renders an error against the source it belongs to, quoting a registered
-module's own source with its canonical id above the snippet. For a runtime error,
-when the interpreter's error slot holds text, `render_error` appends a line
-`last failure: <text>` after the rendered diagnostic; `message` and
-`FrostError::render` do not read the slot. `is_incomplete()` tells whether more
+`FrostError::message` produces a one-line summary: `syntax error: line L, column
+C: ...`, `runtime error: line L: ...`, or `incomplete input: ...`.
+`FrostError::render(source)` adds the quoted source line and a caret under the
+column for a position in the top-level source, then the error's `call trace:`
+section when its trace has frames; a module position renders as its message and
+trace without a source snippet, and an `IncompleteInput` has no source position
+or trace. `FrostError::call_trace()` returns the trace attached to a runtime
+error, or `CallTrace::empty()` for errors without one.
+`Interpreter::render_error(error, source)` renders an error against the source it
+belongs to, quoting a registered module's own source with its canonical id above
+the snippet. For a runtime error, when the interpreter's failure slot holds a
+record, `render_error` appends a line `last failure: <text>` after the rendered
+diagnostic, followed by `last failure trace:` when that failure's trace has
+frames; `message` does not read the slot. `is_incomplete()` tells whether more
 input could complete the program. `FrostError` implements `Show` with the same
 text as `message`.
 
-The interpreter records a call trace with runtime failures: the active calls
-from the innermost frame outward, each naming the called function (without the
-leading `&` sigil), a host callback label such as `callback` or `spawn body`, or
-an async operation name, together with the position of the call. A tail call
-replaces the current frame instead of adding one, matching constant-stack tail
-calls. A trace keeps at most the 32 innermost frames; outer frames beyond that
-limit are counted as omitted. Spawned tasks record their task id with the trace;
-the root task has id `0`. `Interpreter::last_trace()` returns a `CallTrace`
-holding the frames innermost first, the omitted outer count and the task id.
+A `CallTrace` holds `frames` (the active calls from the innermost frame
+outward), `omitted` (outer frames beyond the trace limit), and `task` (the
+spawned task id, `0` for the root task). Each `CallFrame` names the called
+function without the leading `&` sigil, a host callback label such as `callback`
+or `spawn body`, or an async operation name, and carries the call's `Position`
+and the canonical `module_id` when the call site belongs to a module source. A
+tail call replaces the current frame instead of adding one, matching
+constant-stack tail calls. A trace keeps at most the 32 innermost frames; frames
+beyond that are counted as omitted. The failing call's own frame is omitted when
+its position is the error position, because the error already names that
+location. `CallTrace::empty()` is the empty trace.
 
-`Interpreter::render_error(error, source)` appends a `call trace:` section after
-the rendered diagnostic when the runtime error carries non-empty frames, or
-`call trace (task N):` for a spawned task. Each frame renders as
-`  in <name> (line L)`, with the module id appended when the call position
-belongs to a registered module source (for example, `` in module `lib` ``);
-omitted outer frames add a final `  ... <count> more call(s)` line. `message`
-and `FrostError::render` never
-include the call trace. Host function failures raised in raise mode are anchored
-at the host call site and carry the trace of the enclosing Frost calls.
+A `call trace:` section renders after the diagnostic when a runtime error has
+non-empty frames, or `call trace (task N):` for a spawned task. Each frame
+renders as `  in <name> (line L)`, with ` in module` and the module id in
+backticks appended when the call position belongs to a module source (for
+example, `` in module `lib` ``); omitted outer frames add a final
+`  ... <count> more call(s)` line. Host function failures raised in raise mode
+are anchored at the host call site and carry the trace of the enclosing Frost
+calls.
 
-Recoverable failures record the trace active when they were recorded alongside
-the reason in the error slot, and a failed task transfers its trace with its
-reason. When `render_error` renders `last failure: <text>`, a non-empty trace
-for that failure follows as `last failure trace:` (or `last failure trace (task
-N):`) with the same frame lines. The `why` text itself remains the reason only.
+Recoverable failures record a reason and the trace active when they were
+recorded in the failure slot, and a failed task transfers both with its reason.
+When `render_error` renders `last failure: <text>`, a non-empty trace for that
+failure follows as `last failure trace:` (or `last failure trace (task N):`)
+with the same frame lines. The `why` text itself remains the reason only.
+`Interpreter::last_trace()` returns the trace of the most recent runtime failure
+of the current evaluation, including recoverable failures; it is empty when
+there is none.
 
 Runtime errors include, at least: calling a non-callable value, a non-callable
 hook slot, wrong argument shapes where a builtin requires a shape, invalid
@@ -1153,10 +1162,11 @@ applications. This section specifies the reference embedding API.
   and `println`. `Interpreter::display(value)` renders a value in the
   interpreter, running any `&str` hook and raising if it fails;
   `Interpreter::render_error(error, source)` renders an error with the source
-  line and caret, the call trace and the `last failure` line and trace
-  (section 10). `Interpreter::last_trace()` returns the `CallTrace` (frames
-  innermost first, omitted outer count and task id) recorded for the most recent
-  runtime failure of the current evaluation, empty when there is none.
+  line and caret, the error's attached call trace, and the `last failure` line
+  and trace (section 10). `FrostError::call_trace()` reads the trace on a
+  runtime error; `Interpreter::last_trace()` returns the `CallTrace` recorded
+  for the most recent runtime failure (including recoverable failures) of the
+  current evaluation, empty when there is none.
 - `Interpreter::cancel()` requests cooperative cancellation of the current
   evaluation; the next evaluation step raises `evaluation cancelled`.
 - Budgets bound one evaluation and raise runtime errors when exceeded:

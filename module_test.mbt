@@ -16,7 +16,7 @@ async fn module_runtime_error(
   source : String,
 ) -> String {
   let value = interpreter.eval_async(source) catch {
-    @frost.RuntimeError(_, message) => return message
+    @frost.RuntimeError(_, message, _) => return message
     error => fail("expected a runtime error, got \{error.message()}")
   }
   fail("expected a runtime error, got \{value.display()}")
@@ -38,7 +38,7 @@ async fn module_syntax_error(source : String) -> String {
   let interpreter = @frost.Interpreter::new()
   let value = interpreter.eval_async(source) catch {
     @frost.SyntaxError(_, _) as error => return error.message()
-    @frost.RuntimeError(_, message) =>
+    @frost.RuntimeError(_, message, _) =>
       fail("expected a syntax error, got runtime: \{message}")
     @frost.IncompleteInput(message) =>
       fail("expected a syntax error, got incomplete: \{message}")
@@ -289,6 +289,10 @@ async test "module errors carry a call trace naming module call sites" {
       assert_true(rendered.contains("call trace:"))
       assert_true(rendered.contains("  in inner (line 2 in module `chain`)"))
       assert_true(rendered.contains("  in outer (line 2)"))
+      let attached = error.call_trace()
+      assert_eq(attached.frames.map(frame => frame.name), ["inner", "outer"])
+      assert_true(attached.frames[0].module_id is Some("chain"))
+      assert_true(attached.frames[1].module_id is None)
       let trace = interpreter.last_trace()
       assert_eq(trace.frames.map(frame => frame.name), ["inner", "outer"])
       return

@@ -90,8 +90,10 @@ fn module_failure(
       RuntimeError(
         position,
         "\{prefix}syntax error: line \{position.line}, column \{position.column}: \{text}",
+        CallTrace::empty(),
       )
-    RuntimeError(position, text) => RuntimeError(position, "\{prefix}\{text}")
+    RuntimeError(position, text, trace) =>
+      RuntimeError(position, "\{prefix}\{text}", trace)
     IncompleteInput(text) => eval_error(pos, "\{prefix}\{text}")
   }
 }

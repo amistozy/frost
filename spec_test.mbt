@@ -13,7 +13,7 @@ async fn spec_run(source : String) -> String raise @frost.FrostError {
 async fn spec_runtime_error(source : String) -> String {
   let interpreter = @frost.Interpreter::new()
   let value = interpreter.eval_async(source) catch {
-    @frost.RuntimeError(_, _) as error => return error.message()
+    @frost.RuntimeError(_, _, _) as error => return error.message()
     @frost.SyntaxError(_, message) =>
       fail("expected a runtime error, got syntax: \{message}")
     @frost.IncompleteInput(message) =>
@@ -27,7 +27,7 @@ async fn spec_syntax_error(source : String) -> String {
   let interpreter = @frost.Interpreter::new()
   let value = interpreter.eval_async(source) catch {
     @frost.SyntaxError(_, _) as error => return error.message()
-    @frost.RuntimeError(_, message) =>
+    @frost.RuntimeError(_, message, _) =>
       fail("expected a syntax error, got runtime: \{message}")
     @frost.IncompleteInput(message) =>
       fail("expected a syntax error, got incomplete: \{message}")
@@ -42,7 +42,7 @@ async fn spec_incomplete(source : String) -> String {
     @frost.IncompleteInput(message) => return message
     @frost.SyntaxError(_, message) =>
       fail("expected incomplete input, got syntax: \{message}")
-    @frost.RuntimeError(_, message) =>
+    @frost.RuntimeError(_, message, _) =>
       fail("expected incomplete input, got runtime: \{message}")
   }
   fail("expected incomplete input, got \{value.display()}")

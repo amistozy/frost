@@ -196,7 +196,7 @@ async fn runtime_error_with(
   source : String,
 ) -> String {
   let value = interpreter.eval_async(source) catch {
-    @frost.RuntimeError(_, _) as error => return error.message()
+    @frost.RuntimeError(_, _, _) as error => return error.message()
     @frost.SyntaxError(_, message) =>
       fail("expected a runtime error, got syntax: \{message}")
     @frost.IncompleteInput(message) =>
@@ -222,7 +222,7 @@ async fn syntax_error_of(source : String) -> String {
   let interpreter = @frost.Interpreter::new()
   let value = interpreter.eval_async(source) catch {
     @frost.SyntaxError(_, _) as error => return error.message()
-    @frost.RuntimeError(_, message) =>
+    @frost.RuntimeError(_, message, _) =>
       fail("expected a syntax error, got runtime: \{message}")
     @frost.IncompleteInput(message) =>
       fail("expected a syntax error, got incomplete: \{message}")
@@ -237,7 +237,7 @@ async fn incomplete_of(source : String) -> String {
     @frost.IncompleteInput(message) => return message
     @frost.SyntaxError(_, message) =>
       fail("expected incomplete input, got syntax: \{message}")
-    @frost.RuntimeError(_, message) =>
+    @frost.RuntimeError(_, message, _) =>
       fail("expected incomplete input, got runtime: \{message}")
   }
   fail("expected incomplete input, got \{value.display()}")
@@ -3018,18 +3018,24 @@ async test "render_error appends the call trace of nested calls" {
   let value = interpreter.eval_async(source) catch {
     error => {
       let rendered = interpreter.render_error(error, source)
-      // The one-line message and source rendering stay trace-free; only the
-      // interpreter-aware rendering appends the call context.
+      // The one-line message stays trace-free; the error value carries its
+      // own trace, which both render functions include.
       assert_false(error.message().contains("call trace"))
-      assert_false(error.render(source).contains("call trace"))
+      let direct = error.render(source)
+      assert_true(direct.contains("call trace:"))
+      assert_true(direct.contains("  in inner (line 2)"))
       assert_true(rendered.contains("runtime error: line 1: division by zero"))
       assert_true(rendered.contains("call trace:"))
       assert_true(rendered.contains("  in inner (line 2)"))
       assert_true(rendered.contains("  in middle (line 3)"))
       assert_true(rendered.contains("  in outer (line 4)"))
+      let attached = error.call_trace()
+      assert_eq(attached.task, 0)
+      assert_eq(attached.omitted, 0)
+      assert_eq(attached.frames.map(frame => frame.name), [
+        "inner", "middle", "outer",
+      ])
       let trace = interpreter.last_trace()
-      assert_eq(trace.task, 0)
-      assert_eq(trace.omitted, 0)
       assert_eq(trace.frames.map(frame => frame.name), [
         "inner", "middle", "outer",
       ])

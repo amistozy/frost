@@ -8,12 +8,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Call traces for runtime diagnostics: raised runtime errors and recoverable
-  failures record bounded active call frames (innermost first, tail calls
-  replace frames, spawned tasks keep their task id and modules label their call
-  sites). `Interpreter::render_error` appends `call trace:` and
-  `last failure trace:` sections, and `Interpreter::last_trace()` exposes the
-  `CallTrace` (`frames`, `omitted`, `task`) for hosts.
+- Runtime errors now carry a `CallTrace` (`RuntimeError(Position, String,
+  CallTrace)`): bounded active call frames innermost first, tail calls replace
+  frames, spawned tasks record their task id and call frames carry their module
+  id. `CallTrace::empty()`, `FrostError::call_trace()`, `FrostError::render`
+  and `Interpreter::render_error` render `call trace:` / `last failure trace:`
+  sections; `Interpreter::last_trace()` exposes the most recent failure trace.
+  Recoverable failures keep a reason and trace record in the error slot and
+  transfer it across tasks.
 - Process command allowlist via `allow_process_commands(commands)` and HTTP host
   allowlist via `allow_http_hosts(hosts)` (HTTP/HTTPS only, case-insensitive
   host matching, ports ignored, userinfo rejected). Restricted calls fail
@@ -21,6 +23,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Breaking: `FrostError::RuntimeError` takes a third `CallTrace` payload and
+  `FrostError::render` includes the attached call trace; update pattern matches
+  and render expectations.
 - Restricted filesystem roots now reject symbolic links below the root so a
   link cannot escape the sandbox, in addition to lexical path containment;
   added cross-platform capability tests for symlink, process and HTTP

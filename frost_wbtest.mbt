@@ -57,7 +57,8 @@ fn form_parts(node : Node) -> (Node, Array[Node], Node) raise {
 fn tokenize_error(source : String) -> String raise {
   let tokens = tokenize(source) catch {
     SyntaxError(_, _) as error => return error.message()
-    RuntimeError(_, message) => fail("expected a syntax error, got \{message}")
+    RuntimeError(_, message, _) =>
+      fail("expected a syntax error, got \{message}")
     IncompleteInput(message) => fail("expected a syntax error, got \{message}")
   }
   fail("expected a lexer error, got \{tokens.length()} tokens")
@@ -839,7 +840,8 @@ test "a node keeps the line and column it starts at" {
 fn syntax_message(source : String) -> String raise {
   let program = parse_program(source) catch {
     SyntaxError(_, message) => return message
-    RuntimeError(_, message) => fail("expected a syntax error, got \{message}")
+    RuntimeError(_, message, _) =>
+      fail("expected a syntax error, got \{message}")
     IncompleteInput(message) => fail("expected a syntax error, got \{message}")
   }
   fail("expected a syntax error, got \{program.length()} statements")
@@ -2422,7 +2424,11 @@ test "prepared_in_order checks every prepared slot" {
 ///|
 test "render_error falls back when a module source is unknown" {
   let interpreter = Interpreter::new()
-  let error = RuntimeError(Position::with_source(1, 1, 99), "module boom")
+  let error = RuntimeError(
+    Position::with_source(1, 1, 99),
+    "module boom",
+    CallTrace::empty(),
+  )
   assert_eq(
     interpreter.render_error(error, "source"),
     "runtime error: line 1: module boom",

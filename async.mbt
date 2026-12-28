@@ -59,7 +59,7 @@ fn TaskWaiter::cancel_timeout(self : TaskWaiter) -> Unit {
 priv enum TaskState {
   Running
   Finished(Value)
-  Failed(String)
+  Failed(FailureRecord)
 }
 
 ///|
@@ -70,9 +70,7 @@ priv enum TaskState {
 priv struct FrostTask {
   id : Int32
   mut state : TaskState
-  mut error : String?
-  /// The call trace captured with the task's failure reason, when any.
-  mut trace : CallTrace?
+  mut failure : FailureRecord?
   waiters : Array[TaskWaiter]
   children : Array[FrostTask]
   mut pending_op : @async.Task[Unit]?
@@ -93,8 +91,7 @@ fn FrostTask::new(id : Int32) -> FrostTask {
   {
     id,
     state: Running,
-    error: None,
-    trace: None,
+    failure: None,
     waiters: [],
     children: [],
     pending_op: None,
@@ -148,44 +145,42 @@ fn Interpreter::note_position(self : Interpreter, pos : Position) -> Unit {
 }
 
 ///|
-/// A recoverable failure reason together with the call trace captured when it
-/// was recorded; the trace follows the reason when it transfers between tasks.
-priv struct FailureCause {
-  reason : String
-  trace : CallTrace?
-}
-
-///|
 /// Record a recoverable failure reason in the current task's slot, or in the
 /// interpreter's root error slot when running in the root context, capturing
 /// the active call trace alongside it.
 fn Interpreter::record_failure(self : Interpreter, reason : String) -> Unit {
   let trace = self.snapshot_call_trace()
-  self.record_failure_cause({ reason, trace: Some(trace), })
+  self.record_failure_record({ reason, trace, })
 }
 
 ///|
-/// Record a failure whose trace has already been captured (or is absent).
-fn Interpreter::record_failure_cause(
+/// Record a failure whose call trace has already been captured.
+fn Interpreter::record_failure_record(
   self : Interpreter,
-  cause : FailureCause,
+  failure : FailureRecord,
 ) -> Unit {
   if self.current_non_root_task() is Some(task) {
-    task.error = Some(cause.reason)
-    task.trace = cause.trace
+    task.failure = Some(failure)
   } else {
-    self.last_error = Some(cause.reason)
-    self.last_error_trace = cause.trace
+    self.last_failure = Some(failure)
   }
-  self.last_trace_snapshot = cause.trace
+  self.last_trace_snapshot = Some(failure.trace)
 }
 
 ///|
 /// The reason `why` reads from the current task, or from the root slot.
 fn Interpreter::failure_reason(self : Interpreter) -> String? {
   match self.current_non_root_task() {
-    Some(task) => task.error
-    None => self.last_error
+    Some(task) =>
+      match task.failure {
+        Some(failure) => Some(failure.reason)
+        None => None
+      }
+    None =>
+      match self.last_failure {
+        Some(failure) => Some(failure.reason)
+        None => None
+      }
   }
 }
 
@@ -213,7 +208,7 @@ fn Interpreter::resume_continuation(
   env : Env,
   task : FrostTask?,
   argument : Value,
-  failure : FailureCause?,
+  failure : FailureRecord?,
   pos : Position,
 ) -> Value {
   let previous = self.runtime.current_task
@@ -221,8 +216,8 @@ fn Interpreter::resume_continuation(
   defer {
     self.runtime.current_task = previous
   }
-  if failure is Some(cause) {
-    self.record_failure_cause(cause)
+  if failure is Some(failure) {
+    self.record_failure_record(failure)
   }
   let value = call_function(
     self,
@@ -233,10 +228,14 @@ fn Interpreter::resume_continuation(
     name="continuation",
   ) catch {
     error => {
+      let error = self.attach_call_trace(error)
       if task is Some(current) && current.id != 0 {
         if !current.is_finished() {
-          current.error = Some(error.message())
-          current.trace = self.take_error_trace(error)
+          let failure : FailureRecord = {
+            reason: error.message(),
+            trace: error.call_trace(),
+          }
+          current.failure = Some(failure)
           self.complete_task(current, Value::nil())
         }
       } else if self.runtime.failure is None {
@@ -264,7 +263,7 @@ fn Interpreter::resume_waiter(
   self : Interpreter,
   waiter : TaskWaiter,
   argument : Value,
-  failure : FailureCause?,
+  failure : FailureRecord?,
 ) -> Value {
   waiter.token.active = false
   waiter.cancel_timeout()
@@ -293,7 +292,7 @@ fn Interpreter::deliver_completed_waiter(
 ) -> Value {
   let (argument, failure) = match completed.state {
     Running => abort("cannot deliver a running task")
-    Failed(reason) => (Value::nil(), Some({ reason, trace: completed.trace, }))
+    Failed(failure) => (Value::nil(), Some(failure))
     Finished(value) => {
       let argument = if waiter.wait_any {
         Value::env(
@@ -320,8 +319,8 @@ fn Interpreter::complete_task(
   value : Value,
 ) -> Unit {
   guard !task.is_finished() else { return }
-  task.state = match task.error {
-    Some(reason) if value.is_nil() => Failed(reason)
+  task.state = match task.failure {
+    Some(failure) if value.is_nil() => Failed(failure)
     _ => Finished(value)
   }
   let waiters = task.waiters.copy()
@@ -338,8 +337,11 @@ fn Interpreter::complete_task(
 /// propagate cancellation to child tasks.
 fn Interpreter::cancel_task(self : Interpreter, task : FrostTask) -> Unit {
   guard !task.is_finished() else { return }
-  task.error = Some("task cancelled")
-  task.trace = None
+  let failure : FailureRecord = {
+    reason: "task cancelled",
+    trace: CallTrace::empty(),
+  }
+  task.failure = Some(failure)
   if task.pending_op is Some(operation) {
     task.pending_op = None
     operation.cancel()
@@ -415,6 +417,7 @@ fn async_host_context_builtin_fn(
     let operation_trace = call_trace_with_frame(interp.snapshot_call_trace(), {
       name: display_name,
       position: pos,
+      module_id: interp.module_id_at(pos),
     })
     let count = call.arguments.length()
     if count < 1 {
@@ -462,7 +465,7 @@ fn async_host_context_builtin_fn(
                 caller,
                 task,
                 Value::nil(),
-                Some({ reason, trace: Some(operation_trace), }),
+                Some({ reason, trace: operation_trace, }),
                 pos,
               ),
             )
@@ -583,8 +586,12 @@ fn builtin_spawn(call : BuiltinCall) -> Value raise FrostError {
         ) catch {
           error =>
             if !task.is_finished() {
-              task.error = Some(error.message())
-              task.trace = interp.take_error_trace(error)
+              let error = interp.attach_call_trace(error)
+              let failure : FailureRecord = {
+                reason: error.message(),
+                trace: error.call_trace(),
+              }
+              task.failure = Some(failure)
               interp.complete_task(task, Value::nil())
             }
         }
@@ -698,7 +705,7 @@ fn builtin_wait_timeout(call : BuiltinCall) -> Value raise FrostError {
         interp.resume_waiter(
           waiter,
           Value::nil(),
-          Some({ reason: "wait timed out", trace: None, }),
+          Some({ reason: "wait timed out", trace: CallTrace::empty(), }),
         ),
       )
     }
@@ -800,8 +807,7 @@ async fn Interpreter::run_eval_group(
     ignore(
       eval_core(self, self.global, program) catch {
         error => {
-          self.capture_error_trace(error)
-          failure[0] = Some(error)
+          failure[0] = Some(self.attach_call_trace(error))
           Value::nil()
         }
       },
@@ -821,8 +827,18 @@ async fn Interpreter::run_eval_group(
       }
     }
   }) catch {
-    Failure(message) => failure[0] = Some(RuntimeError(self.last_pos, message))
-    error => failure[0] = Some(RuntimeError(self.last_pos, error.to_string()))
+    Failure(message) => {
+      let error = self.attach_call_trace(
+        RuntimeError(self.last_pos, message, CallTrace::empty()),
+      )
+      failure[0] = Some(error)
+    }
+    error => {
+      let error = self.attach_call_trace(
+        RuntimeError(self.last_pos, error.to_string(), CallTrace::empty()),
+      )
+      failure[0] = Some(error)
+    }
   }
 }
 
@@ -841,7 +857,6 @@ pub async fn Interpreter::eval_async(
   }
   self.cancelled = false
   self.last_pos = Position::new(1, 1)
-  self.error_trace = None
   self.last_trace_snapshot = None
   self.frames.clear()
   self.deadline = match self.timeout_ms {
@@ -863,8 +878,9 @@ pub async fn Interpreter::eval_async(
       _ => None
     }
     if completed is None && failure[0] is None {
-      let error = RuntimeError(self.last_pos, timeout_message(ms))
-      self.capture_error_trace(error)
+      let error = self.attach_call_trace(
+        RuntimeError(self.last_pos, timeout_message(ms), CallTrace::empty()),
+      )
       failure[0] = Some(error)
     }
   } else {
