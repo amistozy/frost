@@ -153,53 +153,84 @@ priv struct FailureRecord {
 const MAX_TRACE_FRAMES : Int32 = 32
 
 ///|
-/// The active call frames of one task.
+/// The active call frames of one task. Names and positions live in parallel
+/// arrays indexed by an explicit depth so an ordinary call or tail-call frame
+/// replacement does not allocate a `CallFrame`; the public frame objects are
+/// built only when a failure snapshots the stack.
 priv struct FrameStack {
-  frames : Array[CallFrame]
+  names : Array[String]
+  positions : Array[Position]
+  mut depth : Int32
 }
 
 ///|
 /// Build an empty call stack.
 fn FrameStack::new() -> FrameStack {
-  { frames: [], }
+  { names: [], positions: [], depth: 0, }
 }
 
 ///|
 /// Push one active call frame.
-fn FrameStack::push(self : FrameStack, frame : CallFrame) -> Unit {
-  self.frames.push(frame)
+fn FrameStack::push(
+  self : FrameStack,
+  name : String,
+  position : Position,
+) -> Unit {
+  let index = self.depth
+  if index < self.names.length() {
+    self.names[index] = name
+    self.positions[index] = position
+  } else {
+    self.names.push(name)
+    self.positions.push(position)
+  }
+  self.depth += 1
 }
 
 ///|
 /// Replace the innermost frame, which a tail call does instead of pushing:
 /// tail recursion runs in constant stack space and its trace stays bounded.
-fn FrameStack::replace_top(self : FrameStack, frame : CallFrame) -> Unit {
-  let count = self.frames.length()
-  if count > 0 {
-    self.frames[count - 1] = frame
+fn FrameStack::replace_top(
+  self : FrameStack,
+  name : String,
+  position : Position,
+) -> Unit {
+  if self.depth > 0 {
+    let index = self.depth - 1
+    self.names[index] = name
+    self.positions[index] = position
   }
 }
 
 ///|
 /// Pop the innermost frame.
 fn FrameStack::pop(self : FrameStack) -> Unit {
-  ignore(self.frames.pop())
+  if self.depth > 0 {
+    self.depth -= 1
+  }
 }
 
 ///|
 /// Forget every frame, used when a new evaluation starts.
 fn FrameStack::clear(self : FrameStack) -> Unit {
-  self.frames.clear()
+  self.names.clear()
+  self.positions.clear()
+  self.depth = 0
 }
 
 ///|
 /// Copy the innermost frames for the given task id.
 fn FrameStack::snapshot(self : FrameStack, task : Int32) -> CallTrace {
-  let depth = self.frames.length()
+  let depth = self.depth
   let kept = if depth < MAX_TRACE_FRAMES { depth } else { MAX_TRACE_FRAMES }
   let frames : Array[CallFrame] = Array(capacity=kept)
   for offset in 0..<kept {
-    frames.push(self.frames[depth - 1 - offset])
+    let index = depth - 1 - offset
+    frames.push({
+      name: display_call_name(self.names[index]),
+      position: self.positions[index],
+      module_id: None,
+    })
   }
   { frames, omitted: depth - kept, task, }
 }

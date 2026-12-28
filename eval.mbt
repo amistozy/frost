@@ -880,7 +880,7 @@ fn eval_call(
         )
       _ => {
         let record = interp.call
-        record.name = display_call_name(name)
+        record.name = name
         record.env = env
         record.receiver = None
         record.callee = value
@@ -914,7 +914,7 @@ fn eval_call(
           ),
         )
       _ => {
-        record.name = display_call_name(name)
+        record.name = name
         record.env = env
         record.receiver = None
         record.callee = value
@@ -939,7 +939,7 @@ fn eval_ambient_call(
   let value = env.lookup_ambient(name).unwrap_or(Value::nil())
   eval_arguments(interp, env, argument_nodes)
   let record = interp.call
-  record.name = display_call_name(name)
+  record.name = name
   record.env = env
   record.receiver = None
   record.callee = value
@@ -1101,31 +1101,36 @@ fn hook_slot_name(name : String) -> Bool {
 fn apply(interp : Interpreter) -> Value raise FrostError {
   let record = interp.call
   let frames = interp.current_frame_stack()
-  frames.push({ name: record.name, position: record.position, module_id: None, })
-  errdefer frames.pop()
-  let value = apply_loop(interp) catch {
-    error => raise_with_trace(interp, error)
+  frames.push(record.name, record.position)
+  let value = apply_loop(interp, frames) catch {
+    error => raise_with_trace(interp, error, frames)
   }
   frames.pop()
   value
 }
 
 ///|
-/// Attach `error`'s trace while its call frame is still active, then re-raise.
+/// Attach `error`'s trace while its call frame is still active, pop the frame,
+/// then re-raise.
 fn raise_with_trace(
   interp : Interpreter,
   error : FrostError,
+  frames : FrameStack,
 ) -> Value raise FrostError {
-  raise interp.attach_call_trace(error)
+  let traced = interp.attach_call_trace(error)
+  frames.pop()
+  raise traced
 }
 
 ///|
 /// The loop `apply` wraps with the call frame the trace needs. A tail call
 /// replaces the frame in place, matching the constant host stack the
 /// trampoline keeps.
-fn apply_loop(interp : Interpreter) -> Value raise FrostError {
+fn apply_loop(
+  interp : Interpreter,
+  frames : FrameStack,
+) -> Value raise FrostError {
   let record = interp.call
-  let frames = interp.current_frame_stack()
   let mut current_caller = record.env
   let mut current_self = record.receiver
   let mut current_callee = record.callee
@@ -1160,11 +1165,7 @@ fn apply_loop(interp : Interpreter) -> Value raise FrostError {
         if eval_core_tail(interp, call_env, body) is Some(value) {
           return value
         } else {
-          frames.replace_top({
-            name: record.name,
-            position: record.position,
-            module_id: None,
-          })
+          frames.replace_top(record.name, record.position)
           current_caller = record.env
           current_self = record.receiver
           current_callee = record.callee
@@ -1225,11 +1226,7 @@ fn apply_loop(interp : Interpreter) -> Value raise FrostError {
             if eval_core_tail(interp, call_env, body) is Some(value) {
               return value
             }
-            frames.replace_top({
-              name: record.name,
-              position: record.position,
-              module_id: None,
-            })
+            frames.replace_top(record.name, record.position)
             current_caller = record.env
             current_self = record.receiver
             current_callee = record.callee
@@ -2427,7 +2424,7 @@ fn dot_call(
     (with_env(env, receiver), None)
   }
   let record = interp.call
-  record.name = display_call_name(name)
+  record.name = name
   record.env = call_env
   record.receiver = call_receiver
   record.callee = callee

@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Reduced call trace bookkeeping overhead by storing active frames in
+  depth-indexed parallel arrays and materializing `CallFrame` objects only when
+  a failure snapshots the stack; call names strip their sigil at snapshot time
+  instead of allocating on every call. Hot-path benchmarks are now within about
+  0-3% of the pre-trace baseline instead of 10-19% slower.
+
 ## [0.3.0]
 
 ### Added
