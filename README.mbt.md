@@ -326,6 +326,38 @@ if! ./math is { $pi, &add };
 > add(4, 5);
 ```
 
+## Hosting Frost
+
+MoonBit applications can embed an interpreter with explicit capabilities and
+resource budgets through `Interpreter::builder()`:
+
+```moonbit nocheck
+///|
+let interpreter = @frost.Interpreter::builder()
+  .with_loader(loader)
+  .allow_filesystem_in("data")
+  .add_function("double", args => {
+    guard args.length() == 1 else { return Err("`double` expects 1 argument") }
+    guard args[0].as_number() is Some(n) else {
+      return Err("`double` expects a number")
+    }
+    Ok(@frost.Value::number(n * 2.0))
+  })
+  .timeout_ms(1000)
+  .output_limit(1_000_000)
+  .build()
+```
+
+The builder starts with the pure language builtins only; grant
+`allow_filesystem`, `allow_filesystem_in(root)`, `allow_process`, `allow_http`
+or `allow_all`. Host functions are registered with `add_function` and
+`add_async_function`, return `Result[Value, String]`, and can replace a builtin
+of the same name. Values can be built and read with `Value::from_array`,
+`Value::from_map`, `Value::from_env`, `Value::as_vector`, `Value::as_map` and
+`Value::as_env`; environment slots use the language spellings `$x` and `&f`.
+Budgets include `step_limit`, `timeout_ms`, `output_limit` and
+`Interpreter::cancel`; exceeding a budget raises a runtime error.
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).

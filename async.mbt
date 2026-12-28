@@ -671,31 +671,13 @@ fn async_plain_builtin_entries() -> Array[BuiltinEntry] {
 }
 
 ///|
-/// Evaluate a program with callback-driven host async operations. The Frost
-/// evaluator stays synchronous; host operations spawn MoonBit tasks and resume
-/// their continuations later. The returned value is the root task's final
-/// continuation value (or the initial program value when nothing suspended).
-pub async fn Interpreter::eval_async(
+/// Run one evaluation inside a MoonBit task group, recording any failure at
+/// `failure[0]` instead of letting it escape as a host error.
+async fn Interpreter::run_eval_group(
   self : Interpreter,
-  source : String,
-) -> Value raise FrostError {
-  self.steps_left = match self.step_limit {
-    Some(steps) => steps
-    None => -1
-  }
-  self.cancelled = false
-  self.deadline = match self.timeout_ms {
-    Some(ms) => @env.now() + ms.to_uint64()
-    None => 0
-  }
-  self.clock_countdown = 0
-  self.guarded = self.steps_left >= 0 || self.deadline != 0
-  self.captured_env = None
-  defer {
-    self.captured_env = None
-  }
-  let program = lower_program(parse_program(source))
-  let failure : Array[FrostError?] = [None]
+  program : CoreNode,
+  failure : Array[FrostError?],
+) -> Unit noraise {
   @async.with_task_group(fn(group) {
     let root = FrostTask::new(0)
     self.runtime.group = Some(group)
@@ -736,6 +718,48 @@ pub async fn Interpreter::eval_async(
       failure[0] = Some(RuntimeError(Position::new(1, 1), message))
     error =>
       failure[0] = Some(RuntimeError(Position::new(1, 1), error.to_string()))
+  }
+}
+
+///|
+/// Evaluate a program with callback-driven host async operations. The Frost
+/// evaluator stays synchronous; host operations spawn MoonBit tasks and resume
+/// their continuations later. The returned value is the root task's final
+/// continuation value (or the initial program value when nothing suspended).
+pub async fn Interpreter::eval_async(
+  self : Interpreter,
+  source : String,
+) -> Value raise FrostError {
+  self.steps_left = match self.step_limit {
+    Some(steps) => steps
+    None => -1
+  }
+  self.cancelled = false
+  self.deadline = match self.timeout_ms {
+    Some(ms) => @env.now() + ms.to_uint64()
+    None => 0
+  }
+  self.clock_countdown = 0
+  self.guarded = self.steps_left >= 0 || self.deadline != 0
+  self.captured_env = None
+  defer {
+    self.captured_env = None
+  }
+  let program = lower_program(parse_program(source))
+  let failure : Array[FrostError?] = [None]
+  if self.timeout_ms is Some(ms) {
+    let completed : Unit? = @async.with_timeout_opt(ms, async fn() {
+      self.run_eval_group(program, failure)
+    }) catch {
+      _ => None
+    }
+    if completed is None && failure[0] is None {
+      failure[0] = Some(
+        RuntimeError(Position::new(1, 1), "evaluation timed out"),
+      )
+    }
+  } else {
+    self.run_eval_group(program, failure)
   }
   guard failure[0] is Some(error) else {
     guard self.runtime.failure is Some(error) else {

@@ -138,6 +138,77 @@ async test "host asynchronous functions resume continuations" {
 }
 
 ///|
+async test "builder loader and base directory resolve modules" {
+  let seen : Array[String] = []
+  let loader : @frost.ModuleLoader = (base_dir, spec) => {
+    seen.push("\{base_dir}|\{spec}")
+    if spec == "./num" && base_dir == "/entry" {
+      @frost.ModuleLoaded(@frost.ModuleSource::new("num", "/entry", "42"))
+    } else {
+      @frost.ModuleFailed("cannot find module `\{spec}`")
+    }
+  }
+  let interpreter = @frost.Interpreter::builder()
+    .with_loader(loader)
+    .with_base_dir("/entry")
+    .build()
+  let value = interpreter.eval_async("./num") catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(value), "42")
+  assert_eq(seen, ["/entry|./num"])
+}
+
+///|
+async test "builder allow_all exposes standard host builtins" {
+  let interpreter = @frost.Interpreter::builder().allow_all().build()
+  assert_true(
+    host_runtime_error(interpreter, "read_text(42)").contains(
+      "`read_text` expects a string, got number",
+    ),
+  )
+  ignore(
+    interpreter.eval_async(
+      "$bad <- run_process(42, @{}); > why; $bad2 <- http_get(42); > why; nil",
+    ) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(
+    interpreter.take_output(),
+    "`run_process` expects a string command\n`http_get` expects a string URL\n",
+  )
+}
+
+///|
+async test "async host failure stays task-local" {
+  let interpreter = @frost.Interpreter::builder()
+    .add_async_function("failer", async fn(args) {
+      ignore(args)
+      @async.pause()
+      Err("async boom")
+    })
+    .build()
+  let value = interpreter.eval_async(
+    "$t = spawn { &k -> $x <- failer; k(why) }; $r <- $t.wait; $r",
+  ) catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(value), "async boom")
+  let failed = interpreter.eval_async("$bad <- failer; why") catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(failed), "async boom")
+}
+
+///|
+async test "timeout interrupts pending async host operations" {
+  let interpreter = @frost.Interpreter::builder().timeout_ms(10).build()
+  let message = host_runtime_error(interpreter, "<- sleep(1000); 42")
+  assert_true(message.contains("timed out"))
+}
+
+///|
 async test "builder capabilities enable only requested host builtins" {
   let pure = @frost.Interpreter::builder().build()
   assert_true(

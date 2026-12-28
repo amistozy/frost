@@ -171,8 +171,9 @@ pub fn InterpreterBuilder::step_limit(
 }
 
 ///|
-/// Limit one evaluation to `ms` milliseconds of wall-clock time. A negative
-/// value removes the limit.
+/// Limit one evaluation to `ms` milliseconds of wall-clock time, covering both
+/// evaluator steps and pending asynchronous host operations. A negative value
+/// removes the limit.
 pub fn InterpreterBuilder::timeout_ms(
   self : InterpreterBuilder,
   ms : Int32,
