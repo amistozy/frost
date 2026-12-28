@@ -228,14 +228,10 @@ priv enum Probe {
 /// source.
 async fn probe_module_file(spec : String, chosen : String) -> Probe {
   let id = @fs.realpath(chosen) catch {
-    @os_error.OsError(_, ..) as error =>
-      return ProbeFailed("cannot load module `\{spec}`: \{error}")
-    error => raise error
+    error => return ProbeFailed("cannot load module `\{spec}`: \{error}")
   }
   let source = @fs.read_text(chosen) catch {
-    @os_error.OsError(_, ..) as error =>
-      return ProbeFailed("cannot load module `\{spec}`: \{error}")
-    error => raise error
+    error => return ProbeFailed("cannot load module `\{spec}`: \{error}")
   }
   ProbeFound({ id, base_dir: path_dir(id), source, })
 }

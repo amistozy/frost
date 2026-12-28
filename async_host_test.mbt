@@ -30,7 +30,7 @@ async test "run_process records spawn failures" {
   let interpreter = @frost.Interpreter::new()
   ignore(
     interpreter.eval_async(
-      "$bad <- run_process(\"frost_missing_command_for_test\", @{}); $reason = why; > @{$bad, $reason == nil}; nil",
+      "$bad <- run_process(\"frost_missing_command_for_test\", @{\"arg\"}); $reason = why; > @{$bad, $reason == nil}; nil",
     ) catch {
       error => fail("unexpected error: \{error.message()}")
     },

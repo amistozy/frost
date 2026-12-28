@@ -193,3 +193,15 @@ async test "a finished task does not register further waits" {
   assert_eq(interpreter.display(value), "@{a, b, c}")
   assert_eq(interpreter.take_output(), "")
 }
+
+///|
+async test "why is nil inside a task before any failure" {
+  let interpreter = @frost.Interpreter::new()
+  let value = interpreter.eval_async(
+    "$t = spawn { &k -> k(why) }; $v <- $t.wait; $v",
+  ) catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(value), "nil")
+  assert_eq(interpreter.take_output(), "")
+}

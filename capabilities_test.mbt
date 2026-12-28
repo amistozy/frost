@@ -29,6 +29,15 @@ async test "process allowlist restricts run_process commands" {
     error => fail("unexpected error: \{error.message()}")
   }
   assert_eq(interpreter.display(bad), "`run_process` expects a string command")
+  let missing_arguments = interpreter.eval_async(
+    "$r <- run_process(\"moon\"); why",
+  ) catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(
+    interpreter.display(missing_arguments),
+    "`run_process` expects 2 arguments, got 1",
+  )
 }
 
 ///|
@@ -47,6 +56,12 @@ async test "http allowlist restricts schemes and hosts" {
       (
         "http://user@example.com/", "`http_get` URL `http://user@example.com/` is not allowed by this interpreter",
       ),
+      (
+        "http://[::1", "`http_get` URL `http://[::1` is not allowed by this interpreter",
+      ),
+      (
+        "http://:80/", "`http_get` URL `http://:80/` is not allowed by this interpreter",
+      ),
     ] {
     let value = interpreter.eval_async("$r <- http_get(\"\{url}\"); why") catch {
       error => fail("unexpected error: \{error.message()}")
@@ -57,6 +72,13 @@ async test "http allowlist restricts schemes and hosts" {
     error => fail("unexpected error: \{error.message()}")
   }
   assert_eq(interpreter.display(bad), "`http_get` expects a string URL")
+  let missing = interpreter.eval_async("$r <- http_get; why") catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(
+    interpreter.display(missing),
+    "`http_get` expects 1 argument, got 0",
+  )
 }
 
 ///|

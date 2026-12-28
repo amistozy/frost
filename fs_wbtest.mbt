@@ -38,3 +38,14 @@ test "fs_failure keeps non-IO error text" {
   let error = fs_failure(Position::new(1, 1), "read_text", Failure("boom"))
   assert_true(error.message().contains("`read_text` failed: Failure: boom"))
 }
+
+///|
+test "fs symlink traversal helper follows each root and relative shape" {
+  assert_false(fs_path_traverses_symlink("/allowed", "/allowed"))
+  assert_false(fs_path_traverses_symlink("/allowed", "/other/x"))
+  assert_false(fs_path_traverses_symlink("/allowed/", "/allowed/missing"))
+  assert_false(fs_path_traverses_symlink("/", "/missing"))
+  assert_false(fs_path_traverses_symlink(".", "."))
+  assert_false(fs_path_traverses_symlink(".", "missing"))
+  assert_false(fs_path_traverses_symlink(".", ".//."))
+}
