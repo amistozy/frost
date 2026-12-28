@@ -64,3 +64,6 @@ jobs:
       # The tests stop at the library; run every `examples/*.frost` script.
       - name: run examples
         run: moon run cmd/examples
+
+      - name: run host embedding demo
+        run: moon run cmd/host_demo

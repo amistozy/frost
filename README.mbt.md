@@ -368,7 +368,10 @@ environment slots use the language spellings `$x` and `&f`. `Value::to_json`,
 convert between Frost data and `moonbitlang/core/json` values. Budgets include
 `step_limit`, `timeout_ms`, `output_limit` and `Interpreter::cancel`;
 exceeding a budget raises a runtime error, anchored at the node being evaluated
-or the last evaluated node when a pending operation times out.
+or the last evaluated node when a pending operation times out. A runnable
+embedding example lives in
+[cmd/host_demo/main.mbt](cmd/host_demo/main.mbt); run it with
+`moon run cmd/host_demo`.
 
 ## License
 

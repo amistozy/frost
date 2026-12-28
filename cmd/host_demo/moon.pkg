@@ -1,0 +1,9 @@
+import {
+  "amistozy/frost",
+  "moonbitlang/core/async",
+  "moonbitlang/core/env",
+}
+
+supported_targets = "+native+wasm"
+
+pkgtype(kind: "executable")

@@ -131,6 +131,17 @@ fn Interpreter::current_non_root_task(self : Interpreter) -> FrostTask? {
 }
 
 ///|
+/// Record the node the root task is evaluating or suspended on, so a
+/// wall-clock timeout raised outside an evaluation step anchors at the root's
+/// pending operation rather than at a spawned task.
+fn Interpreter::note_position(self : Interpreter, pos : Position) -> Unit {
+  match self.runtime.current_task {
+    Some(task) if task.id != 0 => ()
+    _ => self.last_pos = pos
+  }
+}
+
+///|
 /// Record a recoverable failure reason in the current task's slot, or in the
 /// interpreter's root error slot when running in the root context.
 fn Interpreter::record_failure(self : Interpreter, reason : String) -> Unit {
@@ -332,10 +343,7 @@ fn async_host_builtin_fn(
   f : HostAsyncFunction,
 ) -> BuiltinFn {
   let adapted : HostAsyncContextFunction = async fn(context) {
-    f(context.arguments) catch {
-      Failure(message) => Err(message)
-      error => Err(error.to_string())
-    }
+    f(context.arguments)
   }
   async_host_context_builtin_fn(display_name, adapted)
 }
@@ -352,7 +360,7 @@ fn async_host_context_builtin_fn(
 ) -> BuiltinFn {
   call => {
     let { interp, caller, pos, .. } = call
-    interp.last_pos = pos
+    interp.note_position(pos)
     let count = call.arguments.length()
     if count < 1 {
       raise eval_error(pos, "`\{display_name}` expects a continuation argument")
@@ -541,7 +549,7 @@ fn Interpreter::add_waiter(
 /// error slot.
 fn builtin_wait(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
-  interp.last_pos = pos
+  interp.note_position(pos)
   let receiver = receiver_of(call)
   let task = expect_task(receiver, "wait", pos)
   let arguments = expect_arguments(call, "wait", 1)
@@ -593,7 +601,7 @@ fn expect_timeout_ms(value : Value, pos : Position) -> Int32 raise FrostError {
 /// `wait timed out` after `$ms` milliseconds. It does not cancel the task.
 fn builtin_wait_timeout(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
-  interp.last_pos = pos
+  interp.note_position(pos)
   let receiver = receiver_of(call)
   let task = expect_task(receiver, "wait_timeout", pos)
   let arguments = expect_arguments(call, "wait_timeout", 2)
@@ -636,7 +644,7 @@ fn builtin_wait_timeout(call : BuiltinCall) -> Value raise FrostError {
 /// failure reason.
 fn builtin_wait_any(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
-  interp.last_pos = pos
+  interp.note_position(pos)
   let arguments = expect_arguments(call, "wait_any", 2)
   guard arguments[0].payload is PVector(VectorValue(items)) else {
     raise type_error("wait_any", "a vector of tasks", arguments[0], pos)
@@ -780,7 +788,7 @@ pub async fn Interpreter::eval_async(
       _ => None
     }
     if completed is None && failure[0] is None {
-      failure[0] = Some(RuntimeError(self.last_pos, self.timeout_message()))
+      failure[0] = Some(RuntimeError(self.last_pos, timeout_message(ms)))
     }
   } else {
     self.run_eval_group(program, failure)
