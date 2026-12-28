@@ -13,6 +13,7 @@ pub suberror FrostError {
   SyntaxError(Position, String)
   RuntimeError(Position, String, CallTrace)
   IncompleteInput(String)
+  ModuleError(ModuleFailure)
 }
 pub fn FrostError::call_trace(Self) -> CallTrace
 pub fn FrostError::is_incomplete(Self) -> Bool
@@ -75,6 +76,13 @@ pub fn InterpreterBuilder::step_limit(Self, Int64) -> Self
 pub fn InterpreterBuilder::timeout_ms(Self, Int32) -> Self
 pub fn InterpreterBuilder::with_base_dir(Self, String) -> Self
 pub fn InterpreterBuilder::with_loader(Self, (String, String) -> ModuleLoad) -> Self
+
+pub struct ModuleFailure {
+  spec : String
+  module_id : String
+  position : Position
+  cause : FrostError
+}
 
 pub(all) enum ModuleLoad {
   ModuleLoaded(ModuleSource)

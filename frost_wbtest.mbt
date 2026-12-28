@@ -60,6 +60,7 @@ fn tokenize_error(source : String) -> String raise {
     RuntimeError(_, message, _) =>
       fail("expected a syntax error, got \{message}")
     IncompleteInput(message) => fail("expected a syntax error, got \{message}")
+    ModuleError(_) => fail("expected a syntax error, got a module error")
   }
   fail("expected a lexer error, got \{tokens.length()} tokens")
 }
@@ -843,6 +844,7 @@ fn syntax_message(source : String) -> String raise {
     RuntimeError(_, message, _) =>
       fail("expected a syntax error, got \{message}")
     IncompleteInput(message) => fail("expected a syntax error, got \{message}")
+    ModuleError(_) => fail("expected a syntax error, got a module error")
   }
   fail("expected a syntax error, got \{program.length()} statements")
 }
@@ -2460,4 +2462,40 @@ test "async operations report when eval_async is required" {
       "`spawn` requires Interpreter::eval_async",
     ),
   )
+}
+
+///|
+test "call traces ignore non-runtime errors and keep existing traces" {
+  let syntax = SyntaxError(Position::new(1, 1), "boom")
+  assert_true(syntax.call_trace().frames.is_empty())
+  assert_true(syntax.with_call_trace(CallTrace::empty()) is SyntaxError(_, _))
+  let existing : CallTrace = {
+    frames: [{ name: "f", position: Position::new(1, 1), module_id: None, }],
+    omitted: 0,
+    task: 0,
+  }
+  let error = RuntimeError(Position::new(2, 1), "boom", existing)
+  assert_true(error.needs_trace() == false)
+  match error.with_call_trace(CallTrace::empty()) {
+    RuntimeError(_, _, trace) => assert_eq(trace.frames.length(), 1)
+    _ => fail("expected a runtime error")
+  }
+}
+
+///|
+test "render_error handles unknown module sources in module failures" {
+  let interpreter = Interpreter::new()
+  let position = Position::with_source(3, 1, 99)
+  let cause = RuntimeError(position, "module boom", CallTrace::empty())
+  let error = ModuleError({
+    spec: "./ghost",
+    module_id: "ghost",
+    position,
+    cause,
+  })
+  let rendered = interpreter.render_error(error, "source")
+  assert_true(
+    rendered.contains("cannot load module `./ghost` (`ghost`) at line 3"),
+  )
+  assert_true(rendered.contains("runtime error: line 3: module boom"))
 }

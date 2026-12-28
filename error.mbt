@@ -6,13 +6,30 @@
 /// A syntax or runtime error carries the `Position` where it happened, so a
 /// host that holds the source can point at the line; `message` is the summary,
 /// `render` adds the source line, and a runtime error also carries the
-/// `CallTrace` of active calls captured when it was raised. A module failure's
-/// message embeds the failing module's rendered diagnostic, including its
-/// source line and caret.
+/// `CallTrace` of active calls captured when it was raised. A module load
+/// failure keeps its importing path expression, module identity and cause as a
+/// structure so renderers can assemble the chain without embedding nested
+/// diagnostics in the error message.
 pub suberror FrostError {
   SyntaxError(Position, String)
   RuntimeError(Position, String, CallTrace)
   IncompleteInput(String)
+  ModuleError(ModuleFailure)
+}
+
+///|
+/// One crossed module boundary in a failed module load: the path expression at
+/// the importing site, the resolved module's canonical id, and the failure that
+/// module loading raised (which may itself be another `ModuleError`).
+pub struct ModuleFailure {
+  /// The module path as written at the importing expression.
+  spec : String
+  /// The canonical module id resolved for that path.
+  module_id : String
+  /// The position of the importing module path expression.
+  position : Position
+  /// The failure raised while parsing or evaluating the module.
+  cause : FrostError
 }
 
 ///|
@@ -24,7 +41,8 @@ pub fn FrostError::is_incomplete(self : FrostError) -> Bool {
 
 ///|
 /// A user facing summary: the kind, the position when the error has one, and
-/// the message. Module failures embed the nested diagnostic and may span lines.
+/// the message. A module failure summarizes the crossed modules followed by its
+/// cause.
 pub fn FrostError::message(self : FrostError) -> String {
   match self {
     SyntaxError(position, message) =>
@@ -32,7 +50,14 @@ pub fn FrostError::message(self : FrostError) -> String {
     RuntimeError(position, message, _) =>
       "runtime error: line \{position.line}: \{message}"
     IncompleteInput(message) => "incomplete input: \{message}"
+    ModuleError(failure) => failure.message()
   }
+}
+
+///|
+/// The one-line summary of one module load failure and its cause.
+fn ModuleFailure::message(self : ModuleFailure) -> String {
+  "cannot load module `\{self.spec}` (`\{self.module_id}`): \{self.cause.message()}"
 }
 
 ///|
@@ -234,51 +259,88 @@ fn same_position(left : Position, right : Position) -> Bool {
 }
 
 ///|
-/// Attach the current task's call trace to a runtime error that does not carry
-/// one yet. An inner call already attached a deeper trace, so it is preserved.
-/// The innermost frame is dropped when it is the failing call itself, since the
-/// error position already names that location.
-fn Interpreter::attach_call_trace(
-  self : Interpreter,
-  error : FrostError,
-) -> FrostError {
-  match error {
-    RuntimeError(position, message, trace) =>
-      if trace.frames.is_empty() {
-        let trace = self.snapshot_call_trace()
-        let frames = if trace.frames.length() > 0 &&
-          same_position(trace.frames[0].position, position) {
-          let rest : Array[CallFrame] = Array(
-            capacity=trace.frames.length() - 1,
-          )
-          for index in 1..<trace.frames.length() {
-            rest.push(trace.frames[index])
-          }
-          rest
-        } else {
-          trace.frames
-        }
-        let trace : CallTrace = {
-          frames,
-          omitted: trace.omitted,
-          task: trace.task,
-        }
-        self.last_trace_snapshot = Some(trace)
-        RuntimeError(position, message, trace)
-      } else {
-        error
-      }
-    _ => error
+/// Whether a runtime error in this value still needs its call trace attached.
+fn FrostError::needs_trace(self : FrostError) -> Bool {
+  match self {
+    RuntimeError(_, _, trace) => trace.frames.is_empty()
+    ModuleError(failure) => failure.cause.needs_trace()
+    _ => false
   }
 }
 
 ///|
+/// Drop the innermost frame when it is the failing call itself, since the
+/// error's own position already names that location.
+fn drop_failing_frame(
+  frames : Array[CallFrame],
+  position : Position,
+) -> Array[CallFrame] {
+  if frames.length() > 0 && same_position(frames[0].position, position) {
+    let rest : Array[CallFrame] = Array(capacity=frames.length() - 1)
+    for index in 1..<frames.length() {
+      rest.push(frames[index])
+    }
+    rest
+  } else {
+    frames
+  }
+}
+
+///|
+/// Attach `trace` to the runtime error in this value when it has no trace yet.
+/// Module failures rebuild their wrapper chain around the updated cause, which
+/// preserves module context and traces captured inside the module.
+fn FrostError::with_call_trace(
+  self : FrostError,
+  trace : CallTrace,
+) -> FrostError {
+  match self {
+    RuntimeError(position, message, current) =>
+      if current.frames.is_empty() {
+        let frames = drop_failing_frame(trace.frames, position)
+        RuntimeError(position, message, {
+          frames,
+          omitted: trace.omitted,
+          task: trace.task,
+        })
+      } else {
+        self
+      }
+    ModuleError(failure) =>
+      ModuleError({
+        spec: failure.spec,
+        module_id: failure.module_id,
+        position: failure.position,
+        cause: failure.cause.with_call_trace(trace),
+      })
+    _ => self
+  }
+}
+
+///|
+/// Attach the current task's call trace to a runtime error that does not carry
+/// one yet. An inner call already attached a deeper trace, so it is preserved.
+fn Interpreter::attach_call_trace(
+  self : Interpreter,
+  error : FrostError,
+) -> FrostError {
+  if !error.needs_trace() {
+    return error
+  }
+  let trace = self.snapshot_call_trace()
+  let traced = error.with_call_trace(trace)
+  self.last_trace_snapshot = Some(traced.call_trace())
+  traced
+}
+
+///|
 /// The call trace attached to a runtime error, or an empty trace for errors
-/// that have no call context.
+/// that have no call context. A module failure answers the trace of its cause.
 pub fn FrostError::call_trace(self : FrostError) -> CallTrace {
   match self {
     RuntimeError(_, _, trace) =>
       { frames: trace.frames.copy(), omitted: trace.omitted, task: trace.task, }
+    ModuleError(failure) => failure.cause.call_trace()
     _ => CallTrace::empty()
   }
 }
@@ -325,7 +387,20 @@ pub fn FrostError::render(self : FrostError, source : String) -> String {
         self.render_at(source, position, None)
       }
     IncompleteInput(_) => self.message()
+    ModuleError(failure) => failure.render_without_sources()
   }
+}
+
+///|
+/// Render a module failure chain without a source registry: each crossed module
+/// boundary is followed by the cause's own rendering.
+fn ModuleFailure::render_without_sources(self : ModuleFailure) -> String {
+  let header = "cannot load module `\{self.spec}` (`\{self.module_id}`) at line \{self.position.line}"
+  let body = match self.cause {
+    ModuleError(inner) => inner.render_without_sources()
+    other => other.render("")
+  }
+  "\{header}\n\{body}"
 }
 
 ///|
@@ -351,17 +426,31 @@ fn FrostError::render_at(
 }
 
 ///|
-/// Render an error against the source it came from: the top-level `source` for a
-/// top-level position, or the registered module source and canonical id for a
-/// position inside a module. The runtime error's own call trace follows the
-/// diagnostic, and the interpreter's last recoverable failure is appended as a
-/// `last failure:` line with its trace.
-pub fn Interpreter::render_error(
+/// Render one module failure boundary and its cause against the interpreter's
+/// sources.
+fn Interpreter::render_module_failure(
+  self : Interpreter,
+  failure : ModuleFailure,
+  source : String,
+) -> String {
+  let location = match self.module_id_at(failure.position) {
+    Some(id) => "line \{failure.position.line} in module `\{id}`"
+    None => "line \{failure.position.line}"
+  }
+  let header = "cannot load module `\{failure.spec}` (`\{failure.module_id}`) at \{location}"
+  let body = self.render_error_body(failure.cause, source)
+  "\{header}\n\{body}"
+}
+
+///|
+/// Render one error against top-level `source` and the interpreter's registered
+/// module sources, including a module load chain when the error is nested.
+fn Interpreter::render_error_body(
   self : Interpreter,
   error : FrostError,
   source : String,
 ) -> String {
-  let rendered = match error {
+  match error {
     SyntaxError(position, _) | RuntimeError(position, _, _) =>
       if position.source_id() != 0 {
         if self.sources.get(position.source_id()) is Some(entry) {
@@ -373,9 +462,25 @@ pub fn Interpreter::render_error(
         error.render_at(source, position, None)
       }
     IncompleteInput(_) => error.message()
+    ModuleError(failure) => self.render_module_failure(failure, source)
   }
+}
+
+///|
+/// Render an error against the source it came from: the top-level `source` for a
+/// top-level position, or the registered module source and canonical id for a
+/// position inside a module. A module failure renders its load chain above the
+/// failing cause; the runtime error's own call trace follows the diagnostic, and
+/// the interpreter's last recoverable failure is appended as a `last failure:`
+/// line with its trace.
+pub fn Interpreter::render_error(
+  self : Interpreter,
+  error : FrostError,
+  source : String,
+) -> String {
+  let rendered = self.render_error_body(error, source)
   match error {
-    RuntimeError(_, _, _) =>
+    RuntimeError(_, _, _) | ModuleError(_) =>
       match self.last_failure {
         Some(failure) => {
           let mut text = "\{rendered}\nlast failure: \{failure.reason}"

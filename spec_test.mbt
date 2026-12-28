@@ -18,6 +18,8 @@ async fn spec_runtime_error(source : String) -> String {
       fail("expected a runtime error, got syntax: \{message}")
     @frost.IncompleteInput(message) =>
       fail("expected a runtime error, got incomplete: \{message}")
+    @frost.ModuleError(_) =>
+      fail("expected a runtime error, got a module error")
   }
   fail("expected a runtime error, got \{value.display()}")
 }
@@ -31,6 +33,7 @@ async fn spec_syntax_error(source : String) -> String {
       fail("expected a syntax error, got runtime: \{message}")
     @frost.IncompleteInput(message) =>
       fail("expected a syntax error, got incomplete: \{message}")
+    @frost.ModuleError(_) => fail("expected a syntax error, got a module error")
   }
   fail("expected a syntax error, got \{value.display()}")
 }
@@ -44,6 +47,8 @@ async fn spec_incomplete(source : String) -> String {
       fail("expected incomplete input, got syntax: \{message}")
     @frost.RuntimeError(_, message, _) =>
       fail("expected incomplete input, got runtime: \{message}")
+    @frost.ModuleError(_) =>
+      fail("expected incomplete input, got a module error")
   }
   fail("expected incomplete input, got \{value.display()}")
 }

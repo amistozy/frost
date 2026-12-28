@@ -17,6 +17,7 @@ async fn module_runtime_error(
 ) -> String {
   let value = interpreter.eval_async(source) catch {
     @frost.RuntimeError(_, message, _) => return message
+    @frost.ModuleError(_) as error => return error.message()
     error => fail("expected a runtime error, got \{error.message()}")
   }
   fail("expected a runtime error, got \{value.display()}")
@@ -42,6 +43,7 @@ async fn module_syntax_error(source : String) -> String {
       fail("expected a syntax error, got runtime: \{message}")
     @frost.IncompleteInput(message) =>
       fail("expected a syntax error, got incomplete: \{message}")
+    @frost.ModuleError(_) => fail("expected a syntax error, got a module error")
   }
   fail("expected a syntax error, got \{value.display()}")
 }
@@ -299,4 +301,107 @@ async test "module errors carry a call trace naming module call sites" {
     }
   }
   fail("expected a module runtime error, got \{value.display()}")
+}
+
+///|
+async test "structured module failures chain causes and preserve traces" {
+  let loader : @frost.ModuleLoader = (base_dir, spec) => {
+    ignore(base_dir)
+    match spec {
+      "./outer" =>
+        @frost.ModuleLoaded(
+          @frost.ModuleSource::new("outer", ".", "$inner = ./inner; $inner"),
+        )
+      "./inner" =>
+        @frost.ModuleLoaded(
+          @frost.ModuleSource::new("inner", ".", "boom($x) = 1 / $x;\nboom(0)"),
+        )
+      "./syntax" =>
+        @frost.ModuleLoaded(@frost.ModuleSource::new("syntax", ".", "1 + )"))
+      "./incomplete" =>
+        @frost.ModuleLoaded(
+          @frost.ModuleSource::new("incomplete", ".", "\"abc"),
+        )
+      _ => @frost.ModuleFailed("cannot find module `\{spec}`")
+    }
+  }
+  let interpreter = @frost.Interpreter::with_loader(loader)
+  let source = "$m = ./outer;"
+  let error = raised_module_error(interpreter, source)
+  guard error is @frost.ModuleError(outer_failure) else {
+    fail("expected a module error, got \{error.message()}")
+  }
+  assert_eq(outer_failure.spec, "./outer")
+  assert_eq(outer_failure.module_id, "outer")
+  assert_eq(outer_failure.position.line(), 1)
+  guard outer_failure.cause is @frost.ModuleError(inner_failure) else {
+    fail("expected a nested module error")
+  }
+  assert_eq(inner_failure.spec, "./inner")
+  assert_eq(inner_failure.module_id, "inner")
+  assert_eq(inner_failure.position.line(), 1)
+  assert_true(inner_failure.cause is @frost.RuntimeError(_, _, _))
+  assert_true(
+    error.message().contains("cannot load module `./outer` (`outer`)"),
+  )
+  assert_true(
+    error.message().contains("cannot load module `./inner` (`inner`)"),
+  )
+  assert_true(error.message().contains("division by zero"))
+  let rendered = interpreter.render_error(error, source)
+  assert_true(
+    rendered.contains("cannot load module `./outer` (`outer`) at line 1"),
+  )
+  assert_true(
+    rendered.contains(
+      "cannot load module `./inner` (`inner`) at line 1 in module `outer`",
+    ),
+  )
+  assert_true(rendered.contains("runtime error: line 1: division by zero"))
+  assert_true(rendered.contains("in module `inner`:"))
+  assert_true(rendered.contains("  1 | boom($x) = 1 / $x;"))
+  assert_true(rendered.contains("call trace:"))
+  assert_true(rendered.contains("  in boom (line 2 in module `inner`)"))
+  assert_false(
+    rendered.contains(
+      "cannot load module `./outer` (`outer`): cannot load module",
+    ),
+  )
+  let trace = error.call_trace()
+  assert_eq(trace.frames.map(frame => frame.name), ["boom"])
+  assert_eq(trace.frames[0].position.line(), 2)
+  assert_true(trace.frames[0].module_id is Some("inner"))
+  let standalone = error.render(source)
+  assert_true(
+    standalone.contains("cannot load module `./outer` (`outer`) at line 1"),
+  )
+  assert_true(
+    standalone.contains("cannot load module `./inner` (`inner`) at line 1"),
+  )
+  assert_true(standalone.contains("division by zero"))
+  let syntax = raised_module_error(interpreter, "$s = ./syntax;")
+  assert_true(syntax is @frost.ModuleError(_))
+  let syntax_rendered = interpreter.render_error(syntax, "$s = ./syntax;")
+  assert_true(
+    syntax_rendered.contains(
+      "cannot load module `./syntax` (`syntax`) at line 1",
+    ),
+  )
+  assert_true(syntax_rendered.contains("syntax error: line 1"))
+  assert_true(syntax_rendered.contains("in module `syntax`:"))
+  assert_true(syntax_rendered.contains("  1 | 1 + )"))
+  let incomplete = raised_module_error(interpreter, "$i = ./incomplete;")
+  let incomplete_rendered = interpreter.render_error(
+    incomplete, "$i = ./incomplete;",
+  )
+  assert_true(
+    incomplete_rendered.contains(
+      "cannot load module `./incomplete` (`incomplete`) at line 1",
+    ),
+  )
+  assert_true(incomplete_rendered.contains("incomplete input:"))
+  assert_true(incomplete_rendered.contains("unterminated string literal"))
+  assert_false(incomplete_rendered.contains("in module `incomplete`:"))
+  let missing = raised_module_error(interpreter, "$x = ./missing;")
+  assert_true(missing is @frost.RuntimeError(_, _, _))
 }

@@ -143,4 +143,10 @@ fn main {
     ) {
     @env.exit(1)
   }
+  let nested = @frost.Interpreter::builder().build()
+  if !report_failure(
+      nested, "inner($x) = 1 / $x;\nouter($x) = inner($x) + 1;\nouter(0)", "call trace",
+    ) {
+    @env.exit(1)
+  }
 }

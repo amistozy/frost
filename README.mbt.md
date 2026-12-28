@@ -249,8 +249,11 @@ often an environment namespace from a module ending in bindings. Paths are
 relative (`./name` or `../shared/name`), omit the `.frost` suffix and are
 resolved by a host loader against the directory of the code holding the
 expression. Modules are cached per interpreter, and circular imports or failures
-inside a module report an error located in the module's own source, labelled
-with its canonical id and import chain.
+inside a module report a structured `ModuleError(ModuleFailure)` chain located
+in the module's own source: each crossed module keeps its path expression,
+canonical id, importing line and cause, and diagnostics show one
+`cannot load module ...` line per boundary followed by the failing module's
+snippet and preserved call trace.
 
 ```frost
 // next to this script, math.frost exports $pi and &add
@@ -427,15 +430,17 @@ returns the root task's final value or raises `FrostError`. A runtime
 `FrostError` (`RuntimeError(position, message, trace)`) carries its bounded
 `CallTrace` (at most 32 innermost frames; `frames` innermost first, `omitted`
 outer count and `task` id); `FrostError::call_trace()` reads it and
-`FrostError::render` includes it. `take_output()` returns and clears buffered
-`print`/`println` output. `Interpreter::display(value)` renders a result using
-the interpreter (including any `&str` hook and raising if it fails), and
-`render_error(error, source)` renders a `FrostError` against the source or
-module it came from, including the attached call trace and the trace of the
-last recoverable failure when present. Host function errors in raise mode point
-at the host call site with the enclosing call trace. `last_trace()` returns the
-most recent failure's `CallTrace` (including recoverable failures) for hosts
-that format diagnostics themselves. A runnable
+`FrostError::render` includes it. A module failure is
+`ModuleError(ModuleFailure)` and preserves its path/module/cause chain instead
+of flattening it into a runtime message. `take_output()` returns and clears
+buffered `print`/`println` output. `Interpreter::display(value)` renders a
+result using the interpreter (including any `&str` hook and raising if it
+fails), and `render_error(error, source)` renders a `FrostError` against the
+source or module it came from, including module load chains, the attached call
+trace and the trace of the last recoverable failure when present. Host function
+errors in raise mode point at the host call site with the enclosing call trace.
+`last_trace()` returns the most recent failure's `CallTrace` (including
+recoverable failures) for hosts that format diagnostics themselves. A runnable
 embedding example is [cmd/host_demo/main.mbt](cmd/host_demo/main.mbt); run it
 with `moon run cmd/host_demo`.
 

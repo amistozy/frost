@@ -201,6 +201,8 @@ async fn runtime_error_with(
       fail("expected a runtime error, got syntax: \{message}")
     @frost.IncompleteInput(message) =>
       fail("expected a runtime error, got incomplete: \{message}")
+    @frost.ModuleError(_) =>
+      fail("expected a runtime error, got a module error")
   }
   fail("expected a runtime error, got \{value.display()}")
 }
@@ -226,6 +228,7 @@ async fn syntax_error_of(source : String) -> String {
       fail("expected a syntax error, got runtime: \{message}")
     @frost.IncompleteInput(message) =>
       fail("expected a syntax error, got incomplete: \{message}")
+    @frost.ModuleError(_) => fail("expected a syntax error, got a module error")
   }
   fail("expected a syntax error, got \{value.display()}")
 }
@@ -239,6 +242,8 @@ async fn incomplete_of(source : String) -> String {
       fail("expected incomplete input, got syntax: \{message}")
     @frost.RuntimeError(_, message, _) =>
       fail("expected incomplete input, got runtime: \{message}")
+    @frost.ModuleError(_) =>
+      fail("expected incomplete input, got a module error")
   }
   fail("expected incomplete input, got \{value.display()}")
 }
@@ -3084,6 +3089,7 @@ async test "call traces cap deep recursion and tail calls replace frames" {
 ///|
 async test "top-level runtime errors keep an empty call trace" {
   let interpreter = @frost.Interpreter::new()
+  assert_true(interpreter.last_trace().frames.is_empty())
   let source = "1 / 0"
   let value = interpreter.eval_async(source) catch {
     error => {

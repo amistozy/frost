@@ -75,27 +75,15 @@ fn circular_module_message(stack : Array[String], id : String) -> String {
 }
 
 ///|
-/// The failure a module load reports: each crossed module prefixes the message,
-/// while a positioned failure keeps its own source position so it is still
-/// located in the failing module's source.
+/// Wrap a failure raised while parsing or evaluating a module with the module
+/// boundary that loaded it, preserving the cause and its source positions.
 fn module_failure(
   pos : Position,
   spec : String,
   info : ModuleSource,
   error : FrostError,
 ) -> FrostError {
-  let prefix = "cannot load module `\{spec}` (`\{info.id}`): "
-  match error {
-    SyntaxError(position, text) =>
-      RuntimeError(
-        position,
-        "\{prefix}syntax error: line \{position.line}, column \{position.column}: \{text}",
-        CallTrace::empty(),
-      )
-    RuntimeError(position, text, trace) =>
-      RuntimeError(position, "\{prefix}\{text}", trace)
-    IncompleteInput(text) => eval_error(pos, "\{prefix}\{text}")
-  }
+  ModuleError({ spec, module_id: info.id, position: pos, cause: error, })
 }
 
 ///|

@@ -720,12 +720,18 @@ path.
   environment, and a module ending in an expression answers that value. Bindings
   made inside a module do not leak into the importing frame, and the module's own
   base directory resolves path expressions nested inside it.
-- Syntax, runtime and incomplete-input failures while parsing or evaluating a
-  module are reported as runtime errors located in the failing module's own
-  source position, prefixed with ``cannot load module `<spec>` (`<id>`):`` for
-  each module crossed (nested failures chain the prefixes). Incomplete input has
-  no source position and is reported at the importing path expression. Loader
-  failures and circular imports are reported at the importing path expression.
+- A syntax, runtime or incomplete-input failure while parsing or evaluating a
+  module is reported as `ModuleError(ModuleFailure)` located in the failing
+  module's own source position. Each `ModuleFailure` crossed records `spec` (the
+  importing path expression as written), the resolved canonical `module_id`, the
+  importing path expression's `position`, and the `cause` (possibly another
+  `ModuleError`). Rendering emits one ``cannot load module `<spec>` (`<id>`) at
+  line L`` line per crossed module (with `` in module `<name>` `` when the
+  importing path expression is inside a module), followed by the cause's own
+  diagnostic, source snippet and preserved call trace; `FrostError::message`
+  summarizes the chain on one line. Incomplete input has no source position and
+  renders without a module snippet. Loader failures and circular imports remain
+  runtime errors reported at the importing path expression.
 - An interpreter created without a loader reports that module paths are
   unavailable (``cannot load module `<spec>`: this interpreter has no module
   loader``). A host installs one with `Interpreter::with_loader` and sets the
@@ -911,12 +917,15 @@ any other program.
 
 ## 10. Errors, Rendering and Resource Limits
 
-The public error model has three cases:
+The public error model has four cases:
 
 - `SyntaxError(Position, String)`: malformed source at a source position;
 - `RuntimeError(Position, String, CallTrace)`: evaluation failed at a source
   position, with the call trace captured when it was raised;
-- `IncompleteInput(String)`: input ended while more source could complete it.
+- `IncompleteInput(String)`: input ended while more source could complete it;
+- `ModuleError(ModuleFailure)`: loading a module failed across one or more
+  module boundaries; `ModuleFailure` holds `spec`, `module_id`, `position` and
+  `cause`.
 
 Positions are one-based line and column values and also record which source they
 belong to: the top-level source of an `eval_async`, or a registered module source.
@@ -928,14 +937,18 @@ section when its trace has frames; a module position renders as its message and
 trace without a source snippet, and an `IncompleteInput` has no source position
 or trace. `FrostError::call_trace()` returns the trace attached to a runtime
 error, or `CallTrace::empty()` for errors without one.
-`Interpreter::render_error(error, source)` renders an error against the source it
-belongs to, quoting a registered module's own source with its canonical id above
-the snippet. For a runtime error, when the interpreter's failure slot holds a
-record, `render_error` appends a line `last failure: <text>` after the rendered
-diagnostic, followed by `last failure trace:` when that failure's trace has
-frames; `message` does not read the slot. `is_incomplete()` tells whether more
-input could complete the program. `FrostError` implements `Show` with the same
-text as `message`.
+A `ModuleError`'s `message` summarizes the crossed modules and its cause on one
+line; `render(source)` renders one module header per boundary followed by the
+cause's own rendering and trace (without module source snippets), and
+`Interpreter::render_error` resolves each module source, quoting the failing
+line under its module id. `Interpreter::render_error(error, source)` renders an
+error against the source it belongs to, quoting a registered module's own source
+with its canonical id above the snippet. For a runtime or module error, when the
+interpreter's failure slot holds a record, `render_error` appends a line
+`last failure: <text>` after the rendered diagnostic, followed by
+`last failure trace:` when that failure's trace has frames; `message` does not
+read the slot. `is_incomplete()` tells whether more input could complete the
+program. `FrostError` implements `Show` with the same text as `message`.
 
 A `CallTrace` holds `frames` (the active calls from the innermost frame
 outward), `omitted` (outer frames beyond the trace limit), and `task` (the
