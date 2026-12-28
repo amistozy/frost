@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Process command allowlist via `allow_process_commands(commands)` and HTTP host
+  allowlist via `allow_http_hosts(hosts)` (HTTP/HTTPS only, case-insensitive
+  host matching, ports ignored, userinfo rejected). Restricted calls fail
+  recoverably with `nil` and a `why` reason.
+
+### Changed
+
+- Restricted filesystem roots now reject symbolic links below the root so a
+  link cannot escape the sandbox, in addition to lexical path containment;
+  added cross-platform capability tests for symlink, process and HTTP
+  restrictions.
+
 ## [0.2.0]
 
 ### Added

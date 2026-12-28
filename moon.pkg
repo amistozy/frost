@@ -13,6 +13,7 @@ import {
 
 import {
   "moonbitlang/core/async",
+  "moonbitlang/core/async/fs" @afs,
   "moonbitlang/core/double",
   "moonbitlang/core/json",
   "moonbitlang/x/fs",

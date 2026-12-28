@@ -1045,8 +1045,9 @@ applications. This section specifies the reference embedding API.
   functions and no budgets. Builder methods return the builder:
   - `with_loader(loader)`, `with_base_dir(dir)`;
   - `allow_filesystem()` (unrestricted filesystem builtins),
-    `allow_filesystem_in(root)` (restricts paths lexically to `root`),
-    `allow_process()`, `allow_http()` and `allow_all()`;
+    `allow_filesystem_in(root)` (restricts paths to `root`),
+    `allow_process()`, `allow_process_commands(commands)`,
+    `allow_http()`, `allow_http_hosts(hosts)` and `allow_all()`;
   - `add_function(name, function)`, `add_async_function(name, function)`,
     `add_context_function(name, function)`,
     `add_async_context_function(name, function)`;
@@ -1054,10 +1055,25 @@ applications. This section specifies the reference embedding API.
     `output_limit(characters)`;
   - `build()`.
 - Capability availability is fixed when the interpreter is built. A builtin not
-  granted by the builder behaves as a missing name (`nil`). The lexical
-  filesystem root check normalizes separators and `.`/`..` but does not resolve
-  symlinks; a path outside the root raises a runtime error
+  granted by the builder behaves as a missing name (`nil`).
+- `allow_filesystem_in(root)` normalizes separators and `.`/`..` and checks
+  lexical containment; a path outside the root raises a runtime error
   `` `<name>` path `<path>` is outside the allowed filesystem root `<root>` ``.
+  It also inspects existing path components below the root and rejects any
+  symbolic link there with the runtime error `` `<name>` path `<path>`
+  traverses a symbolic link inside the allowed filesystem root `<root>` ``; the
+  root path itself is trusted and not inspected.
+- `allow_process_commands(commands)` permits only exact command strings in
+  `run_process`; any other command resumes with `nil` and records the reason
+  `` `run_process` command `<command>` is not allowed by this interpreter ``.
+  Command matching performs no path or basename normalization.
+- `allow_http_hosts(hosts)` permits only absolute `http://` and `https://` URLs
+  whose host is in `hosts` (ASCII case-insensitive; ports are ignored and URLs
+  containing userinfo are rejected). Any other URL resumes with `nil` and
+  records the reason `` `http_get` URL `<url>` is not allowed by this
+  interpreter ``.
+- Calling `allow_process()` or `allow_http()` after a restricted allowlist
+  restores unrestricted access; `allow_all()` does the same for both.
 
 ### 12.2 Host functions
 

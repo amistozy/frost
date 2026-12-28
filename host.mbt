@@ -104,7 +104,9 @@ struct InterpreterBuilder {
   mut allow_filesystem : Bool
   mut filesystem_root : String?
   mut allow_process : Bool
+  mut process_commands : Array[String]?
   mut allow_http : Bool
+  mut http_hosts : Array[String]?
   functions : Array[(String, HostFunction)]
   async_functions : Array[(String, HostAsyncFunction)]
   context_functions : Array[(String, HostContextFunction)]
@@ -117,8 +119,9 @@ struct InterpreterBuilder {
 
 ///|
 /// Start a builder for an interpreter. By default it installs the pure builtins
-/// only: use `allow_filesystem`, `allow_process`, `allow_http` or `allow_all`
-/// to grant host capabilities.
+/// only: use `allow_filesystem`, `allow_filesystem_in`, `allow_process`,
+/// `allow_process_commands`, `allow_http`, `allow_http_hosts` or `allow_all` to
+/// grant host capabilities.
 pub fn Interpreter::builder() -> InterpreterBuilder {
   {
     loader: no_module_loader,
@@ -126,7 +129,9 @@ pub fn Interpreter::builder() -> InterpreterBuilder {
     allow_filesystem: false,
     filesystem_root: None,
     allow_process: false,
+    process_commands: None,
     allow_http: false,
+    http_hosts: None,
     functions: [],
     async_functions: [],
     context_functions: [],
@@ -170,8 +175,10 @@ pub fn InterpreterBuilder::allow_filesystem(
 }
 
 ///|
-/// Allow the filesystem builtins, restricting paths lexically to `root`. The
-/// check resolves separators and `.`/`..` but does not resolve symlinks.
+/// Allow the filesystem builtins, restricting paths to `root`. Paths are
+/// normalized and checked lexically, and existing symbolic links below `root`
+/// are refused so a link cannot escape the root. The root path itself is
+/// trusted and not inspected.
 pub fn InterpreterBuilder::allow_filesystem_in(
   self : InterpreterBuilder,
   root : String,
@@ -187,6 +194,20 @@ pub fn InterpreterBuilder::allow_process(
   self : InterpreterBuilder,
 ) -> InterpreterBuilder {
   self.allow_process = true
+  self.process_commands = None
+  self
+}
+
+///|
+/// Allow the synchronous process builtin only for the listed command names.
+/// Command matching is exact against the command string passed to
+/// `run_process`; no path or basename normalization is performed.
+pub fn InterpreterBuilder::allow_process_commands(
+  self : InterpreterBuilder,
+  commands : Array[String],
+) -> InterpreterBuilder {
+  self.allow_process = true
+  self.process_commands = Some(commands.copy())
   self
 }
 
@@ -196,6 +217,19 @@ pub fn InterpreterBuilder::allow_http(
   self : InterpreterBuilder,
 ) -> InterpreterBuilder {
   self.allow_http = true
+  self.http_hosts = None
+  self
+}
+
+///|
+/// Allow the HTTP builtin only for `http://` and `https://` URLs whose host is
+/// in `hosts`. Host matching is case-insensitive and ignores the port.
+pub fn InterpreterBuilder::allow_http_hosts(
+  self : InterpreterBuilder,
+  hosts : Array[String],
+) -> InterpreterBuilder {
+  self.allow_http = true
+  self.http_hosts = Some(hosts.map(host => host.to_lower()))
   self
 }
 
@@ -207,7 +241,9 @@ pub fn InterpreterBuilder::allow_all(
   self.allow_filesystem = true
   self.filesystem_root = None
   self.allow_process = true
+  self.process_commands = None
   self.allow_http = true
+  self.http_hosts = None
   self
 }
 
@@ -316,7 +352,9 @@ pub fn InterpreterBuilder::build(self : InterpreterBuilder) -> Interpreter {
   let default_table = self.allow_filesystem &&
     self.filesystem_root is None &&
     self.allow_process &&
+    self.process_commands is None &&
     self.allow_http &&
+    self.http_hosts is None &&
     self.functions.is_empty() &&
     self.async_functions.is_empty() &&
     self.context_functions.is_empty() &&
@@ -329,6 +367,26 @@ pub fn InterpreterBuilder::build(self : InterpreterBuilder) -> Interpreter {
       self.allow_process,
       self.allow_http,
     )
+  }
+  if self.allow_process {
+    if self.process_commands is Some(commands) {
+      table = table.insert(
+        "&run_process",
+        Value::function(
+          Builtin("run_process", Pure, restricted_run_process_builtin(commands)),
+        ),
+      )
+    }
+  }
+  if self.allow_http {
+    if self.http_hosts is Some(hosts) {
+      table = table.insert(
+        "&http_get",
+        Value::function(
+          Builtin("http_get", Pure, restricted_http_get_builtin(hosts)),
+        ),
+      )
+    }
   }
   for (name, function) in self.functions {
     table = table.insert(

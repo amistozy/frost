@@ -26,6 +26,7 @@ test "fs path root containment uses normalized paths" {
   assert_true(fs_normalized_within(".", "a"))
   assert_false(fs_normalized_within(".", ".."))
   assert_false(fs_normalized_within(".", "../a"))
+  assert_false(fs_normalized_within(".", "/etc/passwd"))
   assert_true(fs_normalized_within("/root", "/root"))
   assert_true(fs_normalized_within("/root", "/root/a"))
   assert_false(fs_normalized_within("/root", "/roota"))

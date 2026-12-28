@@ -374,10 +374,16 @@ let interpreter = @frost.Interpreter::builder()
 ```
 
 **Capabilities.** A builder starts with pure language builtins only. Grant
-`allow_filesystem()` (unrestricted), `allow_filesystem_in(root)` (lexical root
-restriction; symlinks are not resolved), `allow_process()`, `allow_http()` or
-`allow_all()`. The restricted filesystem builtins check paths against the root
-and raise a runtime error naming the path and root when a path escapes it.
+`allow_filesystem()` (unrestricted), `allow_filesystem_in(root)` (restricts paths
+to `root`; existing symbolic links below the root are rejected so a link cannot
+escape), `allow_process()`, `allow_http()` or `allow_all()`.
+`allow_process_commands(commands)` restricts `run_process` to the exact command
+strings listed; `allow_http_hosts(hosts)` restricts `http_get` to `http://` and
+`https://` URLs whose host matches one of `hosts` case-insensitively (port
+ignored, userinfo rejected). A restricted process or HTTP call fails
+recoverably with `nil` and a `why` reason. Filesystem root violations raise a
+runtime error naming the path and root, including when a path traverses a
+symbolic link below the root.
 
 **Host functions.** Register synchronous functions with `add_function(name,
 (Array[Value]) -> Result[Value, String])` and asynchronous functions with

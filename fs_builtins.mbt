@@ -97,12 +97,17 @@ fn resolve_fs_path(path : String) -> String {
 
 ///|
 /// Whether an already normalized `target` lies within an already normalized
-/// `root_path`, following the same lexical rule as `fs_path_within_root`.
+/// `root_path`, following the lexical containment rule.
 fn fs_normalized_within(root_path : String, target : String) -> Bool {
   if root_path == "/" {
     target.has_prefix("/")
   } else if root_path == "." {
-    target == "." || (target != ".." && !target.has_prefix("../"))
+    target == "." ||
+    (
+      !is_absolute_fs_path(target) &&
+      target != ".." &&
+      !target.has_prefix("../")
+    )
   } else {
     let prefix = if root_path.has_suffix("/") {
       root_path
@@ -114,8 +119,63 @@ fn fs_normalized_within(root_path : String, target : String) -> Bool {
 }
 
 ///|
-fn fs_path_within_root(path : String, root : String) -> Bool {
-  fs_normalized_within(resolve_fs_path(root), resolve_fs_path(path))
+/// Whether any existing component of `target` below `root_path` is a symbolic
+/// link. Both paths are normalized and `target` is already within `root_path`.
+/// Missing components end the walk because nothing below them can exist; the
+/// root itself is trusted and is not inspected.
+fn fs_path_traverses_symlink(root_path : String, target : String) -> Bool {
+  let relative = if root_path == "/" {
+    target[1:].to_owned()
+  } else if root_path == "." {
+    if target == "." {
+      ""
+    } else {
+      target
+    }
+  } else if target == root_path {
+    ""
+  } else {
+    let prefix = if root_path.has_suffix("/") {
+      root_path
+    } else {
+      "\{root_path}/"
+    }
+    if target.has_prefix(prefix) {
+      target[prefix.length():].to_owned()
+    } else {
+      return false
+    }
+  }
+  if relative.is_empty() {
+    return false
+  }
+  let mut current = if root_path == "." {
+    ""
+  } else if root_path == "/" {
+    "/"
+  } else {
+    root_path
+  }
+  for part in relative.split("/") {
+    let segment = part.to_owned()
+    if segment.is_empty() {
+      continue
+    }
+    current = if current.is_empty() {
+      segment
+    } else if current.has_suffix("/") {
+      "\{current}\{segment}"
+    } else {
+      "\{current}/\{segment}"
+    }
+    let kind = @fs.kind(current, follow_symlink=false) catch {
+      _ => return false
+    }
+    if kind is @fs.SymLink {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -125,10 +185,18 @@ fn check_fs_root(
   path : String,
 ) -> Unit raise FrostError {
   guard call.interp.fs_root is Some(root) else { return }
-  guard fs_path_within_root(path, root) else {
+  let root_path = resolve_fs_path(root)
+  let target = resolve_fs_path(path)
+  guard fs_normalized_within(root_path, target) else {
     raise eval_error(
       call.pos,
       "`\{name}` path `\{path}` is outside the allowed filesystem root `\{root}`",
+    )
+  }
+  guard !fs_path_traverses_symlink(root_path, target) else {
+    raise eval_error(
+      call.pos,
+      "`\{name}` path `\{path}` traverses a symbolic link inside the allowed filesystem root `\{root}`",
     )
   }
 }

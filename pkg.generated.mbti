@@ -50,7 +50,9 @@ pub fn InterpreterBuilder::allow_all(Self) -> Self
 pub fn InterpreterBuilder::allow_filesystem(Self) -> Self
 pub fn InterpreterBuilder::allow_filesystem_in(Self, String) -> Self
 pub fn InterpreterBuilder::allow_http(Self) -> Self
+pub fn InterpreterBuilder::allow_http_hosts(Self, Array[String]) -> Self
 pub fn InterpreterBuilder::allow_process(Self) -> Self
+pub fn InterpreterBuilder::allow_process_commands(Self, Array[String]) -> Self
 pub fn InterpreterBuilder::build(Self) -> Interpreter
 pub fn InterpreterBuilder::host_error_mode(Self, HostErrorMode) -> Self
 pub fn InterpreterBuilder::output_limit(Self, Int32) -> Self
