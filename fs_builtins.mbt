@@ -15,10 +15,125 @@ fn fs_failure(pos : Position, name : StringView, error : Error) -> FrostError {
 }
 
 ///|
+fn is_drive_letter(c : Char) -> Bool {
+  match c {
+    'a'..<='z' | 'A'..<='Z' => true
+    _ => false
+  }
+}
+
+///|
+fn is_absolute_fs_path(path : String) -> Bool {
+  path.has_prefix("/") ||
+  path.has_prefix("\\") ||
+  (
+    path.length() >= 2 &&
+    path.get_char(1) is Some(':') &&
+    path.get_char(0) is Some(first) &&
+    is_drive_letter(first)
+  )
+}
+
+///|
+/// Normalize a filesystem path lexically: unify separators, resolve `.` and
+/// `..`, and keep a root or drive prefix. Symlinks are not resolved.
+fn normalize_fs_path(path : String) -> String {
+  let slash = path.replace_all(old="\\", new="/")
+  let mut prefix = ""
+  let mut rest = slash
+  if slash.has_prefix("/") {
+    prefix = "/"
+    rest = slash[1:].to_owned()
+  } else if slash.length() >= 2 &&
+    slash.get_char(1) is Some(':') &&
+    slash.get_char(0) is Some(first) &&
+    is_drive_letter(first) {
+    prefix = "\{slash[:2]}/"
+    if slash.length() >= 3 && slash.get_char(2) is Some('/') {
+      rest = slash[3:].to_owned()
+    } else {
+      rest = slash[2:].to_owned()
+    }
+  }
+  let segments : Array[String] = []
+  for part in rest.split("/") {
+    let segment = part.to_owned()
+    if segment.is_empty() || segment == "." {
+      continue
+    }
+    if segment == ".." {
+      if segments.last() is Some(last) && last != ".." {
+        ignore(segments.pop())
+      } else if prefix.is_empty() {
+        segments.push("..")
+      }
+    } else {
+      segments.push(segment)
+    }
+  }
+  let tail = segments.join("/")
+  if prefix.is_empty() {
+    if tail.is_empty() {
+      "."
+    } else {
+      tail
+    }
+  } else if tail.is_empty() {
+    prefix
+  } else {
+    "\{prefix}\{tail}"
+  }
+}
+
+///|
+fn resolve_fs_path(path : String) -> String {
+  if is_absolute_fs_path(path) {
+    normalize_fs_path(path)
+  } else {
+    let cwd = @env.current_dir().unwrap_or(".")
+    normalize_fs_path("\{cwd}/\{path}")
+  }
+}
+
+///|
+fn fs_path_within_root(path : String, root : String) -> Bool {
+  let root_path = resolve_fs_path(root)
+  let target = resolve_fs_path(path)
+  if root_path == "/" {
+    target.has_prefix("/")
+  } else if root_path == "." {
+    target == "." || (target != ".." && !target.has_prefix("../"))
+  } else {
+    let prefix = if root_path.has_suffix("/") {
+      root_path
+    } else {
+      "\{root_path}/"
+    }
+    target == root_path || target.has_prefix(prefix)
+  }
+}
+
+///|
+fn check_fs_root(
+  call : BuiltinCall,
+  name : StringView,
+  path : String,
+) -> Unit raise FrostError {
+  guard call.interp.fs_root is Some(root) else { return }
+  guard fs_path_within_root(path, root) else {
+    raise eval_error(
+      call.pos,
+      "`\{name}` path `\{path}` is outside the allowed filesystem root `\{root}`",
+    )
+  }
+}
+
+///|
 fn builtin_read_text(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
   let arguments = expect_arguments(call, "read_text", 1)
   let path = expect_string(arguments[0], "read_text", pos)
+  check_fs_root(call, "read_text", path)
   let text = @fs.read_file_to_string(path) catch {
     error => raise fs_failure(pos, "read_text", error)
   }
@@ -31,6 +146,7 @@ fn builtin_write_text(call : BuiltinCall) -> Value raise FrostError {
   let arguments = expect_arguments(call, "write_text", 2)
   let path = expect_string(arguments[0], "write_text", pos)
   let text = expect_string(arguments[1], "write_text", pos)
+  check_fs_root(call, "write_text", path)
   @fs.write_string_to_file(path, text) catch {
     error => raise fs_failure(pos, "write_text", error)
   }
@@ -42,6 +158,7 @@ fn builtin_exists(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
   let arguments = expect_arguments(call, "exists", 1)
   let path = expect_string(arguments[0], "exists", pos)
+  check_fs_root(call, "exists", path)
   Value::boolean(@fs.path_exists(path))
 }
 
@@ -50,6 +167,7 @@ fn builtin_read_dir(call : BuiltinCall) -> Value raise FrostError {
   let { pos, .. } = call
   let arguments = expect_arguments(call, "read_dir", 1)
   let path = expect_string(arguments[0], "read_dir", pos)
+  check_fs_root(call, "read_dir", path)
   let names = @fs.read_dir(path) catch {
     error => raise fs_failure(pos, "read_dir", error)
   }

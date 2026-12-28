@@ -167,6 +167,27 @@ pub fn Value::string(value : String) -> Value {
 }
 
 ///|
+/// Build a vector value from an array of values. The array is copied, so the
+/// host may reuse it after the call.
+pub fn Value::from_array(items : Array[Value]) -> Value {
+  Value::vector(@vector.from_iter(items.iter()))
+}
+
+///|
+/// Build a map value from string-keyed entries. Every entry is normalized the
+/// way a map literal keys its entries and iteration follows sorted key order.
+pub fn Value::from_map(entries : Array[(String, Value)]) -> Value {
+  Value::map(@sorted_map.SortedMap(entries))
+}
+
+///|
+/// Build a pure environment value from its names. Keys are stored as written in
+/// the language: `$x` for a value name and `&f` for a callable name.
+pub fn Value::from_env(entries : Array[(String, Value)]) -> Value {
+  Value::env(@sorted_map.SortedMap(entries))
+}
+
+///|
 #inline
 fn Value::vector(value : @vector.Vector[Value]) -> Value {
   { payload: PVector(VectorValue(value)), scope: None, }
@@ -238,6 +259,13 @@ fn Value::is_function(self : Value) -> Bool {
 }
 
 ///|
+/// Whether the value can be called: a plain function entry, a builtin, or a
+/// value whose scope binds `&call`.
+pub fn Value::is_callable(self : Value) -> Bool {
+  is_callable(self)
+}
+
+///|
 /// The name Frost uses for a value's type in diagnostics and via `type`.
 pub fn Value::type_name(self : Value) -> String {
   match self.payload {
@@ -279,6 +307,43 @@ pub fn Value::as_bool(self : Value) -> Bool? {
     PBool(value) => Some(value)
     _ => None
   }
+}
+
+///|
+/// The elements of a vector value, or `None` when it is not a vector.
+pub fn Value::as_vector(self : Value) -> Array[Value]? {
+  match self.payload {
+    PVector(VectorValue(items)) => Some(items.to_array())
+    _ => None
+  }
+}
+
+///|
+/// The entries of a map value in sorted key order, or `None` when it is not a
+/// map.
+pub fn Value::as_map(self : Value) -> Array[(String, Value)]? {
+  match self.payload {
+    PMap(MapValue(entries)) => Some(entries.to_array())
+    _ => None
+  }
+}
+
+///|
+/// The bindings of a pure environment value in sorted name order, or `None`
+/// when the value is not an environment.
+pub fn Value::as_env(self : Value) -> Array[(String, Value)]? {
+  match self.payload {
+    PScope => Some(self.scope.unwrap_or(empty_env_table).to_array())
+    _ => None
+  }
+}
+
+///|
+/// The binding stored under `name` in this value's scope, or `None` when it has
+/// no such binding. Host code names slots as the language does: `$x` for a
+/// value and `&f` for a callable.
+pub fn Value::get_field(self : Value, name : String) -> Value? {
+  self.scope.bind(table => table.get(name))
 }
 
 ///|

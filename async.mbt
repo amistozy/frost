@@ -1,11 +1,4 @@
 ///|
-/// A MoonBit async function exposed to Frost through an explicit continuation.
-/// It receives the ordinary operation arguments (without the continuation) and
-/// answers a `Result`, where `Err` carries the failure reason recorded in the
-/// calling task's error slot.
-type AsyncHostFn = async (Array[Value]) -> Result[Value, String]
-
-///|
 /// A private box around a task, breaking the recursive value cycle.
 #unsafe_cycle_free
 priv enum TaskHandleValue {
@@ -320,7 +313,7 @@ fn Interpreter::cancel_task(self : Interpreter, task : FrostTask) -> Unit {
 /// Run one MoonBit async host operation and convert any raised error into an
 /// `Err` result.
 async fn run_async_host(
-  f : AsyncHostFn,
+  f : HostAsyncFunction,
   arguments : Array[Value],
 ) -> Result[Value, String] noraise {
   f(arguments) catch {
@@ -335,8 +328,8 @@ async fn run_async_host(
 /// to the MoonBit function. The continuation always runs with the task context
 /// that called the operation.
 fn async_host_builtin_fn(
-  display_name : StringView,
-  f : AsyncHostFn,
+  display_name : String,
+  f : HostAsyncFunction,
 ) -> BuiltinFn {
   call => {
     let { interp, caller, pos, .. } = call
@@ -346,7 +339,7 @@ fn async_host_builtin_fn(
     }
     let op_arguments = Array::makei(count - 1, index => call.arguments[index])
     let continuation = call.arguments[count - 1]
-    expect_function(continuation, display_name, pos)
+    expect_function(continuation, display_name.to_string_view(), pos)
     guard interp.runtime.group is Some(group) else {
       raise eval_error(
         pos,
@@ -686,6 +679,17 @@ pub async fn Interpreter::eval_async(
   self : Interpreter,
   source : String,
 ) -> Value raise FrostError {
+  self.steps_left = match self.step_limit {
+    Some(steps) => steps
+    None => -1
+  }
+  self.cancelled = false
+  self.deadline = match self.timeout_ms {
+    Some(ms) => @env.now() + ms.to_uint64()
+    None => 0
+  }
+  self.clock_countdown = 0
+  self.guarded = self.steps_left >= 0 || self.deadline != 0
   self.captured_env = None
   defer {
     self.captured_env = None

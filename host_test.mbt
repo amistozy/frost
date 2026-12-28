@@ -1,0 +1,272 @@
+///|
+/// Run `source` and return the runtime error message it raises.
+async fn host_runtime_error(
+  interpreter : @frost.Interpreter,
+  source : String,
+) -> String {
+  let value = interpreter.eval_async(source) catch {
+    @frost.RuntimeError(_, message) => return message
+    error => fail("expected a runtime error, got \{error.message()}")
+  }
+  fail("expected a runtime error, got \{value.display()}")
+}
+
+///|
+fn host_remove_file(path : String) -> Unit {
+  @fs.remove_file(path) catch {
+    _ => ()
+  }
+}
+
+///|
+test "host value constructors and accessors" {
+  let values = @frost.Value::from_array([
+    @frost.Value::number(1.0),
+    @frost.Value::string("x"),
+    @frost.Value::boolean(true),
+  ])
+  assert_eq(values.type_name(), "vector")
+  assert_eq(values.display(), "@{1, x, true}")
+  guard values.as_vector() is Some(items) else { fail("expected a vector") }
+  assert_eq(items.length(), 3)
+  assert_true(items[0].as_number() is Some(one) && one == 1.0)
+  assert_true(values.as_map() is None)
+  assert_true(values.as_env() is None)
+  let map = @frost.Value::from_map([
+    ("b", @frost.Value::number(2.0)),
+    ("a", @frost.Value::number(1.0)),
+  ])
+  assert_eq(map.type_name(), "map")
+  assert_eq(map.display(), "#{a: 1, b: 2}")
+  guard map.as_map() is Some(entries) else { fail("expected a map") }
+  assert_eq(entries.map(entry => entry.0), ["a", "b"])
+  assert_true(map.as_string() is None)
+  let env = @frost.Value::from_env([("$x", @frost.Value::number(42.0))])
+  assert_eq(env.type_name(), "env")
+  assert_eq(env.display(), "<env>")
+  assert_true(env.get_field("$x") is Some(field) && field.display() == "42")
+  assert_true(env.get_field("$missing") is None)
+  guard env.as_env() is Some(fields) else { fail("expected an env") }
+  assert_eq(fields.length(), 1)
+  assert_false(@frost.Value::number(3.0).is_callable())
+}
+
+///|
+async test "host synchronous functions are callable and report errors" {
+  let interpreter = @frost.Interpreter::builder()
+    .add_function("double", args => {
+      guard args.length() == 1 else {
+        return Err("`double` expects 1 argument")
+      }
+      guard args[0].as_number() is Some(number) else {
+        return Err("`double` expects a number")
+      }
+      Ok(@frost.Value::number(number * 2.0))
+    })
+    .add_function("sum", args => {
+      guard args.length() == 1 && args[0].as_vector() is Some(items) else {
+        return Err("`sum` expects a vector")
+      }
+      let mut total = 0.0
+      for item in items {
+        guard item.as_number() is Some(number) else {
+          return Err("`sum` expects a vector of numbers")
+        }
+        total += number
+      }
+      Ok(@frost.Value::number(total))
+    })
+    .add_function("make_pair", args => {
+      ignore(args)
+      Ok(
+        @frost.Value::from_array([
+          @frost.Value::number(1.0),
+          @frost.Value::string("two"),
+        ]),
+      )
+    })
+    .build()
+  let value = interpreter.eval_async("double(21)") catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(value), "42")
+  let sum = interpreter.eval_async("sum(@{1, 2, 3})") catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(sum), "6")
+  let pair = interpreter.eval_async("make_pair") catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(pair), "@{1, two}")
+  assert_eq(
+    host_runtime_error(interpreter, "double(\"x\")"),
+    "`double` expects a number",
+  )
+  let overriding = @frost.Interpreter::builder()
+    .add_function("length", args => {
+      ignore(args)
+      Ok(@frost.Value::string("host"))
+    })
+    .build()
+  let replaced = overriding.eval_async("@{1, 2}.length") catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(overriding.display(replaced), "host")
+}
+
+///|
+async test "host asynchronous functions resume continuations" {
+  let interpreter = @frost.Interpreter::builder()
+    .add_async_function("later", async fn(args) {
+      @async.pause()
+      guard args.length() == 1 else { return Err("`later` expects 1 argument") }
+      guard args[0].as_number() is Some(number) else {
+        return Err("`later` expects a number")
+      }
+      Ok(@frost.Value::number(number + 1.0))
+    })
+    .build()
+  let value = interpreter.eval_async("$x <- later(41); $x") catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(value), "42")
+  let value = interpreter.eval_async("$x <- later(\"bad\"); > @{$x, why}; nil") catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  ignore(value)
+  assert_eq(interpreter.take_output(), "@{nil, `later` expects a number}\n")
+}
+
+///|
+async test "builder capabilities enable only requested host builtins" {
+  let pure = @frost.Interpreter::builder().build()
+  assert_true(
+    host_runtime_error(pure, "read_text(\"x\")").contains(
+      "cannot call a value of type nil",
+    ),
+  )
+  assert_true(
+    host_runtime_error(pure, "run_process(42, @{})").contains(
+      "cannot call a value of type nil",
+    ),
+  )
+  assert_true(
+    host_runtime_error(pure, "http_get(42)").contains(
+      "cannot call a value of type nil",
+    ),
+  )
+  let with_process = @frost.Interpreter::builder().allow_process().build()
+  ignore(
+    with_process.eval_async("$bad <- run_process(42, @{}); > why; nil") catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(
+    with_process.take_output(),
+    "`run_process` expects a string command\n",
+  )
+  let with_http = @frost.Interpreter::builder().allow_http().build()
+  ignore(
+    with_http.eval_async("$bad <- http_get(42); > why; nil") catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(with_http.take_output(), "`http_get` expects a string URL\n")
+}
+
+///|
+async test "builder filesystem capability and root restriction" {
+  let path = ".frost_host_capability_test.txt"
+  host_remove_file(path)
+  let prohibited = @frost.Interpreter::builder().build()
+  assert_true(
+    host_runtime_error(prohibited, "write_text(\"\{path}\", \"x\")").contains(
+      "cannot call a value of type nil",
+    ),
+  )
+  let enabled = @frost.Interpreter::builder().allow_filesystem().build()
+  let value = enabled.eval_async(
+    "write_text(\"\{path}\", \"hello\"); read_text(\"\{path}\")",
+  ) catch {
+    error => {
+      host_remove_file(path)
+      fail("unexpected error: \{error.message()}")
+    }
+  }
+  assert_eq(enabled.display(value), "hello")
+  host_remove_file(path)
+  let rooted = @frost.Interpreter::builder().allow_filesystem_in(".").build()
+  let value = rooted.eval_async(
+    "write_text(\"\{path}\", \"ok\"); read_text(\"\{path}\")",
+  ) catch {
+    error => {
+      host_remove_file(path)
+      fail("unexpected error: \{error.message()}")
+    }
+  }
+  assert_eq(rooted.display(value), "ok")
+  host_remove_file(path)
+  assert_true(
+    host_runtime_error(rooted, "read_text(\"../frost_outside\")").contains(
+      "outside the allowed filesystem root",
+    ),
+  )
+  assert_true(
+    host_runtime_error(rooted, "write_text(\"sub/../../frost_outside\", \"x\")").contains(
+      "outside the allowed filesystem root",
+    ),
+  )
+  let exists = rooted.eval_async("exists(\".\")") catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(rooted.display(exists), "true")
+}
+
+///|
+async test "host budgets bound steps, time, output and cancellation" {
+  let bounded = @frost.Interpreter::builder().step_limit(100).build()
+  assert_true(
+    host_runtime_error(bounded, "spin($n) = spin($n + 1); spin(0)").contains(
+      "step budget exceeded",
+    ),
+  )
+  let enough = @frost.Interpreter::builder().step_limit(100000).build()
+  let value = enough.eval_async("1 + 2") catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(enough.display(value), "3")
+  let timed = @frost.Interpreter::builder().timeout_ms(0).build()
+  assert_true(
+    host_runtime_error(timed, "spin($n) = spin($n + 1); spin(0)").contains(
+      "timed out",
+    ),
+  )
+  let limited_output = @frost.Interpreter::builder().output_limit(5).build()
+  assert_true(
+    host_runtime_error(limited_output, "print(\"123456\")").contains(
+      "output limit of 5 character(s) exceeded",
+    ),
+  )
+  let fitting_output = @frost.Interpreter::builder().output_limit(5).build()
+  ignore(
+    fitting_output.eval_async("print(\"12345\")") catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(fitting_output.take_output(), "12345")
+  let holder : Array[@frost.Interpreter?] = [None]
+  let cancellable = @frost.Interpreter::builder()
+    .add_function("stop", args => {
+      ignore(args)
+      match holder[0] {
+        Some(interpreter) => interpreter.cancel()
+        None => ()
+      }
+      Ok(@frost.Value::nil())
+    })
+    .build()
+  holder[0] = Some(cancellable)
+  assert_true(
+    host_runtime_error(cancellable, "stop; 42").contains("evaluation cancelled"),
+  )
+}

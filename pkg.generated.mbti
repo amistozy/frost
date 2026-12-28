@@ -17,6 +17,8 @@ pub impl Show for FrostError
 
 // Types and methods
 type Interpreter
+pub fn Interpreter::builder() -> InterpreterBuilder
+pub fn Interpreter::cancel(Self) -> Unit
 pub fn Interpreter::display(Self, Value) -> String raise FrostError
 pub async fn Interpreter::eval_async(Self, String) -> Value raise FrostError
 pub fn Interpreter::new() -> Self
@@ -24,6 +26,21 @@ pub fn Interpreter::render_error(Self, FrostError, String) -> String
 pub fn Interpreter::set_base_dir(Self, String) -> Unit
 pub fn Interpreter::take_output(Self) -> String
 pub fn Interpreter::with_loader((String, String) -> ModuleLoad) -> Self
+
+type InterpreterBuilder
+pub fn InterpreterBuilder::add_async_function(Self, String, async (Array[Value]) -> Result[Value, String]) -> Self
+pub fn InterpreterBuilder::add_function(Self, String, (Array[Value]) -> Result[Value, String]) -> Self
+pub fn InterpreterBuilder::allow_all(Self) -> Self
+pub fn InterpreterBuilder::allow_filesystem(Self) -> Self
+pub fn InterpreterBuilder::allow_filesystem_in(Self, String) -> Self
+pub fn InterpreterBuilder::allow_http(Self) -> Self
+pub fn InterpreterBuilder::allow_process(Self) -> Self
+pub fn InterpreterBuilder::build(Self) -> Interpreter
+pub fn InterpreterBuilder::output_limit(Self, Int32) -> Self
+pub fn InterpreterBuilder::step_limit(Self, Int64) -> Self
+pub fn InterpreterBuilder::timeout_ms(Self, Int32) -> Self
+pub fn InterpreterBuilder::with_base_dir(Self, String) -> Self
+pub fn InterpreterBuilder::with_loader(Self, (String, String) -> ModuleLoad) -> Self
 
 pub(all) enum ModuleLoad {
   ModuleLoaded(ModuleSource)
@@ -44,10 +61,18 @@ pub fn Position::new(Int32, Int32) -> Self
 
 type Value
 pub fn Value::as_bool(Self) -> Bool?
+pub fn Value::as_env(Self) -> Array[(String, Self)]?
+pub fn Value::as_map(Self) -> Array[(String, Self)]?
 pub fn Value::as_number(Self) -> Double?
 pub fn Value::as_string(Self) -> String?
+pub fn Value::as_vector(Self) -> Array[Self]?
 pub fn Value::boolean(Bool) -> Self
 pub fn Value::display(Self) -> String
+pub fn Value::from_array(Array[Self]) -> Self
+pub fn Value::from_env(Array[(String, Self)]) -> Self
+pub fn Value::from_map(Array[(String, Self)]) -> Self
+pub fn Value::get_field(Self, String) -> Self?
+pub fn Value::is_callable(Self) -> Bool
 pub fn Value::is_nil(Self) -> Bool
 pub fn Value::is_truthy(Self) -> Bool
 pub fn Value::nil() -> Self
@@ -58,6 +83,10 @@ pub impl Eq for Value
 pub impl Show for Value
 
 // Type aliases
+pub type HostAsyncFunction = async (Array[Value]) -> Result[Value, String]
+
+pub type HostFunction = (Array[Value]) -> Result[Value, String]
+
 pub type ModuleLoader = (String, String) -> ModuleLoad
 
 // Traits

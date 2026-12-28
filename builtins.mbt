@@ -232,23 +232,59 @@ fn append_builtin_entries(
 }
 
 ///|
-fn builtin_environment() -> EnvTable {
+/// Whether a builtin is available under the selected capabilities.
+fn builtin_allowed(
+  name : String,
+  filesystem : Bool,
+  process : Bool,
+  http : Bool,
+) -> Bool {
+  match name {
+    "read_text" | "write_text" | "exists" | "read_dir" => filesystem
+    "run_process" => process
+    "http_get" => http
+    _ => true
+  }
+}
+
+///|
+/// Append only the plain builtins the selected capabilities allow.
+fn append_allowed_plain_builtins(
+  pairs : ValueEntries,
+  builtins : Array[BuiltinEntry],
+  filesystem : Bool,
+  process : Bool,
+  http : Bool,
+) -> Unit {
+  for (name, shape, body) in builtins {
+    if builtin_allowed(name, filesystem, process, http) {
+      pairs.push(("&\{name}", Value::function(Builtin(name, shape, body))))
+    }
+  }
+}
+
+///|
+/// Build the builtin environment with the selected host capabilities. Core
+/// language builtins and collection methods are always present; filesystem,
+/// process and HTTP builtins are installed only when their capability is true.
+fn builtin_environment_with(
+  filesystem : Bool,
+  process : Bool,
+  http : Bool,
+) -> EnvTable {
   let methods = method_builtins()
   let plains = plain_builtins()
   let pairs : ValueEntries = Array(capacity=methods.length() + plains.length())
   append_builtin_entries(pairs, methods)
-  append_builtin_entries(pairs, plains)
+  append_allowed_plain_builtins(pairs, plains, filesystem, process, http)
   @sorted_map.SortedMap(pairs)
 }
 
 ///|
-/// The table every interpreter starts from, built once for the whole program.
-/// Nothing in it is per-interpreter — a builtin carries its name, its shape and
-/// its implementation, and the table is immutable — so a `new` shares it and
-/// only the frame that grows on top of it belongs to that interpreter. Building
-/// it per interpreter would cost some forty closures and a map each time a host
-/// starts a new interpreter.
-let builtin_table : EnvTable = builtin_environment()
+/// The table every full interpreter starts from, built once for the whole
+/// program. A restricted interpreter builds its own filtered table through
+/// `Interpreter::builder`.
+let builtin_table : EnvTable = builtin_environment_with(true, true, true)
 
 ///|
 /// Report a call that wrote the wrong number of arguments. A method call does
@@ -454,9 +490,11 @@ fn builtin_println(call : BuiltinCall) -> Value raise FrostError {
   let count = arguments.length()
   if count == 0 {
     interp.write_char('\n')
+    interp.check_output_limit(pos)
   } else if count == 1 {
     interp.print_value(caller, arguments[0], pos)
     interp.write_char('\n')
+    interp.check_output_limit(pos)
   } else {
     raise eval_error(pos, "`println` expects 0 or 1 argument(s), got \{count}")
   }

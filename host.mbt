@@ -1,0 +1,237 @@
+///|
+/// A synchronous host function callable from Frost as `&name`. Arguments are
+/// the positional values the call wrote; `Err(reason)` becomes a runtime error
+/// at the call site.
+pub type HostFunction = (Array[Value]) -> Result[Value, String]
+
+///|
+/// An asynchronous host function callable from Frost through the explicit
+/// continuation protocol. It receives the positional arguments without the
+/// continuation; `Err(reason)` records the reason in the calling task's error
+/// slot and resumes the continuation with `nil`.
+pub type HostAsyncFunction = async (Array[Value]) -> Result[Value, String]
+
+///|
+/// Wrap one synchronous host function as an internal builtin.
+fn host_builtin_fn(function : HostFunction) -> BuiltinFn {
+  call => {
+    let count = call.arguments.length()
+    let arguments = Array::makei(count, index => call.arguments[index])
+    match function(arguments) {
+      Ok(value) => value
+      Err(reason) => raise eval_error(call.pos, reason)
+    }
+  }
+}
+
+///|
+/// Builder for an interpreter with explicit host capabilities, custom builtins
+/// and resource budgets. It starts with the pure language builtins only;
+/// filesystem, process and HTTP access must be granted explicitly.
+struct InterpreterBuilder {
+  mut loader : ModuleLoader
+  mut base_dir : String
+  mut allow_filesystem : Bool
+  mut filesystem_root : String?
+  mut allow_process : Bool
+  mut allow_http : Bool
+  functions : Array[(String, HostFunction)]
+  async_functions : Array[(String, HostAsyncFunction)]
+  mut step_limit : Int64?
+  mut timeout_ms : Int32?
+  mut output_limit : Int32?
+}
+
+///|
+/// Start a builder for an interpreter. By default it installs the pure builtins
+/// only: use `allow_filesystem`, `allow_process`, `allow_http` or `allow_all`
+/// to grant host capabilities.
+pub fn Interpreter::builder() -> InterpreterBuilder {
+  {
+    loader: no_module_loader,
+    base_dir: ".",
+    allow_filesystem: false,
+    filesystem_root: None,
+    allow_process: false,
+    allow_http: false,
+    functions: [],
+    async_functions: [],
+    step_limit: None,
+    timeout_ms: None,
+    output_limit: None,
+  }
+}
+
+///|
+/// Resolve relative module paths through `loader`.
+pub fn InterpreterBuilder::with_loader(
+  self : InterpreterBuilder,
+  loader : ModuleLoader,
+) -> InterpreterBuilder {
+  self.loader = loader
+  self
+}
+
+///|
+/// Set the directory relative module paths resolve against.
+pub fn InterpreterBuilder::with_base_dir(
+  self : InterpreterBuilder,
+  base_dir : String,
+) -> InterpreterBuilder {
+  self.base_dir = base_dir
+  self
+}
+
+///|
+/// Allow the synchronous filesystem builtins (`read_text`, `write_text`,
+/// `exists`, `read_dir`) without a path restriction.
+pub fn InterpreterBuilder::allow_filesystem(
+  self : InterpreterBuilder,
+) -> InterpreterBuilder {
+  self.allow_filesystem = true
+  self.filesystem_root = None
+  self
+}
+
+///|
+/// Allow the filesystem builtins, restricting paths lexically to `root`. The
+/// check resolves separators and `.`/`..` but does not resolve symlinks.
+pub fn InterpreterBuilder::allow_filesystem_in(
+  self : InterpreterBuilder,
+  root : String,
+) -> InterpreterBuilder {
+  self.allow_filesystem = true
+  self.filesystem_root = Some(root)
+  self
+}
+
+///|
+/// Allow the synchronous process builtin (`run_process`).
+pub fn InterpreterBuilder::allow_process(
+  self : InterpreterBuilder,
+) -> InterpreterBuilder {
+  self.allow_process = true
+  self
+}
+
+///|
+/// Allow the HTTP builtin (`http_get`).
+pub fn InterpreterBuilder::allow_http(
+  self : InterpreterBuilder,
+) -> InterpreterBuilder {
+  self.allow_http = true
+  self
+}
+
+///|
+/// Grant every standard capability: filesystem (unrestricted), process and HTTP.
+pub fn InterpreterBuilder::allow_all(
+  self : InterpreterBuilder,
+) -> InterpreterBuilder {
+  self.allow_filesystem = true
+  self.filesystem_root = None
+  self.allow_process = true
+  self.allow_http = true
+  self
+}
+
+///|
+/// Register a synchronous host function under `&name`. The name is written
+/// without the `&` sigil; it may replace a builtin of the same name.
+pub fn InterpreterBuilder::add_function(
+  self : InterpreterBuilder,
+  name : String,
+  function : HostFunction,
+) -> InterpreterBuilder {
+  self.functions.push((name, function))
+  self
+}
+
+///|
+/// Register an asynchronous host function under `&name`. The name is written
+/// without the `&` sigil; it may replace a builtin of the same name.
+pub fn InterpreterBuilder::add_async_function(
+  self : InterpreterBuilder,
+  name : String,
+  function : HostAsyncFunction,
+) -> InterpreterBuilder {
+  self.async_functions.push((name, function))
+  self
+}
+
+///|
+/// Limit one evaluation to `steps` evaluation steps. A negative value removes
+/// the limit.
+pub fn InterpreterBuilder::step_limit(
+  self : InterpreterBuilder,
+  steps : Int64,
+) -> InterpreterBuilder {
+  self.step_limit = if steps >= 0 { Some(steps) } else { None }
+  self
+}
+
+///|
+/// Limit one evaluation to `ms` milliseconds of wall-clock time. A negative
+/// value removes the limit.
+pub fn InterpreterBuilder::timeout_ms(
+  self : InterpreterBuilder,
+  ms : Int32,
+) -> InterpreterBuilder {
+  self.timeout_ms = if ms >= 0 { Some(ms) } else { None }
+  self
+}
+
+///|
+/// Limit buffered `print`/`println` output to `characters` characters. A
+/// negative value removes the limit.
+pub fn InterpreterBuilder::output_limit(
+  self : InterpreterBuilder,
+  characters : Int32,
+) -> InterpreterBuilder {
+  self.output_limit = if characters >= 0 { Some(characters) } else { None }
+  self
+}
+
+///|
+/// Build the configured interpreter.
+pub fn InterpreterBuilder::build(self : InterpreterBuilder) -> Interpreter {
+  let fs_root = if self.allow_filesystem { self.filesystem_root } else { None }
+  let default_table = self.allow_filesystem &&
+    self.filesystem_root is None &&
+    self.allow_process &&
+    self.allow_http &&
+    self.functions.is_empty() &&
+    self.async_functions.is_empty()
+  let mut table = if default_table {
+    builtin_table
+  } else {
+    builtin_environment_with(
+      self.allow_filesystem,
+      self.allow_process,
+      self.allow_http,
+    )
+  }
+  for (name, function) in self.functions {
+    table = table.insert(
+      "&\{name}",
+      Value::function(Builtin(name, Pure, host_builtin_fn(function))),
+    )
+  }
+  for (name, function) in self.async_functions {
+    table = table.insert(
+      "&\{name}",
+      Value::function(
+        Builtin(name, Pure, async_host_builtin_fn(name, function)),
+      ),
+    )
+  }
+  Interpreter::make_with(
+    self.loader,
+    self.base_dir,
+    table,
+    fs_root,
+    self.step_limit,
+    self.timeout_ms,
+    self.output_limit,
+  )
+}

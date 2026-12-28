@@ -71,6 +71,24 @@ struct Interpreter {
   mut next_source : Int32
   /// Shared async task group and root-task state.
   runtime : AsyncRuntime
+  /// The filesystem root paths are restricted to, or `None` when unrestricted.
+  fs_root : String?
+  /// Per-evaluation step budget, or `None` for unlimited.
+  step_limit : Int64?
+  /// Per-evaluation wall-clock timeout in milliseconds, or `None`.
+  timeout_ms : Int32?
+  /// Buffered output limit in characters, or `None`.
+  output_limit : Int32?
+  /// Remaining evaluation steps for the current evaluation; -1 means unlimited.
+  mut steps_left : Int64
+  /// Epoch-millisecond deadline for the current evaluation; 0 means none.
+  mut deadline : UInt64
+  /// Steps until the next wall-clock check.
+  mut clock_countdown : Int32
+  /// Whether the current evaluation was asked to stop cooperatively.
+  mut cancelled : Bool
+  /// Whether any budget guard is active for the current evaluation.
+  mut guarded : Bool
 }
 
 ///|
@@ -79,9 +97,32 @@ fn Interpreter::make(
   loader : ModuleLoader,
   module_base : String,
 ) -> Interpreter {
+  Interpreter::make_with(
+    loader,
+    module_base,
+    builtin_table,
+    None,
+    None,
+    None,
+    None,
+  )
+}
+
+///|
+/// Build an interpreter from an explicit builtin table, filesystem root and
+/// resource limits.
+fn Interpreter::make_with(
+  loader : ModuleLoader,
+  module_base : String,
+  initial : EnvTable,
+  fs_root : String?,
+  step_limit : Int64?,
+  timeout_ms : Int32?,
+  output_limit : Int32?,
+) -> Interpreter {
   {
     global: Env::new(empty_env_table, Value::env(empty_env_table)),
-    initial: builtin_table,
+    initial,
     initial_cache_name: None,
     initial_cache_value: None,
     output: StringBuilder(),
@@ -101,6 +142,15 @@ fn Interpreter::make(
     sources: @sorted_map.SortedMap::empty(),
     next_source: 1,
     runtime: AsyncRuntime::new(),
+    fs_root,
+    step_limit,
+    timeout_ms,
+    output_limit,
+    steps_left: -1,
+    deadline: 0,
+    clock_countdown: 0,
+    cancelled: false,
+    guarded: false,
   }
 }
 
@@ -202,6 +252,67 @@ fn Interpreter::print_value(
   pos : Position,
 ) -> Unit raise FrostError {
   self.write_text(caller, value, self.output, pos)
+  self.check_output_limit(pos)
+}
+
+///|
+/// Refuse output past the configured buffer limit.
+fn Interpreter::check_output_limit(
+  self : Interpreter,
+  pos : Position,
+) -> Unit raise FrostError {
+  guard self.output_limit is Some(limit) else { return }
+  if self.output.to_string().char_length() > limit {
+    raise eval_error(pos, "output limit of \{limit} character(s) exceeded")
+  }
+}
+
+///|
+/// Enforce step, timeout and cancellation budgets on one evaluation step. The
+/// no-budget path only checks one flag and is inlined into the evaluator; the
+/// checking path stays out of line.
+#inline
+fn Interpreter::tick(
+  self : Interpreter,
+  pos : Position,
+) -> Unit raise FrostError {
+  if self.guarded {
+    self.tick_slow(pos)
+  }
+}
+
+///|
+fn Interpreter::tick_slow(
+  self : Interpreter,
+  pos : Position,
+) -> Unit raise FrostError {
+  if self.steps_left >= 0 {
+    if self.steps_left == 0 {
+      raise eval_error(pos, "evaluation step budget exceeded")
+    }
+    self.steps_left -= 1
+  }
+  if self.cancelled {
+    raise eval_error(pos, "evaluation cancelled")
+  }
+  if self.deadline != 0 {
+    if self.clock_countdown <= 0 {
+      self.clock_countdown = 1024
+      if @env.now() >= self.deadline {
+        raise eval_error(pos, "evaluation timed out")
+      }
+    } else {
+      self.clock_countdown -= 1
+    }
+  }
+}
+
+///|
+/// Request cooperative cancellation of the current evaluation. The next
+/// evaluation step observes the flag and ends with a runtime error.
+pub fn Interpreter::cancel(self : Interpreter) -> Unit {
+  self.cancelled = true
+  self.guarded = true
 }
 
 ///|
@@ -437,6 +548,7 @@ fn eval_core(
   env : Env,
   node : CoreNode,
 ) -> Value raise FrostError {
+  interp.tick(node.pos)
   match node.core {
     CLet(name, value_node, body) => {
       let next_env = if name is Some(name) {
@@ -806,6 +918,7 @@ fn eval_core_tail(
   env : Env,
   node : CoreNode,
 ) -> Value? raise FrostError {
+  interp.tick(node.pos)
   match node.core {
     CLet(name, value_node, body) => {
       let next_env = if name is Some(name) {
