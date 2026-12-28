@@ -34,10 +34,11 @@ async fn run_one(name : String) -> Bool {
   }
   let source = @fs.read_text(path)
   let interpreter = @frost.Interpreter::new()
-  let value = interpreter.eval_async(source) catch {
-    error => return report_example_failure(interpreter, path, source, error)
-  }
-  ignore(value)
+  ignore(
+    interpreter.eval_async(source) catch {
+      error => return report_example_failure(interpreter, path, source, error)
+    },
+  )
   flush_output(interpreter)
   true
 }

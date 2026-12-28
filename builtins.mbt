@@ -922,9 +922,7 @@ fn builtin_sort_by(call : BuiltinCall) -> Value raise FrostError {
   for item in items {
     call_arguments[0] = item
     let key = call_function(interp, caller, function, call_arguments, pos)
-    if numeric && !is_ordered_number(key) {
-      numeric = false
-    }
+    numeric = numeric && is_ordered_number(key)
     entries.push((key, item))
   }
   if numeric {

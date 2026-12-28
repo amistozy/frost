@@ -278,12 +278,7 @@ async fn resolve_module(base_dir : String, spec : String) -> Probe {
 ///|
 /// The preloaded answer for one loader request, if any.
 fn module_table_get(table : ModuleTable, key : String) -> @frost.ModuleLoad? {
-  for (entry_key, result) in table {
-    if entry_key == key {
-      return Some(result)
-    }
-  }
-  None
+  table.iter().find_first(entry => entry.0 == key).map(entry => entry.1)
 }
 
 ///|

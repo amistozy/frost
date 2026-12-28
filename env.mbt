@@ -234,20 +234,13 @@ fn Env::bound_table(self : Env) -> AmbientTable {
     }
   }
   let captured = self.snapshot()
-  let pairs : ValueEntries = Array(capacity=self.own.length())
-  self.own.each((name, value) => {
-    pairs.push(
-      (
-        name,
-        if value.is_function() {
-          self.subject.with_call(captured, value)
-        } else {
-          value
-        },
-      ),
-    )
+  let entries : AmbientTable = self.own.map((_, value) => {
+    if value.is_function() {
+      self.subject.with_call(captured, value)
+    } else {
+      value
+    }
   })
-  let entries : AmbientTable = @sorted_map.SortedMap(pairs)
   if self.ambient.is_empty() {
     // Nothing to lay the frame's names over: they are the whole table, and an
     // immutable map can be shared instead of copied.
