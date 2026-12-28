@@ -3,9 +3,9 @@
 Status: draft, version 0.1.
 
 This document is the normative description of Frost's observable behavior. The
-MoonBit implementation, the examples, and the prose in `README.mbt.md` are
-non-normative where they differ from this specification. The executable
-conformance suite is `spec_test.mbt`.
+MoonBit implementation, the examples and `README.mbt.md` are non-normative
+where they differ from this specification. The executable conformance suite is
+`spec_test.mbt`; its test names are grouped by the section numbers below.
 
 The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as described
 in RFC 2119.
@@ -23,8 +23,8 @@ A conforming implementation MUST:
 
 A conforming implementation MAY choose its internal representation, evaluation
 strategy and resource limits, provided observable results and errors follow this
-specification. The conformance tests in `spec_test.mbt` are grouped by section
-number using test names beginning with `spec`.
+specification. The reference implementation also provides the host embedding
+interface described in section 12.
 
 ## 2. Lexical Structure
 
@@ -128,6 +128,7 @@ pure `env` value with that scope.
 | `vector` | persistent indexed sequence | Indexed `get` answers `nil` when out of range; `set` and `slice` validate bounds. |
 | `map` | persistent map with string keys | Keys are normalized as in section 3.2; entries iterate in sorted key order. |
 | `env` | pure scope payload | First-class environment; prints as `<env>` unless it supplies a custom `&str` hook. |
+| `task` | opaque task handle | Produced by `spawn` (section 11); not data, never equal, not orderable. |
 
 - Every value other than `nil` MAY carry a scope overlay: an immutable name
   table. Extending a value's scope produces a new value sharing the same
@@ -166,7 +167,8 @@ Display text is for a reader, not for reading back as source:
   values rendered recursively;
 - an environment without a custom `&str` hook renders as `<env>`;
 - `nil`, booleans and numbers use their literal spellings; a number prints as
-  the standard library writes a `Double`, without a trailing `.0` when integral.
+  the standard library writes a `Double`, without a trailing `.0` when integral;
+- a task renders as `<task>`.
 
 When a value is rendered in the language — by `str`, `print`, `println`, `>`,
 string interpolation, `?{...}`, nested collection values, or map-key
@@ -205,13 +207,15 @@ Map entries iterate in sorted key order, where keys compare as strings do
 - An environment whose `&key` chain reaches no key, and a raw function, are
   never equal to anything (not even to themselves); callable values follow the
   rule of their payload. `==` and `!=` produce a boolean using these rules and
-  never call arithmetic hooks.
+  never call arithmetic hooks. A `task` handle is never equal to anything and
+  cannot be ordered.
 - `<`, `<=`, `>` and `>=` order data values by type rank: `nil` < `bool` <
   `number` < `string` < `vector` < `map`, then by payload contents as above. An
-  env is first reduced through its `&key` chain; an env with no key, a function
-  and `NaN` cannot be ordered and produce a runtime error when an ordering needs
-  them. A comparison that nests beyond the implementation's documented depth
-  limit MUST report a runtime error rather than recurse forever.
+  env is first reduced through its `&key` chain; an env with no key, a function,
+  a task and `NaN` cannot be ordered and produce a runtime error when an
+  ordering needs them. A comparison that nests beyond the implementation's
+  documented depth limit MUST report a runtime error rather than recurse
+  forever.
 - Signed zeroes compare equal.
 
 ## 4. Environments and Frames
@@ -351,7 +355,7 @@ name.
   `neg = ...`, and without one `-` reports a runtime error.
 - Unary `!` returns the negation of truthiness.
 
-### 5.2 Equality, ordering and short-circuit
+### 5.2 Equality, ordering, indexing and short-circuit
 
 - `==` and `!=` produce a boolean using section 3.3; they never call arithmetic
   hooks.
@@ -629,7 +633,7 @@ same way; their right-hand sides read the starting frame/subject.
   lambda. The rest of the block runs when and as often as the call invokes that
   lambda.
 
-## 8. Calls, Dots and Paths
+## 8. Calls, Dots, Paths and Modules
 
 ### 8.1 Call spellings
 
@@ -700,7 +704,7 @@ path.
   file candidate wins when both exist. A candidate that exists but is not a
   regular file, a directory without the expected entry, and a missing module are
   reported as runtime errors naming the tried paths. The CLI preloads module
-  sources using `module_paths(source)` (section 10) and resolves the loader from
+  sources using `module_paths(source)` and resolves the loader from
   a table keyed by base directory and path, because its filesystem API is
   asynchronous while evaluation is synchronous. The entry base directory is a
   script's directory, or the current directory for `-e` and standard input.
@@ -743,8 +747,7 @@ only; a named argument is a runtime error.
   `fail($message)`, which renders its one argument, stores the text in the
   interpreter's error slot and answers `nil`; `why` takes no arguments and
   answers the slot text, or `nil` when no failure was recorded, leaving the slot
-  unchanged. No builtin raises a runtime error explicitly: runtime errors come
-  from the interpreter and other builtins.
+  unchanged.
 - **Files**: `read_text($path)` answers the file text as a string;
   `write_text($path, $text)` writes the text and answers `nil`;
   `exists($path)` answers a boolean; and `read_dir($path)` answers a vector of
@@ -753,8 +756,8 @@ only; a named argument is a runtime error.
   raise runtime errors.
 - **Values**: `str` answers the rendered text of its receiver as a string; `type`
   answers the receiver's type name (`nil`, `bool`, `number`, `string`, `vector`,
-  `map`, `env`); `length` and `is_empty` work on strings, vectors and maps;
-  equality and ordering are the operators of section 5.2.
+  `map`, `env`, `task`); `length` and `is_empty` work on strings, vectors and
+  maps; equality and ordering are the operators of section 5.2.
 - **Vectors**: `get`, `set`, `push`, `pop`, `peek`, `concat`, `slice`, `take`,
   `drop`, `rev`, `map`, `filter`, `fold`, `each`, `sort`, `sort_by`, `contains`,
   `make`, `makei`, `singleton` and `range`. `get` accepts any integer index and
@@ -906,7 +909,7 @@ any other program.
   `Interpreter::render_error` renders a runtime error while the slot holds text,
   it appends that text as a `last failure: <text>` line (section 10).
 
-## 10. Errors and Resource Limits
+## 10. Errors, Rendering and Resource Limits
 
 The public error model has three cases:
 
@@ -916,7 +919,7 @@ The public error model has three cases:
 
 Positions are one-based line and column values and also record which source they
 belong to: the top-level source of an `eval_async`, or a registered module source.
-`message` produces a summary: `syntax error: line L, column C: ...`,
+`FrostError::message` produces a summary: `syntax error: line L, column C: ...`,
 `runtime error: line L: ...`, or `incomplete input: ...`. `render(source)` adds
 the quoted source line and a caret under the column only for a position in the
 top-level source; a module position renders as its message alone, and an
@@ -933,9 +936,9 @@ Runtime errors include, at least: calling a non-callable value, a non-callable
 hook slot, wrong argument shapes where a builtin requires a shape, invalid
 types, index/slice bounds where checked, division by zero, invalid comparisons,
 cyclic or overly deep comparison keys, duplicate named arguments, module loading
-failures and resource-limit failures. Env pattern field evaluation that raises an
-evaluation error is a runtime error (section 5.3). Hook errors propagate unchanged
-(section 9.2).
+failures, resource-limit failures and failed host operations. Env pattern field
+evaluation that raises an evaluation error is a runtime error (section 5.3).
+Hook errors propagate unchanged (section 9.2).
 
 An implementation MAY enforce documented limits on collection sizes, traversal
 depth, rendering depth and other interpreter-followed chains, but MUST report
@@ -951,11 +954,11 @@ implementation enforces these limits:
 Message texts beyond the formats above and the errors named in this section are
 implementation-defined.
 
-## 11. Async Operations and Coroutines
+## 11. Async Operations and Tasks
 
 Frost exposes asynchronous functionality through explicit continuations. Async
-operations are ordinary builtins in the shared builtin table; there is no
-dynamic host registration API.
+operations are ordinary builtins in the shared builtin table; hosts may also
+register asynchronous host functions through the embedding API (section 12).
 
 - An async operation takes a trailing continuation argument. Frost writes it
   with a continuation statement: `$value <- op(args); rest` is sugar for
@@ -969,6 +972,8 @@ dynamic host registration API.
   entry point. It establishes a MoonBit task group, runs the program, and waits
   for all pending operations and spawned tasks. It answers the root task's final
   continuation value, or the initial program value when no continuation ran.
+  Budgets configured on the interpreter are reset at the start of each
+  evaluation.
 - A successful operation resumes its continuation with the result. A failed
   operation records its reason in the calling task's error slot and resumes the
   continuation with `nil`, so `why` observes the failure. Operational errors use
@@ -977,12 +982,14 @@ dynamic host registration API.
   opaque handle of type `task` (displayed as `<task>`, not data, never equal and
   not orderable). `$body` is called in the caller's frame with one completion
   callback parameter, conventionally `&k`; it completes the task by calling
-  `k(value)` (or `k()` for `nil`). The task method `$task.wait` waits for the task
-  and resumes its continuation with the result, usually written
-  `$result <- $task.wait; rest`. A task that finishes with `nil` while its own
-  error slot holds text, or raises a runtime error, transfers its failure reason
-  to the waiting task and yields `nil`. `eval_async` waits for all spawned tasks
-  before returning; tasks share the interpreter's output buffer.
+  `k(value)` (or `k()` for `nil`). Calling `k` with more than one argument or
+  twice reports a recoverable failure or is ignored once the task is complete.
+  The task method `$task.wait` waits for the task and resumes its continuation
+  with the result, usually written `$result <- $task.wait; rest`. A task that
+  finishes with `nil` while its own error slot holds text, or raises a runtime
+  error, transfers its failure reason to the waiting task and yields `nil`.
+  `eval_async` waits for all spawned tasks before returning; tasks share the
+  interpreter's output buffer.
 - `$task.cancel` fails a not-yet-completed task with reason `task cancelled`,
   cancels its pending host operation and waits, marks pending waits inactive,
   recursively cancels child tasks, and wakes waiters with `nil`; cancelling a
@@ -999,6 +1006,9 @@ dynamic host registration API.
   failed, the waiter receives `nil` and the failure reason is transferred to the
   waiting task's error slot. Empty vectors and non-task elements are runtime
   errors.
+- A task that has completed does not register further waits or
+  continuations; wait operations called from a finished task answer `nil`
+  without waiting.
 - Every interpreter includes callback-style async operations in the shared
   builtin table; they take the continuation as their last Frost argument, and
   wrong argument shapes and operational failures resume with `nil` and set the
@@ -1014,3 +1024,108 @@ dynamic host registration API.
   - `http_get($url)` performs an HTTP GET and resumes with an env whose
     `$status` and `$body` fields hold the response status code and decoded
     response text.
+
+## 12. Host Embedding Interface
+
+The MoonBit package exposes an interpreter for embedding Frost in host
+applications. This section specifies the reference embedding API.
+
+### 12.1 Interpreters and capabilities
+
+- `Interpreter::new()` installs the full standard environment (including
+  filesystem, process and HTTP builtins) and no module loader.
+- `Interpreter::with_loader(loader)` installs the full standard environment and
+  resolves module paths through `loader : (String, String) -> ModuleLoad`.
+  `ModuleLoad` is `ModuleLoaded(ModuleSource)` or `ModuleFailed(String)`;
+  `ModuleSource::new(id, base_dir, source)` supplies the canonical id, base
+  directory and source text. `Interpreter::set_base_dir(dir)` sets the entry
+  base directory.
+- `Interpreter::builder()` starts with only the pure language builtins. A
+  builder defaults to no module loader, base directory `"."`, no custom
+  functions and no budgets. Builder methods return the builder:
+  - `with_loader(loader)`, `with_base_dir(dir)`;
+  - `allow_filesystem()` (unrestricted filesystem builtins),
+    `allow_filesystem_in(root)` (restricts paths lexically to `root`),
+    `allow_process()`, `allow_http()` and `allow_all()`;
+  - `add_function(name, function)`, `add_async_function(name, function)`,
+    `add_context_function(name, function)`,
+    `add_async_context_function(name, function)`;
+  - `host_error_mode(mode)`, `step_limit(steps)`, `timeout_ms(ms)`,
+    `output_limit(characters)`;
+  - `build()`.
+- Capability availability is fixed when the interpreter is built. A builtin not
+  granted by the builder behaves as a missing name (`nil`). The lexical
+  filesystem root check normalizes separators and `.`/`..` but does not resolve
+  symlinks; a path outside the root raises a runtime error
+  `` `<name>` path `<path>` is outside the allowed filesystem root `<root>` ``.
+
+### 12.2 Host functions
+
+- `HostFunction` has type `(Array[Value]) -> Result[Value, String]` and is
+  registered under `&name` (without the `&`); it receives the positional
+  arguments the call wrote. By default `Err(reason)` raises a runtime error at
+  the call site.
+- `HostAsyncFunction` has type
+  `async (Array[Value]) -> Result[Value, String]` and is called through the
+  explicit continuation protocol; it receives the positional arguments without
+  the trailing continuation. `Err(reason)` records the reason in the calling
+  task's error slot and resumes the continuation with `nil`.
+- `HostContextFunction` and `HostAsyncContextFunction` receive a `HostCall`
+  whose public `receiver` field is the effective receiver (`self`): the dot's
+  value for a dot call, or the calling frame's current subject for a plain
+  call. Its `arguments` field holds the positional arguments, excluding the
+  continuation for asynchronous functions.
+- `HostErrorMode` selects how a synchronous host function's `Err(reason)`
+  reaches Frost. `HostErrorMode::Raise` (the default) raises a runtime error at
+  the call site. `HostErrorMode::Recoverable` records `reason` in the calling
+  task's error slot, readable through `why`, and answers `nil`.
+  Asynchronous host functions always record the reason and resume with `nil`;
+  MoonBit errors raised by an asynchronous host function are converted to that
+  reason.
+- A host function may replace a standard builtin of the same name.
+
+### 12.3 Host values and JSON
+
+- `Value` is opaque to hosts and supports `Value::nil`, `Value::boolean`,
+  `Value::number`, `Value::string`, `Value::from_array`, `Value::from_map` and
+  `Value::from_env`, plus accessors `as_string`, `as_number`, `as_bool`,
+  `as_vector`, `as_map`, `as_env`, `get_field`, `is_callable`, `is_truthy`,
+  `is_nil`, `type_name` and `display`. Environment entries use the language
+  spellings `$x` and `&f`.
+- `Value::to_json` converts `nil`, booleans, finite numbers, strings, vectors
+  and maps recursively to `moonbitlang/core/json` values and answers `None` for
+  environments, functions, tasks and non-finite numbers. `Value::from_json`
+  converts JSON objects to maps, arrays to vectors, strings, numbers and
+  booleans to the corresponding data values, and JSON `null` to `nil`.
+  `Value::to_json_string` renders JSON text or answers `None` when the value is
+  not JSON data; `Value::from_json_string` parses JSON text or answers `None`
+  when the text is invalid.
+
+### 12.4 Evaluation, budgets and rendering
+
+- `Interpreter::eval_async(source)` evaluates a program, raising `FrostError`
+  on failure and returning the root task's value. Top-level names, modules, the
+  error slot and the buffered output persist across calls on the same
+  interpreter until the host replaces or drains them.
+- `Interpreter::take_output()` returns and clears the text written by `print`
+  and `println`. `Interpreter::display(value)` renders a value in the
+  interpreter, running any `&str` hook and raising if it fails;
+  `Interpreter::render_error(error, source)` renders an error with the source
+  line and caret and the `last failure` line (section 10).
+- `Interpreter::cancel()` requests cooperative cancellation of the current
+  evaluation; the next evaluation step raises `evaluation cancelled`.
+- Budgets bound one evaluation and raise runtime errors when exceeded:
+  - `step_limit(steps)` limits evaluator steps; exceeding it reports
+    `evaluation step budget exceeded` at the node being evaluated.
+  - `timeout_ms(ms)` limits wall-clock time, covering evaluator steps and
+    pending asynchronous host operations; exceeding it reports
+    `evaluation timed out after N ms`. The error is anchored at the last
+    evaluated node of the root task, or its pending wait/async operation when
+    the timeout interrupts a suspended operation.
+  - `output_limit(characters)` limits buffered `print`/`println` output and
+    reports `output limit of N character(s) exceeded` at the printing call.
+  - A negative limit removes that budget; each `eval_async` resets the step,
+    timeout and cancellation state.
+- `ModuleLoader`, `ModuleLoad`, `ModuleSource`, `FrostError` and all `Value`
+  methods are public; the remaining types in this section are exposed through
+  the builder and interpreter methods.

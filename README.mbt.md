@@ -1,14 +1,33 @@
 # Frost
 
-Frost is a small language built around three ideas: first-class environments,
-immutable data, and UCS-style pattern matching conditionals. It is dynamically
-typed and dynamically scoped for plain functions, while callable values capture
-their scope.
+Frost is a small, dynamically typed language designed to be easy to embed in
+MoonBit applications. Its core ideas are:
 
-[SPEC.md](SPEC.md) is the normative specification, and [examples/](examples)
-holds runnable programs.
+- **First-class environments.** Every value is a payload with an optional scope
+  overlay, so fields, methods, namespaces and environments share one
+  representation.
+- **Persistent immutable data.** Vectors, maps and environments are immutable;
+  updates rebuild a path and leave the old value intact.
+- **UCS-style pattern conditionals.** `if`, `is` and `and` are split points that
+  nest freely and bind captures only on success.
+- **Dynamic scope and closures.** Direct calls to plain functions are
+  dynamically scoped; reading `&f` as a value captures the current scope.
+- **Explicit-continuation async.** `$x <- op(args); rest` suspends without
+  making the interpreter asynchronous, with structured tasks, timeouts and
+  built-in process, HTTP and filesystem operations.
+- **A host embedding API.** `Interpreter::builder()` exposes capability grants,
+  custom host functions with call context, recoverable failures, resource
+  budgets and JSON conversion helpers.
+
+[SPEC.md](SPEC.md) is the normative language specification,
+[examples/](examples) contains runnable Frost programs,
+[cmd/host_demo/main.mbt](cmd/host_demo/main.mbt) is a runnable MoonBit embedding
+example, and [CHANGELOG.md](CHANGELOG.md) lists release notes.
 
 ## Quick start
+
+Requires a MoonBit toolchain. The module name is `amistozy/frost` and the only
+external dependency is `moonbitlang/x`.
 
 ```text
 moon run cmd/main -- examples/tour.frost   # run one example
@@ -16,22 +35,24 @@ moon run cmd/examples                      # run all examples
 moon run cmd/host_demo                     # run host embedding demo
 
 moon run cmd/main -- -e "1 + 2 * 3"        # evaluate and print
-
 moon test                                  # run the test suite
+moon run cmd/golden                        # replay CLI golden cases
 ```
 
-## Environments and frames
+## Language tour
+
+### Values, environments and frames
 
 Every value is a payload plus an optional **scope** overlay. An environment is
 just a value whose payload is a scope, so fields, methods, namespaces and plain
-data share one representation: attaching a name to any non-`nil` value extends
+data share one representation. Attaching a name to any non-`nil` value extends
 its scope without changing its payload or type. Attaching a name to `nil`
 produces an `env` value.
 
 `$x` names a value slot and `&f` names a callable slot; a bare `f` calls `&f`
 with no arguments. Code runs in a frame around a **subject** (`self`):
 
-- A block binds names in the frame's `own` table; its answer is its last
+- A block binds names in its frame's `own` table. Its answer is its last
   statement's value, or the current subject with its own names attached when it
   ends in bindings.
 - A dot opens a frame whose subject is the receiver and whose scope is the
@@ -40,7 +61,7 @@ with no arguments. Code runs in a frame around a **subject** (`self`):
 - Lookup checks the frame's own names, then the subject's scope, then the
   shared builtin table (including async builtins), then answers `nil`. `^name`
   reads the caller's names through the ambient table instead.
-- `self = value` or `[i] = value` switches the subject; a `nil` receiver or a
+- `self = value` or `[i] = value` switches the subject. A `nil` receiver or a
   `nil` assigned value resolves to the current `self`, so `self = nil` is
   `self = self`.
 
@@ -59,12 +80,13 @@ $n.$x = 1;
 > $n.type; // env: attaching a name to nil gives an env
 ```
 
-## Immutable data and update paths
+### Persistent data and update paths
 
 Vectors, maps and environments are immutable and persistent. Update syntax
-rebuilds the value along a path and leaves the old value unchanged. In a binding
-list, every right-hand side and path index is evaluated in the frame where the
-statement started, then the writes apply left to right, so updates compose.
+rebuilds the value along a path and leaves the old value unchanged. In a
+binding list, every right-hand side and path index is evaluated in the frame
+where the statement started, then writes apply left to right, so updates
+compose.
 
 ```frost
 $xs = @{1, 2, 3};
@@ -73,12 +95,15 @@ $ys = $xs.{[0] = [2], [2] = [0]};
 > @{$xs, $ys}; // @{@{1, 2, 3}, @{3, 2, 1}}
 ```
 
-## Functions and closures
+Maps normalize keys through their rendered text, so `1` and `"1"` name the same
+entry, and entries iterate in sorted key order.
 
-A direct call to a plain function is dynamic: it extends the caller's frame
-with the parameters. Reading a function as a value (`&f`) wraps it into a
-callable value carrying the current payload and scope snapshot with `&call`
-bound, so passing it around captures the scope where it was read.
+### Functions, closures and dynamic scope
+
+A direct call to a plain function extends the caller's frame with its
+parameters. Reading a function as a value (`&f`) wraps it into a callable value
+carrying the current payload and scope snapshot with `&call` bound, so passing
+it around captures the scope where it was read.
 
 A lambda `{ $x -> body }` is sugar for the current value with
 `call($x) = body`, and `$e.{ $x -> body }` closes over `$e`. Trailing blocks
@@ -104,7 +129,7 @@ $e = { $x = 10 };
 > g(5); // 15: the dot lambda closed over $e
 ```
 
-## Strings and interpolation
+### Strings and interpolation
 
 String literals concatenate when adjacent, and `(expr)` holes can follow a
 literal or another hole. Whitespace and comments between pieces are ignored;
@@ -119,7 +144,7 @@ $version = 1;
 > ?{ 1 + 2, $name };                 // {1 + 2 = 3, $name = Frost}
 ```
 
-## Pattern matching and conditionals
+### Patterns and UCS conditionals
 
 `if`, `is` and `and` are split points that nest freely. An `expr is pattern`
 condition evaluates `expr` once and binds pattern captures for later conditions
@@ -165,7 +190,7 @@ sign($n) = {
 > @{sign(-1), sign(1)}; // @{negative, non-negative}
 ```
 
-## Protocols are scope bindings
+### Protocols are scope bindings
 
 Display, equality and ordering, arithmetic, calls and indexing dispatch through
 names in a value's scope: `str`, `key`, `add`/`sub`/`mul`/`div`/`mod`, `neg`,
@@ -192,7 +217,7 @@ $child = $base.{ step = "child" };
 > $child.step; // child
 ```
 
-## Recoverable failures
+### Recoverable failures
 
 Operations that can fail end in `nil` instead of raising. `fail($message)`
 records the rendered message in the interpreter's error slot and answers `nil`;
@@ -216,32 +241,47 @@ test($x, $y) =
 > test(1, 0); // error: division by zero
 ```
 
-## Files
+### Modules are values
 
-`read_text($path)`, `write_text($path, $text)`, `exists($path)` and
-`read_dir($path)` are synchronous builtins in the shared builtin table, backed
-by `moonbitlang/x/fs`:
+A module path expression such as `./math` evaluates to the module's value,
+often an environment namespace from a module ending in bindings. Paths are
+relative (`./name` or `../shared/name`), omit the `.frost` suffix and are
+resolved by a host loader against the directory of the code holding the
+expression. Modules are cached per interpreter, and circular imports or failures
+inside a module report an error located in the module's own source, labelled
+with its canonical id and import chain.
+
+```frost
+// next to this script, math.frost exports $pi and &add
+$math = ./math;
+
+> $math.add(2, 3);
+
+if! ./math is { $pi, &add };
+> add(4, 5);
+```
+
+### Files and asynchronous operations
+
+The standard environment includes synchronous filesystem builtins backed by
+`moonbitlang/x/fs`: `read_text($path)`, `write_text($path, $text)`,
+`exists($path)` and `read_dir($path)`. `write_text` answers `nil`, `exists`
+answers a boolean, and `read_dir` answers a vector of entry names; wrong
+argument shapes and filesystem failures raise runtime errors.
 
 ```frost
 write_text("notes.txt", "hello");
 $text = read_text("notes.txt");
 $found = exists("notes.txt");
 $names = read_dir(".");
-> @{$text, $found, $names.contains("notes.txt")}
+> @{$text, $found, $names.contains("notes.txt")};
 ```
 
-`read_text` answers the file text as a string, `write_text` writes UTF-8 text
-and answers `nil`, `exists` answers a boolean, and `read_dir` answers a vector
-of entry names as strings. Wrong argument shapes and filesystem errors raise
-runtime errors.
-
-## Async operations
-
-Async operations use explicit continuations. The continuation statement
-`$value <- op(args); rest` is sugar for `op(args) { $value -> rest }`: the
-evaluator stays synchronous and the continuation runs when the operation
-completes. No host registration is involved; every async operation is a builtin
-in the shared builtin table:
+Async operations use explicit continuations. `$value <- op(args); rest` is
+sugar for `op(args) { $value -> rest }`: the evaluator stays synchronous, and
+the continuation runs when the operation completes. A failed operation records
+its reason in the current task's error slot, resumes its continuation with
+`nil`, and lets `why` explain it.
 
 ```frost
 > "starting";
@@ -249,29 +289,12 @@ in the shared builtin table:
 > "after sleep";
 ```
 
-`Interpreter::eval_async` is the interpreter's evaluation entry point: it runs
-the program inside MoonBit's async runtime and waits for pending operations and
-spawned tasks. A failed operation records its reason in the current task's
-error slot, resumes its continuation with `nil`, and lets `why` explain it.
-
-One-shot host operations use the same continuation form.
-`run_process($command, $args)` runs a child process with empty stdin, collects
-stdout and stderr, and answers an env with `$code`, `$stdout` and `$stderr`;
-`$args` is a vector of strings. `http_get($url)` performs an HTTP GET and
-answers an env with `$status` and `$body` (the decoded response text).
-Operational failures record their reason in the error slot and resume with
-`nil`.
-
-```frost
-$result <- run_process("moon", @{"version"});
-$page <- http_get("http://example.com/");
-> @{$result.$code, $page.$status};
-```
-
-`spawn` provides concurrent tasks on top of the same runtime. `spawn` returns
-an opaque `task` handle; its body receives a callback parameter `&k` and calls
-`k(result)` when finished. Spawn tasks before waiting so their work can
-overlap; their prints interleave while each task is suspended:
+`spawn` provides structured concurrency. It returns an opaque `task` handle;
+the body receives a completion callback `&k` and calls `k(result)` when done.
+`$task.wait` waits for the result, `$task.cancel` fails a running task with
+`task cancelled` and propagates to child tasks, `$task.wait_timeout($ms)` waits
+with a `wait timed out` fallback without cancelling the task, and
+`wait_any($tasks)` waits for the first completed task in a non-empty vector.
 
 ```frost
 $first = spawn { &k ->
@@ -293,87 +316,145 @@ $message <- $second.wait;
 > @{$number, $message};
 ```
 
-Task handles also control task lifetime: `$task.cancel` fails a running task
-with `task cancelled`, cancels its pending operation and child tasks, and wakes
-its waiters with `nil`. `$task.wait_timeout($ms)` waits like `.wait`, but resumes
-with `nil` and `wait timed out` if the task does not finish in `$ms`
-milliseconds; it does not cancel the task. `wait_any($tasks)` waits for the
-first completed task in a non-empty vector and resumes with an env holding
-`$task` and `$value` on success, or with `nil` and the transferred failure
-reason when that task failed.
+`run_process($command, $args)` runs a child process with empty stdin and
+answers an env with `$code`, `$stdout` and `$stderr`; `$args` is a vector of
+strings. `http_get($url)` answers an env with `$status` and decoded `$body`.
+Operational failures record their reason and resume with `nil`.
 
-Every interpreter includes callback-style built-in async operations:
-`sleep($ms)`, `yield`, `run_process($command, $args)`, `http_get($url)` and
-`wait_any($tasks)`. Task handles provide `$task.wait`, `$task.cancel` and
-`$task.wait_timeout($ms)`. Operations and waits take the continuation as their
-last Frost argument and are normally written with `<-`; ordinary frame bindings
-can shadow their names.
+`Interpreter::eval_async` is the public evaluation entry point: it runs the
+program inside MoonBit's async runtime and waits for pending operations and
+spawned tasks, answering the root task's final continuation value.
 
-## Modules are values
+## Command-line interface
 
-A module path expression such as `./math` evaluates to the module's value,
-often an environment namespace from a module ending in bindings. Modules are
-cached per interpreter; circular imports and failures inside a module report an
-error located in the module's own source, labelled with its canonical id and
-import chain.
-
-```frost
-// next to this script, math.frost exports $pi and &add
-$math = ./math;
-
-> $math.add(2, 3);
-
-if! ./math is { $pi, &add };
-> add(4, 5);
+```text
+frost FILE             Run a source file
+frost -                Run a program read from standard input
+frost -e SOURCE        Evaluate SOURCE and print its value
+frost -h, --help       Show help
+frost -V, --version    Show the version
 ```
+
+`moon run cmd/main --` forwards these arguments. Diagnostics render the source
+line and a caret under the failing column, and append the last recoverable
+failure as a `last failure:` line.
 
 ## Hosting Frost
 
-MoonBit applications can embed an interpreter with explicit capabilities and
-resource budgets through `Interpreter::builder()`:
+MoonBit applications import the package as `@frost` and can build restricted
+interpreters with explicit capabilities and resource budgets. Use
+`Interpreter::new()` for the full standard environment with no module loader,
+`Interpreter::with_loader(loader)` to add module resolution, or
+`Interpreter::builder()` to start from the pure language builtins only:
 
 ```moonbit nocheck
 ///|
 let interpreter = @frost.Interpreter::builder()
   .with_loader(loader)
-  .allow_filesystem_in("data")
+  .with_base_dir("/app")
+  .allow_filesystem_in("/app/data")
   .add_function("double", args => {
-    guard args.length() == 1 else { return Err("`double` expects 1 argument") }
-    guard args[0].as_number() is Some(n) else {
-      return Err("`double` expects a number")
+    guard args.length() == 1 && args[0].as_number() is Some(n) else {
+      return Err("`double` expects one number")
     }
     Ok(@frost.Value::number(n * 2.0))
   })
   .add_context_function("kind", call => {
     Ok(@frost.Value::string(call.receiver.type_name()))
   })
-  .timeout_ms(1000)
+  .add_async_context_function("slow_kind", async fn(call) {
+    @async.pause()
+    Ok(@frost.Value::string(call.receiver.type_name()))
+  })
+  .host_error_mode(@frost.HostErrorMode::Recoverable)
+  .step_limit(1_000_000)
+  .timeout_ms(5_000)
   .output_limit(1_000_000)
   .build()
 ```
 
-The builder starts with the pure language builtins only; grant
-`allow_filesystem`, `allow_filesystem_in(root)`, `allow_process`, `allow_http`
-or `allow_all`. Host functions are registered with `add_function` and
-`add_async_function`, return `Result[Value, String]`, and can replace a builtin
-of the same name. `add_context_function` and `add_async_context_function`
-receive a `HostCall` with the effective `receiver` (`self`: the dot's value, or
-the calling frame's subject for a plain call) and positional `arguments`.
-Synchronous host failures raise a runtime error at the call site by default;
-`host_error_mode(HostErrorMode::Recoverable)` instead records the reason in the
-calling task's error slot, readable through `why`, and answers `nil`. Values can
-be built and read with `Value::from_array`, `Value::from_map`,
-`Value::from_env`, `Value::as_vector`, `Value::as_map` and `Value::as_env`;
-environment slots use the language spellings `$x` and `&f`. `Value::to_json`,
-`Value::from_json`, `Value::to_json_string` and `Value::from_json_string`
-convert between Frost data and `moonbitlang/core/json` values. Budgets include
-`step_limit`, `timeout_ms`, `output_limit` and `Interpreter::cancel`;
-exceeding a budget raises a runtime error, anchored at the node being evaluated
-or the last evaluated node when a pending operation times out. A runnable
-embedding example lives in
-[cmd/host_demo/main.mbt](cmd/host_demo/main.mbt); run it with
-`moon run cmd/host_demo`.
+**Capabilities.** A builder starts with pure language builtins only. Grant
+`allow_filesystem()` (unrestricted), `allow_filesystem_in(root)` (lexical root
+restriction; symlinks are not resolved), `allow_process()`, `allow_http()` or
+`allow_all()`. The restricted filesystem builtins check paths against the root
+and raise a runtime error naming the path and root when a path escapes it.
+
+**Host functions.** Register synchronous functions with `add_function(name,
+(Array[Value]) -> Result[Value, String])` and asynchronous functions with
+`add_async_function(name, async (Array[Value]) -> Result[Value, String])`. The
+`..._context_function` variants receive a `HostCall` exposing the effective
+`receiver` (`self`: the dot's value, or the calling frame's subject for a plain
+call) and positional `arguments` (for async functions, without the trailing
+continuation). Names are written without the `&` sigil and may replace a
+builtin of the same name.
+
+A synchronous host function's `Err(reason)` raises a runtime error at the call
+site by default. With `host_error_mode(HostErrorMode::Recoverable)` it instead
+records the reason in the calling task's error slot, readable through `why`,
+and answers `nil`. Asynchronous host failures always record the reason and
+resume their continuation with `nil`; MoonBit errors raised by asynchronous host
+functions are converted to that reason too.
+
+**Values and JSON.** Hosts build values with `Value::nil`, `Value::boolean`,
+`Value::number`, `Value::string`, `Value::from_array`, `Value::from_map` and
+`Value::from_env`, and inspect them with `Value::as_string`, `as_number`,
+`as_bool`, `as_vector`, `as_map`, `as_env`, `get_field`, `is_callable`,
+`is_truthy`, `is_nil`, `type_name` and `display`. Environment slots use the
+language spellings `$x` and `&f`. `Value::to_json`, `Value::from_json`,
+`Value::to_json_string` and `Value::from_json_string` convert between Frost
+data and `moonbitlang/core/json` values: `nil`, booleans, finite numbers,
+strings, vectors and maps convert recursively, while environments, functions,
+tasks and non-finite numbers answer `None` from `to_json`.
+
+**Budgets and cancellation.** `step_limit`, `timeout_ms`, `output_limit` and
+`Interpreter::cancel` bound one evaluation. Exceeding a budget raises a runtime
+error: step and output limits point at the offending node, and a timeout is
+reported as `evaluation timed out after N ms` at the last evaluated node or
+pending operation of the root task. `timeout_ms` also cancels pending
+asynchronous host operations.
+
+**Evaluating and rendering.** `eval_async(source)` evaluates a program and
+returns the root task's final value or raises `FrostError`. `take_output()`
+returns and clears buffered `print`/`println` output.
+`Interpreter::display(value)` renders a result using the interpreter (including
+any `&str` hook and raising if it fails), and `render_error(error, source)`
+renders a `FrostError` against the source or module it came from. A runnable
+embedding example is [cmd/host_demo/main.mbt](cmd/host_demo/main.mbt); run it
+with `moon run cmd/host_demo`.
+
+## Repository layout and development
+
+- Core interpreter: `token.mbt`, `parser.mbt`, `ast.mbt`, `ir.mbt`, `lower.mbt`
+  and `eval.mbt`; values and environments in `value.mbt` and `env.mbt`; async
+  runtime and builtins in `async.mbt`, `builtins.mbt`, `fs_builtins.mbt`,
+  `process_builtins.mbt` and `http_builtins.mbt`.
+- Embedding: `host.mbt`, `json.mbt`, `module.mbt` and `error.mbt`.
+- Executables: `cmd/main` (CLI), `cmd/golden` (CLI golden battery),
+  `cmd/examples` (examples runner) and `cmd/host_demo` (host embedding demo).
+- Tests: `*_test.mbt` (blackbox) and `*_wbtest.mbt` (whitebox) alongside the
+  root package; `spec_test.mbt` is grouped by specification section.
+- Editor support lives in `editors/vscode`, and CI
+  (`.github/workflows/stable_check.yml`) checks Linux, macOS and Windows with
+  `moon fmt`, `moon check --deny-warn`, `moon test --target all` (debug and
+  release), the golden battery, examples and the host demo.
+
+Useful validation commands:
+
+```text
+moon fmt && moon check --deny-warn
+moon test
+moon test --target native
+moon test --enable-coverage && moon coverage analyze
+moon run cmd/golden
+moon run cmd/examples
+moon run cmd/host_demo
+moon publish --dry-run
+```
+
+The repository includes a pre-commit hook that runs `moon check`. Enable it
+locally with `git config core.hooksPath .githooks` (see `.githooks/README.md`).
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE).
+Apache License 2.0. See [LICENSE](LICENSE). Release history is in
+[CHANGELOG.md](CHANGELOG.md).
