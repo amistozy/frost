@@ -6,6 +6,35 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0]
+
+### Added
+
+- Host embedding API via `Interpreter::builder()`: explicit capability grants,
+  filesystem root restriction, synchronous and asynchronous host functions,
+  call-context variants via `HostCall` (effective receiver and arguments),
+  selectable recoverable host error mode, resource budgets (`step_limit`,
+  `timeout_ms`, `output_limit`, `Interpreter::cancel`) and JSON conversion
+  helpers (`to_json`, `from_json`, `to_json_string`, `from_json_string`).
+- Runnable host embedding demo `cmd/host_demo`, discovery module loader support,
+  and cross-platform host tests covering capabilities, budgets, error slots,
+  timeout positions and JSON edge cases.
+- Filesystem path normalization and lexical root containment checks for
+  restricted interpreters, with dedicated whitebox tests.
+
+### Changed
+
+- Clarified runtime diagnostics: timeout errors include the budget in
+  milliseconds and pending operation timeouts are anchored at the root task's
+  last evaluated or suspended position; root continuation errors propagate.
+- Expanded language and async coverage for named-argument dot calls,
+  multi-value dot forms, finished-task waits and `eval_async` requirement
+  diagnostics; removed unreachable evaluator, parser, token and lowering
+  branches.
+- Rewrote README and the language specification (including a new host
+  embedding section), refreshed module metadata, keywords and description, and
+  added this changelog.
+
 ## [0.1.0]
 
 ### Added
@@ -16,13 +45,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Built-in filesystem, process and HTTP operations, plus explicit-continuation
   async operations: `sleep`, `yield`, `spawn`, task waits, `run_process` and
   `http_get`.
-- Host embedding API via `Interpreter::builder()`, including capability grants,
-  filesystem root restriction, synchronous and asynchronous host functions with
-  call context, recoverable host error mode, resource budgets and JSON helpers.
 - Command-line interface (`frost FILE`, `frost -`, `frost -e SOURCE`), golden
-  CLI battery, examples runner and runnable host embedding demo.
+  CLI battery and examples runner.
 - VS Code syntax highlighting and cross-platform CI for Linux, macOS and
   Windows.
 
-[Unreleased]: https://github.com/amistozy/frost/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/amistozy/frost/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/amistozy/frost/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/amistozy/frost/releases/tag/v0.1.0
