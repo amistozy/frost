@@ -13,6 +13,7 @@ holds runnable programs.
 ```text
 moon run cmd/main -- examples/tour.frost   # run one example
 moon run cmd/examples                      # run all examples
+moon run cmd/host_demo                     # run host embedding demo
 
 moon run cmd/main -- -e "1 + 2 * 3"        # evaluate and print
 
