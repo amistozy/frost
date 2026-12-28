@@ -892,7 +892,7 @@ fn builtin_sort(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   expect_no_arguments(call, "sort")
   let items = expect_vector(receiver, "sort", pos).to_array()
-  if items.iter().all(is_ordered_number) {
+  if items.all(is_ordered_number) {
     let view = items.mut_view()
     view.stable_sort_by(compare_ordered_numbers)
   } else {
@@ -935,7 +935,7 @@ fn builtin_sort_by(call : BuiltinCall) -> Value raise FrostError {
     ) => compare_values(interp, caller, left.0, right.0, "sort_by", pos, 0)
     sort_values(entries, compare)
   }
-  Value::vector(@vector.from_array(entries.map(entry => entry.1)))
+  Value::vector(@vector.from_iter(entries.iter().map(entry => entry.1)))
 }
 
 ///|

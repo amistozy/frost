@@ -133,6 +133,12 @@ const SMALL_NUMBER_MIN : Int32 = -16
 const SMALL_NUMBER_MAX : Int32 = 2048
 
 ///|
+const SMALL_NUMBER_MIN_DOUBLE : Double = -16.0
+
+///|
+const SMALL_NUMBER_MAX_DOUBLE : Double = 2048.0
+
+///|
 /// The shared values of the small integral numbers, built once.
 let small_numbers : Array[Value] = Array::makei(
   SMALL_NUMBER_MAX - SMALL_NUMBER_MIN + 1,
@@ -145,8 +151,7 @@ let small_numbers : Array[Value] = Array::makei(
 ///|
 #inline
 pub fn Value::number(value : Double) -> Value {
-  if value >= SMALL_NUMBER_MIN.to_double() &&
-    value <= SMALL_NUMBER_MAX.to_double() {
+  if value >= SMALL_NUMBER_MIN_DOUBLE && value <= SMALL_NUMBER_MAX_DOUBLE {
     let whole = value.to_int()
     if whole.to_double() == value && !(value == 0.0 && 1.0 / value < 0.0) {
       return small_numbers[whole - SMALL_NUMBER_MIN]

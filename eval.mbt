@@ -258,6 +258,9 @@ fn Interpreter::write_text(
     return
   }
   match value.payload {
+    PNil => builder.write_string("nil")
+    PBool(value) => builder.write_string(if value { "true" } else { "false" })
+    PNumber(number) => write_number(builder, number)
     PString(text) => builder.write_string(text)
     PVector(VectorValue(items)) => {
       builder.write_string("@{")
@@ -282,9 +285,6 @@ fn Interpreter::write_text(
       builder.write_char('}')
     }
     PScope => builder.write_string("<env>")
-    PNil => builder.write_string("nil")
-    PBool(value) => builder.write_string(if value { "true" } else { "false" })
-    PNumber(number) => write_number(builder, number)
     _ => value.write_text(builder)
   }
 }
@@ -489,7 +489,7 @@ fn eval_core(
       env.subject_value()
     }
     CVectorLit(items) => {
-      let values : Array[Value] = []
+      let values : Array[Value] = Array(capacity=items.length())
       for item in items {
         match item {
           CVectorValue(node) => values.push(eval_core(interp, env, node))
@@ -2223,7 +2223,7 @@ fn dot_call(
   } else if arguments.length() == 2 {
     arguments[0].name is Some(_) || arguments[1].name is Some(_)
   } else {
-    arguments.iter().any(argument => argument.name is Some(_))
+    arguments.any(argument => argument.name is Some(_))
   }
   let names : ArgumentNames? = if any_named {
     Some(arguments.map(argument => argument.name))

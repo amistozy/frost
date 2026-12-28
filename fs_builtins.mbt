@@ -1,7 +1,7 @@
 ///|
 /// Convert an array of MoonBit strings into a Frost vector of strings.
 fn string_vector_value(items : Array[String]) -> Value {
-  Value::vector(@vector.from_array(items.map(Value::string)))
+  Value::vector(@vector.from_iter(items.iter().map(Value::string)))
 }
 
 ///|
