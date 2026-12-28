@@ -1,4 +1,7 @@
 ///|
+/// Nested child processes can be blocked by sandboxed wasm test runners, so the
+/// successful spawn is exercised on native; argument validation runs everywhere.
+#cfg(target="native")
 async test "built-in async run_process" {
   let interpreter = @frost.Interpreter::new()
   let source =
