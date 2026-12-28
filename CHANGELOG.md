@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.1]
+
 ### Changed
 
 - Reduced call trace bookkeeping overhead by storing active frames in
@@ -13,6 +15,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a failure snapshots the stack; call names strip their sigil at snapshot time
   instead of allocating on every call. Hot-path benchmarks are now within about
   0-3% of the pre-trace baseline instead of 10-19% slower.
+- Documented the GCC 15 native-release workaround for the bundled core/x
+  filesystem binding and wrapped the Linux CI compiler with
+  `-Wno-error=incompatible-pointer-types`.
 
 ## [0.3.0]
 
@@ -92,7 +97,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - VS Code syntax highlighting and cross-platform CI for Linux, macOS and
   Windows.
 
-[Unreleased]: https://github.com/amistozy/frost/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/amistozy/frost/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/amistozy/frost/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/amistozy/frost/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/amistozy/frost/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/amistozy/frost/releases/tag/v0.1.0
