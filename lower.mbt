@@ -121,9 +121,6 @@ fn wrap_bindings(
   pos : Position,
 ) -> CoreNode {
   let count = bindings.length()
-  if count == 1 {
-    return wrap_binding(bindings[0], body, pos)
-  }
   let reversed : Array[CoreNode] = []
   let mut result = body
   let mut after = 0

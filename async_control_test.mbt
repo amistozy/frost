@@ -174,3 +174,22 @@ async test "wait_timeout on a completed task resumes immediately" {
   }
   assert_eq(interpreter.display(value), "@{7, 7}")
 }
+
+///|
+async test "a finished task does not register further waits" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$done = spawn { &k -> k(1) };
+    #|$a = spawn { &k -> k("a"); $x <- $done.wait; > "bad-a" };
+    #|$b = spawn { &k -> k("b"); $x <- $done.wait_timeout(10); > "bad-b" };
+    #|$c = spawn { &k -> k("c"); $x <- wait_any(@{$done}); > "bad-c" };
+    #|$va <- $a.wait;
+    #|$vb <- $b.wait;
+    #|$vc <- $c.wait;
+    #|@{$va, $vb, $vc}
+  let value = interpreter.eval_async(source) catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(value), "@{a, b, c}")
+  assert_eq(interpreter.take_output(), "")
+}

@@ -2100,26 +2100,6 @@ fn release_dot_buffer(interp : Interpreter, count : Int32) -> Unit {
 }
 
 ///|
-/// Evaluate the values a dot form wrote beside its receiver, left to right, in the
-/// frame the form is written in. The array becomes the slot the block reads them
-/// from.
-#inline
-fn eval_values(
-  interp : Interpreter,
-  env : Env,
-  nodes : Array[CoreNode],
-) -> Array[Value] raise FrostError {
-  let count = nodes.length()
-  if count == 0 {
-    empty_arguments
-  } else if count == 1 {
-    [eval_operand(interp, env, nodes[0])]
-  } else {
-    nodes.map(node => eval_operand(interp, env, node))
-  }
-}
-
-///|
 /// Evaluate one dot form: the receiver and the values written beside it, in the
 /// frame the form is written in and in source order, then the block in the frame
 /// the receiver opens. A `nil` receiver resolves to the current `self`.
@@ -2158,10 +2138,7 @@ fn eval_with(
     }
     slot
   } else {
-    eval_values(interp, env, value_nodes)
-  }
-  if body.core is CVarRef(name) {
-    return dot_name(interp, receiver, name)
+    value_nodes.map(node => eval_operand(interp, env, node))
   }
   match dot_call(interp, env, receiver, values, body) {
     DotDone => return interp.call.dot_result
@@ -2215,10 +2192,7 @@ fn eval_with_tail(
     }
     slot
   } else {
-    eval_values(interp, env, value_nodes)
-  }
-  if body.core is CVarRef(name) {
-    return Some(dot_name(interp, receiver, name))
+    value_nodes.map(node => eval_operand(interp, env, node))
   }
   match dot_call(interp, env, receiver, values, body) {
     DotDone => return Some(interp.call.dot_result)
@@ -2263,9 +2237,6 @@ fn dot_name(interp : Interpreter, receiver : Value, name : String) -> Value {
 fn prepared_in_order(arguments : CoreArguments, count : Int32) -> Bool {
   if count != arguments.length() {
     return false
-  }
-  if count == 0 {
-    return true
   }
   if count == 1 {
     return arguments[0].value.core is CPrepared(0)

@@ -73,7 +73,7 @@ pub fn FrostError::render(self : FrostError, source : String) -> String {
       if position.source_id() != 0 {
         self.message()
       } else {
-        self.render_in(source, None)
+        self.render_at(source, position, None)
       }
     IncompleteInput(_) => self.message()
   }
@@ -82,16 +82,13 @@ pub fn FrostError::render(self : FrostError, source : String) -> String {
 ///|
 /// Render the error against `source`: its message, then the quoted line and
 /// caret. A module `label`, when given, names the source above the quoted line.
-fn FrostError::render_in(
+fn FrostError::render_at(
   self : FrostError,
   source : String,
+  position : Position,
   label : String?,
 ) -> String {
   let text = self.message()
-  let position = match self {
-    SyntaxError(position, _) | RuntimeError(position, _) => position
-    IncompleteInput(_) => return text
-  }
   guard snippet(source, position) is Some(rendered) else { return text }
   if label is Some(label) {
     "\{text}\nin module `\{label}`:\n\{rendered}"
@@ -113,12 +110,12 @@ pub fn Interpreter::render_error(
     SyntaxError(position, _) | RuntimeError(position, _) =>
       if position.source_id() != 0 {
         if self.sources.get(position.source_id()) is Some(entry) {
-          error.render_in(entry.source, Some(entry.id))
+          error.render_at(entry.source, position, Some(entry.id))
         } else {
           error.message()
         }
       } else {
-        error.render_in(source, None)
+        error.render_at(source, position, None)
       }
     IncompleteInput(_) => error.message()
   }

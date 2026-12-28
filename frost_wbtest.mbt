@@ -2402,3 +2402,56 @@ test "builtin lookup cache resolves each name" {
   assert_true(interpreter.initial_lookup("&length") is Some(_))
   assert_true(interpreter.initial_lookup("&range") is Some(_))
 }
+
+///|
+test "prepared_in_order checks every prepared slot" {
+  let ordered : Array[Arg[CoreNode]] = [
+    { name: None, value: { core: CPrepared(0), pos: Position::new(1, 1), }, },
+    { name: None, value: { core: CPrepared(1), pos: Position::new(1, 1), }, },
+    { name: None, value: { core: CPrepared(2), pos: Position::new(1, 1), }, },
+  ]
+  assert_true(prepared_in_order(ordered, 3))
+  let shifted : Array[Arg[CoreNode]] = [
+    { name: None, value: { core: CPrepared(0), pos: Position::new(1, 1), }, },
+    { name: None, value: { core: CPrepared(2), pos: Position::new(1, 1), }, },
+    { name: None, value: { core: CPrepared(1), pos: Position::new(1, 1), }, },
+  ]
+  assert_false(prepared_in_order(shifted, 3))
+}
+
+///|
+test "render_error falls back when a module source is unknown" {
+  let interpreter = Interpreter::new()
+  let error = RuntimeError(Position::with_source(1, 1, 99), "module boom")
+  assert_eq(
+    interpreter.render_error(error, "source"),
+    "runtime error: line 1: module boom",
+  )
+}
+
+///|
+fn direct_eval_error(source : String) -> String {
+  let interpreter = Interpreter::new()
+  let program = lower_program(parse_program(source)) catch {
+    error => return "lowering failed: \{error.message()}"
+  }
+  let value = eval_core(interpreter, interpreter.global, program) catch {
+    error => return error.message()
+  }
+  ignore(value)
+  "unexpected success"
+}
+
+///|
+test "async operations report when eval_async is required" {
+  assert_true(
+    direct_eval_error("<- sleep(1); 1").contains(
+      "`sleep` is an async operation; use `<-` under Interpreter::eval_async",
+    ),
+  )
+  assert_true(
+    direct_eval_error("spawn { &k -> k(1) }").contains(
+      "`spawn` requires Interpreter::eval_async",
+    ),
+  )
+}

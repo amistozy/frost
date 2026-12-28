@@ -333,16 +333,6 @@ fn binding_operator(kind : TokenKind) -> BindingOperator? {
 }
 
 ///|
-/// The operator as a program writes it, for a diagnostic.
-fn BindingOperator::spelling(self : BindingOperator) -> String {
-  match self {
-    Assign => "="
-    Augmented(operator) => "\{operator.symbol()}="
-    Dotted => ".="
-  }
-}
-
-///|
 /// Parse the value of a binding whose target the caller has already matched:
 /// `= value`, `op= value` or `.= dot form`, with the operator it read from the
 /// look-ahead. The target is the node the binding reads back — `$x` or `&x` for a
@@ -491,9 +481,13 @@ fn Parser::parse_path_binding(
   let value = match steps.last().unwrap() {
     PathCall(_, name_pos) => {
       guard op is Assign else {
+        let spelling = match op {
+          Augmented(operator) => "\{operator.symbol()}="
+          _ => ".="
+        }
         raise syntax_at(
           op_pos,
-          "`\{op.spelling()}` cannot write a definition; a function field is defined with `=`",
+          "`\{spelling}` cannot write a definition; a function field is defined with `=`",
         )
       }
       guard lhs.arguments is Some(arguments) else {
@@ -2449,8 +2443,6 @@ fn Parser::parse_pattern_key(self : Parser) -> PatternKey raise FrostError {
           raise self.error("expected a number after `-` in a map pattern key")
       }
     }
-    Eof =>
-      raise self.incomplete("expected a map pattern key, found end of input")
     _ =>
       raise self.error(
         "expected a literal map key, found \{token.kind.describe()}",

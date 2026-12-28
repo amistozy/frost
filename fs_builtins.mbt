@@ -96,9 +96,9 @@ fn resolve_fs_path(path : String) -> String {
 }
 
 ///|
-fn fs_path_within_root(path : String, root : String) -> Bool {
-  let root_path = resolve_fs_path(root)
-  let target = resolve_fs_path(path)
+/// Whether an already normalized `target` lies within an already normalized
+/// `root_path`, following the same lexical rule as `fs_path_within_root`.
+fn fs_normalized_within(root_path : String, target : String) -> Bool {
   if root_path == "/" {
     target.has_prefix("/")
   } else if root_path == "." {
@@ -111,6 +111,11 @@ fn fs_path_within_root(path : String, root : String) -> Bool {
     }
     target == root_path || target.has_prefix(prefix)
   }
+}
+
+///|
+fn fs_path_within_root(path : String, root : String) -> Bool {
+  fs_normalized_within(resolve_fs_path(root), resolve_fs_path(path))
 }
 
 ///|

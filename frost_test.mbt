@@ -2980,3 +2980,29 @@ async test "parser diagnostics describe module paths and pipe tokens" {
   )
   assert_true(syntax_error_of("if | then 1").contains("found `|`"))
 }
+
+///|
+async test "dot calls with named arguments reach the trampoline" {
+  let message = runtime_error_of("@{1, 2, 3}.get($at = 1)")
+  assert_true(
+    message.contains("builtin `get` does not take the named argument `$at`"),
+  )
+  let message = runtime_error_of("f($xs) = $xs.get($at = 1); f(@{1, 2, 3})")
+  assert_true(
+    message.contains("builtin `get` does not take the named argument `$at`"),
+  )
+}
+
+///|
+async test "a dot call evaluates more than two values" {
+  assert_eq(
+    run("$e = { sum3($a, $b, $c) = $a + $b + $c }; $e.sum3(1, 2, 3)"),
+    "=> 6",
+  )
+  assert_eq(
+    run(
+      "sum3($e) = $e.sum3(1, 2, 3); $e = { sum3($a, $b, $c) = $a + $b + $c }; sum3($e)",
+    ),
+    "=> 6",
+  )
+}

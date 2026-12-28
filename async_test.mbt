@@ -177,3 +177,9 @@ async test "task handles cannot be ordered" {
     ),
   )
 }
+
+///|
+async test "a runtime error in the root continuation propagates" {
+  let message = runtime_error_of("$x <- sleep(0); 1 / 0")
+  assert_true(message.contains("division by zero"))
+}

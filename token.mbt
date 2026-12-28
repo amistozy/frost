@@ -325,11 +325,8 @@ fn Lexer::scan_module_path(self : Lexer) -> TokenKind raise FrostError {
       "module paths omit the `.frost` extension; write `\{path[:path.length() - 6]}`",
     )
   }
-  let name = if path.rev_find("/") is Some(at) {
-    path[at + 1:]
-  } else {
-    path[:]
-  }
+  // `scan_module_path` only starts on `./` or `../`, so a `/` is present.
+  let name = path[path.rev_find("/").unwrap() + 1:]
   if name.is_empty() || name == "." || name == ".." {
     raise syntax_at(position, "module path needs a name, like `./math`")
   }

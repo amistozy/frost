@@ -32,6 +32,7 @@ test "host value constructors and accessors" {
   assert_true(items[0].as_number() is Some(one) && one == 1.0)
   assert_true(values.as_map() is None)
   assert_true(values.as_env() is None)
+  assert_true(@frost.Value::string("x").as_vector() is None)
   let map = @frost.Value::from_map([
     ("b", @frost.Value::number(2.0)),
     ("a", @frost.Value::number(1.0)),
