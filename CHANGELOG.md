@@ -8,6 +8,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Call traces for runtime diagnostics: raised runtime errors and recoverable
+  failures record bounded active call frames (innermost first, tail calls
+  replace frames, spawned tasks keep their task id and modules label their call
+  sites). `Interpreter::render_error` appends `call trace:` and
+  `last failure trace:` sections, and `Interpreter::last_trace()` exposes the
+  `CallTrace` (`frames`, `omitted`, `task`) for hosts.
 - Process command allowlist via `allow_process_commands(commands)` and HTTP host
   allowlist via `allow_http_hosts(hosts)` (HTTP/HTTPS only, case-insensitive
   host matching, ports ignored, userinfo rejected). Restricted calls fail

@@ -264,3 +264,35 @@ async test "module incomplete source and rendered module errors" {
   assert_true(rendered.contains("division by zero"))
   assert_false(rendered.contains("ignored"))
 }
+
+///|
+async test "module errors carry a call trace naming module call sites" {
+  let loader : @frost.ModuleLoader = (base_dir, spec) => {
+    ignore(base_dir)
+    if spec == "./chain" {
+      @frost.ModuleLoaded(
+        @frost.ModuleSource::new(
+          "chain", ".", "inner($x) = 1 / $x;\nouter($x) = inner($x) + 1;",
+        ),
+      )
+    } else {
+      @frost.ModuleFailed("cannot find module `\{spec}`")
+    }
+  }
+  let interpreter = @frost.Interpreter::with_loader(loader)
+  let source = "$m = ./chain;\n$m.outer(0)"
+  let value = interpreter.eval_async(source) catch {
+    error => {
+      let rendered = interpreter.render_error(error, source)
+      assert_true(rendered.contains("runtime error: line 1: division by zero"))
+      assert_true(rendered.contains("in module `chain`:"))
+      assert_true(rendered.contains("call trace:"))
+      assert_true(rendered.contains("  in inner (line 2 in module `chain`)"))
+      assert_true(rendered.contains("  in outer (line 2)"))
+      let trace = interpreter.last_trace()
+      assert_eq(trace.frames.map(frame => frame.name), ["inner", "outer"])
+      return
+    }
+  }
+  fail("expected a module runtime error, got \{value.display()}")
+}

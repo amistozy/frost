@@ -183,3 +183,76 @@ async test "a runtime error in the root continuation propagates" {
   let message = runtime_error_of("$x <- sleep(0); 1 / 0")
   assert_true(message.contains("division by zero"))
 }
+
+///|
+async test "task failures keep a call trace with the task id" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|boom($x) = 1 / $x;
+    #|run($x) = boom($x) + 1;
+    #|$t = spawn { &k -> $r = run(0); k($r) };
+    #|$x <- $t.wait;
+    #|> why;
+    #|nil
+  ignore(
+    interpreter.eval_async(source) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(
+    interpreter.take_output(),
+    "runtime error: line 1: division by zero\n",
+  )
+  let trace = interpreter.last_trace()
+  assert_eq(trace.task, 1)
+  assert_eq(trace.omitted, 0)
+  assert_eq(trace.frames.map(frame => frame.name), ["boom", "run", "spawn body"])
+  assert_eq(trace.frames.map(frame => frame.position.line()), [2, 3, 3])
+}
+
+///|
+async test "render_error appends the last failure trace from a task" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|boom($x) = 1 / $x;
+    #|run($x) = boom($x) + 1;
+    #|$t = spawn { &k -> $r = run(0); k($r) };
+    #|$x <- $t.wait;
+    #|1 / 0
+  let value = interpreter.eval_async(source) catch {
+    error => {
+      let rendered = interpreter.render_error(error, source)
+      assert_true(rendered.contains("runtime error: line 5: division by zero"))
+      assert_true(rendered.contains("  in continuation (line 4)"))
+      assert_true(
+        rendered.contains(
+          "last failure: runtime error: line 1: division by zero",
+        ),
+      )
+      assert_true(rendered.contains("last failure trace (task 1):"))
+      assert_true(rendered.contains("  in boom (line 2)"))
+      assert_true(rendered.contains("  in run (line 3)"))
+      assert_true(rendered.contains("  in spawn body (line 3)"))
+      return
+    }
+  }
+  fail("expected an error, got \{value.display()}")
+}
+
+///|
+async test "async operation failures record the operation call frame" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|bad_wait($ms) = { <- sleep($ms); why };
+    #|bad_wait(-1)
+  let value = interpreter.eval_async(source) catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(
+    interpreter.display(value),
+    "`sleep` expects a non-negative integer number of milliseconds",
+  )
+  let trace = interpreter.last_trace()
+  assert_eq(trace.frames.map(frame => frame.name), ["sleep", "bad_wait"])
+  assert_eq(trace.frames.map(frame => frame.position.line()), [1, 2])
+}

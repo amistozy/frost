@@ -20,6 +20,17 @@ pub fn FrostError::render(Self, String) -> String
 pub impl Show for FrostError
 
 // Types and methods
+pub struct CallFrame {
+  name : String
+  position : Position
+}
+
+pub struct CallTrace {
+  frames : Array[CallFrame]
+  omitted : Int32
+  task : Int32
+}
+
 pub struct HostCall {
   receiver : Value
   arguments : Array[Value]
@@ -35,6 +46,7 @@ pub fn Interpreter::builder() -> InterpreterBuilder
 pub fn Interpreter::cancel(Self) -> Unit
 pub fn Interpreter::display(Self, Value) -> String raise FrostError
 pub async fn Interpreter::eval_async(Self, String) -> Value raise FrostError
+pub fn Interpreter::last_trace(Self) -> CallTrace
 pub fn Interpreter::new() -> Self
 pub fn Interpreter::render_error(Self, FrostError, String) -> String
 pub fn Interpreter::set_base_dir(Self, String) -> Unit

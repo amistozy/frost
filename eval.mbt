@@ -27,6 +27,16 @@ struct Interpreter {
   /// by `why` and appended to rendered runtime errors as a diagnostic. Success
   /// does not clear it; only a later `fail` overwrites it.
   mut last_error : String?
+  /// The trace captured for the most recent raised runtime error, paired with
+  /// the error signature so `render_error` can attach it to that error.
+  mut error_trace : ErrorTraceSlot?
+  /// The call trace of the most recent runtime failure of this evaluation,
+  /// returned by `last_trace`.
+  mut last_trace_snapshot : CallTrace?
+  /// The trace paired with `last_error` in the root task's failure slot.
+  mut last_error_trace : CallTrace?
+  /// The root task's active call frames; a spawned task owns its own stack.
+  frames : FrameStack
   /// The call a `CCall` hands to `apply`: one record per interpreter, rewritten
   /// by every call instead of allocated per call — see `CallRecord`.
   call : CallRecord
@@ -130,6 +140,10 @@ fn Interpreter::make_with(
     initial_cache_value: None,
     output: StringBuilder(),
     last_error: None,
+    error_trace: None,
+    last_trace_snapshot: None,
+    last_error_trace: None,
+    frames: FrameStack::new(),
     call: CallRecord::new(),
     prepared: [],
     captured_env: None,
@@ -207,6 +221,8 @@ type ArgumentNames = Array[String?]
 /// A reader copies the fields it needs before it evaluates anything else,
 /// because evaluating a body or a default reenters and rewrites the same record.
 priv struct CallRecord {
+  /// The display name of the callee at the call site, used in call traces.
+  mut name : String
   mut env : Env
   mut receiver : Value?
   mut callee : Value
@@ -225,6 +241,7 @@ priv struct CallRecord {
 ///|
 fn CallRecord::new() -> CallRecord {
   {
+    name: "call",
     env: Env::new(empty_env_table, Value::nil()),
     receiver: None,
     callee: Value::nil(),
@@ -368,7 +385,12 @@ fn Interpreter::write_text(
       self.render_depth -= 1
     }
     let rendered = self.call_env_function(
-      caller, value, function, empty_arguments, pos,
+      caller,
+      value,
+      function,
+      empty_arguments,
+      pos,
+      name="&str",
     )
     guard rendered.payload is PString(text) else {
       raise eval_error(
@@ -425,6 +447,7 @@ fn Interpreter::call_env_function(
   function : Value,
   arguments : Array[Value],
   pos : Position,
+  name~ : String,
 ) -> Value raise FrostError {
   let call_env = if function.payload is PFunction(Builtin(_, Pure, _)) {
     caller
@@ -432,6 +455,7 @@ fn Interpreter::call_env_function(
     with_env(caller, env_value)
   }
   let record = self.call
+  record.name = name
   record.env = call_env
   record.receiver = Some(env_value)
   record.callee = function
@@ -804,6 +828,17 @@ fn eval_arguments(
 }
 
 ///|
+/// The display name of a call for a trace: Frost's leading `&` sigil is not
+/// part of the name a reader writes in a diagnostic.
+fn display_call_name(name : String) -> String {
+  if name.length() > 0 && name[0] == '&' {
+    name[1:].to_owned()
+  } else {
+    name
+  }
+}
+
+///|
 /// Find a call's callee and evaluate its arguments, left to right, leaving the
 /// call in the record for the trampoline.
 ///
@@ -852,6 +887,7 @@ fn eval_call(
         )
       _ => {
         let record = interp.call
+        record.name = display_call_name(name)
         record.env = env
         record.receiver = None
         record.callee = value
@@ -885,6 +921,7 @@ fn eval_call(
           ),
         )
       _ => {
+        record.name = display_call_name(name)
         record.env = env
         record.receiver = None
         record.callee = value
@@ -909,6 +946,7 @@ fn eval_ambient_call(
   let value = env.lookup_ambient(name).unwrap_or(Value::nil())
   eval_arguments(interp, env, argument_nodes)
   let record = interp.call
+  record.name = display_call_name(name)
   record.env = env
   record.receiver = None
   record.callee = value
@@ -1069,6 +1107,33 @@ fn hook_slot_name(name : String) -> Bool {
 /// in constant stack space whatever spelling the call had.
 fn apply(interp : Interpreter) -> Value raise FrostError {
   let record = interp.call
+  let frames = interp.current_frame_stack()
+  frames.push({ name: record.name, position: record.position, })
+  errdefer frames.pop()
+  let value = apply_loop(interp) catch {
+    error => raise_with_trace(interp, error)
+  }
+  frames.pop()
+  value
+}
+
+///|
+/// Record `error`'s trace while its call frame is still active, then re-raise.
+fn raise_with_trace(
+  interp : Interpreter,
+  error : FrostError,
+) -> Value raise FrostError {
+  interp.capture_error_trace(error)
+  raise error
+}
+
+///|
+/// The loop `apply` wraps with the call frame the trace needs. A tail call
+/// replaces the frame in place, matching the constant host stack the
+/// trampoline keeps.
+fn apply_loop(interp : Interpreter) -> Value raise FrostError {
+  let record = interp.call
+  let frames = interp.current_frame_stack()
   let mut current_caller = record.env
   let mut current_self = record.receiver
   let mut current_callee = record.callee
@@ -1103,6 +1168,7 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
         if eval_core_tail(interp, call_env, body) is Some(value) {
           return value
         } else {
+          frames.replace_top({ name: record.name, position: record.position, })
           current_caller = record.env
           current_self = record.receiver
           current_callee = record.callee
@@ -1163,6 +1229,7 @@ fn apply(interp : Interpreter) -> Value raise FrostError {
             if eval_core_tail(interp, call_env, body) is Some(value) {
               return value
             }
+            frames.replace_top({ name: record.name, position: record.position, })
             current_caller = record.env
             current_self = record.receiver
             current_callee = record.callee
@@ -1197,9 +1264,11 @@ fn call_function(
   function : Value,
   arguments : Array[Value],
   pos : Position,
+  name~ : String,
 ) -> Value raise FrostError {
   let record = interp.call
   let count = arguments.length()
+  record.name = name
   record.env = caller
   record.receiver = None
   record.callee = function
@@ -1612,7 +1681,16 @@ fn eval_env_hook(
   guard is_callable(function) else {
     raise hook_callable_error(name, function, position)
   }
-  Some(interp.call_env_function(caller, value, function, arguments, position))
+  Some(
+    interp.call_env_function(
+      caller,
+      value,
+      function,
+      arguments,
+      position,
+      name~,
+    ),
+  )
 }
 
 ///|
@@ -1695,7 +1773,12 @@ fn comparison_key(
       )
     }
     current = interp.call_env_function(
-      caller, current, function, empty_arguments, position,
+      caller,
+      current,
+      function,
+      empty_arguments,
+      position,
+      name="&key",
     )
   }
   Some(current)
@@ -2344,6 +2427,7 @@ fn dot_call(
     (with_env(env, receiver), None)
   }
   let record = interp.call
+  record.name = display_call_name(name)
   record.env = call_env
   record.receiver = call_receiver
   record.callee = callee

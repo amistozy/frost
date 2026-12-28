@@ -53,6 +53,220 @@ fn eval_error(position : Position, message : String) -> FrostError {
 }
 
 ///|
+/// One active call in a runtime error's call trace. Frames are recorded
+/// innermost first; the position is where the call was written.
+pub struct CallFrame {
+  /// The called name without Frost's leading `&` sigil, or a host frame label
+  /// such as `callback` or `spawn body`.
+  name : String
+  /// The position of the call in the source it belongs to.
+  position : Position
+}
+
+///|
+/// The call context captured for a runtime failure: call frames with the
+/// innermost first, the number of outermost frames dropped by the trace limit,
+/// and the spawned task id (`0` for the root task).
+pub struct CallTrace {
+  frames : Array[CallFrame]
+  omitted : Int32
+  task : Int32
+}
+
+///|
+/// How many innermost frames one trace keeps. Deeper call chains report the
+/// omitted outer frames as a count instead of growing the trace without bound.
+const MAX_TRACE_FRAMES : Int32 = 32
+
+///|
+/// The active call frames of one task.
+priv struct FrameStack {
+  frames : Array[CallFrame]
+}
+
+///|
+/// Build an empty call stack.
+fn FrameStack::new() -> FrameStack {
+  { frames: [], }
+}
+
+///|
+/// Push one active call frame.
+fn FrameStack::push(self : FrameStack, frame : CallFrame) -> Unit {
+  self.frames.push(frame)
+}
+
+///|
+/// Replace the innermost frame, which a tail call does instead of pushing:
+/// tail recursion runs in constant stack space and its trace stays bounded.
+fn FrameStack::replace_top(self : FrameStack, frame : CallFrame) -> Unit {
+  let count = self.frames.length()
+  if count > 0 {
+    self.frames[count - 1] = frame
+  }
+}
+
+///|
+/// Pop the innermost frame.
+fn FrameStack::pop(self : FrameStack) -> Unit {
+  ignore(self.frames.pop())
+}
+
+///|
+/// Forget every frame, used when a new evaluation starts.
+fn FrameStack::clear(self : FrameStack) -> Unit {
+  self.frames.clear()
+}
+
+///|
+/// Copy the innermost frames for the given task id.
+fn FrameStack::snapshot(self : FrameStack, task : Int32) -> CallTrace {
+  let depth = self.frames.length()
+  let kept = if depth < MAX_TRACE_FRAMES { depth } else { MAX_TRACE_FRAMES }
+  let frames : Array[CallFrame] = Array(capacity=kept)
+  for offset in 0..<kept {
+    frames.push(self.frames[depth - 1 - offset])
+  }
+  { frames, omitted: depth - kept, task, }
+}
+
+///|
+/// The runtime error signature a captured trace belongs to, so an outer catch
+/// does not overwrite the deeper trace an inner catch already recorded.
+priv struct ErrorTraceSlot {
+  position : Position
+  message : String
+  trace : CallTrace
+}
+
+///|
+/// Whether two runtime errors point at the same site with the same message.
+fn same_error_site(
+  left_position : Position,
+  left_message : String,
+  right_position : Position,
+  right_message : String,
+) -> Bool {
+  left_position.line == right_position.line &&
+  left_position.column == right_position.column &&
+  left_position.source == right_position.source &&
+  left_message == right_message
+}
+
+///|
+/// The task id trace frames belong to: the spawned task, or `0` in the root.
+fn Interpreter::current_trace_task(self : Interpreter) -> Int32 {
+  match self.runtime.current_task {
+    Some(task) if task.id != 0 => task.id
+    _ => 0
+  }
+}
+
+///|
+/// The active call stack: a spawned task's own stack, or the root's.
+fn Interpreter::current_frame_stack(self : Interpreter) -> FrameStack {
+  match self.runtime.current_task {
+    Some(task) if task.id != 0 => task.frames
+    _ => self.frames
+  }
+}
+
+///|
+/// Snapshot the current task's active calls.
+fn Interpreter::snapshot_call_trace(self : Interpreter) -> CallTrace {
+  self.current_frame_stack().snapshot(self.current_trace_task())
+}
+
+///|
+/// Record the trace of a raised runtime error, keeping the deepest snapshot
+/// when the same error unwinds through enclosing calls.
+fn Interpreter::capture_error_trace(
+  self : Interpreter,
+  error : FrostError,
+) -> Unit {
+  match error {
+    RuntimeError(position, message) => {
+      let already = match self.error_trace {
+        Some(slot) =>
+          same_error_site(slot.position, slot.message, position, message)
+        None => false
+      }
+      if !already {
+        let trace = self.snapshot_call_trace()
+        self.error_trace = Some({ position, message, trace, })
+        self.last_trace_snapshot = Some(trace)
+      }
+    }
+    _ => ()
+  }
+}
+
+///|
+/// Take the trace belonging to `error`, clearing the slot so a later task
+/// failure at the same site captures its own stack instead of reusing this.
+fn Interpreter::take_error_trace(
+  self : Interpreter,
+  error : FrostError,
+) -> CallTrace? {
+  match error {
+    RuntimeError(position, message) =>
+      match self.error_trace {
+        Some(slot) if same_error_site(
+            slot.position,
+            slot.message,
+            position,
+            message,
+          ) => {
+          self.error_trace = None
+          Some(slot.trace)
+        }
+        _ => None
+      }
+    _ => None
+  }
+}
+
+///|
+/// A source position as a trace line names it, with the module id when the
+/// position belongs to a module source.
+fn Interpreter::describe_trace_position(
+  self : Interpreter,
+  position : Position,
+) -> String {
+  if position.source == 0 {
+    "line \{position.line}"
+  } else if self.sources.get(position.source) is Some(entry) {
+    "line \{position.line} in module `\{entry.id}`"
+  } else {
+    "line \{position.line}"
+  }
+}
+
+///|
+/// Render one call trace with an optional task label above its frames.
+fn Interpreter::format_call_trace(
+  self : Interpreter,
+  trace : CallTrace,
+  heading : String,
+) -> String {
+  let builder = StringBuilder()
+  builder.write_string(heading)
+  if trace.task != 0 {
+    builder.write_string(" (task \{trace.task})")
+  }
+  builder.write_string(":")
+  for frame in trace.frames {
+    builder.write_string(
+      "\n  in \{frame.name} (\{self.describe_trace_position(frame.position)})",
+    )
+  }
+  if trace.omitted > 0 {
+    builder.write_string("\n  ... \{trace.omitted} more call(s)")
+  }
+  builder.to_string()
+}
+
+///|
 /// The message, followed by the source line it points at with a caret under
 /// the column:
 ///
@@ -120,13 +334,43 @@ pub fn Interpreter::render_error(
     IncompleteInput(_) => error.message()
   }
   match error {
-    RuntimeError(_, _) =>
-      if self.last_error is Some(text) {
-        "\{rendered}\nlast failure: \{text}"
-      } else {
-        rendered
+    RuntimeError(position, message) => {
+      let mut text = rendered
+      match self.error_trace {
+        Some(slot) =>
+          if same_error_site(slot.position, slot.message, position, message) &&
+            !slot.trace.frames.is_empty() {
+            text = "\{text}\n\{self.format_call_trace(slot.trace, "call trace")}"
+          }
+        None => ()
       }
+      match self.last_error {
+        Some(last) => {
+          text = "\{text}\nlast failure: \{last}"
+          match self.last_error_trace {
+            Some(trace) =>
+              if !trace.frames.is_empty() {
+                text = "\{text}\n\{self.format_call_trace(trace, "last failure trace")}"
+              }
+            None => ()
+          }
+        }
+        None => ()
+      }
+      text
+    }
     _ => rendered
+  }
+}
+
+///|
+/// The call trace captured for the most recent runtime failure of the current
+/// evaluation, innermost frame first. An empty trace reports no active calls.
+pub fn Interpreter::last_trace(self : Interpreter) -> CallTrace {
+  match self.last_trace_snapshot {
+    Some(trace) =>
+      { frames: trace.frames.copy(), omitted: trace.omitted, task: trace.task, }
+    None => { frames: [], omitted: 0, task: 0, }
   }
 }
 

@@ -3006,3 +3006,86 @@ async test "a dot call evaluates more than two values" {
     "=> 6",
   )
 }
+
+///|
+async test "render_error appends the call trace of nested calls" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|inner($x) = 1 / $x;
+    #|middle($x) = inner($x) + 1;
+    #|outer($x) = middle($x) + 1;
+    #|outer(0)
+  let value = interpreter.eval_async(source) catch {
+    error => {
+      let rendered = interpreter.render_error(error, source)
+      // The one-line message and source rendering stay trace-free; only the
+      // interpreter-aware rendering appends the call context.
+      assert_false(error.message().contains("call trace"))
+      assert_false(error.render(source).contains("call trace"))
+      assert_true(rendered.contains("runtime error: line 1: division by zero"))
+      assert_true(rendered.contains("call trace:"))
+      assert_true(rendered.contains("  in inner (line 2)"))
+      assert_true(rendered.contains("  in middle (line 3)"))
+      assert_true(rendered.contains("  in outer (line 4)"))
+      let trace = interpreter.last_trace()
+      assert_eq(trace.task, 0)
+      assert_eq(trace.omitted, 0)
+      assert_eq(trace.frames.map(frame => frame.name), [
+        "inner", "middle", "outer",
+      ])
+      assert_eq(trace.frames.map(frame => frame.position.line()), [2, 3, 4])
+      return
+    }
+  }
+  fail("expected an error, got \{value.display()}")
+}
+
+///|
+async test "call traces cap deep recursion and tail calls replace frames" {
+  let deep = @frost.Interpreter::new()
+  let deep_source =
+    #|down($n) = if $n == 0 then 1 / 0 else down($n - 1) + 1;
+    #|down(40)
+  let deep_value = deep.eval_async(deep_source) catch {
+    error => {
+      let deep_rendered = deep.render_error(error, deep_source)
+      let deep_trace = deep.last_trace()
+      assert_eq(deep_trace.frames.length(), 32)
+      assert_eq(deep_trace.omitted, 9)
+      assert_true(deep_trace.frames.all(frame => frame.name == "down"))
+      assert_true(deep_rendered.contains("  ... 9 more call(s)"))
+      return
+    }
+  }
+  fail("expected a deep error, got \{deep_value.display()}")
+  let tail = @frost.Interpreter::new()
+  let tail_source = "loop($n) = if $n == 0 then 1 / 0 else loop($n - 1);\nloop(100000)"
+  let tail_value = tail.eval_async(tail_source) catch {
+    error => {
+      let tail_rendered = tail.render_error(error, tail_source)
+      assert_true(tail_rendered.contains("  in loop (line 1)"))
+      assert_false(tail_rendered.contains("more call(s)"))
+      let tail_trace = tail.last_trace()
+      assert_eq(tail_trace.frames.length(), 1)
+      assert_eq(tail_trace.omitted, 0)
+      assert_eq(tail_trace.frames[0].name, "loop")
+      return
+    }
+  }
+  fail("expected a tail error, got \{tail_value.display()}")
+}
+
+///|
+async test "top-level runtime errors keep an empty call trace" {
+  let interpreter = @frost.Interpreter::new()
+  let source = "1 / 0"
+  let value = interpreter.eval_async(source) catch {
+    error => {
+      let rendered = interpreter.render_error(error, source)
+      assert_false(rendered.contains("call trace"))
+      assert_true(interpreter.last_trace().frames.is_empty())
+      return
+    }
+  }
+  fail("expected an error, got \{value.display()}")
+}

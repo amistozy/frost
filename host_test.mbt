@@ -686,3 +686,59 @@ async test "value json conversion handles edge cases" {
   assert_eq(task.type_name(), "task")
   guard task.to_json() is None else { fail("expected a task not to be JSON") }
 }
+
+///|
+async test "host errors point at the host call with the caller trace" {
+  let interpreter = @frost.Interpreter::builder()
+    .add_function("host_fail", args => {
+      ignore(args)
+      Err("host exploded")
+    })
+    .build()
+  let source =
+    #|use_host($v) = host_fail($v);
+    #|outer($v) = use_host($v) + 1;
+    #|outer(1)
+  let value = interpreter.eval_async(source) catch {
+    error => {
+      let error : @frost.FrostError = error
+      let rendered = interpreter.render_error(error, source)
+      assert_true(rendered.contains("runtime error: line 1: host exploded"))
+      assert_true(rendered.contains("  1 | use_host($v) = host_fail($v);"))
+      assert_true(rendered.contains("call trace:"))
+      assert_true(rendered.contains("  in use_host (line 2)"))
+      assert_true(rendered.contains("  in outer (line 3)"))
+      let trace = interpreter.last_trace()
+      assert_eq(trace.frames.map(frame => frame.name), ["use_host", "outer"])
+      assert_eq(trace.frames.map(frame => frame.position.line()), [2, 3])
+      return
+    }
+  }
+  fail("expected a host error, got \{value.display()}")
+}
+
+///|
+async test "recoverable host failures record their caller trace" {
+  let interpreter = @frost.Interpreter::builder()
+    .add_function("host_soft", args => {
+      ignore(args)
+      Err("soft host error")
+    })
+    .host_error_mode(@frost.HostErrorMode::Recoverable)
+    .build()
+  let source =
+    #|soft($v) = host_soft($v);
+    #|soft(1);
+    #|1 / 0
+  let value = interpreter.eval_async(source) catch {
+    error => {
+      let rendered = interpreter.render_error(error, source)
+      assert_true(rendered.contains("runtime error: line 3: division by zero"))
+      assert_true(rendered.contains("last failure: soft host error"))
+      assert_true(rendered.contains("last failure trace:"))
+      assert_true(rendered.contains("  in soft (line 2)"))
+      return
+    }
+  }
+  fail("expected an error, got \{value.display()}")
+}

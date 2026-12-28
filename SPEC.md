@@ -932,6 +932,32 @@ when the interpreter's error slot holds text, `render_error` appends a line
 input could complete the program. `FrostError` implements `Show` with the same
 text as `message`.
 
+The interpreter records a call trace with runtime failures: the active calls
+from the innermost frame outward, each naming the called function (without the
+leading `&` sigil), a host callback label such as `callback` or `spawn body`, or
+an async operation name, together with the position of the call. A tail call
+replaces the current frame instead of adding one, matching constant-stack tail
+calls. A trace keeps at most the 32 innermost frames; outer frames beyond that
+limit are counted as omitted. Spawned tasks record their task id with the trace;
+the root task has id `0`. `Interpreter::last_trace()` returns a `CallTrace`
+holding the frames innermost first, the omitted outer count and the task id.
+
+`Interpreter::render_error(error, source)` appends a `call trace:` section after
+the rendered diagnostic when the runtime error carries non-empty frames, or
+`call trace (task N):` for a spawned task. Each frame renders as
+`  in <name> (line L)`, with the module id appended when the call position
+belongs to a registered module source (for example, `` in module `lib` ``);
+omitted outer frames add a final `  ... <count> more call(s)` line. `message`
+and `FrostError::render` never
+include the call trace. Host function failures raised in raise mode are anchored
+at the host call site and carry the trace of the enclosing Frost calls.
+
+Recoverable failures record the trace active when they were recorded alongside
+the reason in the error slot, and a failed task transfers its trace with its
+reason. When `render_error` renders `last failure: <text>`, a non-empty trace
+for that failure follows as `last failure trace:` (or `last failure trace (task
+N):`) with the same frame lines. The `why` text itself remains the reason only.
+
 Runtime errors include, at least: calling a non-callable value, a non-callable
 hook slot, wrong argument shapes where a builtin requires a shape, invalid
 types, index/slice bounds where checked, division by zero, invalid comparisons,
@@ -1127,7 +1153,10 @@ applications. This section specifies the reference embedding API.
   and `println`. `Interpreter::display(value)` renders a value in the
   interpreter, running any `&str` hook and raising if it fails;
   `Interpreter::render_error(error, source)` renders an error with the source
-  line and caret and the `last failure` line (section 10).
+  line and caret, the call trace and the `last failure` line and trace
+  (section 10). `Interpreter::last_trace()` returns the `CallTrace` (frames
+  innermost first, omitted outer count and task id) recorded for the most recent
+  runtime failure of the current evaluation, empty when there is none.
 - `Interpreter::cancel()` requests cooperative cancellation of the current
   evaluation; the next evaluation step raises `evaluation cancelled`.
 - Budgets bound one evaluation and raise runtime errors when exceeded:

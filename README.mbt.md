@@ -224,7 +224,8 @@ records the rendered message in the interpreter's error slot and answers `nil`;
 `why` reads the most recent recorded text, or `nil` when the slot is empty.
 Success, `why` and pattern matching do not clear the slot, so `why` explains the
 latest recorded failure, not every `nil` result. When a runtime error is
-rendered, the slot text is appended as a `last failure:` line.
+rendered, the slot text is appended as a `last failure:` line, followed by the
+failure's call trace when it was recorded inside called functions.
 
 ```frost
 div($x, $y) =
@@ -336,8 +337,10 @@ frost -V, --version    Show the version
 ```
 
 `moon run cmd/main --` forwards these arguments. Diagnostics render the source
-line and a caret under the failing column, and append the last recoverable
-failure as a `last failure:` line.
+line and a caret under the failing column, a `call trace:` of enclosing calls
+when a failure happens inside called functions (with the task id for spawned
+tasks and module ids for module positions), and append the last recoverable
+failure as a `last failure:` line followed by its trace when available.
 
 ## Hosting Frost
 
@@ -424,7 +427,12 @@ returns the root task's final value or raises `FrostError`. `take_output()`
 returns and clears buffered `print`/`println` output.
 `Interpreter::display(value)` renders a result using the interpreter (including
 any `&str` hook and raising if it fails), and `render_error(error, source)`
-renders a `FrostError` against the source or module it came from. A runnable
+renders a `FrostError` against the source or module it came from, including the
+call trace (at most 32 innermost frames) for runtime failures and the trace of
+the last recoverable failure when present. Host function errors in raise mode
+point at the host call site with the enclosing call trace. `last_trace()`
+returns that `CallTrace` (frames innermost first, omitted outer count and task
+id) for hosts that format diagnostics themselves. A runnable
 embedding example is [cmd/host_demo/main.mbt](cmd/host_demo/main.mbt); run it
 with `moon run cmd/host_demo`.
 
