@@ -313,10 +313,10 @@ fn Interpreter::cancel_task(self : Interpreter, task : FrostTask) -> Unit {
 /// Run one MoonBit async host operation and convert any raised error into an
 /// `Err` result.
 async fn run_async_host(
-  f : HostAsyncFunction,
-  arguments : Array[Value],
+  f : HostAsyncContextFunction,
+  context : HostCall,
 ) -> Result[Value, String] noraise {
-  f(arguments) catch {
+  f(context) catch {
     Failure(message) => Err(message)
     error => Err(error.to_string())
   }
@@ -331,8 +331,28 @@ fn async_host_builtin_fn(
   display_name : String,
   f : HostAsyncFunction,
 ) -> BuiltinFn {
+  let adapted : HostAsyncContextFunction = async fn(context) {
+    f(context.arguments) catch {
+      Failure(message) => Err(message)
+      error => Err(error.to_string())
+    }
+  }
+  async_host_context_builtin_fn(display_name, adapted)
+}
+
+///|
+/// Wrap a MoonBit async host function that receives the call context as a
+/// callback-style Frost builtin. The last Frost argument is the continuation;
+/// the call context holds the effective receiver and the preceding arguments.
+/// The continuation always runs with the task context that called the
+/// operation.
+fn async_host_context_builtin_fn(
+  display_name : String,
+  f : HostAsyncContextFunction,
+) -> BuiltinFn {
   call => {
     let { interp, caller, pos, .. } = call
+    interp.last_pos = pos
     let count = call.arguments.length()
     if count < 1 {
       raise eval_error(pos, "`\{display_name}` expects a continuation argument")
@@ -347,8 +367,12 @@ fn async_host_builtin_fn(
       )
     }
     let task = interp.runtime.current_task
+    let context : HostCall = {
+      receiver: receiver_of(call),
+      arguments: op_arguments,
+    }
     let operation = group.spawn(async fn() {
-      let result = run_async_host(f, op_arguments)
+      let result = run_async_host(f, context)
       let stopped = if task is Some(current) {
         current.pending_op = None
         current.is_finished()
@@ -517,6 +541,7 @@ fn Interpreter::add_waiter(
 /// error slot.
 fn builtin_wait(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
+  interp.last_pos = pos
   let receiver = receiver_of(call)
   let task = expect_task(receiver, "wait", pos)
   let arguments = expect_arguments(call, "wait", 1)
@@ -568,6 +593,7 @@ fn expect_timeout_ms(value : Value, pos : Position) -> Int32 raise FrostError {
 /// `wait timed out` after `$ms` milliseconds. It does not cancel the task.
 fn builtin_wait_timeout(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
+  interp.last_pos = pos
   let receiver = receiver_of(call)
   let task = expect_task(receiver, "wait_timeout", pos)
   let arguments = expect_arguments(call, "wait_timeout", 2)
@@ -610,6 +636,7 @@ fn builtin_wait_timeout(call : BuiltinCall) -> Value raise FrostError {
 /// failure reason.
 fn builtin_wait_any(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
+  interp.last_pos = pos
   let arguments = expect_arguments(call, "wait_any", 2)
   guard arguments[0].payload is PVector(VectorValue(items)) else {
     raise type_error("wait_any", "a vector of tasks", arguments[0], pos)
@@ -714,10 +741,8 @@ async fn Interpreter::run_eval_group(
       }
     }
   }) catch {
-    Failure(message) =>
-      failure[0] = Some(RuntimeError(Position::new(1, 1), message))
-    error =>
-      failure[0] = Some(RuntimeError(Position::new(1, 1), error.to_string()))
+    Failure(message) => failure[0] = Some(RuntimeError(self.last_pos, message))
+    error => failure[0] = Some(RuntimeError(self.last_pos, error.to_string()))
   }
 }
 
@@ -735,6 +760,7 @@ pub async fn Interpreter::eval_async(
     None => -1
   }
   self.cancelled = false
+  self.last_pos = Position::new(1, 1)
   self.deadline = match self.timeout_ms {
     Some(ms) => @env.now() + ms.to_uint64()
     None => 0
@@ -754,9 +780,7 @@ pub async fn Interpreter::eval_async(
       _ => None
     }
     if completed is None && failure[0] is None {
-      failure[0] = Some(
-        RuntimeError(Position::new(1, 1), "evaluation timed out"),
-      )
+      failure[0] = Some(RuntimeError(self.last_pos, self.timeout_message()))
     }
   } else {
     self.run_eval_group(program, failure)

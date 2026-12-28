@@ -341,3 +341,145 @@ async test "host budgets bound steps, time, output and cancellation" {
     host_runtime_error(cancellable, "stop; 42").contains("evaluation cancelled"),
   )
 }
+
+///|
+/// Run `source` and return the runtime error's position and message.
+async fn host_runtime_error_at(
+  interpreter : @frost.Interpreter,
+  source : String,
+) -> (@frost.Position, String) {
+  let value = interpreter.eval_async(source) catch {
+    @frost.RuntimeError(position, message) => return (position, message)
+    error => fail("expected a runtime error, got \{error.message()}")
+  }
+  fail("expected a runtime error, got \{interpreter.display(value)}")
+}
+
+///|
+async test "host context functions receive receiver and arguments" {
+  let interpreter = @frost.Interpreter::builder()
+    .add_context_function("self_type", call => {
+      Ok(@frost.Value::string(call.receiver.type_name()))
+    })
+    .add_context_function("scale", call => {
+      guard call.arguments.length() == 1 else {
+        return Err("`scale` expects 1 argument")
+      }
+      guard call.receiver.as_number() is Some(base) &&
+        call.arguments[0].as_number() is Some(factor) else {
+        return Err("`scale` expects numbers")
+      }
+      Ok(@frost.Value::number(base * factor))
+    })
+    .add_async_context_function("later_type", async fn(call) {
+      @async.pause()
+      Ok(@frost.Value::string(call.receiver.type_name()))
+    })
+    .build()
+  let value = interpreter.eval_async("$v = @{1, 2}; $v.self_type") catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(value), "vector")
+  let value = interpreter.eval_async("$n = 21; $n.scale(2)") catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(value), "42")
+  let value = interpreter.eval_async("$v = @{1, 2}; $v.{ self_type }") catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(value), "vector")
+  let value = interpreter.eval_async("$v = @{3}; $x <- $v.later_type; $x") catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(value), "vector")
+}
+
+///|
+async test "host error mode chooses raising or recoverable failures" {
+  let recoverable = @frost.Interpreter::builder()
+    .host_error_mode(@frost.HostErrorMode::Recoverable)
+    .add_function("boom", args => {
+      ignore(args)
+      Err("host boom")
+    })
+    .add_context_function("context_boom", call => {
+      ignore(call)
+      Err("context boom")
+    })
+    .build()
+  let value = recoverable.eval_async("$a = boom; @{$a, why}") catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(recoverable.display(value), "@{nil, host boom}")
+  let value = recoverable.eval_async("$b = context_boom; @{$b, why}") catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(recoverable.display(value), "@{nil, context boom}")
+  let raising = @frost.Interpreter::builder()
+    .add_function("boom", args => {
+      ignore(args)
+      Err("host boom")
+    })
+    .build()
+  assert_eq(host_runtime_error(raising, "boom"), "host boom")
+}
+
+///|
+async test "evaluation timeout reports the last evaluated position" {
+  let interpreter = @frost.Interpreter::builder().timeout_ms(50).build()
+  let (position, message) = host_runtime_error_at(
+    interpreter, "1 + 1;\n<- sleep(1000);\n42",
+  )
+  assert_true(message.contains("timed out after 50 ms"))
+  assert_eq(position.line(), 2)
+}
+
+///|
+async test "value json conversion round trips structured data" {
+  let value = @frost.Value::from_map([
+    (
+      "items",
+      @frost.Value::from_array([
+        @frost.Value::number(1.0),
+        @frost.Value::boolean(true),
+        @frost.Value::nil(),
+        @frost.Value::string("x"),
+      ]),
+    ),
+    ("name", @frost.Value::string("frost")),
+  ])
+  let text = match value.to_json_string() {
+    Some(text) => text
+    None => fail("expected JSON text")
+  }
+  assert_eq(text, "{\"name\":\"frost\",\"items\":[1,true,null,\"x\"]}")
+  let parsed = @json.parse(text) catch { _ => fail("expected valid JSON") }
+  let round = @frost.Value::from_json(parsed)
+  assert_eq(round.display(), "#{name: frost, items: @{1, true, nil, x}}")
+  let json = match round.to_json() {
+    Some(json) => json
+    None => fail("expected JSON")
+  }
+  assert_eq(json.stringify(), text)
+  let from_string = match @frost.Value::from_json_string(text) {
+    Some(value) => value
+    None => fail("expected a value")
+  }
+  assert_eq(from_string.display(), round.display())
+  guard @frost.Value::from_json_string("{invalid") is None else {
+    fail("expected invalid JSON to answer None")
+  }
+  let env = @frost.Value::from_env([("$x", @frost.Value::number(1.0))])
+  guard env.to_json() is None else { fail("expected an env not to be JSON") }
+  guard env.to_json_string() is None else {
+    fail("expected an env not to be JSON text")
+  }
+  let nested = @frost.Value::from_array([env])
+  guard nested.to_json_string() is None else {
+    fail("expected nested non-data to answer None")
+  }
+  let keyed = @frost.Value::from_map([("env", env)])
+  guard keyed.to_json() is None else {
+    fail("expected mapped non-data to answer None")
+  }
+}

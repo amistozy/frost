@@ -1,6 +1,10 @@
 // Generated file, DON'T EDIT IT
 package "amistozy/frost"
 
+import {
+  "moonbitlang/core/json",
+}
+
 // Values
 pub fn module_paths(String) -> Array[String] raise FrostError
 
@@ -16,6 +20,16 @@ pub fn FrostError::render(Self, String) -> String
 pub impl Show for FrostError
 
 // Types and methods
+pub struct HostCall {
+  receiver : Value
+  arguments : Array[Value]
+}
+
+pub(all) enum HostErrorMode {
+  Raise
+  Recoverable
+}
+
 type Interpreter
 pub fn Interpreter::builder() -> InterpreterBuilder
 pub fn Interpreter::cancel(Self) -> Unit
@@ -28,7 +42,9 @@ pub fn Interpreter::take_output(Self) -> String
 pub fn Interpreter::with_loader((String, String) -> ModuleLoad) -> Self
 
 type InterpreterBuilder
+pub fn InterpreterBuilder::add_async_context_function(Self, String, async (HostCall) -> Result[Value, String]) -> Self
 pub fn InterpreterBuilder::add_async_function(Self, String, async (Array[Value]) -> Result[Value, String]) -> Self
+pub fn InterpreterBuilder::add_context_function(Self, String, (HostCall) -> Result[Value, String]) -> Self
 pub fn InterpreterBuilder::add_function(Self, String, (Array[Value]) -> Result[Value, String]) -> Self
 pub fn InterpreterBuilder::allow_all(Self) -> Self
 pub fn InterpreterBuilder::allow_filesystem(Self) -> Self
@@ -36,6 +52,7 @@ pub fn InterpreterBuilder::allow_filesystem_in(Self, String) -> Self
 pub fn InterpreterBuilder::allow_http(Self) -> Self
 pub fn InterpreterBuilder::allow_process(Self) -> Self
 pub fn InterpreterBuilder::build(Self) -> Interpreter
+pub fn InterpreterBuilder::host_error_mode(Self, HostErrorMode) -> Self
 pub fn InterpreterBuilder::output_limit(Self, Int32) -> Self
 pub fn InterpreterBuilder::step_limit(Self, Int64) -> Self
 pub fn InterpreterBuilder::timeout_ms(Self, Int32) -> Self
@@ -70,6 +87,8 @@ pub fn Value::boolean(Bool) -> Self
 pub fn Value::display(Self) -> String
 pub fn Value::from_array(Array[Self]) -> Self
 pub fn Value::from_env(Array[(String, Self)]) -> Self
+pub fn Value::from_json(@json.Json) -> Self
+pub fn Value::from_json_string(String) -> Self?
 pub fn Value::from_map(Array[(String, Self)]) -> Self
 pub fn Value::get_field(Self, String) -> Self?
 pub fn Value::is_callable(Self) -> Bool
@@ -78,12 +97,18 @@ pub fn Value::is_truthy(Self) -> Bool
 pub fn Value::nil() -> Self
 pub fn Value::number(Double) -> Self
 pub fn Value::string(String) -> Self
+pub fn Value::to_json(Self) -> @json.Json?
+pub fn Value::to_json_string(Self) -> String?
 pub fn Value::type_name(Self) -> String
 pub impl Eq for Value
 pub impl Show for Value
 
 // Type aliases
+pub type HostAsyncContextFunction = async (HostCall) -> Result[Value, String]
+
 pub type HostAsyncFunction = async (Array[Value]) -> Result[Value, String]
+
+pub type HostContextFunction = (HostCall) -> Result[Value, String]
 
 pub type HostFunction = (Array[Value]) -> Result[Value, String]
 

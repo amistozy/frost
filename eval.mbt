@@ -89,6 +89,9 @@ struct Interpreter {
   mut cancelled : Bool
   /// Whether any budget guard is active for the current evaluation.
   mut guarded : Bool
+  /// The position of the last evaluated node, used to anchor failures that
+  /// fire outside an evaluation step, such as a pending async timeout.
+  mut last_pos : Position
 }
 
 ///|
@@ -151,6 +154,7 @@ fn Interpreter::make_with(
     clock_countdown: 0,
     cancelled: false,
     guarded: false,
+    last_pos: Position::new(1, 1),
   }
 }
 
@@ -286,6 +290,7 @@ fn Interpreter::tick_slow(
   self : Interpreter,
   pos : Position,
 ) -> Unit raise FrostError {
+  self.last_pos = pos
   if self.steps_left >= 0 {
     if self.steps_left == 0 {
       raise eval_error(pos, "evaluation step budget exceeded")
@@ -299,11 +304,20 @@ fn Interpreter::tick_slow(
     if self.clock_countdown <= 0 {
       self.clock_countdown = 1024
       if @env.now() >= self.deadline {
-        raise eval_error(pos, "evaluation timed out")
+        raise eval_error(pos, self.timeout_message())
       }
     } else {
       self.clock_countdown -= 1
     }
+  }
+}
+
+///|
+/// The message for an evaluation that runs past its wall-clock budget.
+fn Interpreter::timeout_message(self : Interpreter) -> String {
+  match self.timeout_ms {
+    Some(ms) => "evaluation timed out after \{ms} ms"
+    None => "evaluation timed out"
   }
 }
 

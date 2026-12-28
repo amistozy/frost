@@ -343,6 +343,9 @@ let interpreter = @frost.Interpreter::builder()
     }
     Ok(@frost.Value::number(n * 2.0))
   })
+  .add_context_function("kind", call => {
+    Ok(@frost.Value::string(call.receiver.type_name()))
+  })
   .timeout_ms(1000)
   .output_limit(1_000_000)
   .build()
@@ -352,11 +355,20 @@ The builder starts with the pure language builtins only; grant
 `allow_filesystem`, `allow_filesystem_in(root)`, `allow_process`, `allow_http`
 or `allow_all`. Host functions are registered with `add_function` and
 `add_async_function`, return `Result[Value, String]`, and can replace a builtin
-of the same name. Values can be built and read with `Value::from_array`,
-`Value::from_map`, `Value::from_env`, `Value::as_vector`, `Value::as_map` and
-`Value::as_env`; environment slots use the language spellings `$x` and `&f`.
-Budgets include `step_limit`, `timeout_ms`, `output_limit` and
-`Interpreter::cancel`; exceeding a budget raises a runtime error.
+of the same name. `add_context_function` and `add_async_context_function`
+receive a `HostCall` with the effective `receiver` (`self`: the dot's value, or
+the calling frame's subject for a plain call) and positional `arguments`.
+Synchronous host failures raise a runtime error at the call site by default;
+`host_error_mode(HostErrorMode::Recoverable)` instead records the reason in the
+calling task's error slot, readable through `why`, and answers `nil`. Values can
+be built and read with `Value::from_array`, `Value::from_map`,
+`Value::from_env`, `Value::as_vector`, `Value::as_map` and `Value::as_env`;
+environment slots use the language spellings `$x` and `&f`. `Value::to_json`,
+`Value::from_json`, `Value::to_json_string` and `Value::from_json_string`
+convert between Frost data and `moonbitlang/core/json` values. Budgets include
+`step_limit`, `timeout_ms`, `output_limit` and `Interpreter::cancel`;
+exceeding a budget raises a runtime error, anchored at the node being evaluated
+or the last evaluated node when a pending operation times out.
 
 ## License
 

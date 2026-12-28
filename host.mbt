@@ -1,7 +1,8 @@
 ///|
 /// A synchronous host function callable from Frost as `&name`. Arguments are
-/// the positional values the call wrote; `Err(reason)` becomes a runtime error
-/// at the call site.
+/// the positional values the call wrote. `Err(reason)` becomes a runtime error
+/// at the call site by default, or a recoverable failure under
+/// `HostErrorMode::Recoverable`.
 pub type HostFunction = (Array[Value]) -> Result[Value, String]
 
 ///|
@@ -12,14 +13,83 @@ pub type HostFunction = (Array[Value]) -> Result[Value, String]
 pub type HostAsyncFunction = async (Array[Value]) -> Result[Value, String]
 
 ///|
+/// What a host function registered with a call context sees: the effective
+/// receiver (`self`) of the call and its positional arguments.
+pub struct HostCall {
+  /// The receiver a dot called with, or the calling frame's current subject
+  /// for a plain call, following the same rule builtins use.
+  receiver : Value
+  /// The positional arguments the call wrote. For an asynchronous host
+  /// function this excludes the trailing continuation argument.
+  arguments : Array[Value]
+}
+
+///|
+/// A synchronous host function that also receives its `HostCall` context.
+pub type HostContextFunction = (HostCall) -> Result[Value, String]
+
+///|
+/// An asynchronous host function that also receives its `HostCall` context.
+pub type HostAsyncContextFunction = async (HostCall) -> Result[Value, String]
+
+///|
+/// How a synchronous host function's `Err(reason)` reaches Frost.
+pub(all) enum HostErrorMode {
+  /// Raise a runtime error at the call site (the default).
+  Raise
+  /// Record `reason` in the calling task's error slot, readable through `why`,
+  /// and answer `nil` instead of raising.
+  Recoverable
+}
+
+///|
+/// Copy the call's positional arguments and resolve its effective receiver.
+fn host_call_context(call : BuiltinCall) -> HostCall {
+  let count = call.arguments.length()
+  let arguments = Array::makei(count, index => call.arguments[index])
+  { receiver: receiver_of(call), arguments, }
+}
+
+///|
+/// Deliver a host function's `Err(reason)` according to `mode`.
+fn deliver_host_error(
+  call : BuiltinCall,
+  reason : String,
+  mode : HostErrorMode,
+) -> Value raise FrostError {
+  match mode {
+    Raise => raise eval_error(call.pos, reason)
+    Recoverable => {
+      call.interp.record_failure(reason)
+      Value::nil()
+    }
+  }
+}
+
+///|
 /// Wrap one synchronous host function as an internal builtin.
-fn host_builtin_fn(function : HostFunction) -> BuiltinFn {
+fn host_builtin_fn(function : HostFunction, mode : HostErrorMode) -> BuiltinFn {
   call => {
-    let count = call.arguments.length()
-    let arguments = Array::makei(count, index => call.arguments[index])
-    match function(arguments) {
+    let context = host_call_context(call)
+    match function(context.arguments) {
       Ok(value) => value
-      Err(reason) => raise eval_error(call.pos, reason)
+      Err(reason) => deliver_host_error(call, reason, mode)
+    }
+  }
+}
+
+///|
+/// Wrap one synchronous host function that reads its call context as an
+/// internal builtin.
+fn host_context_builtin_fn(
+  function : HostContextFunction,
+  mode : HostErrorMode,
+) -> BuiltinFn {
+  call => {
+    let context = host_call_context(call)
+    match function(context) {
+      Ok(value) => value
+      Err(reason) => deliver_host_error(call, reason, mode)
     }
   }
 }
@@ -37,6 +107,9 @@ struct InterpreterBuilder {
   mut allow_http : Bool
   functions : Array[(String, HostFunction)]
   async_functions : Array[(String, HostAsyncFunction)]
+  context_functions : Array[(String, HostContextFunction)]
+  async_context_functions : Array[(String, HostAsyncContextFunction)]
+  mut error_mode : HostErrorMode
   mut step_limit : Int64?
   mut timeout_ms : Int32?
   mut output_limit : Int32?
@@ -56,6 +129,9 @@ pub fn Interpreter::builder() -> InterpreterBuilder {
     allow_http: false,
     functions: [],
     async_functions: [],
+    context_functions: [],
+    async_context_functions: [],
+    error_mode: Raise,
     step_limit: None,
     timeout_ms: None,
     output_limit: None,
@@ -160,6 +236,46 @@ pub fn InterpreterBuilder::add_async_function(
 }
 
 ///|
+/// Register a synchronous host function under `&name` that receives its
+/// `HostCall` context (effective receiver and arguments). The name is written
+/// without the `&` sigil; it may replace a builtin of the same name.
+pub fn InterpreterBuilder::add_context_function(
+  self : InterpreterBuilder,
+  name : String,
+  function : HostContextFunction,
+) -> InterpreterBuilder {
+  self.context_functions.push((name, function))
+  self
+}
+
+///|
+/// Register an asynchronous host function under `&name` that receives its
+/// `HostCall` context (effective receiver and arguments). The name is written
+/// without the `&` sigil; it may replace a builtin of the same name.
+pub fn InterpreterBuilder::add_async_context_function(
+  self : InterpreterBuilder,
+  name : String,
+  function : HostAsyncContextFunction,
+) -> InterpreterBuilder {
+  self.async_context_functions.push((name, function))
+  self
+}
+
+///|
+/// Choose how a synchronous host function's `Err(reason)` reaches Frost. The
+/// default `HostErrorMode::Raise` raises a runtime error at the call site;
+/// `HostErrorMode::Recoverable` records `reason` in the calling task's error
+/// slot and answers `nil`. Asynchronous host functions always record the
+/// reason and resume their continuation with `nil`.
+pub fn InterpreterBuilder::host_error_mode(
+  self : InterpreterBuilder,
+  mode : HostErrorMode,
+) -> InterpreterBuilder {
+  self.error_mode = mode
+  self
+}
+
+///|
 /// Limit one evaluation to `steps` evaluation steps. A negative value removes
 /// the limit.
 pub fn InterpreterBuilder::step_limit(
@@ -202,7 +318,9 @@ pub fn InterpreterBuilder::build(self : InterpreterBuilder) -> Interpreter {
     self.allow_process &&
     self.allow_http &&
     self.functions.is_empty() &&
-    self.async_functions.is_empty()
+    self.async_functions.is_empty() &&
+    self.context_functions.is_empty() &&
+    self.async_context_functions.is_empty()
   let mut table = if default_table {
     builtin_table
   } else {
@@ -215,7 +333,17 @@ pub fn InterpreterBuilder::build(self : InterpreterBuilder) -> Interpreter {
   for (name, function) in self.functions {
     table = table.insert(
       "&\{name}",
-      Value::function(Builtin(name, Pure, host_builtin_fn(function))),
+      Value::function(
+        Builtin(name, Pure, host_builtin_fn(function, self.error_mode)),
+      ),
+    )
+  }
+  for (name, function) in self.context_functions {
+    table = table.insert(
+      "&\{name}",
+      Value::function(
+        Builtin(name, Pure, host_context_builtin_fn(function, self.error_mode)),
+      ),
     )
   }
   for (name, function) in self.async_functions {
@@ -223,6 +351,14 @@ pub fn InterpreterBuilder::build(self : InterpreterBuilder) -> Interpreter {
       "&\{name}",
       Value::function(
         Builtin(name, Pure, async_host_builtin_fn(name, function)),
+      ),
+    )
+  }
+  for (name, function) in self.async_context_functions {
+    table = table.insert(
+      "&\{name}",
+      Value::function(
+        Builtin(name, Pure, async_host_context_builtin_fn(name, function)),
       ),
     )
   }
