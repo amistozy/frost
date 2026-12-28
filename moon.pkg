@@ -11,9 +11,6 @@ import {
 
 import {
   "moonbitlang/core/async",
-} for "test"
-
-import {
   "moonbitlang/x/fs",
 } for "test"
 

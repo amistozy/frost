@@ -2103,11 +2103,7 @@ fn eval_with_tail(
       // deferred cleanup lets another form reuse the slot.
       if reusable {
         let record = interp.call
-        let detached : Array[Value] = []
-        for value in record.arguments {
-          detached.push(value)
-        }
-        record.arguments = detached
+        record.arguments = record.arguments.copy()
       }
       return None
     }
@@ -2393,23 +2389,20 @@ fn match_pattern(
       }
     CPMap(entries, open) =>
       match value.payload {
-        PMap(MapValue(table)) =>
+        PMap(MapValue(table)) => {
           if !open && table.length() != entries.length() {
-            false
-          } else {
-            let mut matched = true
-            for (key, subpattern) in entries {
-              guard table.get(pattern_key_text(key)) is Some(found) else {
-                matched = false
-                break
-              }
-              guard match_pattern(interp, env, subpattern, found, bindings) else {
-                matched = false
-                break
-              }
-            }
-            matched
+            return false
           }
+          for (key, subpattern) in entries {
+            guard table.get(pattern_key_text(key)) is Some(found) else {
+              return false
+            }
+            guard match_pattern(interp, env, subpattern, found, bindings) else {
+              return false
+            }
+          }
+          true
+        }
         _ => false
       }
     CPEnv(fields) => {

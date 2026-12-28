@@ -94,6 +94,14 @@ fn Parser::expect(
 }
 
 ///|
+/// The rest of the current program as a block expression, positioned at the
+/// token where the rest begins.
+fn Parser::parse_program_rest(self : Parser) -> Node raise FrostError {
+  let at = self.current()
+  { expr: Block(self.parse_program_body()), pos: at.position(), }
+}
+
+///|
 /// The statements from the current token to the end of the program. A `<-`
 /// statement, a `<=` loop label, or an `if?`/`if!` statement takes the rest of
 /// what it is written in, so the program ends where one appears.
@@ -102,15 +110,14 @@ fn Parser::parse_program_body(self : Parser) -> Array[Stmt] raise FrostError {
   while !self.check(Eof) {
     if self.looks_like_continuation() {
       let (params, call) = self.parse_continuation()
-      let at = self.current()
-      let rest = { expr: Block(self.parse_program_body()), pos: at.position(), }
-      statements.push(Stmt::Continuation(params, call, rest))
+      statements.push(
+        Stmt::Continuation(params, call, self.parse_program_rest()),
+      )
       return statements
     }
     if self.check(Le) {
       let (callee, params, values, pos) = self.parse_loop_label_head()
-      let at = self.current()
-      let body = { expr: Block(self.parse_program_body()), pos: at.position(), }
+      let body = self.parse_program_rest()
       statements.push(
         Stmt::Eval({ expr: Loop(callee, params, values, body), pos, }),
       )
@@ -118,8 +125,7 @@ fn Parser::parse_program_body(self : Parser) -> Array[Stmt] raise FrostError {
     }
     if self.looks_like_flat_if() {
       let head = self.parse_flat_if_head()
-      let at = self.current()
-      let rest = { expr: Block(self.parse_program_body()), pos: at.position(), }
+      let rest = self.parse_program_rest()
       statements.push(Stmt::Eval(finish_flat_if(head, rest)))
       return statements
     }
@@ -778,6 +784,12 @@ fn Parser::parse_lambda_params(self : Parser) -> Array[Param] raise FrostError {
 }
 
 ///|
+/// The rest of the current block from its current token.
+fn Parser::parse_block_rest(self : Parser) -> Node raise FrostError {
+  self.parse_block_body(self.current())
+}
+
+///|
 fn Parser::parse_block_body(
   self : Parser,
   start : Token,
@@ -792,14 +804,14 @@ fn Parser::parse_block_body(
       // The rest of the block is the call's last argument, so it is read here,
       // while the statements that follow it are still ahead.
       let (params, call) = self.parse_continuation()
-      let rest = self.parse_block_body(self.current())
+      let rest = self.parse_block_rest()
       statements.push(Stmt::Continuation(params, call, rest))
       return { expr: Block(statements), pos: start.position(), }
     }
     if self.check(Le) {
       // The rest of the block is the body of the loop the label names.
       let (callee, params, values, pos) = self.parse_loop_label_head()
-      let body = self.parse_block_body(self.current())
+      let body = self.parse_block_rest()
       statements.push(
         Stmt::Eval({ expr: Loop(callee, params, values, body), pos, }),
       )
@@ -807,7 +819,7 @@ fn Parser::parse_block_body(
     }
     if self.looks_like_flat_if() {
       let head = self.parse_flat_if_head()
-      let rest = self.parse_block_body(self.current())
+      let rest = self.parse_block_rest()
       statements.push(Stmt::Eval(finish_flat_if(head, rest)))
       return { expr: Block(statements), pos: start.position(), }
     }

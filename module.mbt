@@ -62,13 +62,10 @@ fn no_module_loader(_base_dir : String, spec : String) -> ModuleLoad {
 /// The module path expressions written in `source`, in order of appearance.
 /// Used by a host to preload every module a source can reach.
 pub fn module_paths(source : String) -> Array[String] raise FrostError {
-  let paths : Array[String] = []
-  for token in tokenize(source[:]) {
-    if token.kind is Path(path) {
-      paths.push(path)
-    }
-  }
-  paths
+  tokenize(source[:])
+  .iter()
+  .filter_map(token => if token.kind is Path(path) { Some(path) } else { None })
+  .to_array()
 }
 
 ///|
@@ -87,19 +84,15 @@ fn module_failure(
   info : ModuleSource,
   error : FrostError,
 ) -> FrostError {
+  let prefix = "cannot load module `\{spec}` (`\{info.id}`): "
   match error {
     SyntaxError(position, text) =>
       RuntimeError(
         position,
-        "cannot load module `\{spec}` (`\{info.id}`): syntax error: line \{position.line}, column \{position.column}: \{text}",
+        "\{prefix}syntax error: line \{position.line}, column \{position.column}: \{text}",
       )
-    RuntimeError(position, text) =>
-      RuntimeError(
-        position,
-        "cannot load module `\{spec}` (`\{info.id}`): \{text}",
-      )
-    IncompleteInput(text) =>
-      eval_error(pos, "cannot load module `\{spec}` (`\{info.id}`): \{text}")
+    RuntimeError(position, text) => RuntimeError(position, "\{prefix}\{text}")
+    IncompleteInput(text) => eval_error(pos, "\{prefix}\{text}")
   }
 }
 

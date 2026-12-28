@@ -55,10 +55,9 @@ fn TaskWaiter::new(
 ///|
 /// Cancel the waiter's timeout task, if any.
 fn TaskWaiter::cancel_timeout(self : TaskWaiter) -> Unit {
-  if self.timeout_task is Some(timeout) {
-    self.timeout_task = None
-    timeout.cancel()
-  }
+  guard self.timeout_task is Some(timeout) else { return }
+  self.timeout_task = None
+  timeout.cancel()
 }
 
 ///|
@@ -133,10 +132,19 @@ fn AsyncRuntime::new() -> AsyncRuntime {
 }
 
 ///|
+/// The spawned task currently running, or `None` in the root context.
+fn Interpreter::current_non_root_task(self : Interpreter) -> FrostTask? {
+  match self.runtime.current_task {
+    Some(task) if task.id != 0 => Some(task)
+    _ => None
+  }
+}
+
+///|
 /// Record a recoverable failure reason in the current task's slot, or in the
 /// interpreter's root error slot when running in the root context.
 fn Interpreter::record_failure(self : Interpreter, reason : String) -> Unit {
-  if self.runtime.current_task is Some(task) && task.id != 0 {
+  if self.current_non_root_task() is Some(task) {
     task.error = Some(reason)
   } else {
     self.last_error = Some(reason)
@@ -146,10 +154,9 @@ fn Interpreter::record_failure(self : Interpreter, reason : String) -> Unit {
 ///|
 /// The reason `why` reads from the current task, or from the root slot.
 fn Interpreter::failure_reason(self : Interpreter) -> String? {
-  if self.runtime.current_task is Some(task) && task.id != 0 {
-    task.error
-  } else {
-    self.last_error
+  match self.current_non_root_task() {
+    Some(task) => task.error
+    None => self.last_error
   }
 }
 
@@ -211,11 +218,7 @@ fn Interpreter::resume_continuation(
 ///|
 /// Whether the current non-root task has finished.
 fn Interpreter::current_task_finished(self : Interpreter) -> Bool {
-  if self.runtime.current_task is Some(task) && task.id != 0 {
-    task.is_finished()
-  } else {
-    false
-  }
+  self.current_non_root_task() is Some(task) && task.is_finished()
 }
 
 ///|
@@ -279,9 +282,7 @@ fn Interpreter::complete_task(
   task : FrostTask,
   value : Value,
 ) -> Unit {
-  if task.is_finished() {
-    return
-  }
+  guard !task.is_finished() else { return }
   task.state = match task.error {
     Some(reason) if value.is_nil() => Failed(reason)
     _ => Finished(value)
@@ -299,9 +300,7 @@ fn Interpreter::complete_task(
 /// Cancel one task: fail it, cancel any pending host operation and waiters, and
 /// propagate cancellation to child tasks.
 fn Interpreter::cancel_task(self : Interpreter, task : FrostTask) -> Unit {
-  if task.is_finished() {
-    return
-  }
+  guard !task.is_finished() else { return }
   task.error = Some("task cancelled")
   if task.pending_op is Some(operation) {
     task.pending_op = None
@@ -348,10 +347,7 @@ fn async_host_builtin_fn(
     if count < 1 {
       raise eval_error(pos, "`\{display_name}` expects a continuation argument")
     }
-    let op_arguments : Array[Value] = Array(capacity=count - 1)
-    for index in 0..<(count - 1) {
-      op_arguments.push(call.arguments[index])
-    }
+    let op_arguments = Array::makei(count - 1, index => call.arguments[index])
     let continuation = call.arguments[count - 1]
     expect_function(continuation, display_name, pos)
     guard interp.runtime.group is Some(group) else {
@@ -423,9 +419,7 @@ async fn builtin_async_sleep(args : Array[Value]) -> Result[Value, String] {
 ///|
 /// The `yield(&k)` operation: yields once to MoonBit's async runtime.
 async fn builtin_async_yield(args : Array[Value]) -> Result[Value, String] {
-  if !args.is_empty() {
-    return Err("`yield` takes no arguments")
-  }
+  guard args.is_empty() else { return Err("`yield` takes no arguments") }
   @async.pause()
   Ok(Value::nil())
 }
@@ -440,12 +434,10 @@ fn builtin_task_done(call : BuiltinCall) -> Value raise FrostError {
     raise eval_error(pos, "`k` must be called through its task callback")
   }
   let count = call.arguments.length()
-  let value = if count == 0 {
-    Value::nil()
-  } else if count == 1 {
-    call.arguments[0]
-  } else {
-    raise eval_error(pos, "`k` expects 0 or 1 argument(s), got \{count}")
+  let value = match count {
+    0 => Value::nil()
+    1 => call.arguments[0]
+    _ => raise eval_error(pos, "`k` expects 0 or 1 argument(s), got \{count}")
   }
   interp.complete_task(task, value)
   Value::nil()
@@ -516,6 +508,20 @@ fn builtin_spawn(call : BuiltinCall) -> Value raise FrostError {
 }
 
 ///|
+/// Register a waiter on one task and on the current task's pending list, so
+/// cancelling the waiting task cancels the wait too.
+fn Interpreter::add_waiter(
+  self : Interpreter,
+  task : FrostTask,
+  waiter : TaskWaiter,
+) -> Unit {
+  task.waiters.push(waiter)
+  if self.runtime.current_task is Some(waiting) {
+    waiting.pending_waiters.push(waiter)
+  }
+}
+
+///|
 /// `$task.wait` registers a continuation to run when the task completes. A
 /// failed task passes `nil` and transfers its reason to the waiting task's
 /// error slot.
@@ -526,9 +532,7 @@ fn builtin_wait(call : BuiltinCall) -> Value raise FrostError {
   let arguments = expect_arguments(call, "wait", 1)
   let continuation = arguments[0]
   expect_function(continuation, "wait", pos)
-  if interp.current_task_finished() {
-    return Value::nil()
-  }
+  guard !interp.current_task_finished() else { return Value::nil() }
   let token = WaitToken::new()
   let waiter = TaskWaiter::new(
     token,
@@ -541,10 +545,7 @@ fn builtin_wait(call : BuiltinCall) -> Value raise FrostError {
   if task.is_finished() {
     return interp.deliver_completed_waiter(task, waiter)
   }
-  task.waiters.push(waiter)
-  if interp.runtime.current_task is Some(waiting) {
-    waiting.pending_waiters.push(waiter)
-  }
+  interp.add_waiter(task, waiter)
   Value::nil()
 }
 
@@ -583,9 +584,7 @@ fn builtin_wait_timeout(call : BuiltinCall) -> Value raise FrostError {
   let ms = expect_timeout_ms(arguments[0], pos)
   let continuation = arguments[1]
   expect_function(continuation, "wait_timeout", pos)
-  if interp.current_task_finished() {
-    return Value::nil()
-  }
+  guard !interp.current_task_finished() else { return Value::nil() }
   let token = WaitToken::new()
   let waiter = TaskWaiter::new(
     token,
@@ -601,10 +600,7 @@ fn builtin_wait_timeout(call : BuiltinCall) -> Value raise FrostError {
   guard interp.runtime.group is Some(group) else {
     raise eval_error(pos, "`wait_timeout` requires Interpreter::eval_async")
   }
-  task.waiters.push(waiter)
-  if interp.runtime.current_task is Some(waiting) {
-    waiting.pending_waiters.push(waiter)
-  }
+  interp.add_waiter(task, waiter)
   let timeout_task = group.spawn(async fn() {
     @async.sleep(ms)
     if waiter.token.active {
@@ -630,9 +626,7 @@ fn builtin_wait_any(call : BuiltinCall) -> Value raise FrostError {
   }
   let continuation = arguments[1]
   expect_function(continuation, "wait_any", pos)
-  if interp.current_task_finished() {
-    return Value::nil()
-  }
+  guard !interp.current_task_finished() else { return Value::nil() }
   let tasks = items.map(item => expect_task(item, "wait_any", pos))
   if tasks.is_empty() {
     raise eval_error(pos, "`wait_any` expects at least one task")
@@ -661,10 +655,7 @@ fn builtin_wait_any(call : BuiltinCall) -> Value raise FrostError {
       pos,
       wait_any=true,
     )
-    task.waiters.push(waiter)
-    if waiting is Some(waiting_task) {
-      waiting_task.pending_waiters.push(waiter)
-    }
+    interp.add_waiter(task, waiter)
   }
   Value::nil()
 }

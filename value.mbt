@@ -209,12 +209,7 @@ fn Value::with_scope(self : Value, scope : EnvTable) -> Value {
 /// callable pure env instead.
 #inline
 fn Value::with_call(self : Value, base : EnvTable, function : Value) -> Value {
-  let scope = base.insert("&call", function)
-  if self.payload is PNil {
-    Value::env(scope)
-  } else {
-    { payload: self.payload, scope: Some(scope), }
-  }
+  self.with_scope(base.insert("&call", function))
 }
 
 ///|
@@ -487,14 +482,12 @@ fn map_key_of(
   value : Value,
   pos : Position,
 ) -> String raise FrostError {
-  match value.payload {
-    PString(text) => text
-    _ =>
-      if value.scope is Some(_) {
-        interp.display_in(caller, value, pos)
-      } else {
-        key_text(value)
-      }
+  if value.payload is PString(text) {
+    text
+  } else if value.scope is Some(_) {
+    interp.display_in(caller, value, pos)
+  } else {
+    key_text(value)
   }
 }
 
