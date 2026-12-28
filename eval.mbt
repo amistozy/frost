@@ -2558,10 +2558,7 @@ fn eval_ucs_split(
         )
       }
     }
-    if outcome is UcsMiss {
-      continue
-    }
-    return outcome
+    guard outcome is UcsMiss else { return outcome }
   }
   if split.else_branch is Some(node) {
     eval_ucs_node(interp, env, node, tail_position)

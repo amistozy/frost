@@ -237,15 +237,14 @@ fn Lexer::peek_at(self : Lexer, offset : Int32) -> UInt16 {
 
 ///|
 fn Lexer::advance(self : Lexer) -> Unit {
-  if self.src.get(self.pos) is Some(c) {
-    if c == '\n' {
-      self.line += 1
-      self.col = 1
-    } else {
-      self.col += 1
-    }
-    self.pos += 1
+  guard self.src.get(self.pos) is Some(c) else { return }
+  if c == '\n' {
+    self.line += 1
+    self.col = 1
+  } else {
+    self.col += 1
   }
+  self.pos += 1
 }
 
 ///|

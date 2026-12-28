@@ -134,10 +134,7 @@ fn AsyncRuntime::new() -> AsyncRuntime {
 ///|
 /// The spawned task currently running, or `None` in the root context.
 fn Interpreter::current_non_root_task(self : Interpreter) -> FrostTask? {
-  match self.runtime.current_task {
-    Some(task) if task.id != 0 => Some(task)
-    _ => None
-  }
+  self.runtime.current_task.filter(task => task.id != 0)
 }
 
 ///|

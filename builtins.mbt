@@ -534,7 +534,7 @@ fn builtin_pop(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   expect_no_arguments(call, "pop")
   let items = expect_vector(receiver, "pop", pos)
-  items.pop().map(rest => Value::vector(rest)).unwrap_or(Value::nil())
+  items.pop().map(Value::vector).unwrap_or(Value::nil())
 }
 
 ///|
@@ -1038,9 +1038,7 @@ fn builtin_keys(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   expect_no_arguments(call, "keys")
   let entries = expect_map(receiver, "keys", pos)
-  Value::vector(
-    @vector.from_iter(entries.keys().map(key => Value::string(key))),
-  )
+  Value::vector(@vector.from_iter(entries.keys().map(Value::string)))
 }
 
 ///|
@@ -1190,7 +1188,7 @@ fn builtin_parse_number(call : BuiltinCall) -> Value raise FrostError {
   let receiver = receiver_of(call)
   expect_no_arguments(call, "parse_number")
   try_parse_number(expect_string(receiver, "parse_number", pos))
-  .map(number => Value::number(number))
+  .map(Value::number)
   .unwrap_or(Value::nil())
 }
 

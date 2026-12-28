@@ -293,7 +293,7 @@ fn lower_program_tail(statement : Stmt, pos : Position) -> CoreNode {
       wrap_binding(binding, program_answer(tail, pos), pos)
     }
     BindMany(bindings) => {
-      let tail = if bindings.any(binding => binding_writes_subject(binding)) {
+      let tail = if bindings.any(binding_writes_subject) {
         self_ref_node(pos)
       } else {
         nil_node(pos)
