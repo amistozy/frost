@@ -149,9 +149,7 @@ fn fs_path_traverses_symlink(root_path : String, target : String) -> Bool {
       return false
     }
   }
-  if relative.is_empty() {
-    return false
-  }
+  guard !relative.is_empty() else { return false }
   let mut current = if root_path == "." {
     ""
   } else if root_path == "/" {

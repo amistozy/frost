@@ -27,9 +27,7 @@ fn http_url_host(url : String) -> String? {
     None => return None
   }
   let scheme = url[:scheme_end].to_lower()
-  if scheme != "http" && scheme != "https" {
-    return None
-  }
+  guard scheme == "http" || scheme == "https" else { return None }
   let rest = url[scheme_end + 3:]
   let mut end = rest.length()
   for delimiter in ["/", "?", "#"] {
@@ -38,9 +36,7 @@ fn http_url_host(url : String) -> String? {
     }
   }
   let authority = rest[:end].to_owned()
-  if authority.is_empty() || authority.contains("@") {
-    return None
-  }
+  guard !authority.is_empty() && !authority.contains("@") else { return None }
   let host = if authority.has_prefix("[") {
     match authority.find("]") {
       Some(at) => authority[:at + 1].to_owned()

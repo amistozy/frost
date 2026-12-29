@@ -728,14 +728,7 @@ fn builtin_makei(call : BuiltinCall) -> Value raise FrostError {
   Value::vector(
     @vector.makei(count, index => {
       call_arguments[0] = Value::number(index.to_double())
-      call_function(
-        interp,
-        caller,
-        function,
-        call_arguments,
-        pos,
-        name="callback",
-      )
+      call_callback(interp, caller, function, call_arguments, pos)
     }),
   )
 }
@@ -762,14 +755,7 @@ fn builtin_map(call : BuiltinCall) -> Value raise FrostError {
       Value::vector(
         items.map(item => {
           call_arguments[0] = item
-          call_function(
-            interp,
-            caller,
-            function,
-            call_arguments,
-            pos,
-            name="callback",
-          )
+          call_callback(interp, caller, function, call_arguments, pos)
         }),
       )
     }
@@ -781,14 +767,7 @@ fn builtin_map(call : BuiltinCall) -> Value raise FrostError {
         entries.map((key, value) => {
           call_arguments[0] = Value::string(key)
           call_arguments[1] = value
-          call_function(
-            interp,
-            caller,
-            function,
-            call_arguments,
-            pos,
-            name="callback",
-          )
+          call_callback(interp, caller, function, call_arguments, pos)
         }),
       )
     }
@@ -809,14 +788,7 @@ fn builtin_filter(call : BuiltinCall) -> Value raise FrostError {
       Value::vector(
         items.filter(item => {
           call_arguments[0] = item
-          call_function(
-            interp,
-            caller,
-            function,
-            call_arguments,
-            pos,
-            name="callback",
-          ).is_truthy()
+          call_callback(interp, caller, function, call_arguments, pos).is_truthy()
         }),
       )
     }
@@ -828,14 +800,7 @@ fn builtin_filter(call : BuiltinCall) -> Value raise FrostError {
         entries.filter((key, value) => {
           call_arguments[0] = Value::string(key)
           call_arguments[1] = value
-          call_function(
-            interp,
-            caller,
-            function,
-            call_arguments,
-            pos,
-            name="callback",
-          ).is_truthy()
+          call_callback(interp, caller, function, call_arguments, pos).is_truthy()
         }),
       )
     }
@@ -857,14 +822,7 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
       items.fold(init=initial, (accumulator, item) => {
         call_arguments[0] = accumulator
         call_arguments[1] = item
-        call_function(
-          interp,
-          caller,
-          function,
-          call_arguments,
-          pos,
-          name="callback",
-        )
+        call_callback(interp, caller, function, call_arguments, pos)
       })
     }
     PMap(MapValue(entries)) => {
@@ -877,14 +835,7 @@ fn builtin_fold(call : BuiltinCall) -> Value raise FrostError {
         call_arguments[0] = accumulator
         call_arguments[1] = Value::string(key)
         call_arguments[2] = value
-        call_function(
-          interp,
-          caller,
-          function,
-          call_arguments,
-          pos,
-          name="callback",
-        )
+        call_callback(interp, caller, function, call_arguments, pos)
       })
     }
     _ => raise type_error("fold", "a vector or map", receiver, pos)
@@ -907,16 +858,7 @@ fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
       let call_arguments : Array[Value] = [Value::nil()]
       items.each(item => {
         call_arguments[0] = item
-        ignore(
-          call_function(
-            interp,
-            caller,
-            function,
-            call_arguments,
-            pos,
-            name="callback",
-          ),
-        )
+        ignore(call_callback(interp, caller, function, call_arguments, pos))
       })
     }
     PMap(MapValue(entries)) => {
@@ -924,16 +866,7 @@ fn builtin_each(call : BuiltinCall) -> Value raise FrostError {
       entries.each((key, value) => {
         call_arguments[0] = Value::string(key)
         call_arguments[1] = value
-        ignore(
-          call_function(
-            interp,
-            caller,
-            function,
-            call_arguments,
-            pos,
-            name="callback",
-          ),
-        )
+        ignore(call_callback(interp, caller, function, call_arguments, pos))
       })
     }
     _ => raise type_error("each", "a vector or map", receiver, pos)
@@ -1034,14 +967,7 @@ fn builtin_sort_by(call : BuiltinCall) -> Value raise FrostError {
   let mut numeric = true
   for item in items {
     call_arguments[0] = item
-    let key = call_function(
-      interp,
-      caller,
-      function,
-      call_arguments,
-      pos,
-      name="callback",
-    )
+    let key = call_callback(interp, caller, function, call_arguments, pos)
     numeric = numeric && is_ordered_number(key)
     entries.push((key, item))
   }
@@ -1441,4 +1367,18 @@ fn builtin_why(call : BuiltinCall) -> Value raise FrostError {
   let { interp, .. } = call
   expect_no_arguments(call, "why")
   interp.failure_reason().map(Value::string).unwrap_or(Value::nil())
+}
+
+///|
+/// Invoke a Frost callback from a builtin with the shared `callback` trace
+/// frame name.
+#inline
+fn call_callback(
+  interp : Interpreter,
+  caller : Env,
+  function : Value,
+  arguments : Array[Value],
+  pos : Position,
+) -> Value raise FrostError {
+  call_function(interp, caller, function, arguments, pos, name="callback")
 }

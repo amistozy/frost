@@ -299,7 +299,7 @@ fn drop_failing_frame(
   frames : Array[CallFrame],
   position : Position,
 ) -> Array[CallFrame] {
-  if frames.length() > 0 && same_position(frames[0].position, position) {
+  if !frames.is_empty() && same_position(frames[0].position, position) {
     frames[1:].to_owned()
   } else {
     frames
@@ -335,9 +335,7 @@ fn Interpreter::attach_call_trace(
   self : Interpreter,
   error : FrostError,
 ) -> FrostError {
-  if !error.needs_trace() {
-    return error
-  }
+  guard error.needs_trace() else { return error }
   let trace = self.snapshot_call_trace()
   let traced = error.with_call_trace(trace)
   self.last_trace_snapshot = Some(traced.call_trace())

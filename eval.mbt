@@ -824,7 +824,7 @@ fn eval_arguments(
 /// The display name of a call for a trace: Frost's leading `&` sigil is not
 /// part of the name a reader writes in a diagnostic.
 fn display_call_name(name : String) -> String {
-  if name.length() > 0 && name[0] == '&' {
+  if !name.is_empty() && name[0] == '&' {
     name[1:].to_owned()
   } else {
     name
