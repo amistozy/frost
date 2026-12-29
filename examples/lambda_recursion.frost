@@ -1,0 +1,11 @@
+// Recursive lambdas: a lambda is a callable env, so inside its body `call`
+// invokes the same value again with the next argument. `map` runs it over
+// `range(1, 7)`, computing factorials without a named function.
+// Run with: moon run cmd/main -- examples/lambda_recursion.frost
+
+$xs = range(1, 7);
+
+> $xs.map { $n ->
+  if $n <= 1 then 1
+  else $n * call($n - 1)
+};
