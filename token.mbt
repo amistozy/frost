@@ -219,6 +219,7 @@ priv struct Lexer {
 }
 
 ///|
+/// Build a lexer at the start of `src`, whose tokens belong to `source`.
 fn Lexer::new(src : StringView, source : Int32) -> Lexer {
   { src, source, pos: 0, line: 1, col: 1, }
 }
@@ -231,11 +232,13 @@ fn Lexer::peek(self : Lexer) -> UInt16 {
 }
 
 ///|
+/// Code unit `offset` ahead of the current position, or `0` past the end.
 fn Lexer::peek_at(self : Lexer, offset : Int32) -> UInt16 {
   self.src.get(self.pos + offset).unwrap_or(0)
 }
 
 ///|
+/// Consume one code unit and maintain line and column counters.
 fn Lexer::advance(self : Lexer) -> Unit {
   guard self.src.get(self.pos) is Some(c) else { return }
   if c == '\n' {
@@ -248,6 +251,7 @@ fn Lexer::advance(self : Lexer) -> Unit {
 }
 
 ///|
+/// Whether `c` is an ASCII decimal digit.
 fn is_digit(c : UInt16) -> Bool {
   match c {
     '0'..<='9' => true
@@ -256,6 +260,7 @@ fn is_digit(c : UInt16) -> Bool {
 }
 
 ///|
+/// Whether `c` can start an identifier.
 fn is_ident_start(c : UInt16) -> Bool {
   match c {
     'a'..<='z' | 'A'..<='Z' | '_' => true
@@ -264,6 +269,7 @@ fn is_ident_start(c : UInt16) -> Bool {
 }
 
 ///|
+/// Whether `c` can continue an identifier.
 fn is_ident_continue(c : UInt16) -> Bool {
   is_ident_start(c) || is_digit(c)
 }
@@ -279,6 +285,7 @@ fn Lexer::scan_word(self : Lexer) -> StringView {
 }
 
 ///|
+/// Scan a keyword or identifier, matching keywords without allocating.
 fn Lexer::scan_ident(self : Lexer) -> TokenKind {
   // Matching the view keeps keywords allocation free; only a real identifier
   // needs a string of its own.
@@ -334,6 +341,7 @@ fn Lexer::scan_module_path(self : Lexer) -> TokenKind raise FrostError {
 }
 
 ///|
+/// Scan a decimal or exponent number and parse its value.
 fn Lexer::scan_number(self : Lexer) -> TokenKind raise FrostError {
   let start_line = self.line
   let start_col = self.col
@@ -381,6 +389,7 @@ fn unterminated_string_error(line : Int32, column : Int32) -> FrostError {
 }
 
 ///|
+/// Scan a quoted string with escapes; an unclosed string is incomplete input.
 fn Lexer::scan_string(self : Lexer) -> TokenKind raise FrostError {
   let start_line = self.line
   let start_col = self.col
@@ -430,6 +439,7 @@ fn Lexer::scan_string(self : Lexer) -> TokenKind raise FrostError {
 }
 
 ///|
+/// Consume the current code unit when it equals `expected`.
 fn Lexer::advance_if(self : Lexer, expected : UInt16) -> Bool {
   guard self.peek() == expected else { return false }
   self.advance()
@@ -461,6 +471,7 @@ fn Lexer::consume_with_eq(
 }
 
 ///|
+/// Scan one punctuation token or string literal.
 fn Lexer::scan_punct(self : Lexer) -> TokenKind raise FrostError {
   let line = self.line
   let col = self.col
@@ -635,6 +646,7 @@ fn tokenize(src : StringView) -> Array[Token] raise FrostError {
 }
 
 ///|
+/// Skip whitespace and `//` comments before the next token.
 fn Lexer::skip_trivia(self : Lexer) -> Unit {
   for ;; {
     let c = self.peek()

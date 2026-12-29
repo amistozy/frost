@@ -47,7 +47,7 @@ async test "cli module candidate kinds and probes" {
   let base = ".frost_cli_test_probe"
   clean_cli_fixtures(base)
   @fs.mkdir("\{base}/nested", recursive=true, allow_existing=true)
-  @fs.write_text("\{base}/ok.frost", "$x = 1")
+  write_cli_fixture("\{base}/ok.frost", "$x = 1")
   assert_true(module_candidate_kind("\{base}/missing.frost") is Missing)
   assert_true(module_candidate_kind("\{base}/ok.frost") is RegularFile)
   assert_true(module_candidate_kind("\{base}/nested") is NotRegular)
@@ -76,12 +76,11 @@ async test "cli module candidate kinds and probes" {
 async test "cli resolve_module covers every candidate outcome" {
   let base = ".frost_cli_test_resolve"
   clean_cli_fixtures(base)
-  @fs.mkdir("\{base}/pkg", recursive=true, allow_existing=true)
   @fs.mkdir("\{base}/odd/odd.frost", recursive=true, allow_existing=true)
   @fs.mkdir("\{base}/empty", recursive=true, allow_existing=true)
   @fs.mkdir("\{base}/bad.frost", recursive=true, allow_existing=true)
-  @fs.write_text("\{base}/math.frost", "$answer = 42")
-  @fs.write_text("\{base}/pkg/pkg.frost", "$value = 1")
+  write_cli_fixture("\{base}/math.frost", "$answer = 42")
+  write_cli_fixture("\{base}/pkg/pkg.frost", "$value = 1")
   match resolve_module(base, "./math") {
     ProbeFound(found) => assert_eq(found.source, "$answer = 42")
     ProbeFailed(message) => fail("unexpected failure: \{message}")

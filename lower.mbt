@@ -980,13 +980,10 @@ fn prepare_path_inputs(
       let (receiver, derived_values, derived_prepared) = derived_path_frame(
         base, steps, step_ranks, leading_rank, explicit_count,
       )
-      let supplied : Array[CoreNode] = Array(capacity=tail_count)
-      for rank in tail_start..<explicit_count {
-        supplied.push({
-          core: CPrepared(-(explicit_count - rank)),
-          pos: inputs[rank].pos,
-        })
-      }
+      let supplied : Array[CoreNode] = Array::makei(tail_count, offset => {
+        let rank = tail_start + offset
+        { core: CPrepared(-(explicit_count - rank)), pos: inputs[rank].pos, }
+      })
       let last = steps.length() - 1
       let (tail_read, consumed) = lower_tail_supplied(
         step_read(steps, derived_prepared, last),
