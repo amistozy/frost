@@ -29,13 +29,11 @@ async fn builtin_async_run_process(
   let stdout = result.stdout_text()
   let stderr = result.stderr_text()
   Ok(
-    Value::env(
-      @sorted_map.SortedMap([
-        ("$code", Value::number(result.exit_code.to_double())),
-        ("$stdout", Value::string(stdout)),
-        ("$stderr", Value::string(stderr)),
-      ]),
-    ),
+    Value::from_env([
+      ("$code", Value::number(result.exit_code.to_double())),
+      ("$stdout", Value::string(stdout)),
+      ("$stderr", Value::string(stderr)),
+    ]),
   )
 }
 

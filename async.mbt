@@ -288,12 +288,7 @@ fn Interpreter::deliver_completed_waiter(
     Failed(failure) => (Value::nil(), Some(failure))
     Finished(value) => {
       let argument = if waiter.wait_any {
-        Value::env(
-          @sorted_map.SortedMap([
-            ("$task", Value::task(completed)),
-            ("$value", value),
-          ]),
-        )
+        Value::from_env([("$task", Value::task(completed)), ("$value", value)])
       } else {
         value
       }

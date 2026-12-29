@@ -10,12 +10,10 @@ async fn builtin_async_http_get(args : Array[Value]) -> Result[Value, String] {
   let (header, body) = @http.get(url)
   let text = body.text()
   Ok(
-    Value::env(
-      @sorted_map.SortedMap([
-        ("$status", Value::number(header.code.to_double())),
-        ("$body", Value::string(text)),
-      ]),
-    ),
+    Value::from_env([
+      ("$status", Value::number(header.code.to_double())),
+      ("$body", Value::string(text)),
+    ]),
   )
 }
 

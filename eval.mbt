@@ -665,7 +665,7 @@ fn eval_core(
         let value = eval_core(interp, env, value_node)
         (key, value)
       })
-      Value::map(@sorted_map.SortedMap(pairs))
+      Value::from_map(pairs)
     }
     CFnLit(params, body) => Value::function(Plain(params, body))
     CAmbientRef(name) => ambient_value_of(env, name)

@@ -1014,7 +1014,7 @@ fn builtin_sort(call : BuiltinCall) -> Value raise FrostError {
     }
     sort_values(items, compare)
   }
-  Value::vector(@vector.from_array(items))
+  Value::from_array(items)
 }
 
 ///|
