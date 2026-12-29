@@ -6,6 +6,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Added `examples/lambda_recursion.frost` and documented that a lambda is a
+  callable env whose body can recurse with `call(...)`, without needing a named
+  function or special recursive-lambda form.
+
+### Changed
+
+- Clarified the spawned-task completion contract: a task finishes only by
+  calling its `&k` callback, failing, or being cancelled. A body that returns
+  without calling `&k` leaves the task running; the runtime does not diagnose
+  it, and if no host work remains its pending continuations simply never run.
+  `wait_timeout` and `timeout_ms` bound waits.
+
+### Fixed
+
+- CLI module probing now reports any `realpath` or `read_text` failure as a
+  module load failure instead of propagating non-OS errors.
+
 ## [0.3.1]
 
 ### Changed

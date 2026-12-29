@@ -3101,3 +3101,13 @@ async test "top-level runtime errors keep an empty call trace" {
   }
   fail("expected an error, got \{value.display()}")
 }
+
+///|
+async test "a lambda can recurse through call" {
+  assert_eq(
+    run(
+      "$xs = range(1, 7); $xs.map { $n -> if $n <= 1 then 1 else $n * call($n - 1) }",
+    ),
+    "=> @{1, 2, 6, 24, 120, 720}",
+  )
+}

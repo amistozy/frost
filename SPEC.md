@@ -625,6 +625,10 @@ same way; their right-hand sides read the starting frame/subject.
   call site. A lambda written after a dot (`$e.{ ... -> body }`) closes over the
   receiver `$e`; a lambda passed as a trailing block argument is evaluated where
   the call is written, so it closes over the value at the call site.
+- A lambda's body can invoke `call(...)` to call the same lambda again: the
+  lambda value is the subject and its scope binds `&call`, so self-recursion
+  follows the ordinary callable-value call contract without a separate naming
+  or recursion form.
 - A trailing block after a name, ambient or dot call is appended as a lambda
   argument. A block with an arrow header is that lambda; a plain block becomes a
   zero-argument lambda whose body is the block. Multiple trailing blocks are
@@ -1016,11 +1020,16 @@ register asynchronous host functions through the embedding API (section 12).
   and callback builtins such as `map`/`filter`/`fold`/`each`/`sort_by` stay
   synchronous; after an asynchronous operation, write the following steps in
   the continuation block reached through `<-`.
+- Async work runs on MoonBit's single-threaded cooperative async runtime. Frost
+  code between host suspension points runs atomically; there is no separate
+  Frost event loop.
 - `Interpreter::eval_async(source)` is the interpreter's public evaluation
   entry point. It establishes a MoonBit task group, runs the program, and waits
-  for all pending operations and spawned tasks. It answers the root task's final
-  continuation value, or the initial program value when no continuation ran.
-  Budgets configured on the interpreter are reset at the start of each
+  for all pending host operations and spawned task work. It answers the root
+  task's final continuation value, or the initial program value when no
+  continuation ran. An unfinished Frost task whose host work has ended does not
+  by itself keep the task group alive, so continuations waiting on it do not
+  run. Budgets configured on the interpreter are reset at the start of each
   evaluation.
 - A successful operation resumes its continuation with the result. A failed
   operation records its reason in the calling task's error slot and resumes the
@@ -1036,8 +1045,13 @@ register asynchronous host functions through the embedding API (section 12).
   with the result, usually written `$result <- $task.wait; rest`. A task that
   finishes with `nil` while its own error slot holds text, or raises a runtime
   error, transfers its failure reason to the waiting task and yields `nil`.
-  `eval_async` waits for all spawned tasks before returning; tasks share the
-  interpreter's output buffer.
+  A task completes only by calling its callback, failing, or being cancelled. A
+  body that returns without calling the callback leaves the task running; the
+  runtime neither auto-completes it nor reports an error, just as an unresolved
+  promise remains pending, and if no host work keeps evaluation alive its
+  pending continuations do not run. Waiters can bound the wait with
+  `$task.wait_timeout($ms)` or the interpreter's `timeout_ms` budget. Tasks share
+  the interpreter's output buffer.
 - `$task.cancel` fails a not-yet-completed task with reason `task cancelled`,
   cancels its pending host operation and waits, marks pending waits inactive,
   recursively cancels child tasks, and wakes waiters with `nil`; cancelling a

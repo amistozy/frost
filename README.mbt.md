@@ -106,8 +106,10 @@ carrying the current payload and scope snapshot with `&call` bound, so passing
 it around captures the scope where it was read.
 
 A lambda `{ $x -> body }` is sugar for the current value with
-`call($x) = body`, and `$e.{ $x -> body }` closes over `$e`. Trailing blocks
-become lambda arguments, and `$x, $y <- f(a); rest` is sugar for
+`call($x) = body`, and `$e.{ $x -> body }` closes over `$e`. Because the lambda
+is itself a callable env, its body can invoke `call(...)` to run the same lambda
+again, so recursive lambdas need no named function or separate recursion form.
+Trailing blocks become lambda arguments, and `$x, $y <- f(a); rest` is sugar for
 `f(a) { $x, $y -> rest }`. Tail calls use constant stack space.
 
 ```frost
@@ -127,6 +129,12 @@ $e = { $x = 10 };
 &g = $e.{ $y -> $x + $y };
 
 > g(5); // 15: the dot lambda closed over $e
+
+$factorials = range(1, 7).map { $n ->
+  if $n <= 1 then 1 else $n * call($n - 1)
+};
+
+> $factorials; // @{1, 2, 6, 24, 120, 720}
 ```
 
 ### Strings and interpolation
@@ -300,6 +308,13 @@ the body receives a completion callback `&k` and calls `k(result)` when done.
 with a `wait timed out` fallback without cancelling the task, and
 `wait_any($tasks)` waits for the first completed task in a non-empty vector.
 
+A task completes only by calling its `k` callback, failing, or being cancelled.
+A body that returns without calling `k` leaves the task running; the runtime
+neither auto-completes it nor reports an error, just as an unresolved promise
+remains pending. Use `$task.wait_timeout($ms)` or the interpreter's `timeout_ms`
+budget to bound waits. When no host operation or task keeps evaluation alive,
+continuations waiting on unfinished Frost tasks do not run.
+
 ```frost
 $first = spawn { &k ->
   > "first: start";
@@ -326,8 +341,10 @@ strings. `http_get($url)` answers an env with `$status` and decoded `$body`.
 Operational failures record their reason and resume with `nil`.
 
 `Interpreter::eval_async` is the public evaluation entry point: it runs the
-program inside MoonBit's async runtime and waits for pending operations and
-spawned tasks, answering the root task's final continuation value.
+program inside MoonBit's async runtime and waits for pending host operations and
+spawned task work, answering the root task's final continuation value. An
+unfinished Frost task with no remaining host work does not keep the evaluation
+alive.
 
 ## Command-line interface
 
