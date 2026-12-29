@@ -363,20 +363,25 @@ fn insert_host_builtin(
 }
 
 ///|
+/// Whether the builder can share the default builtin table unchanged.
+fn InterpreterBuilder::uses_default_table(self : InterpreterBuilder) -> Bool {
+  self.allow_filesystem &&
+  self.filesystem_root is None &&
+  self.allow_process &&
+  self.process_commands is None &&
+  self.allow_http &&
+  self.http_hosts is None &&
+  self.functions.is_empty() &&
+  self.async_functions.is_empty() &&
+  self.context_functions.is_empty() &&
+  self.async_context_functions.is_empty()
+}
+
+///|
 /// Build the configured interpreter.
 pub fn InterpreterBuilder::build(self : InterpreterBuilder) -> Interpreter {
   let fs_root = if self.allow_filesystem { self.filesystem_root } else { None }
-  let default_table = self.allow_filesystem &&
-    self.filesystem_root is None &&
-    self.allow_process &&
-    self.process_commands is None &&
-    self.allow_http &&
-    self.http_hosts is None &&
-    self.functions.is_empty() &&
-    self.async_functions.is_empty() &&
-    self.context_functions.is_empty() &&
-    self.async_context_functions.is_empty()
-  let mut table = if default_table {
+  let mut table = if self.uses_default_table() {
     builtin_table
   } else {
     builtin_environment_with(
