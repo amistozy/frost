@@ -2357,7 +2357,7 @@ test "async and file builtins live in the shared builtin table" {
 
 ///|
 test "number writing groups digits correctly" {
-  let render = fn(number : Double) {
+  let render = (number : Double) => {
     let builder = StringBuilder()
     write_number(builder, number)
     builder.to_string()

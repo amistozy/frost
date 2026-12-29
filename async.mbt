@@ -560,7 +560,7 @@ fn builtin_spawn(call : BuiltinCall) -> Value raise FrostError {
   }
   let callback = Value::task_done(task)
   ignore(
-    group.spawn(fn() {
+    group.spawn(() => {
       if !task.is_finished() {
         let previous = interp.runtime.current_task
         interp.runtime.current_task = Some(task)
@@ -784,7 +784,7 @@ async fn Interpreter::run_eval_group(
   program : CoreNode,
   failure : Array[FrostError?],
 ) -> Unit noraise {
-  @async.with_task_group(fn(group) {
+  @async.with_task_group(group => {
     let root = FrostTask::new(0)
     self.runtime.group = Some(group)
     self.runtime.current_task = None
@@ -792,7 +792,7 @@ async fn Interpreter::run_eval_group(
     self.runtime.root_continued = false
     self.runtime.failure = None
     self.runtime.next_task_id = 1
-    group.add_defer(fn() nocancel {
+    group.add_defer(() => {
       self.runtime.group = None
       self.runtime.current_task = None
     })

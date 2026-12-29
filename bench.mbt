@@ -14,7 +14,7 @@ fn bench_eval(interpreter : Interpreter, source : String) -> Unit {
 /// Benchmark one source in a fresh interpreter, discarding the value.
 fn bench_source(b : @bench.T, source : String) -> Unit {
   let interpreter = Interpreter::new()
-  b.bench(fn() { bench_eval(interpreter, source) })
+  b.bench(() => bench_eval(interpreter, source))
 }
 
 ///|
@@ -76,7 +76,7 @@ test "map reads" (b : @bench.T) {
 test "printing" (b : @bench.T) {
   let interpreter = Interpreter::new()
   let source = "range(0, 2000).fold(0) { $acc, $x -> { println($x); $acc } }"
-  b.bench(fn() {
+  b.bench(() => {
     bench_eval(interpreter, source)
     ignore(interpreter.take_output())
   })
