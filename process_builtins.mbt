@@ -3,7 +3,7 @@
 async fn builtin_async_run_process(
   args : Array[Value],
 ) -> Result[Value, String] {
-  if args.length() != 2 {
+  guard args.length() == 2 else {
     return Err("`run_process` expects 2 arguments, got \{args.length()}")
   }
   guard args[0].as_string() is Some(command) else {
@@ -44,9 +44,7 @@ async fn builtin_async_run_process(
 /// arguments still reach the underlying builtin for their usual diagnostics.
 fn restricted_run_process_builtin(commands : Array[String]) -> BuiltinFn {
   async_host_builtin_fn("run_process", async fn(args) {
-    if args.length() != 2 {
-      return builtin_async_run_process(args)
-    }
+    guard args.length() == 2 else { return builtin_async_run_process(args) }
     guard args[0].as_string() is Some(command) else {
       return builtin_async_run_process(args)
     }

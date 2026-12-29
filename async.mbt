@@ -476,13 +476,13 @@ fn async_host_context_builtin_fn(
 /// The real-time `sleep($ms, &k)` operation: waits for non-negative integer
 /// milliseconds on MoonBit's async runtime before resuming its continuation.
 async fn builtin_async_sleep(args : Array[Value]) -> Result[Value, String] {
-  if args.length() != 1 {
+  guard args.length() == 1 else {
     return Err("`sleep` expects 1 argument, got \{args.length()}")
   }
   guard args[0].as_number() is Some(ms) else {
     return Err("`sleep` expects a non-negative integer number of milliseconds")
   }
-  if !ms.is_finite() || ms < 0.0 || ms != ms.floor() || ms > 2147483647.0 {
+  guard ms.is_finite() && ms >= 0.0 && ms == ms.floor() && ms <= 2147483647.0 else {
     return Err("`sleep` expects a non-negative integer number of milliseconds")
   }
   @async.sleep(ms.to_int())

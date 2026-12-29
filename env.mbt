@@ -1,52 +1,50 @@
-///|
-/// The environment is an immutable evaluation frame: the names this frame bound,
-/// the subject's scope overlay, the names of the code that opened the frame, the
-/// subject value itself, and the prepared slots. A normal lookup tries the
-/// frame's own names, then the subject's overlay, then the shared initial builtin
-/// table; the ambient is reached only through the explicit `^` syntax.
-///
-/// Every value is a payload plus an optional scope overlay over the shared
-/// initial builtin table. A literal uses no overlay (`scope = None`); a value
-/// extended by a dot block or a callable wrapper carries only its own names,
-/// never a copy of the builtins. Keeping the frame's own names in a table of
-/// their own makes a bind cheap, and a frame hands its own names to the frames
-/// opened inside it by merging them into their `ambient`, once per frame — or by
-/// sharing its own table when there is nothing to lay it over.
-///
-/// The program's frame is the first dot block and never ends: `bindings` is the
-/// empty overlay, `own` starts empty, `ambient` stays empty for the whole
-/// program, and `subject` is the builtin scope value.
-///
-/// A dot form switches the subject. `receiver.{ ... }`, `receiver.name(...)` and
-/// `receiver.$name` run in a frame whose `bindings` are the receiver's scope
-/// overlay (empty for a literal) and whose `subject` is the receiver value;
-/// builtins are still reached through the shared initial table.
-///
-/// Every switch rebuilds the frame around the receiver's scope: `own` empties
-/// into the `ambient` and the previous subject's scope is forgotten, so earlier
-/// names stay visible but no longer shadow the receiver's scope or join the
-/// value the block answers. A `nil` receiver resolves to the current `self` (the
-/// subject with the frame's own names over its scope), so `nil.{ ... }` opens
-/// the same frame as `self.{ ... }`.
-///
-/// `self = value` builds that same frame over the frame it is written in, which is
-/// what makes `{ ...; self = $e; ... }` and `$e.{ ... }` one form. A switch to
-/// another value rebuilds the frame the same way, so its earlier own names sink
-/// into the ambient.
-///
-/// An expression statement evaluates for its value and effects without changing
-/// the frame. The explicit `.e` sugar (or `self = e`) is what threads the value as
-/// the subject, so a value it answers updates the environment as a side effect.
-///
-/// There are no binding cells: `bind` returns a new environment and leaves the
-/// old one intact, so a block threads an extended environment through its
-/// statements and leaving the block is returning to the previous value.
-///
-/// A frame also carries the values a binding list prepared in `CPrepare`, which
-/// its body reads by negative `CPrepared` index. The values live in the frame
-/// rather than beside the interpreter, so a nested prepare builds another frame
-/// without disturbing the slots its caller is still reading.
-///
+// The environment is an immutable evaluation frame: the names this frame bound,
+// the subject's scope overlay, the names of the code that opened the frame, the
+// subject value itself, and the prepared slots. A normal lookup tries the
+// frame's own names, then the subject's overlay, then the shared initial builtin
+// table; the ambient is reached only through the explicit `^` syntax.
+//
+// Every value is a payload plus an optional scope overlay over the shared
+// initial builtin table. A literal uses no overlay (`scope = None`); a value
+// extended by a dot block or a callable wrapper carries only its own names,
+// never a copy of the builtins. Keeping the frame's own names in a table of
+// their own makes a bind cheap, and a frame hands its own names to the frames
+// opened inside it by merging them into their `ambient`, once per frame — or by
+// sharing its own table when there is nothing to lay it over.
+//
+// The program's frame is the first dot block and never ends: `bindings` is the
+// empty overlay, `own` starts empty, `ambient` stays empty for the whole
+// program, and `subject` is the builtin scope value.
+//
+// A dot form switches the subject. `receiver.{ ... }`, `receiver.name(...)` and
+// `receiver.$name` run in a frame whose `bindings` are the receiver's scope
+// overlay (empty for a literal) and whose `subject` is the receiver value;
+// builtins are still reached through the shared initial table.
+//
+// Every switch rebuilds the frame around the receiver's scope: `own` empties
+// into the `ambient` and the previous subject's scope is forgotten, so earlier
+// names stay visible but no longer shadow the receiver's scope or join the
+// value the block answers. A `nil` receiver resolves to the current `self` (the
+// subject with the frame's own names over its scope), so `nil.{ ... }` opens
+// the same frame as `self.{ ... }`.
+//
+// `self = value` builds that same frame over the frame it is written in, which is
+// what makes `{ ...; self = $e; ... }` and `$e.{ ... }` one form. A switch to
+// another value rebuilds the frame the same way, so its earlier own names sink
+// into the ambient.
+//
+// An expression statement evaluates for its value and effects without changing
+// the frame. The explicit `.e` sugar (or `self = e`) is what threads the value as
+// the subject, so a value it answers updates the environment as a side effect.
+//
+// There are no binding cells: `bind` returns a new environment and leaves the
+// old one intact, so a block threads an extended environment through its
+// statements and leaving the block is returning to the previous value.
+//
+// A frame also carries the values a binding list prepared in `CPrepare`, which
+// its body reads by negative `CPrepared` index. The values live in the frame
+// rather than beside the interpreter, so a nested prepare builds another frame
+// without disturbing the slots its caller is still reading.
 
 ///|
 /// The ambient table: names bound by the code that opened a frame, with any bare

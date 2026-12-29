@@ -1,7 +1,7 @@
 ///|
 /// Perform an HTTP GET and collect the response body as a Frost env.
 async fn builtin_async_http_get(args : Array[Value]) -> Result[Value, String] {
-  if args.length() != 1 {
+  guard args.length() == 1 else {
     return Err("`http_get` expects 1 argument, got \{args.length()}")
   }
   guard args[0].as_string() is Some(url) else {
@@ -75,9 +75,7 @@ fn http_url_allowed(url : String, hosts : Array[String]) -> Bool {
 /// ignored.
 fn restricted_http_get_builtin(hosts : Array[String]) -> BuiltinFn {
   async_host_builtin_fn("http_get", async fn(args) {
-    if args.length() != 1 {
-      return builtin_async_http_get(args)
-    }
+    guard args.length() == 1 else { return builtin_async_http_get(args) }
     guard args[0].as_string() is Some(url) else {
       return builtin_async_http_get(args)
     }
