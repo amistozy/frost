@@ -7,10 +7,10 @@ pub fn Value::to_json(self : Value) -> Json? {
     PNil => Some(Json::null())
     PBool(value) => Some(Json::boolean(value))
     PNumber(value) =>
-      if value.is_nan() || value.is_inf() {
-        None
-      } else {
+      if value.is_finite() {
         Some(Json::number(value))
+      } else {
+        None
       }
     PString(text) => Some(Json::string(text))
     PVector(VectorValue(items)) => {

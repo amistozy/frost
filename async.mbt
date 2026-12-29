@@ -473,6 +473,13 @@ fn async_host_context_builtin_fn(
 }
 
 ///|
+/// Whether `ms` is a non-negative integer number of milliseconds representable
+/// as a 32-bit signed integer.
+fn is_millisecond_count(ms : Double) -> Bool {
+  ms.is_finite() && ms >= 0.0 && ms == ms.floor() && ms <= 2147483647.0
+}
+
+///|
 /// The real-time `sleep($ms, &k)` operation: waits for non-negative integer
 /// milliseconds on MoonBit's async runtime before resuming its continuation.
 async fn builtin_async_sleep(args : Array[Value]) -> Result[Value, String] {
@@ -482,7 +489,7 @@ async fn builtin_async_sleep(args : Array[Value]) -> Result[Value, String] {
   guard args[0].as_number() is Some(ms) else {
     return Err("`sleep` expects a non-negative integer number of milliseconds")
   }
-  guard ms.is_finite() && ms >= 0.0 && ms == ms.floor() && ms <= 2147483647.0 else {
+  guard is_millisecond_count(ms) else {
     return Err("`sleep` expects a non-negative integer number of milliseconds")
   }
   @async.sleep(ms.to_int())
@@ -653,7 +660,7 @@ fn builtin_cancel(call : BuiltinCall) -> Value raise FrostError {
 /// Parse the timeout argument of `wait_timeout`.
 fn expect_timeout_ms(value : Value, pos : Position) -> Int32 raise FrostError {
   let ms = expect_number(value, "wait_timeout", pos)
-  if !ms.is_finite() || ms < 0.0 || ms != ms.floor() || ms > 2147483647.0 {
+  guard is_millisecond_count(ms) else {
     raise eval_error(
       pos, "`wait_timeout` expects a non-negative integer number of milliseconds",
     )

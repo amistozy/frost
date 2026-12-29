@@ -447,7 +447,7 @@ fn expect_integer(
   pos : Position,
 ) -> Int32 raise FrostError {
   let number = expect_number(value, name, pos)
-  if number.is_nan() ||
+  if !number.is_finite() ||
     number < -2147483648.0 ||
     number > 2147483647.0 ||
     number != number.floor() {
@@ -972,7 +972,7 @@ fn[A] sort_values(
 /// Whether `value` is a number with a place in the order: NaN has none.
 #inline
 fn is_ordered_number(value : Value) -> Bool {
-  value.payload is PNumber(number) && number == number
+  value.payload is PNumber(number) && !number.is_nan()
 }
 
 ///|

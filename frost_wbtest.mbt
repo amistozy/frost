@@ -2475,7 +2475,7 @@ test "call traces ignore non-runtime errors and keep existing traces" {
     task: 0,
   }
   let error = RuntimeError(Position::new(2, 1), "boom", existing)
-  assert_true(error.needs_trace() == false)
+  assert_false(error.needs_trace())
   match error.with_call_trace(CallTrace::empty()) {
     RuntimeError(_, _, trace) => assert_eq(trace.frames.length(), 1)
     _ => fail("expected a runtime error")
