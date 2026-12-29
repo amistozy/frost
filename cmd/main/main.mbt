@@ -347,7 +347,7 @@ fn interpreter_for(
 async fn run_source_at(
   base_dir : String,
   source : String,
-  show_result : Bool,
+  show_result~ : Bool,
 ) -> Unit {
   let table : ModuleTable = []
   let visited : Array[String] = []
@@ -366,8 +366,8 @@ async fn run_source_at(
 
 ///|
 /// Evaluate a program whose module paths resolve from the current directory.
-async fn run_source(source : String, show_result : Bool) -> Unit {
-  run_source_at(@env.current_dir().unwrap_or("."), source, show_result)
+async fn run_source(source : String, show_result~ : Bool) -> Unit {
+  run_source_at(@env.current_dir().unwrap_or("."), source, show_result~)
 }
 
 ///|
@@ -383,7 +383,7 @@ async fn run_file(path : String) -> Unit {
     @os_error.OsError(_, ..) => "."
     error => raise error
   }
-  run_source_at(path_dir(base_dir), source, false)
+  run_source_at(path_dir(base_dir), source, show_result=false)
 }
 
 ///|
@@ -432,10 +432,10 @@ fn main {
       report_error("cannot combine `-e` with a file argument")
       @env.exit(1)
     }
-    run_source(text, true)
+    run_source(text, show_result=true)
   } else if input is Some(["-", ..]) {
     let text = read_stdin()
-    run_source(text, false)
+    run_source(text, show_result=false)
   } else if input is Some([path, ..]) {
     run_file(path)
   } else {

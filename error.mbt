@@ -223,15 +223,14 @@ fn FrameStack::clear(self : FrameStack) -> Unit {
 fn FrameStack::snapshot(self : FrameStack, task : Int32) -> CallTrace {
   let depth = self.depth
   let kept = if depth < MAX_TRACE_FRAMES { depth } else { MAX_TRACE_FRAMES }
-  let frames : Array[CallFrame] = Array(capacity=kept)
-  for offset in 0..<kept {
+  let frames : Array[CallFrame] = Array::makei(kept, offset => {
     let index = depth - 1 - offset
-    frames.push({
+    {
       name: display_call_name(self.names[index]),
       position: self.positions[index],
       module_id: None,
-    })
-  }
+    }
+  })
   { frames, omitted: depth - kept, task, }
 }
 
@@ -301,11 +300,7 @@ fn drop_failing_frame(
   position : Position,
 ) -> Array[CallFrame] {
   if frames.length() > 0 && same_position(frames[0].position, position) {
-    let rest : Array[CallFrame] = Array(capacity=frames.length() - 1)
-    for index in 1..<frames.length() {
-      rest.push(frames[index])
-    }
-    rest
+    frames[1:].to_owned()
   } else {
     frames
   }

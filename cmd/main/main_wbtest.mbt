@@ -163,9 +163,9 @@ async test "cli module preloading, loader and interpreter" {
   }
   assert_eq(interpreter.display(value), "@{42, 8}")
   // CLI entry points run without printing when the program is silent.
-  run_source_at(base, "$m = ./mod; $m.$answer", false)
-  run_source_at(base, "nil", true)
-  run_source("nil", false)
+  run_source_at(base, "$m = ./mod; $m.$answer", show_result=false)
+  run_source_at(base, "nil", show_result=true)
+  run_source("nil", show_result=false)
   run_file("\{base}/entry.frost")
   clean_cli_fixtures(base)
 }

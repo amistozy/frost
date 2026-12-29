@@ -23,15 +23,21 @@ fn is_drive_letter(c : Char) -> Bool {
 }
 
 ///|
-fn is_absolute_fs_path(path : String) -> Bool {
-  path.has_prefix("/") ||
-  path.has_prefix("\\") ||
-  (
-    path.length() >= 2 &&
+/// The length of a drive prefix like `C:`, or `0` when there is none.
+fn drive_prefix_length(path : String) -> Int32 {
+  if path.length() >= 2 &&
     path.get_char(1) is Some(':') &&
     path.get_char(0) is Some(first) &&
-    is_drive_letter(first)
-  )
+    is_drive_letter(first) {
+    2
+  } else {
+    0
+  }
+}
+
+///|
+fn is_absolute_fs_path(path : String) -> Bool {
+  path.has_prefix("/") || path.has_prefix("\\") || drive_prefix_length(path) > 0
 }
 
 ///|
@@ -44,10 +50,7 @@ fn normalize_fs_path(path : String) -> String {
   if slash.has_prefix("/") {
     prefix = "/"
     rest = slash[1:].to_owned()
-  } else if slash.length() >= 2 &&
-    slash.get_char(1) is Some(':') &&
-    slash.get_char(0) is Some(first) &&
-    is_drive_letter(first) {
+  } else if drive_prefix_length(slash) > 0 {
     prefix = "\{slash[:2]}/"
     if slash.length() >= 3 && slash.get_char(2) is Some('/') {
       rest = slash[3:].to_owned()

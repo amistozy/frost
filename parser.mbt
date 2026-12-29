@@ -2272,7 +2272,7 @@ fn Parser::parse_pattern(self : Parser) -> Pattern raise FrostError {
     }
     pattern = POr(alternatives)
   }
-  guard pattern_with_placement_ok(pattern, false) else {
+  guard pattern_with_placement_ok(pattern, allow_with=false) else {
     raise self.error("`with` is only allowed on an alternative of `|`")
   }
   pattern
@@ -2322,34 +2322,45 @@ fn collect_pattern_bindings(pattern : Pattern, out : Array[String]) -> Unit {
 
 ///|
 /// Whether every `with` in the pattern sits directly on an alternative of `|`.
-fn pattern_with_placement_ok(pattern : Pattern, allow_with : Bool) -> Bool {
+fn pattern_with_placement_ok(pattern : Pattern, allow_with~ : Bool) -> Bool {
   match pattern {
-    PWith(inner, _) => allow_with && pattern_with_placement_ok(inner, false)
+    PWith(inner, _) =>
+      allow_with && pattern_with_placement_ok(inner, allow_with=false)
     POr(alternatives) => {
       for alternative in alternatives {
-        guard pattern_with_placement_ok(alternative, true) else { return false }
+        guard pattern_with_placement_ok(alternative, allow_with=true) else {
+          return false
+        }
       }
       true
     }
-    PAlias(inner, _) => pattern_with_placement_ok(inner, false)
+    PAlias(inner, _) => pattern_with_placement_ok(inner, allow_with=false)
     PVector(prefix, _, suffix) => {
       for item in prefix {
-        guard pattern_with_placement_ok(item, false) else { return false }
+        guard pattern_with_placement_ok(item, allow_with=false) else {
+          return false
+        }
       }
       for item in suffix {
-        guard pattern_with_placement_ok(item, false) else { return false }
+        guard pattern_with_placement_ok(item, allow_with=false) else {
+          return false
+        }
       }
       true
     }
     PMap(entries, _) => {
       for (_, subpattern) in entries {
-        guard pattern_with_placement_ok(subpattern, false) else { return false }
+        guard pattern_with_placement_ok(subpattern, allow_with=false) else {
+          return false
+        }
       }
       true
     }
     PEnv(fields) => {
       for (_, subpattern) in fields {
-        guard pattern_with_placement_ok(subpattern, false) else { return false }
+        guard pattern_with_placement_ok(subpattern, allow_with=false) else {
+          return false
+        }
       }
       true
     }
