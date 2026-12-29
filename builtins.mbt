@@ -211,13 +211,16 @@ fn plain_builtins() -> Array[BuiltinEntry] {
 }
 
 ///|
-/// The table the program starts from: every builtin under its `&` name, built
-/// in a single pass instead of one insertion per name.
-///
-/// It becomes the initial environment — the builtins and nothing else, frozen
-/// — and the program runs in a frame over it, with the builtins themselves as
-/// its subject, so `self` is that environment. The program's frame grows from
-/// there; this table never does.
+/// Append one builtin under its `&` name to the pairs the initial map is
+/// built from.
+fn append_builtin_entry(
+  pairs : ValueEntries,
+  name : String,
+  shape : BuiltinShape,
+  body : BuiltinFn,
+) -> Unit {
+  pairs.push(("&\{name}", Value::function(Builtin(name, shape, body))))
+}
 
 ///|
 /// Append one builtin table's entries into the pairs the initial map is built
@@ -227,7 +230,7 @@ fn append_builtin_entries(
   builtins : Array[BuiltinEntry],
 ) -> Unit {
   for (name, shape, body) in builtins {
-    pairs.push(("&\{name}", Value::function(Builtin(name, shape, body))))
+    append_builtin_entry(pairs, name, shape, body)
   }
 }
 
@@ -258,7 +261,7 @@ fn append_allowed_plain_builtins(
 ) -> Unit {
   for (name, shape, body) in builtins {
     if builtin_allowed(name, filesystem, process, http) {
-      pairs.push(("&\{name}", Value::function(Builtin(name, shape, body))))
+      append_builtin_entry(pairs, name, shape, body)
     }
   }
 }
@@ -281,9 +284,14 @@ fn builtin_environment_with(
 }
 
 ///|
-/// The table every full interpreter starts from, built once for the whole
-/// program. A restricted interpreter builds its own filtered table through
-/// `Interpreter::builder`.
+/// The table the program starts from: every builtin under its `&` name, built
+/// in a single pass instead of one insertion per name.
+///
+/// It becomes the initial environment — the builtins and nothing else, frozen
+/// — and the program runs in a frame over it, with the builtins themselves as
+/// its subject, so `self` is that environment. The program's frame grows from
+/// there; this table never does. A restricted interpreter builds its own
+/// filtered table through `Interpreter::builder`.
 let builtin_table : EnvTable = builtin_environment_with(true, true, true)
 
 ///|

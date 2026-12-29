@@ -67,14 +67,24 @@ fn deliver_host_error(
 }
 
 ///|
+/// Deliver one host function's result according to `mode`.
+fn deliver_host_result(
+  call : BuiltinCall,
+  result : Result[Value, String],
+  mode : HostErrorMode,
+) -> Value raise FrostError {
+  match result {
+    Ok(value) => value
+    Err(reason) => deliver_host_error(call, reason, mode)
+  }
+}
+
+///|
 /// Wrap one synchronous host function as an internal builtin.
 fn host_builtin_fn(function : HostFunction, mode : HostErrorMode) -> BuiltinFn {
   call => {
     let context = host_call_context(call)
-    match function(context.arguments) {
-      Ok(value) => value
-      Err(reason) => deliver_host_error(call, reason, mode)
-    }
+    deliver_host_result(call, function(context.arguments), mode)
   }
 }
 
@@ -87,10 +97,7 @@ fn host_context_builtin_fn(
 ) -> BuiltinFn {
   call => {
     let context = host_call_context(call)
-    match function(context) {
-      Ok(value) => value
-      Err(reason) => deliver_host_error(call, reason, mode)
-    }
+    deliver_host_result(call, function(context), mode)
   }
 }
 
