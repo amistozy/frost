@@ -247,11 +247,7 @@ fn Value::with_call(self : Value, base : EnvTable, function : Value) -> Value {
 /// values have no overlay of their own, so they bind no hooks.
 #inline
 fn Value::hook(self : Value, name : String) -> Value? {
-  if self.scope is Some(table) {
-    table.get(name)
-  } else {
-    None
-  }
+  self.get_field(name)
 }
 
 ///|

@@ -399,10 +399,8 @@ fn Lexer::scan_string(self : Lexer) -> TokenKind raise FrostError {
       let escape_col = self.col
       self.advance()
       let escaped = self.peek()
-      if escaped == '\n' || escaped == 0 {
-        raise unterminated_string_error(start_line, start_col)
-      }
       match escaped {
+        '\n' | 0 => raise unterminated_string_error(start_line, start_col)
         'n' => buffer.write_char('\n')
         't' => buffer.write_char('\t')
         'r' => buffer.write_char('\r')
@@ -433,12 +431,9 @@ fn Lexer::scan_string(self : Lexer) -> TokenKind raise FrostError {
 
 ///|
 fn Lexer::advance_if(self : Lexer, expected : UInt16) -> Bool {
-  if self.peek() == expected {
-    self.advance()
-    true
-  } else {
-    false
-  }
+  guard self.peek() == expected else { return false }
+  self.advance()
+  true
 }
 
 ///|

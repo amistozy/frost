@@ -1432,9 +1432,5 @@ fn builtin_fail(call : BuiltinCall) -> Value raise FrostError {
 fn builtin_why(call : BuiltinCall) -> Value raise FrostError {
   let { interp, .. } = call
   expect_no_arguments(call, "why")
-  if interp.failure_reason() is Some(text) {
-    Value::string(text)
-  } else {
-    Value::nil()
-  }
+  interp.failure_reason().map(Value::string).unwrap_or(Value::nil())
 }
