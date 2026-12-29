@@ -1303,7 +1303,7 @@ fn bind_positional_in_frame(
   if params.length() == count {
     if count == 1 && params[0].name != wildcard_param {
       let own = own_start.insert(params[0].name, values[0])
-      return { own, bindings, ambient, subject, prepare: caller.prepare, }
+      return { ..caller, own, bindings, ambient, subject, }
     }
     if count == 2 &&
       params[0].name != wildcard_param &&
@@ -1311,7 +1311,7 @@ fn bind_positional_in_frame(
       let own = own_start
         .insert(params[0].name, values[0])
         .insert(params[1].name, values[1])
-      return { own, bindings, ambient, subject, prepare: caller.prepare, }
+      return { ..caller, own, bindings, ambient, subject, }
     }
   }
   let mut own = own_start
@@ -1322,14 +1322,14 @@ fn bind_positional_in_frame(
     if index < count {
       own = own.insert(param.name, values[index])
     } else if param.default is Some(default_node) {
-      let frame = { own, bindings, ambient, subject, prepare: caller.prepare, }
+      let frame = { ..caller, own, bindings, ambient, subject, }
       let value = eval_core(interp, frame, default_node)
       own = own.insert(param.name, value)
     } else {
       own = own.insert(param.name, Value::nil())
     }
   }
-  { own, bindings, ambient, subject, prepare: caller.prepare, }
+  { ..caller, own, bindings, ambient, subject, }
 }
 
 ///|
@@ -1353,13 +1353,7 @@ fn bind_small_arguments(
   if params.length() == count {
     if count == 1 && params[0].name != wildcard_param {
       let own = caller.own.insert(params[0].name, arg0)
-      return {
-        own,
-        bindings: caller.bindings,
-        ambient: caller.ambient,
-        subject: target_subject,
-        prepare: caller.prepare,
-      }
+      return { ..caller, own, subject: target_subject, }
     }
     if count == 2 &&
       params[0].name != wildcard_param &&
@@ -1367,13 +1361,7 @@ fn bind_small_arguments(
       let own = caller.own
         .insert(params[0].name, arg0)
         .insert(params[1].name, arg1)
-      return {
-        own,
-        bindings: caller.bindings,
-        ambient: caller.ambient,
-        subject: target_subject,
-        prepare: caller.prepare,
-      }
+      return { ..caller, own, subject: target_subject, }
     }
   }
   let mut own = caller.own
@@ -1384,26 +1372,14 @@ fn bind_small_arguments(
     if index < count {
       own = own.insert(param.name, if index == 0 { arg0 } else { arg1 })
     } else if param.default is Some(default_node) {
-      let frame = {
-        own,
-        bindings: caller.bindings,
-        ambient: caller.ambient,
-        subject: target_subject,
-        prepare: caller.prepare,
-      }
+      let frame = { ..caller, own, subject: target_subject, }
       let value = eval_core(interp, frame, default_node)
       own = own.insert(param.name, value)
     } else {
       own = own.insert(param.name, Value::nil())
     }
   }
-  {
-    own,
-    bindings: caller.bindings,
-    ambient: caller.ambient,
-    subject: target_subject,
-    prepare: caller.prepare,
-  }
+  { ..caller, own, subject: target_subject, }
 }
 
 ///|
@@ -2082,11 +2058,11 @@ fn with_env(env : Env, receiver : Value) -> Env {
     receiver
   }
   {
+    ..env,
     own: empty_env_table,
     bindings: subject_environment(receiver),
     ambient: env.bound_table(),
     subject: receiver,
-    prepare: env.prepare,
   }
 }
 

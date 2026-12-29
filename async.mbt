@@ -391,7 +391,7 @@ fn call_trace_with_frame(trace : CallTrace, frame : CallFrame) -> CallTrace {
       frames.push(existing)
     }
   }
-  { frames, omitted: total - frames.length(), task: trace.task, }
+  { ..trace, frames, omitted: total - frames.length(), }
 }
 
 ///|

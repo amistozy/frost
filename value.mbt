@@ -229,7 +229,7 @@ fn Value::with_scope(self : Value, scope : EnvTable) -> Value {
   if self.payload is PNil {
     Value::env(scope)
   } else {
-    { payload: self.payload, scope: Some(scope), }
+    { ..self, scope: Some(scope), }
   }
 }
 

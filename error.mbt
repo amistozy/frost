@@ -271,7 +271,7 @@ fn Interpreter::snapshot_call_trace(self : Interpreter) -> CallTrace {
     position: frame.position,
     module_id: self.module_id_at(frame.position),
   })
-  { frames, omitted: raw.omitted, task: raw.task, }
+  { ..raw, frames, }
 }
 
 ///|
@@ -318,21 +318,12 @@ fn FrostError::with_call_trace(
     RuntimeError(position, message, current) =>
       if current.frames.is_empty() {
         let frames = drop_failing_frame(trace.frames, position)
-        RuntimeError(position, message, {
-          frames,
-          omitted: trace.omitted,
-          task: trace.task,
-        })
+        RuntimeError(position, message, { ..trace, frames, })
       } else {
         self
       }
     ModuleError(failure) =>
-      ModuleError({
-        spec: failure.spec,
-        module_id: failure.module_id,
-        position: failure.position,
-        cause: failure.cause.with_call_trace(trace),
-      })
+      ModuleError({ ..failure, cause: failure.cause.with_call_trace(trace), })
     _ => self
   }
 }
@@ -358,8 +349,7 @@ fn Interpreter::attach_call_trace(
 /// that have no call context. A module failure answers the trace of its cause.
 pub fn FrostError::call_trace(self : FrostError) -> CallTrace {
   match self {
-    RuntimeError(_, _, trace) =>
-      { frames: trace.frames.copy(), omitted: trace.omitted, task: trace.task, }
+    RuntimeError(_, _, trace) => { ..trace, frames: trace.frames.copy(), }
     ModuleError(failure) => failure.cause.call_trace()
     _ => CallTrace::empty()
   }
@@ -521,8 +511,7 @@ pub fn Interpreter::render_error(
 /// evaluation, innermost frame first. An empty trace reports no active calls.
 pub fn Interpreter::last_trace(self : Interpreter) -> CallTrace {
   match self.last_trace_snapshot {
-    Some(trace) =>
-      { frames: trace.frames.copy(), omitted: trace.omitted, task: trace.task, }
+    Some(trace) => { ..trace, frames: trace.frames.copy(), }
     None => CallTrace::empty()
   }
 }

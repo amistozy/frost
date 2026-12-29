@@ -105,13 +105,7 @@ fn Env::bind(self : Env, name : String, value : Value) -> Env {
 /// The subject's table and the ambient are carried along untouched.
 #inline
 fn Env::with_own(self : Env, own : EnvTable) -> Env {
-  {
-    own,
-    bindings: self.bindings,
-    ambient: self.ambient,
-    subject: self.subject,
-    prepare: self.prepare,
-  }
+  { ..self, own, }
 }
 
 ///|
@@ -124,13 +118,7 @@ fn Env::with_subject(self : Env, subject : Value) -> Env {
   if subject.payload is PNil {
     return self
   }
-  {
-    own: self.own,
-    bindings: self.bindings,
-    ambient: self.ambient,
-    subject,
-    prepare: self.prepare,
-  }
+  { ..self, subject, }
 }
 
 ///|
@@ -151,13 +139,7 @@ fn Env::with_optional_subject(self : Env, subject : Value?) -> Env {
 /// builds another frame instead of replacing this one's slots.
 #inline
 fn Env::with_prepare(self : Env, prepare : Array[Value]) -> Env {
-  {
-    own: self.own,
-    bindings: self.bindings,
-    ambient: self.ambient,
-    subject: self.subject,
-    prepare,
-  }
+  { ..self, prepare, }
 }
 
 ///|

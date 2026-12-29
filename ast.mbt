@@ -325,18 +325,18 @@ fn takes_argument(expression : Node) -> Bool {
 fn append_argument(expression : Node, argument : Arg[Node]) -> Node {
   match expression.expr {
     Call(name, arguments) =>
-      { expr: Call(name, [..arguments, argument]), pos: expression.pos, }
+      { ..expression, expr: Call(name, [..arguments, argument]), }
     AmbientCall(name, arguments) =>
-      { expr: AmbientCall(name, [..arguments, argument]), pos: expression.pos, }
+      { ..expression, expr: AmbientCall(name, [..arguments, argument]), }
     With(receiver, values, { expr: Call(name, arguments), pos: body_pos, }) => {
       let value = take_value(values, argument.value)
       let arguments = [..arguments, { name: argument.name, value, }]
       {
+        ..expression,
         expr: With(receiver, values, {
           expr: Call(name, arguments),
           pos: body_pos,
         }),
-        pos: expression.pos,
       }
     }
     _ => abort("only a call takes an argument")

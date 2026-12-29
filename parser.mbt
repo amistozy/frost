@@ -1701,7 +1701,7 @@ fn single_branch_split(kind : UcsBranchKind, pos : Position) -> UcsSplit {
 
 ///|
 fn with_split_else(split : UcsSplit, fallback : Node?) -> UcsSplit {
-  { branches: split.branches, else_branch: fallback, pos: split.pos, }
+  { ..split, else_branch: fallback, }
 }
 
 ///|
