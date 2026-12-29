@@ -170,18 +170,11 @@ fn Interpreter::record_failure_record(
 ///|
 /// The reason `why` reads from the current task, or from the root slot.
 fn Interpreter::failure_reason(self : Interpreter) -> String? {
-  match self.current_non_root_task() {
-    Some(task) =>
-      match task.failure {
-        Some(failure) => Some(failure.reason)
-        None => None
-      }
-    None =>
-      match self.last_failure {
-        Some(failure) => Some(failure.reason)
-        None => None
-      }
+  let failure = match self.current_non_root_task() {
+    Some(task) => task.failure
+    None => self.last_failure
   }
+  failure.map(record => record.reason)
 }
 
 ///|

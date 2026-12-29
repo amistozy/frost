@@ -134,19 +134,19 @@ fn main {
   println("[hosted program]")
   println(shown)
   let pure = @frost.Interpreter::builder().build()
-  if !report_failure(pure, "read_text(\".\")", "capability denied") {
+  guard report_failure(pure, "read_text(\".\")", "capability denied") else {
     @env.exit(1)
   }
   let bounded = @frost.Interpreter::builder().step_limit(50).build()
-  if !report_failure(
-      bounded, "spin($n) = spin($n + 1);\nspin(0)", "step budget",
-    ) {
+  guard report_failure(
+    bounded, "spin($n) = spin($n + 1);\nspin(0)", "step budget",
+  ) else {
     @env.exit(1)
   }
   let nested = @frost.Interpreter::builder().build()
-  if !report_failure(
-      nested, "inner($x) = 1 / $x;\nouter($x) = inner($x) + 1;\nouter(0)", "call trace",
-    ) {
+  guard report_failure(
+    nested, "inner($x) = 1 / $x;\nouter($x) = inner($x) + 1;\nouter(0)", "call trace",
+  ) else {
     @env.exit(1)
   }
 }

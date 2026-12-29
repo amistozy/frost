@@ -108,12 +108,14 @@ let true_value : Value = { payload: PBool(true), scope: None, }
 let false_value : Value = { payload: PBool(false), scope: None, }
 
 ///|
+/// The `nil` value. Every `nil` the interpreter produces is this shared value.
 #inline
 pub fn Value::nil() -> Value {
   nil_value
 }
 
 ///|
+/// Build a boolean value; `true` and `false` are shared constants.
 #inline
 pub fn Value::boolean(value : Bool) -> Value {
   if value {
@@ -149,6 +151,7 @@ let small_numbers : Array[Value] = Array::makei(
 )
 
 ///|
+/// Build a numeric value, reusing shared constants for small integral numbers.
 #inline
 pub fn Value::number(value : Double) -> Value {
   if value >= SMALL_NUMBER_MIN_DOUBLE && value <= SMALL_NUMBER_MAX_DOUBLE {
@@ -161,6 +164,7 @@ pub fn Value::number(value : Double) -> Value {
 }
 
 ///|
+/// Build a string value.
 #inline
 pub fn Value::string(value : String) -> Value {
   { payload: PString(value), scope: None, }

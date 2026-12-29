@@ -28,7 +28,7 @@ async fn report_example_failure(
 /// a new example is picked up as soon as it is added.
 async fn run_one(name : String) -> Bool {
   let path = "examples/\{name}"
-  if !@fs.exists(path) {
+  guard @fs.exists(path) else {
     @stdio.stderr.write(@utf8.encode("examples: cannot read \{path}\n"))
     return false
   }

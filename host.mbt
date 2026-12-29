@@ -346,6 +346,16 @@ pub fn InterpreterBuilder::output_limit(
 }
 
 ///|
+/// Insert one internal host builtin into a builtin table.
+fn insert_host_builtin(
+  table : EnvTable,
+  name : String,
+  function : BuiltinFn,
+) -> EnvTable {
+  table.insert("&\{name}", Value::function(Builtin(name, Pure, function)))
+}
+
+///|
 /// Build the configured interpreter.
 pub fn InterpreterBuilder::build(self : InterpreterBuilder) -> Interpreter {
   let fs_root = if self.allow_filesystem { self.filesystem_root } else { None }
@@ -368,56 +378,46 @@ pub fn InterpreterBuilder::build(self : InterpreterBuilder) -> Interpreter {
       self.allow_http,
     )
   }
-  if self.allow_process {
-    if self.process_commands is Some(commands) {
-      table = table.insert(
-        "&run_process",
-        Value::function(
-          Builtin("run_process", Pure, restricted_run_process_builtin(commands)),
-        ),
-      )
-    }
+  if self.allow_process && self.process_commands is Some(commands) {
+    table = insert_host_builtin(
+      table,
+      "run_process",
+      restricted_run_process_builtin(commands),
+    )
   }
-  if self.allow_http {
-    if self.http_hosts is Some(hosts) {
-      table = table.insert(
-        "&http_get",
-        Value::function(
-          Builtin("http_get", Pure, restricted_http_get_builtin(hosts)),
-        ),
-      )
-    }
+  if self.allow_http && self.http_hosts is Some(hosts) {
+    table = insert_host_builtin(
+      table,
+      "http_get",
+      restricted_http_get_builtin(hosts),
+    )
   }
   for (name, function) in self.functions {
-    table = table.insert(
-      "&\{name}",
-      Value::function(
-        Builtin(name, Pure, host_builtin_fn(function, self.error_mode)),
-      ),
+    table = insert_host_builtin(
+      table,
+      name,
+      host_builtin_fn(function, self.error_mode),
     )
   }
   for (name, function) in self.context_functions {
-    table = table.insert(
-      "&\{name}",
-      Value::function(
-        Builtin(name, Pure, host_context_builtin_fn(function, self.error_mode)),
-      ),
+    table = insert_host_builtin(
+      table,
+      name,
+      host_context_builtin_fn(function, self.error_mode),
     )
   }
   for (name, function) in self.async_functions {
-    table = table.insert(
-      "&\{name}",
-      Value::function(
-        Builtin(name, Pure, async_host_builtin_fn(name, function)),
-      ),
+    table = insert_host_builtin(
+      table,
+      name,
+      async_host_builtin_fn(name, function),
     )
   }
   for (name, function) in self.async_context_functions {
-    table = table.insert(
-      "&\{name}",
-      Value::function(
-        Builtin(name, Pure, async_host_context_builtin_fn(name, function)),
-      ),
+    table = insert_host_builtin(
+      table,
+      name,
+      async_host_context_builtin_fn(name, function),
     )
   }
   Interpreter::make_with(

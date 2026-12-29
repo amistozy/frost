@@ -259,14 +259,8 @@ fn Interpreter::module_id_at(
   self : Interpreter,
   position : Position,
 ) -> String? {
-  if position.source == 0 {
-    None
-  } else {
-    match self.sources.get(position.source) {
-      Some(entry) => Some(entry.id)
-      None => None
-    }
-  }
+  guard position.source != 0 else { return None }
+  self.sources.get(position.source).map(entry => entry.id)
 }
 
 ///|

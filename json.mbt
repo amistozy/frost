@@ -15,7 +15,7 @@ pub fn Value::to_json(self : Value) -> Json? {
     PString(text) => Some(Json::string(text))
     PVector(VectorValue(items)) => {
       let items_json : Array[Json] = []
-      for item in items.to_array() {
+      for item in items {
         guard item.to_json() is Some(json) else { return None }
         items_json.push(json)
       }
@@ -23,7 +23,7 @@ pub fn Value::to_json(self : Value) -> Json? {
     }
     PMap(MapValue(entries)) => {
       let object : Map[String, Json] = Map([])
-      for (key, value) in entries.to_array() {
+      for (key, value) in entries {
         guard value.to_json() is Some(json) else { return None }
         object.set(key, json)
       }
@@ -48,7 +48,7 @@ pub fn Value::from_json(json : Json) -> Value {
       Value::from_array(items.map(item => Value::from_json(item)))
     Json::Object(object) => {
       let entries : Array[(String, Value)] = []
-      for (key, value) in object.to_array() {
+      for (key, value) in object {
         entries.push((key, Value::from_json(value)))
       }
       Value::from_map(entries)
@@ -60,10 +60,7 @@ pub fn Value::from_json(json : Json) -> Value {
 /// Render a data value as JSON text, or `None` when the value is not JSON
 /// data.
 pub fn Value::to_json_string(self : Value) -> String? {
-  match self.to_json() {
-    Some(json) => Some(json.stringify())
-    None => None
-  }
+  self.to_json().map(json => json.stringify())
 }
 
 ///|

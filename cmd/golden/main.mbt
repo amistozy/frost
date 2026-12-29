@@ -14,9 +14,7 @@ fn main {
   let mut cases = 0
   let mut failures = 0
   for raw in text.split("\n") {
-    if raw.is_blank() {
-      continue
-    }
+    guard !raw.is_blank() else { continue }
     let line = raw.trim().to_owned()
     let case = @json.parse(line) catch {
       _ => {

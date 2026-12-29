@@ -65,7 +65,7 @@ pub fn module_paths(source : String) -> Array[String] raise FrostError {
   tokenize(source[:])
   .iter()
   .filter_map(token => if token.kind is Path(path) { Some(path) } else { None })
-  .to_array()
+  .collect()
 }
 
 ///|
