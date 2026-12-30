@@ -311,8 +311,9 @@ its reason in the current task's error slot, resumes its continuation with
 the body receives a completion callback `&k` and calls `k(result)` when done.
 `$task.wait` waits for the result, `$task.cancel` fails a running task with
 `task cancelled` and propagates to child tasks, `$task.wait_timeout($ms)` waits
-with a `wait timed out` fallback without cancelling the task, and
-`wait_any($tasks)` waits for the first completed task in a non-empty vector.
+with a `wait timed out` fallback without cancelling the task, `wait_any($tasks)`
+waits for the first completed task's value in a non-empty vector, and
+`wait_all($tasks)` waits for every task and returns their values in input order.
 
 A task completes only by calling its `k` callback, failing, or being cancelled.
 A body that returns without calling `k` leaves the task running; the runtime

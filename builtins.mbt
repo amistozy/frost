@@ -205,6 +205,7 @@ fn plain_builtins() -> Array[BuiltinEntry] {
     ("why", Pure, builtin_why),
     ("spawn", Callback, builtin_spawn),
     ("wait_any", Callback, builtin_wait_any),
+    ("wait_all", Callback, builtin_wait_all),
     ..async_plain_builtin_entries(),
     ..fs_plain_builtin_entries(),
     ..json_plain_builtin_entries(),

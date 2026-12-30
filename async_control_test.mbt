@@ -92,7 +92,7 @@ async test "wait_any returns the first completed task" {
     #|$slow = spawn { &k -> <- sleep(1000); k("slow") };
     #|$fast = spawn { &k -> <- yield; k("fast") };
     #|$winner <- wait_any(@{$slow, $fast});
-    #|> @{$winner.$task.type, $winner.$value};
+    #|> $winner;
     #|$slow.cancel;
     #|nil
   ignore(
@@ -100,7 +100,7 @@ async test "wait_any returns the first completed task" {
       error => fail("unexpected error: \{error.message()}")
     },
   )
-  assert_eq(interpreter.take_output(), "@{task, fast}\n")
+  assert_eq(interpreter.take_output(), "fast\n")
 }
 
 ///|
@@ -142,7 +142,7 @@ async test "wait_any on a completed task resumes immediately" {
     #|$task = spawn { &k -> <- yield; k(7) };
     #|$value <- $task.wait;
     #|$winner <- wait_any(@{$task});
-    #|$winner.$value
+    #|$winner
   let value = interpreter.eval_async(source) catch {
     error => fail("unexpected error: \{error.message()}")
   }
@@ -204,4 +204,111 @@ async test "why is nil inside a task before any failure" {
   }
   assert_eq(interpreter.display(value), "nil")
   assert_eq(interpreter.take_output(), "")
+}
+
+///|
+async test "wait_all collects values in input order" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$fast = spawn { &k -> k("fast") };
+    #|$waiting = spawn { &k -> $v <- $fast.wait; k("slow "($v)) };
+    #|$values <- wait_all(@{$waiting, $fast});
+    #|> $values;
+    #|$values
+  let value = interpreter.eval_async(source) catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.take_output(), "@{slow fast, fast}\n")
+  assert_eq(interpreter.display(value), "@{slow fast, fast}")
+}
+
+///|
+async test "wait_all waits for all tasks before reporting a failure" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$failed = spawn { &k -> fail("boom"); k(nil) };
+    #|$sibling = spawn { &k -> <- yield; > "sibling done"; k("ok") };
+    #|$value <- wait_all(@{$failed, $sibling});
+    #|> @{$value, why};
+    #|nil
+  ignore(
+    interpreter.eval_async(source) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(interpreter.take_output(), "sibling done\n@{nil, boom}\n")
+}
+
+///|
+async test "wait_all reports the earliest failed input slot" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$a = spawn { &k -> fail("A"); k(nil) };
+    #|$b = spawn { &k -> fail("B"); k(nil) };
+    #|$va <- $a.wait;
+    #|$vb <- $b.wait;
+    #|$value <- wait_all(@{$a, $b});
+    #|> @{$value, why};
+    #|nil
+  ignore(
+    interpreter.eval_async(source) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(interpreter.take_output(), "@{nil, A}\n")
+}
+
+///|
+async test "wait_all handles empty, completed and repeated tasks" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$a = spawn { &k -> k(1) };
+    #|$b = spawn { &k -> k(2) };
+    #|$va <- $a.wait;
+    #|$vb <- $b.wait;
+    #|$values <- wait_all(@{$a, $b});
+    #|$empty <- wait_all(@{});
+    #|$repeated <- wait_all(@{$a, $a});
+    #|@{$values, $empty, $repeated}
+  let value = interpreter.eval_async(source) catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(value), "@{@{1, 2}, @{}, @{1, 1}}")
+  assert_eq(interpreter.take_output(), "")
+}
+
+///|
+async test "cancelling a task waiting on wait_all stops its continuation" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$a = spawn { &k -> <- sleep(1000); k(1) };
+    #|$b = spawn { &k -> <- sleep(1000); k(2) };
+    #|$waiter = spawn { &k -> $values <- wait_all(@{$a, $b}); > "bad"; k($values) };
+    #|<- yield;
+    #|$waiter.cancel;
+    #|$a.cancel;
+    #|$b.cancel;
+    #|$value <- $waiter.wait;
+    #|> @{$value, why};
+    #|nil
+  ignore(
+    interpreter.eval_async(source) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(interpreter.take_output(), "@{nil, task cancelled}\n")
+}
+
+///|
+async test "wait_all validates its vector and task elements" {
+  assert_true(
+    runtime_error_of("$v <- wait_all(42); nil").contains(
+      "`wait_all` expects a vector of tasks, got number",
+    ),
+  )
+  assert_true(
+    runtime_error_of("$v <- wait_all(@{1}); nil").contains(
+      "`wait_all` expects a task, got number",
+    ),
+  )
 }

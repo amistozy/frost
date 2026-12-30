@@ -6,8 +6,9 @@ priv enum TaskHandleValue {
 }
 
 ///|
-/// Shared activation state for one wait registration. All waiters registered by
-/// a single `wait_any` share one token so only the first completion resumes.
+/// Shared activation state for one wait registration. The waiters registered
+/// together share one token: `wait_any` deactivates it on the first completion,
+/// while `wait_all` keeps it active until every slot has completed.
 #unsafe_cycle_free
 priv struct WaitToken {
   mut active : Bool
@@ -20,6 +21,25 @@ fn WaitToken::new() -> WaitToken {
 }
 
 ///|
+/// Shared completion state for one `wait_all` call: each completed slot
+/// decrements `remaining`, records its value, and the last completion resumes
+/// the waiting continuation once.
+#unsafe_cycle_free
+priv struct WaitAllState {
+  mut remaining : Int32
+  results : Array[Value]
+  mut failure : FailureRecord?
+  mut failed_slot : Int32
+}
+
+///|
+/// Build a wait-all state for `count` task slots.
+fn WaitAllState::new(count : Int32) -> WaitAllState {
+  let results : Array[Value] = Array::makei(count, _ => Value::nil())
+  { remaining: count, results, failure: None, failed_slot: 0, }
+}
+
+///|
 /// One pending wait continuation on a spawned task.
 #unsafe_cycle_free
 priv struct TaskWaiter {
@@ -28,21 +48,24 @@ priv struct TaskWaiter {
   env : Env
   task : FrostTask?
   pos : Position
-  wait_any : Bool
+  all : WaitAllState?
+  slot : Int32
   mut timeout_task : @async.Task[Unit]?
 }
 
 ///|
-/// Build a waiter whose timeout task starts empty.
+/// Build a waiter whose timeout task starts empty. A `wait_all` waiter carries
+/// its shared state and input slot; other waits pass `None` and `0`.
 fn TaskWaiter::new(
   token : WaitToken,
   function : Value,
   env : Env,
   task : FrostTask?,
   pos : Position,
-  wait_any~ : Bool,
+  all : WaitAllState?,
+  slot : Int32,
 ) -> TaskWaiter {
-  { token, function, env, task, pos, wait_any, timeout_task: None, }
+  { token, function, env, task, pos, all, slot, timeout_task: None, }
 }
 
 ///|
@@ -286,16 +309,48 @@ fn Interpreter::deliver_completed_waiter(
   let (argument, failure) = match completed.state {
     Running => abort("cannot deliver a running task")
     Failed(failure) => (Value::nil(), Some(failure))
-    Finished(value) => {
-      let argument = if waiter.wait_any {
-        Value::from_env([("$task", Value::task(completed)), ("$value", value)])
-      } else {
-        value
-      }
-      (argument, None)
-    }
+    Finished(value) => (value, None)
   }
-  self.resume_waiter(waiter, argument, failure)
+  match waiter.all {
+    Some(state) =>
+      self.deliver_wait_all_waiter(waiter, state, argument, failure)
+    None => self.resume_waiter(waiter, argument, failure)
+  }
+}
+
+///|
+/// Record one completed slot of a `wait_all` wait. The last slot resumes the
+/// continuation with every value in input order, or with the earliest failed
+/// slot's reason when any slot failed.
+fn Interpreter::deliver_wait_all_waiter(
+  self : Interpreter,
+  waiter : TaskWaiter,
+  state : WaitAllState,
+  argument : Value,
+  failure : FailureRecord?,
+) -> Value {
+  state.results[waiter.slot] = argument
+  match failure {
+    Some(record) => {
+      let earlier = match state.failure {
+        None => true
+        Some(_) => waiter.slot < state.failed_slot
+      }
+      if earlier {
+        state.failure = Some(record)
+        state.failed_slot = waiter.slot
+      }
+    }
+    None => ()
+  }
+  state.remaining -= 1
+  if state.remaining > 0 {
+    return Value::nil()
+  }
+  match state.failure {
+    Some(record) => self.resume_waiter(waiter, Value::nil(), Some(record))
+    None => self.resume_waiter(waiter, Value::from_array(state.results), None)
+  }
 }
 
 ///|
@@ -630,7 +685,8 @@ fn builtin_wait(call : BuiltinCall) -> Value raise FrostError {
     caller,
     interp.runtime.current_task,
     pos,
-    wait_any=false,
+    None,
+    0,
   )
   if task.is_finished() {
     return interp.deliver_completed_waiter(task, waiter)
@@ -683,7 +739,8 @@ fn builtin_wait_timeout(call : BuiltinCall) -> Value raise FrostError {
     caller,
     interp.runtime.current_task,
     pos,
-    wait_any=false,
+    None,
+    0,
   )
   if task.is_finished() {
     return interp.deliver_completed_waiter(task, waiter)
@@ -712,9 +769,8 @@ fn builtin_wait_timeout(call : BuiltinCall) -> Value raise FrostError {
 }
 
 ///|
-/// `wait_any($tasks)` resumes with an env holding `$task` and `$value` for the
-/// first completed task. A failed winner resumes with `nil` and transfers its
-/// failure reason.
+/// `wait_any($tasks)` resumes with the value of the first completed task. A
+/// failed winner resumes with `nil` and transfers its failure reason.
 fn builtin_wait_any(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   interp.note_position(pos)
@@ -739,7 +795,8 @@ fn builtin_wait_any(call : BuiltinCall) -> Value raise FrostError {
         caller,
         waiting,
         pos,
-        wait_any=true,
+        None,
+        0,
       )
       return interp.deliver_completed_waiter(task, waiter)
     }
@@ -751,11 +808,82 @@ fn builtin_wait_any(call : BuiltinCall) -> Value raise FrostError {
       caller,
       waiting,
       pos,
-      wait_any=true,
+      None,
+      0,
     )
     interp.add_waiter(task, waiter)
   }
   Value::nil()
+}
+
+///|
+/// `wait_all($tasks)` waits until every task completes and resumes with their
+/// values in input order. An empty vector resumes immediately with `@{}`; if
+/// any task failed, the wait resumes with `nil` and transfers the earliest
+/// failed input slot's reason.
+fn builtin_wait_all(call : BuiltinCall) -> Value raise FrostError {
+  let { interp, caller, pos, .. } = call
+  interp.note_position(pos)
+  let arguments = expect_arguments(call, "wait_all", 2)
+  guard arguments[0].payload is PVector(VectorValue(items)) else {
+    raise type_error("wait_all", "a vector of tasks", arguments[0], pos)
+  }
+  let continuation = arguments[1]
+  expect_function(continuation, "wait_all", pos)
+  guard !interp.current_task_finished() else { return Value::nil() }
+  let tasks = items.map(item => expect_task(item, "wait_all", pos))
+  let waiting = interp.runtime.current_task
+  let token = WaitToken::new()
+  let state = WaitAllState::new(tasks.length())
+  if tasks.is_empty() {
+    let waiter = TaskWaiter::new(
+      token,
+      continuation,
+      caller,
+      waiting,
+      pos,
+      None,
+      0,
+    )
+    let empty : Array[Value] = []
+    return interp.resume_waiter(waiter, Value::from_array(empty), None)
+  }
+  let mut result = Value::nil()
+  let pending : Array[(Int32, FrostTask)] = []
+  for index in 0..<tasks.length() {
+    let task = tasks[index]
+    if task.is_finished() {
+      let waiter = TaskWaiter::new(
+        token,
+        continuation,
+        caller,
+        waiting,
+        pos,
+        Some(state),
+        index,
+      )
+      result = interp.deliver_completed_waiter(task, waiter)
+    } else {
+      pending.push((index, task))
+    }
+  }
+  if state.remaining > 0 {
+    for (slot, task) in pending {
+      let waiter = TaskWaiter::new(
+        token,
+        continuation,
+        caller,
+        waiting,
+        pos,
+        Some(state),
+        slot,
+      )
+      interp.add_waiter(task, waiter)
+    }
+    Value::nil()
+  } else {
+    result
+  }
 }
 
 ///|

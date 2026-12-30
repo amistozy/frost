@@ -2348,8 +2348,9 @@ test "nil never carries a scope" {
 test "async and file builtins live in the shared builtin table" {
   for
     name in [
-      "&sleep", "&yield", "&wait", "&cancel", "&wait_timeout", "&wait_any", "&spawn",
-      "&run_process", "&http_get", "&read_text", "&write_text", "&exists", "&read_dir",
+      "&sleep", "&yield", "&wait", "&cancel", "&wait_timeout", "&wait_any", "&wait_all",
+      "&spawn", "&run_process", "&http_get", "&read_text", "&write_text", "&exists",
+      "&read_dir",
     ] {
     assert_true(builtin_table.get(name) is Some(_))
   }

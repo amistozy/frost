@@ -1070,11 +1070,17 @@ register asynchronous host functions through the embedding API (section 12).
   and records `wait timed out` in the waiting task's error slot; it does not
   cancel the task.
 - `wait_any($tasks)` takes a non-empty vector of task handles and resumes when
-  the first task completes. A successful completion resumes with an env whose
-  `$task` and `$value` fields hold the winning task and its result; if that task
-  failed, the waiter receives `nil` and the failure reason is transferred to the
-  waiting task's error slot. Empty vectors and non-task elements are runtime
-  errors.
+  the first task completes. A successful completion resumes with that task's
+  value; if that task failed, the waiter receives `nil` and the failure reason
+  is transferred to the waiting task's error slot. Empty vectors and non-task
+  elements are runtime errors. A successful task whose value is `nil` resumes
+  with `nil` without recording a failure.
+- `wait_all($tasks)` takes a vector of task handles and resumes after every task
+  completes. A successful wait resumes with a vector holding each task's value
+  in input order; an empty vector resumes immediately with `@{}`. If any task
+  failed, the wait still waits for every task, then resumes with `nil` and
+  transfers the failure reason of the first failed entry in input order to the
+  waiting task's error slot. Non-task elements are runtime errors.
 - A task that has completed does not register further waits or
   continuations; wait operations called from a finished task answer `nil`
   without waiting.

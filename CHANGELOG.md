@@ -10,6 +10,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Added `json_parse($text)` and `json_stringify($value)` builtins for converting
   between JSON text and Frost data values.
+- Added `wait_all($tasks)` async builtin: waits for every task and resumes with
+  their values in input order, or with `nil` and the earliest input failure's
+  reason; an empty vector resumes immediately with `@{}`.
+
+### Changed
+
+- Breaking: `wait_any($tasks)` now resumes with the winning task's value
+  directly (or `nil` plus the error slot on failure) instead of an environment
+  with `$task` and `$value` fields.
 
 ## [0.3.2]
 
