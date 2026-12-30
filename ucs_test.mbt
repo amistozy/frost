@@ -793,3 +793,16 @@ async test "UCS nested with default placement and map pattern incompleteness" {
   )
   assert_true(incomplete_of("if #{} is #{ ..").contains("unclosed map pattern"))
 }
+
+///|
+async test "UCS with placement rejects nested patterns inside alternatives and collections" {
+  let message = "`with` is only allowed on an alternative of `|`"
+  for
+    source in [
+      "if 1 is true | ((nil with $a = 1) with $b = 2) then 1 else 0", "if 1 is true | @{ (nil with $a = 1) } then 1 else 0",
+      "if 1 is true | @{ $x, ..$rest, (nil with $a = 1) } then 1 else 0", "if 1 is true | #{ \"k\": (nil with $a = 1) } then 1 else 0",
+      "if 1 is true | { $k = (nil with $a = 1) } then 1 else 0",
+    ] {
+    assert_true(syntax_error_of(source).contains(message))
+  }
+}

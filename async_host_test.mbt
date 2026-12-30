@@ -77,3 +77,15 @@ async test "run_process validates arguments without starting a process" {
     "@{nil, `run_process` expects a string command}\n@{nil, `run_process` expects a vector of string arguments}\n@{nil, `run_process` expects a vector of string arguments}\n@{nil, `run_process` expects 2 arguments, got 1}\n",
   )
 }
+
+///|
+#cfg(target="native")
+async test "run_process reports a nonzero exit code and stderr" {
+  let interpreter = @frost.Interpreter::new()
+  let value = interpreter.eval_async(
+    "$r <- run_process(\"moon\", @{\"__frost_unknown_subcommand__\"}); $r.$code != 0 && $r.$stderr != \"\"",
+  ) catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(value), "true")
+}

@@ -137,3 +137,18 @@ async test "filesystem root rejects symlinks below the root" {
   cap_remove(root_path)
   cap_remove(outside_path)
 }
+
+///|
+async test "http allowlist forwards an allowed URL but reports request failures" {
+  let interpreter = @frost.Interpreter::builder()
+    .allow_http_hosts(["127.0.0.1"])
+    .build()
+  ignore(
+    interpreter.eval_async(
+      "$r <- http_get(\"http://127.0.0.1:99999/\"); > @{$r, why != nil}; nil",
+    ) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(interpreter.take_output(), "@{nil, true}\n")
+}
