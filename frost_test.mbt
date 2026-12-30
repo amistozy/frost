@@ -199,8 +199,6 @@ async fn runtime_error_with(
     @frost.RuntimeError(_, _, _) as error => return error.message()
     @frost.SyntaxError(_, message) =>
       fail("expected a runtime error, got syntax: \{message}")
-    @frost.IncompleteInput(message) =>
-      fail("expected a runtime error, got incomplete: \{message}")
     @frost.ModuleError(_) =>
       fail("expected a runtime error, got a module error")
   }
@@ -226,26 +224,9 @@ async fn syntax_error_of(source : String) -> String {
     @frost.SyntaxError(_, _) as error => return error.message()
     @frost.RuntimeError(_, message, _) =>
       fail("expected a syntax error, got runtime: \{message}")
-    @frost.IncompleteInput(message) =>
-      fail("expected a syntax error, got incomplete: \{message}")
     @frost.ModuleError(_) => fail("expected a syntax error, got a module error")
   }
   fail("expected a syntax error, got \{value.display()}")
-}
-
-///|
-async fn incomplete_of(source : String) -> String {
-  let interpreter = @frost.Interpreter::new()
-  let value = interpreter.eval_async(source) catch {
-    @frost.IncompleteInput(message) => return message
-    @frost.SyntaxError(_, message) =>
-      fail("expected incomplete input, got syntax: \{message}")
-    @frost.RuntimeError(_, message, _) =>
-      fail("expected incomplete input, got runtime: \{message}")
-    @frost.ModuleError(_) =>
-      fail("expected incomplete input, got a module error")
-  }
-  fail("expected incomplete input, got \{value.display()}")
 }
 
 ///|
@@ -472,7 +453,7 @@ async test "runtime failures" {
 }
 
 ///|
-async test "syntax and incomplete errors" {
+async test "syntax errors and unfinished input" {
   assert_true(syntax_error_of("$x = ;").contains("line 1"))
   assert_true(syntax_error_of("1 + * 2").contains("expected an expression"))
   assert_true(
@@ -482,11 +463,11 @@ async test "syntax and incomplete errors" {
   assert_true(
     syntax_error_of("{ $x, $x -> $x }").contains("duplicate parameter `$x`"),
   )
-  assert_true(incomplete_of("$x = ").contains("end of input"))
-  assert_true(incomplete_of("(1 + 2").contains("end of input"))
-  assert_true(incomplete_of("{ $x = 1;").contains("unclosed block"))
-  assert_true(incomplete_of("{ $x ->").contains("unclosed block"))
-  assert_true(incomplete_of("f = { 1").contains("unclosed block"))
+  assert_true(syntax_error_of("$x = ").contains("end of input"))
+  assert_true(syntax_error_of("(1 + 2").contains("end of input"))
+  assert_true(syntax_error_of("{ $x = 1;").contains("unclosed block"))
+  assert_true(syntax_error_of("{ $x ->").contains("unclosed block"))
+  assert_true(syntax_error_of("f = { 1").contains("unclosed block"))
   assert_true(syntax_error_of("(x = 1)").contains("expected `)`"))
 }
 
@@ -537,7 +518,7 @@ async test "a binding list allows a repeated name but no stray commas" {
     syntax_error_of("$x = 1, y 2; $x").contains("expected a binding after `,`"),
   )
   assert_true(
-    incomplete_of("$x = 1,").contains("expected another binding after `,`"),
+    syntax_error_of("$x = 1,").contains("expected another binding after `,`"),
   )
 }
 
@@ -762,9 +743,8 @@ async test "an error quotes the source line and points at the column" {
 ///|
 async test "the one line message stays one line" {
   assert_false(runtime_error_of("nope + 1").contains("\n"))
-  // An unfinished input has no line to point at yet.
-  let message = rendered_error("(1 + 2")
-  assert_true(message.has_prefix("incomplete input: "))
+  let message = syntax_error_of("(1 + 2")
+  assert_true(message.has_prefix("syntax error: "))
   assert_false(message.contains("\n"))
 }
 
@@ -1257,11 +1237,15 @@ async fn raised_error(source : String) -> @frost.FrostError {
 }
 
 ///|
-async test "an error knows whether more input could finish it" {
-  assert_true(raised_error("(1 + 2").is_incomplete())
-  assert_false(raised_error("$x = ;").is_incomplete())
+async test "an error reports its kind and message" {
+  let incomplete = raised_error("(1 + 2")
+  match incomplete {
+    @frost.SyntaxError(_, message) =>
+      assert_true(message.contains("end of input"))
+    _ => fail("expected a syntax error for unfinished input")
+  }
   // `Show` prints the one line message the CLI reports.
-  assert_true("\{raised_error("(1 + 2")}".has_prefix("incomplete input: "))
+  assert_true("\{incomplete}".has_prefix("syntax error: line 1, column "))
   assert_true(
     "\{raised_error("$x = ;")}".has_prefix("syntax error: line 1, column 6:"),
   )
@@ -1395,7 +1379,7 @@ async test "a hole is an expression with the call site in scope" {
 async test "an interpolation reports what it is missing" {
   assert_true(syntax_error_of("\"a\"()").contains("expected an expression"))
   assert_true(
-    incomplete_of("\"a\"(1").contains("`)` after an interpolated expression"),
+    syntax_error_of("\"a\"(1").contains("`)` after an interpolated expression"),
   )
   // A parenthesized expression is not a string literal, so it cannot start a
   // string expression.
@@ -2643,7 +2627,7 @@ async test "ambient names are read with the caret prefix" {
 
 ///|
 async test "the caret prefix needs a name and cannot be written" {
-  assert_true(incomplete_of("^").contains("expected a name after `^`"))
+  assert_true(syntax_error_of("^").contains("expected a name after `^`"))
   assert_true(syntax_error_of("$e.^").contains("expected a name after `.`"))
   assert_true(syntax_error_of("$e.^$x").contains("expected a name after `.`"))
   assert_true(syntax_error_of("^1").contains("expected a name after `^`"))
@@ -2964,11 +2948,15 @@ async test "host value accessors narrow payloads" {
 }
 
 ///|
-async test "render_error keeps incomplete input as a message" {
+async test "render_error quotes an unterminated string at its start" {
   let text = rendered_interpreter_error("\"abc")
-  assert_true(text.has_prefix("incomplete input: "))
-  assert_true(text.contains("unterminated string literal"))
-  assert_false(text.contains("\n"))
+  assert_true(
+    text.has_prefix(
+      "syntax error: line 1, column 1: unterminated string literal",
+    ),
+  )
+  assert_true(text.contains("  1 | \"abc"))
+  assert_true(text.contains("\n    | ^"))
 }
 
 ///|

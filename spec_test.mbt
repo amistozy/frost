@@ -16,8 +16,6 @@ async fn spec_runtime_error(source : String) -> String {
     @frost.RuntimeError(_, _, _) as error => return error.message()
     @frost.SyntaxError(_, message) =>
       fail("expected a runtime error, got syntax: \{message}")
-    @frost.IncompleteInput(message) =>
-      fail("expected a runtime error, got incomplete: \{message}")
     @frost.ModuleError(_) =>
       fail("expected a runtime error, got a module error")
   }
@@ -31,26 +29,9 @@ async fn spec_syntax_error(source : String) -> String {
     @frost.SyntaxError(_, _) as error => return error.message()
     @frost.RuntimeError(_, message, _) =>
       fail("expected a syntax error, got runtime: \{message}")
-    @frost.IncompleteInput(message) =>
-      fail("expected a syntax error, got incomplete: \{message}")
     @frost.ModuleError(_) => fail("expected a syntax error, got a module error")
   }
   fail("expected a syntax error, got \{value.display()}")
-}
-
-///|
-async fn spec_incomplete(source : String) -> String {
-  let interpreter = @frost.Interpreter::new()
-  let value = interpreter.eval_async(source) catch {
-    @frost.IncompleteInput(message) => return message
-    @frost.SyntaxError(_, message) =>
-      fail("expected incomplete input, got syntax: \{message}")
-    @frost.RuntimeError(_, message, _) =>
-      fail("expected incomplete input, got runtime: \{message}")
-    @frost.ModuleError(_) =>
-      fail("expected incomplete input, got a module error")
-  }
-  fail("expected incomplete input, got \{value.display()}")
 }
 
 ///|
@@ -71,7 +52,9 @@ async test "spec 2 lexical structure" {
       "expected `;` between statements",
     ),
   )
-  assert_true(spec_incomplete("\"abc").contains("unterminated string literal"))
+  assert_true(
+    spec_syntax_error("\"abc").contains("unterminated string literal"),
+  )
 }
 
 ///|
@@ -356,7 +339,9 @@ async test "spec 9 hooks and callable values" {
 ///|
 async test "spec 10 errors and diagnostics" {
   assert_true(spec_syntax_error("$x = ;").contains("line 1, column 6"))
-  assert_true(spec_incomplete("\"abc").contains("unterminated string literal"))
+  assert_true(
+    spec_syntax_error("\"abc").contains("unterminated string literal"),
+  )
   assert_true(
     spec_runtime_error("\nnope + 1").contains("runtime error: line 2"),
   )

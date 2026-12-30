@@ -41,8 +41,6 @@ async fn module_syntax_error(source : String) -> String {
     @frost.SyntaxError(_, _) as error => return error.message()
     @frost.RuntimeError(_, message, _) =>
       fail("expected a syntax error, got runtime: \{message}")
-    @frost.IncompleteInput(message) =>
-      fail("expected a syntax error, got incomplete: \{message}")
     @frost.ModuleError(_) => fail("expected a syntax error, got a module error")
   }
   fail("expected a syntax error, got \{value.display()}")
@@ -399,9 +397,13 @@ async test "structured module failures chain causes and preserve traces" {
       "cannot load module `./incomplete` (`incomplete`) at line 1",
     ),
   )
-  assert_true(incomplete_rendered.contains("incomplete input:"))
-  assert_true(incomplete_rendered.contains("unterminated string literal"))
-  assert_false(incomplete_rendered.contains("in module `incomplete`:"))
+  assert_true(
+    incomplete_rendered.contains(
+      "syntax error: line 1, column 1: unterminated string literal",
+    ),
+  )
+  assert_true(incomplete_rendered.contains("in module `incomplete`:"))
+  assert_true(incomplete_rendered.contains("  1 | \"abc"))
   let missing = raised_module_error(interpreter, "$x = ./missing;")
   assert_true(missing is @frost.RuntimeError(_, _, _))
 }

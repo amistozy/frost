@@ -382,14 +382,20 @@ fn Lexer::scan_number(self : Lexer) -> TokenKind raise FrostError {
 }
 
 ///|
-/// The incomplete-input diagnostic for a string literal that ends before its
-/// closing quote.
-fn unterminated_string_error(line : Int32, column : Int32) -> FrostError {
-  IncompleteInput("line \{line}, column \{column}: unterminated string literal")
+/// The syntax error for a string literal that ends before its closing quote.
+fn unterminated_string_error(
+  source : Int32,
+  line : Int32,
+  column : Int32,
+) -> FrostError {
+  syntax_at(
+    Position::with_source(line, column, source),
+    "unterminated string literal",
+  )
 }
 
 ///|
-/// Scan a quoted string with escapes; an unclosed string is incomplete input.
+/// Scan a quoted string with escapes; an unclosed string is a syntax error.
 fn Lexer::scan_string(self : Lexer) -> TokenKind raise FrostError {
   let start_line = self.line
   let start_col = self.col
@@ -409,7 +415,8 @@ fn Lexer::scan_string(self : Lexer) -> TokenKind raise FrostError {
       self.advance()
       let escaped = self.peek()
       match escaped {
-        '\n' | 0 => raise unterminated_string_error(start_line, start_col)
+        '\n' | 0 =>
+          raise unterminated_string_error(self.source, start_line, start_col)
         'n' => buffer.write_char('\n')
         't' => buffer.write_char('\t')
         'r' => buffer.write_char('\r')
@@ -435,7 +442,7 @@ fn Lexer::scan_string(self : Lexer) -> TokenKind raise FrostError {
       self.advance()
     }
   }
-  raise unterminated_string_error(start_line, start_col)
+  raise unterminated_string_error(self.source, start_line, start_col)
 }
 
 ///|

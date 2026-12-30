@@ -18,7 +18,7 @@ A conforming implementation MUST:
   UCS conditionals, patterns, nested splits and module paths;
 - preserve immutability of values and persistent collections;
 - follow the evaluation order and frame rules in sections 3 through 8;
-- report syntax, runtime and incomplete-input failures through the public error
+- report syntax, runtime and module load failures through the public error
   model in section 10.
 
 A conforming implementation MAY choose its internal representation, evaluation
@@ -49,7 +49,7 @@ interface described in section 12.
 - **Plain strings** are delimited by double quotes. The recognized escapes are
   `\n`, `\t`, `\r`, `\\`, `\"` and `\'`; any other escape is a syntax error. An
   unescaped newline before the closing quote is a syntax error; end of input
-  inside a string is incomplete input.
+  inside a string is also a syntax error.
 - **String expressions** start with a string literal and may continue with any
   number of adjacent string literals or `(expression)` interpolation holes, in
   any order. Adjacent literals concatenate before evaluation (`"a" "b"` is
@@ -110,7 +110,7 @@ interface described in section 12.
   expressions; section 8.4 specifies their evaluation.
 - Lexical errors are syntax errors. Input that ends while a string literal,
   delimiter, argument list, pattern or other construct can still be completed
-  is incomplete input; a line comment that reaches end of input is complete.
+  is also a syntax error; a line comment that reaches end of input is complete.
 
 ## 3. Values, Types and Representation
 
@@ -724,9 +724,9 @@ path.
   environment, and a module ending in an expression answers that value. Bindings
   made inside a module do not leak into the importing frame, and the module's own
   base directory resolves path expressions nested inside it.
-- A syntax, runtime or incomplete-input failure while parsing or evaluating a
-  module is reported as `ModuleError(ModuleFailure)` located in the failing
-  module's own source position. Each `ModuleFailure` crossed records `spec` (the
+- A syntax or runtime failure while parsing or evaluating a module is reported
+  as `ModuleError(ModuleFailure)` located in the failing module's own source
+  position. Each `ModuleFailure` crossed records `spec` (the
   importing path expression as written), the resolved canonical `module_id`, the
   importing path expression's `position`, and the `cause` (possibly another
   `ModuleError`). Rendering emits one ``cannot load module `<spec>` (`<id>`) at
@@ -928,12 +928,12 @@ any other program.
 
 ## 10. Errors, Rendering and Resource Limits
 
-The public error model has four cases:
+The public error model has three cases:
 
-- `SyntaxError(Position, String)`: malformed source at a source position;
+- `SyntaxError(Position, String)`: malformed or unfinished source at a source
+  position;
 - `RuntimeError(Position, String, CallTrace)`: evaluation failed at a source
   position, with the call trace captured when it was raised;
-- `IncompleteInput(String)`: input ended while more source could complete it;
 - `ModuleError(ModuleFailure)`: loading a module failed across one or more
   module boundaries; `ModuleFailure` holds `spec`, `module_id`, `position` and
   `cause`.
@@ -941,13 +941,12 @@ The public error model has four cases:
 Positions are one-based line and column values and also record which source they
 belong to: the top-level source of an `eval_async`, or a registered module source.
 `FrostError::message` produces a one-line summary: `syntax error: line L, column
-C: ...`, `runtime error: line L: ...`, or `incomplete input: ...`.
+C: ...` or `runtime error: line L: ...`.
 `FrostError::render(source)` adds the quoted source line and a caret under the
 column for a position in the top-level source, then the error's `call trace:`
 section when its trace has frames; a module position renders as its message and
-trace without a source snippet, and an `IncompleteInput` has no source position
-or trace. `FrostError::call_trace()` returns the trace attached to a runtime
-error, or `CallTrace::empty()` for errors without one.
+trace without a source snippet. `FrostError::call_trace()` returns the trace
+attached to a runtime error, or `CallTrace::empty()` for errors without one.
 A `ModuleError`'s `message` summarizes the crossed modules and its cause on one
 line; `render(source)` renders one module header per boundary followed by the
 cause's own rendering and trace (without module source snippets), and
@@ -958,8 +957,7 @@ with its canonical id above the snippet. For a runtime or module error, when the
 interpreter's failure slot holds a record, `render_error` appends a line
 `last failure: <text>` after the rendered diagnostic, followed by
 `last failure trace:` when that failure's trace has frames; `message` does not
-read the slot. `is_incomplete()` tells whether more input could complete the
-program. `FrostError` implements `Show` with the same text as `message`.
+read the slot. `FrostError` implements `Show` with the same text as `message`.
 
 A `CallTrace` holds `frames` (the active calls from the innermost frame
 outward), `omitted` (outer frames beyond the trace limit), and `task` (the

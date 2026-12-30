@@ -12,11 +12,9 @@ pub fn module_paths(String) -> Array[String] raise FrostError
 pub suberror FrostError {
   SyntaxError(Position, String)
   RuntimeError(Position, String, CallTrace)
-  IncompleteInput(String)
   ModuleError(ModuleFailure)
 }
 pub fn FrostError::call_trace(Self) -> CallTrace
-pub fn FrostError::is_incomplete(Self) -> Bool
 pub fn FrostError::message(Self) -> String
 pub fn FrostError::render(Self, String) -> String
 pub impl Show for FrostError

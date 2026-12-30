@@ -59,7 +59,6 @@ fn tokenize_error(source : String) -> String raise {
     SyntaxError(_, _) as error => return error.message()
     RuntimeError(_, message, _) =>
       fail("expected a syntax error, got \{message}")
-    IncompleteInput(message) => fail("expected a syntax error, got \{message}")
     ModuleError(_) => fail("expected a syntax error, got a module error")
   }
   fail("expected a lexer error, got \{tokens.length()} tokens")
@@ -358,12 +357,13 @@ test "top level $x = 1; $x + 1 is a binding then an expression" {
 }
 
 ///|
+/// The syntax error message for input that ends before a construct is complete.
 fn incomplete_message(source : String) -> String raise {
   let program = parse_program(source) catch {
-    IncompleteInput(message) => return message
-    error => fail("expected incomplete input, got \{error.message()}")
+    SyntaxError(_, message) => return message
+    error => fail("expected a syntax error, got \{error.message()}")
   }
-  fail("expected incomplete input, got \{program.length()} statements")
+  fail("expected a syntax error, got \{program.length()} statements")
 }
 
 ///|
@@ -375,7 +375,7 @@ test "top level statements are separated by semicolons" {
 }
 
 ///|
-test "parser reports incomplete input" {
+test "parser reports unfinished input as a syntax error" {
   let message = incomplete_message("(1 + 2")
   assert_true(message.contains("end of input"))
 }
@@ -609,7 +609,7 @@ test "a dot call parses as a form with its arguments hoisted" {
     Bind(_) | BindMany(_) | Continuation(_, _, _) | Print(_, _) =>
       fail("expected an expression statement")
   }
-  // `1.` is an unfinished dot form, so it reports incomplete input.
+  // `1.` is an unfinished dot form, so it reports a syntax error.
   assert_true(incomplete_message("1.").contains("after `.`"))
 }
 
@@ -843,7 +843,6 @@ fn syntax_message(source : String) -> String raise {
     SyntaxError(_, message) => return message
     RuntimeError(_, message, _) =>
       fail("expected a syntax error, got \{message}")
-    IncompleteInput(message) => fail("expected a syntax error, got \{message}")
     ModuleError(_) => fail("expected a syntax error, got a module error")
   }
   fail("expected a syntax error, got \{program.length()} statements")
@@ -1240,7 +1239,7 @@ test "the parser says what it expected and what it found" {
 }
 
 ///|
-test "an unfinished literal or call is incomplete" {
+test "an unfinished literal or call is a syntax error" {
   let cases : Array[(String, String)] = [
     ("f(", "unclosed argument list; expected `)`"),
     ("f(1", "unclosed argument list; expected `)`"),
@@ -1251,7 +1250,6 @@ test "an unfinished literal or call is incomplete" {
   ]
   for (source, message) in cases {
     let text = incomplete_message(source)
-    assert_true(text.has_prefix("line 1, column "))
     assert_true(text.has_suffix(message))
   }
 }
@@ -2087,7 +2085,6 @@ test "parser errors describe remaining tokens" {
   ]
   for (source, message) in incomplete_cases {
     let text = incomplete_message(source)
-    assert_true(text.has_prefix("line 1, column "))
     assert_true(text.has_suffix(message))
   }
 }

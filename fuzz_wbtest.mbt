@@ -76,11 +76,10 @@ fn fuzz_mutation(rng : @random.Rand, base : String) -> String {
 
 ///|
 /// Parse one fuzz input and lower it when parsing succeeds; malformed input
-/// must produce a syntax or incomplete-input diagnostic instead of failing the
-/// host.
+/// must produce a syntax error diagnostic instead of failing the host.
 fn fuzz_check_source(source : String) -> Unit raise {
   let parsed = parse_program(source[:]) catch {
-    SyntaxError(_, message) | IncompleteInput(message) => {
+    SyntaxError(_, message) => {
       if message.is_empty() {
         fail("empty diagnostic for `\{source.escape()}`")
       }

@@ -1,7 +1,6 @@
 ///|
 /// Every failure Frost can report. A single error type keeps the public API
-/// small: the interpreter is used from tests, a CLI and a host, and all of them
-/// need to tell "the program is wrong" from "the program is merely unfinished".
+/// small: the interpreter is used from tests, a CLI and a host.
 ///
 /// A syntax or runtime error carries the `Position` where it happened, so a
 /// host that holds the source can point at the line; `message` is the summary,
@@ -13,7 +12,6 @@
 pub suberror FrostError {
   SyntaxError(Position, String)
   RuntimeError(Position, String, CallTrace)
-  IncompleteInput(String)
   ModuleError(ModuleFailure)
 }
 
@@ -33,13 +31,6 @@ pub struct ModuleFailure {
 }
 
 ///|
-/// `true` when more input could turn this error into a complete program. A
-/// host can use it to keep reading instead of reporting a failure.
-pub fn FrostError::is_incomplete(self : FrostError) -> Bool {
-  self is IncompleteInput(_)
-}
-
-///|
 /// A user facing summary: the kind, the position when the error has one, and
 /// the message. A module failure summarizes the crossed modules followed by its
 /// cause.
@@ -49,7 +40,6 @@ pub fn FrostError::message(self : FrostError) -> String {
       "syntax error: line \{position.line}, column \{position.column}: \{message}"
     RuntimeError(position, message, _) =>
       "runtime error: line \{position.line}: \{message}"
-    IncompleteInput(message) => "incomplete input: \{message}"
     ModuleError(failure) => failure.message()
   }
 }
@@ -383,9 +373,8 @@ fn FrostError::append_trace(self : FrostError, text : String) -> String {
 /// Only a position in the top-level source is quoted here; a module position
 /// renders as its message and trace without a source snippet, since `source` is
 /// not that module's text. Use `Interpreter::render_error` to render an error
-/// against the source it came from. A source that does not reach the position,
-/// and every `IncompleteInput` (the input has no line to point at yet), yields
-/// the message and any trace alone.
+/// against the source it came from. A source that does not reach the position
+/// yields the message and any trace alone.
 pub fn FrostError::render(self : FrostError, source : String) -> String {
   match self {
     SyntaxError(position, _) | RuntimeError(position, _, _) =>
@@ -394,7 +383,6 @@ pub fn FrostError::render(self : FrostError, source : String) -> String {
       } else {
         self.render_at(source, position, None)
       }
-    IncompleteInput(_) => self.message()
     ModuleError(failure) => failure.render_without_sources()
   }
 }
@@ -469,7 +457,6 @@ fn Interpreter::render_error_body(
       } else {
         error.render_at(source, position, None)
       }
-    IncompleteInput(_) => error.message()
     ModuleError(failure) => self.render_module_failure(failure, source)
   }
 }

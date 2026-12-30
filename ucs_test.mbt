@@ -628,7 +628,7 @@ async test "UCS literal map keys and pattern mismatches" {
 }
 
 ///|
-async test "UCS pattern syntax errors and incomplete input" {
+async test "UCS pattern syntax errors and unfinished input" {
   assert_true(
     syntax_error_of("if 1 is -$x then 1 else 0").contains(
       "expected a number after `-` in a pattern",
@@ -710,57 +710,63 @@ async test "UCS pattern syntax errors and incomplete input" {
     ),
   )
   assert_true(
-    incomplete_of("if 1 is").contains("expected a pattern, found end of input"),
+    syntax_error_of("if 1 is").contains(
+      "expected a pattern, found end of input",
+    ),
   )
   assert_true(
-    incomplete_of("if 1 is (1 with").contains("expected a binding after `with`"),
+    syntax_error_of("if 1 is (1 with").contains(
+      "expected a binding after `with`",
+    ),
   )
   assert_true(
-    incomplete_of("$e = { $x = 1 }; if $e is { $x = 1").contains(
+    syntax_error_of("$e = { $x = 1 }; if $e is { $x = 1").contains(
       "unclosed env pattern",
     ),
   )
   assert_true(
-    incomplete_of("$e = { $x = 1 }; if $e is { $x,").contains(
+    syntax_error_of("$e = { $x = 1 }; if $e is { $x,").contains(
       "unclosed env pattern",
     ),
   )
-  assert_true(incomplete_of("if @{} is @{").contains("unclosed vector pattern"))
   assert_true(
-    incomplete_of("if @{} is @{ $x").contains("unclosed vector pattern"),
-  )
-  assert_true(incomplete_of("if #{} is #{").contains("unclosed map pattern"))
-  assert_true(
-    incomplete_of("if #{} is #{ \"a\": 1").contains("unclosed map pattern"),
+    syntax_error_of("if @{} is @{").contains("unclosed vector pattern"),
   )
   assert_true(
-    incomplete_of("if { true then 1").contains("unclosed branch block"),
+    syntax_error_of("if @{} is @{ $x").contains("unclosed vector pattern"),
+  )
+  assert_true(syntax_error_of("if #{} is #{").contains("unclosed map pattern"))
+  assert_true(
+    syntax_error_of("if #{} is #{ \"a\": 1").contains("unclosed map pattern"),
   )
   assert_true(
-    incomplete_of("if { true then 1;").contains("unclosed branch block"),
+    syntax_error_of("if { true then 1").contains("unclosed branch block"),
   )
   assert_true(
-    incomplete_of("if 1 is { 1 then 2").contains(
+    syntax_error_of("if { true then 1;").contains("unclosed branch block"),
+  )
+  assert_true(
+    syntax_error_of("if 1 is { 1 then 2").contains(
       "unclosed pattern branch block",
     ),
   )
   assert_true(
-    incomplete_of("if 1 is { 1 then 2;").contains(
+    syntax_error_of("if 1 is { 1 then 2;").contains(
       "unclosed pattern branch block",
     ),
   )
   assert_true(
-    incomplete_of("if true").contains(
+    syntax_error_of("if true").contains(
       "expected `then` after a condition, found end of input",
     ),
   )
   assert_true(
-    incomplete_of("if true then").contains(
+    syntax_error_of("if true then").contains(
       "expected an expression after `then`",
     ),
   )
   assert_true(
-    incomplete_of("if! true").contains(
+    syntax_error_of("if! true").contains(
       "expected `else` or `;` after `if!` condition",
     ),
   )
@@ -791,7 +797,9 @@ async test "UCS nested with default placement and map pattern incompleteness" {
       "if 1 is ((nil with $a = 1) | true with $b = 2) then 1 else 0",
     ).contains("`with` is only allowed on an alternative of `|`"),
   )
-  assert_true(incomplete_of("if #{} is #{ ..").contains("unclosed map pattern"))
+  assert_true(
+    syntax_error_of("if #{} is #{ ..").contains("unclosed map pattern"),
+  )
 }
 
 ///|

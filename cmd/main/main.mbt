@@ -100,7 +100,7 @@ async fn eval_capture(
 ) -> (@frost.Value?, String) {
   let value = interpreter.eval_async(source) catch {
     // Render against the source the error came from: the program, or a module
-    // source it points into. An incomplete input has no line to point at yet.
+    // source it points into.
     error => return (None, interpreter.render_error(error, source))
   }
   (Some(value), "")

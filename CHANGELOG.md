@@ -19,6 +19,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Breaking: `wait_any($tasks)` now resumes with the winning task's value
   directly (or `nil` plus the error slot on failure) instead of an environment
   with `$task` and `$value` fields.
+- Breaking: removed `FrostError::IncompleteInput` and
+  `FrostError::is_incomplete()`. Input that ends while a construct is unfinished
+  is now a `SyntaxError` at the end-of-input position (or at the opening quote
+  for an unterminated string), so diagnostics render source snippets.
 
 ## [0.3.2]
 

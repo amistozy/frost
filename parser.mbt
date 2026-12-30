@@ -61,9 +61,10 @@ fn Parser::error(self : Parser, message : String) -> FrostError {
 }
 
 ///|
+/// The syntax error for input that ends before the current construct is
+/// complete.
 fn Parser::incomplete(self : Parser, message : String) -> FrostError {
-  let token = self.current()
-  IncompleteInput("line \{token.line}, column \{token.col}: \{message}")
+  self.error(message)
 }
 
 ///|
@@ -1201,7 +1202,7 @@ fn Parser::parse_arguments(self : Parser) -> Array[Arg[Node]] raise FrostError {
       self.advance()
     } else if !self.check(RParen) && !self.check(Eof) {
       // At end of input the loop above reports the unfinished call, so `f(1`
-      // stays incomplete instead of becoming a syntax error.
+      // reports the missing `)` at the end of input.
       raise self.error("expected `,` or `)` in argument list")
     }
   }
