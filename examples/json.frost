@@ -1,0 +1,9 @@
+// JSON text converts to Frost data and back with `json_parse` and
+// `json_stringify`.
+// Run with: moon run cmd/main -- examples/json.frost
+
+$text = "{\"name\": \"Frost\", \"items\": [1, true, null]}";
+$value = json_parse($text);
+
+> @{$value.["name"], $value.["items"]};
+> json_stringify($value);

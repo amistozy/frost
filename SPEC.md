@@ -804,6 +804,13 @@ only; a named argument is a runtime error.
 - **Numbers**: arithmetic, `abs`, `ceil`, `floor`, `round`, `trunc`, `sqrt`,
   `signum`, `is_nan`, `is_inf`, `is_finite`, `min`, `max` and `clamp`. Numeric
   methods take numbers and validate their argument shapes.
+- **JSON**: `json_parse($text)` parses JSON text into data: objects become
+  maps with string keys, arrays become vectors, `null` becomes `nil`, and
+  booleans, numbers and strings keep their JSON meaning. Malformed JSON and
+  wrong argument shapes raise runtime errors. `json_stringify($value)` renders
+  a data value as JSON text, with maps as objects and vectors as arrays;
+  environments, functions, tasks and non-finite numbers are not JSON data and
+  raise a runtime error.
 
 ### 9.2 Protocol hooks
 

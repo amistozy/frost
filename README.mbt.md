@@ -98,6 +98,12 @@ $ys = $xs.{[0] = [2], [2] = [0]};
 Maps normalize keys through their rendered text, so `1` and `"1"` name the same
 entry, and entries iterate in sorted key order.
 
+The JSON builtins convert between JSON text and data values: `json_parse($text)`
+turns JSON into vectors, maps, strings, numbers, booleans and `nil`, and
+`json_stringify($value)` renders those values back to JSON text; environments,
+functions, tasks and non-finite numbers are not JSON data and raise runtime
+errors.
+
 ### Functions, closures and dynamic scope
 
 A direct call to a plain function extends the caller's frame with its

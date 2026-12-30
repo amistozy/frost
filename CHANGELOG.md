@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Added `json_parse($text)` and `json_stringify($value)` builtins for converting
+  between JSON text and Frost data values.
+
 ## [0.3.2]
 
 ### Added

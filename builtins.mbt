@@ -207,6 +207,7 @@ fn plain_builtins() -> Array[BuiltinEntry] {
     ("wait_any", Callback, builtin_wait_any),
     ..async_plain_builtin_entries(),
     ..fs_plain_builtin_entries(),
+    ..json_plain_builtin_entries(),
   ]
 }
 
