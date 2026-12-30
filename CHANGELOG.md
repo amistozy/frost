@@ -16,6 +16,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Breaking: spawned tasks are now structured: a task completes only after its
+  completion callback has recorded its result and all of its child tasks have
+  completed. A failing child cancels its siblings and fails its parent (and
+  ancestors) even if the parent already called its callback; a cancelled child
+  counts as an ordinary completion. Spawning a child after a task's callback
+  ran or after it finished is a runtime error.
 - Breaking: `wait_any($tasks)` now resumes with the winning task's value
   directly (or `nil` plus the error slot on failure) instead of an environment
   with `$task` and `$value` fields.

@@ -26,10 +26,10 @@ async test "cancel propagates to child tasks" {
   let interpreter = @frost.Interpreter::new()
   let source =
     #|$parent = spawn { &k ->
-    #|  $child = spawn { &k2 ->
+    #|  $child = spawn { &k ->
     #|    > "child started";
     #|    <- sleep(1000);
-    #|    k2("child done")
+    #|    k("child done")
     #|  };
     #|  $result <- $child.wait;
     #|  k($result)
@@ -311,4 +311,148 @@ async test "wait_all validates its vector and task elements" {
       "`wait_all` expects a task, got number",
     ),
   )
+}
+
+///|
+async test "a task waits for its children before completing" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$parent = spawn { &k ->
+    #|  $child = spawn { &k -> <- yield; > "child done"; k("child") };
+    #|  > "parent body";
+    #|  k("parent")
+    #|};
+    #|$value <- $parent.wait;
+    #|> @{$value, why};
+    #|$value
+  let value = interpreter.eval_async(source) catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(
+    interpreter.take_output(),
+    "parent body\nchild done\n@{parent, nil}\n",
+  )
+  assert_eq(interpreter.display(value), "parent")
+}
+
+///|
+async test "a failing child cancels siblings and fails the parent" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$parent = spawn { &k ->
+    #|  $bad = spawn { &k -> <- yield; fail("boom"); k(nil) };
+    #|  $slow = spawn { &k -> <- sleep(1000); > "slow done"; k("slow") };
+    #|  k("parent")
+    #|};
+    #|$value <- $parent.wait;
+    #|> @{$value, why};
+    #|nil
+  ignore(
+    interpreter.eval_async(source) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(interpreter.take_output(), "@{nil, boom}\n")
+}
+
+///|
+async test "a failing child fails a parent that never finished its body" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$parent = spawn { &k ->
+    #|  $bad = spawn { &k -> fail("boom"); k(nil) };
+    #|  > "parent returned"
+    #|};
+    #|$value <- $parent.wait;
+    #|> @{$value, why};
+    #|nil
+  ignore(
+    interpreter.eval_async(source) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(interpreter.take_output(), "parent returned\n@{nil, boom}\n")
+}
+
+///|
+async test "a parent waits for child and grandchild tasks" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$parent = spawn { &k ->
+    #|  $child = spawn { &k ->
+    #|    $grandchild = spawn { &k -> <- yield; > "grandchild"; k("g") };
+    #|    k("child")
+    #|  };
+    #|  k("parent")
+    #|};
+    #|$value <- $parent.wait;
+    #|> $value;
+    #|$value
+  let value = interpreter.eval_async(source) catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.take_output(), "grandchild\nparent\n")
+  assert_eq(interpreter.display(value), "parent")
+}
+
+///|
+async test "cancelling a parent waiting for children cancels descendants" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$parent = spawn { &k ->
+    #|  $child = spawn { &k -> <- sleep(1000); k("child") };
+    #|  k("parent")
+    #|};
+    #|<- yield;
+    #|$parent.cancel;
+    #|$value <- $parent.wait;
+    #|> @{$value, why};
+    #|nil
+  ignore(
+    interpreter.eval_async(source) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(interpreter.take_output(), "@{nil, task cancelled}\n")
+}
+
+///|
+async test "a cancelled child counts as completed for its parent" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$parent = spawn { &k ->
+    #|  $child = spawn { &k -> <- sleep(1000); > "child done"; k("child") };
+    #|  k("parent");
+    #|  $child.cancel
+    #|};
+    #|$value <- $parent.wait;
+    #|> @{$value, why};
+    #|$value
+  let value = interpreter.eval_async(source) catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  assert_eq(interpreter.take_output(), "@{parent, nil}\n")
+  assert_eq(interpreter.display(value), "parent")
+}
+
+///|
+async test "a failing descendant fails every ancestor task" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$top = spawn { &k ->
+    #|  $middle = spawn { &k ->
+    #|    $leaf = spawn { &k -> <- yield; fail("leaf boom"); k(nil) };
+    #|    k("middle")
+    #|  };
+    #|  k("top")
+    #|};
+    #|$value <- $top.wait;
+    #|> @{$value, why};
+    #|nil
+  ignore(
+    interpreter.eval_async(source) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(interpreter.take_output(), "@{nil, leaf boom}\n")
 }

@@ -86,9 +86,10 @@ priv enum TaskState {
 }
 
 ///|
-/// One spawned Frost task. The task is completed explicitly by its completion
-/// callback; its error field belongs to the task itself and is transferred to
-/// waiting tasks when the callback finishes with `nil` after a failure.
+/// One spawned Frost task. A task records its body result with its completion
+/// callback and completes only after all of its children complete; its error
+/// field belongs to the task itself and is transferred to waiting tasks when
+/// the callback finishes with `nil` after a failure.
 #unsafe_cycle_free
 priv struct FrostTask {
   id : Int32
@@ -96,6 +97,10 @@ priv struct FrostTask {
   mut failure : FailureRecord?
   waiters : Array[TaskWaiter]
   children : Array[FrostTask]
+  mut parent : FrostTask?
+  mut body_done : Bool
+  mut body_value : Value
+  mut cancelled : Bool
   mut pending_op : @async.Task[Unit]?
   pending_waiters : Array[TaskWaiter]
   /// This task's active call frames.
@@ -117,10 +122,25 @@ fn FrostTask::new(id : Int32) -> FrostTask {
     failure: None,
     waiters: [],
     children: [],
+    parent: None,
+    body_done: false,
+    body_value: Value::nil(),
+    cancelled: false,
     pending_op: None,
     pending_waiters: [],
     frames: FrameStack::new(),
   }
+}
+
+///|
+/// Whether the task still has a direct child that has not completed.
+fn FrostTask::has_unfinished_children(self : FrostTask) -> Bool {
+  for child in self.children {
+    if !child.is_finished() {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -251,8 +271,7 @@ fn Interpreter::resume_continuation(
             reason: error.message(),
             trace: error.call_trace(),
           }
-          current.failure = Some(failure)
-          self.complete_task(current, Value::nil())
+          self.abort_task(current, failure)
         }
       } else if self.runtime.failure is None {
         self.runtime.failure = Some(error)
@@ -270,7 +289,8 @@ fn Interpreter::resume_continuation(
 ///|
 /// Whether the current non-root task has finished.
 fn Interpreter::current_task_finished(self : Interpreter) -> Bool {
-  self.current_non_root_task() is Some(task) && task.is_finished()
+  self.current_non_root_task() is Some(task) &&
+  (task.is_finished() || task.body_done)
 }
 
 ///|
@@ -285,7 +305,7 @@ fn Interpreter::resume_waiter(
   waiter.cancel_timeout()
   if waiter.task is Some(waiting) {
     waiting.pending_waiters.clear()
-    if waiting.is_finished() {
+    if waiting.is_finished() || waiting.body_done {
       return Value::nil()
     }
   }
@@ -354,18 +374,11 @@ fn Interpreter::deliver_wait_all_waiter(
 }
 
 ///|
-/// Wake every active waiter of a completed task. A failed task passes `nil` and
-/// its failure text to each waiter.
-fn Interpreter::complete_task(
+/// Deliver a terminal task's result to its active waiters.
+fn Interpreter::deliver_task_waiters(
   self : Interpreter,
   task : FrostTask,
-  value : Value,
 ) -> Unit {
-  guard !task.is_finished() else { return }
-  task.state = match task.failure {
-    Some(failure) if value.is_nil() => Failed(failure)
-    _ => Finished(value)
-  }
   let waiters = task.waiters.copy()
   task.waiters.clear()
   for waiter in waiters {
@@ -376,15 +389,30 @@ fn Interpreter::complete_task(
 }
 
 ///|
-/// Cancel one task: fail it, cancel any pending host operation and waiters, and
-/// propagate cancellation to child tasks.
-fn Interpreter::cancel_task(self : Interpreter, task : FrostTask) -> Unit {
+/// Mark a task terminal, notify its waiters, and let its parent observe the
+/// completion.
+fn Interpreter::finalize_task(
+  self : Interpreter,
+  task : FrostTask,
+  state : TaskState,
+) -> Unit {
   guard !task.is_finished() else { return }
-  let failure : FailureRecord = {
-    reason: "task cancelled",
-    trace: CallTrace::empty(),
-  }
+  task.state = state
+  self.deliver_task_waiters(task)
+  self.child_completed(task)
+}
+
+///|
+/// Fail a task immediately: mark it failed, cancel its pending operation and
+/// waiters, cancel its children, and notify its waiters and parent.
+fn Interpreter::abort_task(
+  self : Interpreter,
+  task : FrostTask,
+  failure : FailureRecord,
+) -> Unit {
+  guard !task.is_finished() else { return }
   task.failure = Some(failure)
+  task.state = Failed(failure)
   if task.pending_op is Some(operation) {
     task.pending_op = None
     operation.cancel()
@@ -399,7 +427,61 @@ fn Interpreter::cancel_task(self : Interpreter, task : FrostTask) -> Unit {
   for child in children {
     self.cancel_task(child)
   }
-  self.complete_task(task, Value::nil())
+  self.deliver_task_waiters(task)
+  self.child_completed(task)
+}
+
+///|
+/// Let a task's parent observe that one child reached a terminal state. A
+/// failed child aborts the parent and its siblings; a cancelled child counts
+/// as an ordinary completion.
+fn Interpreter::child_completed(self : Interpreter, child : FrostTask) -> Unit {
+  guard child.parent is Some(parent) else { return }
+  if parent.id == 0 || parent.is_finished() {
+    return
+  }
+  match child.state {
+    Failed(failure) if !child.cancelled => self.abort_task(parent, failure)
+    _ =>
+      if parent.body_done && !parent.has_unfinished_children() {
+        self.finalize_task(parent, Finished(parent.body_value))
+      }
+  }
+}
+
+///|
+/// Complete a task body when its completion callback runs. With unfinished
+/// children the result is held until they finish; a body failure aborts the
+/// task and its children at once.
+fn Interpreter::complete_task_body(
+  self : Interpreter,
+  task : FrostTask,
+  value : Value,
+) -> Unit {
+  guard !task.is_finished() && !task.body_done else { return }
+  match task.failure {
+    Some(failure) if value.is_nil() => self.abort_task(task, failure)
+    _ => {
+      task.body_done = true
+      task.body_value = value
+      if !task.has_unfinished_children() {
+        self.finalize_task(task, Finished(value))
+      }
+    }
+  }
+}
+
+///|
+/// Cancel one task: fail it with `task cancelled`, cancel its pending operation
+/// and waiters, and propagate cancellation to child tasks.
+fn Interpreter::cancel_task(self : Interpreter, task : FrostTask) -> Unit {
+  guard !task.is_finished() else { return }
+  task.cancelled = true
+  let failure : FailureRecord = {
+    reason: "task cancelled",
+    trace: CallTrace::empty(),
+  }
+  self.abort_task(task, failure)
 }
 
 ///|
@@ -484,7 +566,7 @@ fn async_host_context_builtin_fn(
       let result = run_async_host(f, context)
       let stopped = if task is Some(current) {
         current.pending_op = None
-        current.is_finished()
+        current.is_finished() || current.body_done
       } else {
         false
       }
@@ -556,7 +638,8 @@ async fn builtin_async_yield(args : Array[Value]) -> Result[Value, String] {
 
 ///|
 /// The callable completion callback passed to a `spawn` body. Calling it
-/// completes the task; `k()` and `k(x)` send `nil` and `x` respectively.
+/// records the body result; the task completes after its children complete.
+/// `k()` and `k(x)` send `nil` and `x` respectively.
 fn builtin_task_done(call : BuiltinCall) -> Value raise FrostError {
   let { interp, pos, .. } = call
   let receiver = receiver_of(call)
@@ -569,7 +652,7 @@ fn builtin_task_done(call : BuiltinCall) -> Value raise FrostError {
     1 => call.arguments[0]
     _ => raise eval_error(pos, "`k` expects 0 or 1 argument(s), got \{count}")
   }
-  interp.complete_task(task, value)
+  interp.complete_task_body(task, value)
   Value::nil()
 }
 
@@ -600,9 +683,11 @@ fn expect_task(
 
 ///|
 /// `spawn($body)` starts a structured-concurrency Frost task and answers an
-/// opaque task handle. The body receives a completion callback parameter;
-/// it completes the task by calling it with the result. The body runs in its own
-/// task context, so `fail` inside it is isolated until a waiter receives it.
+/// opaque task handle. The body receives a completion callback parameter; it
+/// records the task's result by calling it, and the task completes after all of
+/// its child tasks complete. Failure of a child cancels siblings and fails the
+/// task and its ancestors. The body runs in its own task context, so `fail`
+/// inside it is isolated until a waiter receives it.
 fn builtin_spawn(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, pos, .. } = call
   let arguments = expect_arguments(call, "spawn", 1)
@@ -612,8 +697,17 @@ fn builtin_spawn(call : BuiltinCall) -> Value raise FrostError {
     raise eval_error(pos, "`spawn` requires Interpreter::eval_async")
   }
   let task = interp.new_task()
-  if interp.runtime.current_task is Some(parent) {
-    parent.children.push(task)
+  match interp.runtime.current_task {
+    Some(parent) => {
+      if parent.is_finished() || parent.body_done {
+        raise eval_error(
+          pos, "`spawn` cannot add a child after its task stopped accepting them",
+        )
+      }
+      task.parent = Some(parent)
+      parent.children.push(task)
+    }
+    None => ()
   }
   let callback = Value::task_done(task)
   ignore(
@@ -641,8 +735,7 @@ fn builtin_spawn(call : BuiltinCall) -> Value raise FrostError {
                 reason: error.message(),
                 trace: error.call_trace(),
               }
-              task.failure = Some(failure)
-              interp.complete_task(task, Value::nil())
+              interp.abort_task(task, failure)
             }
         }
       }

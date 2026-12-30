@@ -1043,20 +1043,30 @@ register asynchronous host functions through the embedding API (section 12).
 - `spawn($body)` starts a structured-concurrency Frost task and answers an
   opaque handle of type `task` (displayed as `<task>`, not data, never equal and
   not orderable). `$body` is called in the caller's frame with one completion
-  callback parameter, conventionally `&k`; it completes the task by calling
-  `k(value)` (or `k()` for `nil`). Calling `k` with more than one argument or
-  twice reports a recoverable failure or is ignored once the task is complete.
-  The task method `$task.wait` waits for the task and resumes its continuation
+  callback parameter, conventionally `&k`; calling `k(value)` (or `k()` for
+  `nil`) records the task's result. Calling `k` with more than one argument
+  reports a runtime error in the task; calling it twice or after the task
+  finished is ignored. A spawned task is a child of the task that spawned it;
+  top-level spawned tasks are independent roots rather than children of a
+  parent task.
+- A task completes only after its body result is recorded with `k` and all of
+  its children have completed. With no unfinished children it completes
+  immediately. A body that returns without calling `k` leaves the task
+  running (a failing child can still fail it). A body that finishes with `nil`
+  while its own error slot holds text, or raises a runtime error, fails the
+  task at once and cancels its unfinished children with `task cancelled`. If
+  any child fails, its failure reason is transferred to the parent, which
+  cancels its remaining children and fails in turn (even if its body already
+  called `k`), propagating to its own parent. A cancelled child counts as an
+  ordinary completion and does not fail its parent. Spawning a child after the
+  task's callback ran or after it finished is a runtime error.
+- The task method `$task.wait` waits for the task and resumes its continuation
   with the result, usually written `$result <- $task.wait; rest`. A task that
   finishes with `nil` while its own error slot holds text, or raises a runtime
   error, transfers its failure reason to the waiting task and yields `nil`.
-  A task completes only by calling its callback, failing, or being cancelled. A
-  body that returns without calling the callback leaves the task running; the
-  runtime neither auto-completes it nor reports an error, just as an unresolved
-  promise remains pending, and if no host work keeps evaluation alive its
-  pending continuations do not run. Waiters can bound the wait with
-  `$task.wait_timeout($ms)` or the interpreter's `timeout_ms` budget. Tasks share
-  the interpreter's output buffer.
+  Waiters can bound the wait with `$task.wait_timeout($ms)` or the
+  interpreter's `timeout_ms` budget. Tasks share the interpreter's output
+  buffer.
 - `$task.cancel` fails a not-yet-completed task with reason `task cancelled`,
   cancels its pending host operation and waits, marks pending waits inactive,
   recursively cancels child tasks, and wakes waiters with `nil`; cancelling a
@@ -1079,9 +1089,9 @@ register asynchronous host functions through the embedding API (section 12).
   failed, the wait still waits for every task, then resumes with `nil` and
   transfers the failure reason of the first failed entry in input order to the
   waiting task's error slot. Non-task elements are runtime errors.
-- A task that has completed does not register further waits or
-  continuations; wait operations called from a finished task answer `nil`
-  without waiting.
+- A task whose completion callback has run, or that has finished, does not
+  register further waits or continuations; wait operations called from such a
+  task answer `nil` without waiting.
 - Every interpreter includes callback-style async operations in the shared
   builtin table; they take the continuation as their last Frost argument, and
   wrong argument shapes and operational failures resume with `nil` and set the

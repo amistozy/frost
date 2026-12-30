@@ -309,18 +309,22 @@ its reason in the current task's error slot, resumes its continuation with
 
 `spawn` provides structured concurrency. It returns an opaque `task` handle;
 the body receives a completion callback `&k` and calls `k(result)` when done.
-`$task.wait` waits for the result, `$task.cancel` fails a running task with
-`task cancelled` and propagates to child tasks, `$task.wait_timeout($ms)` waits
-with a `wait timed out` fallback without cancelling the task, `wait_any($tasks)`
-waits for the first completed task's value in a non-empty vector, and
-`wait_all($tasks)` waits for every task and returns their values in input order.
+A spawned task is a child of its spawning task and completes only after `k` has
+recorded its result and all of its children have completed. A child failure
+cancels its siblings and fails the parent (even if the parent already called
+`k`); a cancelled child counts as completed. `$task.wait` waits for the result,
+`$task.cancel` fails a running task with `task cancelled` and propagates to
+child tasks, `$task.wait_timeout($ms)` waits with a `wait timed out` fallback
+without cancelling the task, `wait_any($tasks)` waits for the first completed
+task's value in a non-empty vector, and `wait_all($tasks)` waits for every task
+and returns their values in input order.
 
-A task completes only by calling its `k` callback, failing, or being cancelled.
-A body that returns without calling `k` leaves the task running; the runtime
-neither auto-completes it nor reports an error, just as an unresolved promise
-remains pending. Use `$task.wait_timeout($ms)` or the interpreter's `timeout_ms`
-budget to bound waits. When no host operation or task keeps evaluation alive,
-continuations waiting on unfinished Frost tasks do not run.
+A body that returns without calling `k` leaves the task running (a failing
+child can still fail it); the runtime neither auto-completes it nor reports an
+error, just as an unresolved promise remains pending. Use
+`$task.wait_timeout($ms)` or the interpreter's `timeout_ms` budget to bound
+waits. When no host operation or task keeps evaluation alive, continuations
+waiting on unfinished Frost tasks do not run.
 
 ```frost
 $first = spawn { &k ->
