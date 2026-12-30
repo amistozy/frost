@@ -1,0 +1,37 @@
+// Structured concurrency: a spawned task completes only after its callback
+// recorded its result and all of its child tasks have completed. A failing
+// child cancels its siblings and fails its parent chain; a cancelled child
+// counts as completed.
+// Run with: moon run cmd/main -- examples/structured_concurrency.frost
+
+// A parent waits for both children before its waiter sees the result.
+$parent = spawn { &k ->
+  $yielding = spawn { &k -> <- yield; > "first child done"; k("first") };
+  $immediate = spawn { &k -> > "second child done"; k("second") };
+  > "parent body done";
+  k("parent result")
+};
+$value <- $parent.wait;
+> "parent value: "($value);
+
+// A failing child cancels its still-running sibling and fails the parent;
+// the parent's waiter receives nil and the failure reason in `why`.
+$supervisor = spawn { &k ->
+  $failing = spawn { &k -> <- yield; fail("child failed"); k(nil) };
+  $sibling = spawn { &k -> <- sleep(1000); > "sibling should not run"; k("late") };
+  k("supervisor result")
+};
+$result <- $supervisor.wait;
+$reason = $result || why;
+> "supervisor: "($reason);
+
+// Cancelling a parent cancels its child tasks too.
+$cancelled = spawn { &k ->
+  $child = spawn { &k -> <- sleep(1000); > "child should not run"; k("child") };
+  k("cancelled result")
+};
+<- yield;
+$cancelled.cancel;
+$result2 <- $cancelled.wait;
+$reason2 = $result2 || why;
+> "cancelled: "($reason2);
