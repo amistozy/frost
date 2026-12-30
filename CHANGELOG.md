@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0]
+
 ### Added
 
 - Added `json_parse($text)` and `json_stringify($value)` builtins for converting
@@ -13,6 +15,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Added `wait_all($tasks)` async builtin: waits for every task and resumes with
   their values in input order, or with `nil` and the earliest input failure's
   reason; an empty vector resumes immediately with `@{}`.
+- Added parser fuzzing and evaluator property tests, plus structured concurrency
+  and JSON examples.
 
 ### Changed
 
@@ -142,7 +146,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - VS Code syntax highlighting and cross-platform CI for Linux, macOS and
   Windows.
 
-[Unreleased]: https://github.com/amistozy/frost/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/amistozy/frost/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/amistozy/frost/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/amistozy/frost/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/amistozy/frost/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/amistozy/frost/compare/v0.2.0...v0.3.0
