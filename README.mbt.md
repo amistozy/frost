@@ -1,7 +1,8 @@
 # Frost
 
 Frost is a small, dynamically typed language designed to be easy to embed in
-MoonBit applications. Its core ideas are:
+MoonBit applications. A host grants a few capabilities, exposes MoonBit
+functions, and evaluates Frost programs that share one uniform value model.
 
 - **First-class environments.** Every value is a payload with an optional scope
   overlay, so fields, methods, namespaces and environments share one
@@ -26,13 +27,13 @@ example, and [CHANGELOG.md](CHANGELOG.md) lists release notes.
 
 ## Quick start
 
-Requires a MoonBit toolchain. The module name is `amistozy/frost` and the only
+Requires a MoonBit toolchain. The module is `amistozy/frost` and its only
 external dependency is `moonbitlang/x`.
 
 ```text
 moon run cmd/main -- examples/tour.frost   # run one example
 moon run cmd/examples                      # run all examples
-moon run cmd/host_demo                     # run host embedding demo
+moon run cmd/host_demo                     # run the host embedding demo
 
 moon run cmd/main -- -e "1 + 2 * 3"        # evaluate and print
 moon test                                  # run the test suite
@@ -57,7 +58,8 @@ with no arguments. Code runs in a frame around a **subject** (`self`):
   ends in bindings.
 - A dot opens a frame whose subject is the receiver and whose scope is the
   receiver's scope. `receiver.f(args)` is `receiver.{ f(args) }`,
-  `receiver.$x` reads a field, and `receiver.[i]` is `receiver.{ get(i) }`.
+  `receiver.$x` reads a field, `receiver.[i]` is `receiver.{ get(i) }`, and
+  `receiver.{ ... }` runs a block with the receiver as subject.
 - Lookup checks the frame's own names, then the subject's scope, then the
   shared builtin table (including async builtins), then answers `nil`. `^name`
   reads the caller's names through the ambient table instead.
@@ -73,6 +75,8 @@ $p.$xs.[0] += 5;
 
 > @{{ $x = 2; $x }, $x, $p.$xs, $p.{ $x }};
 // @{2, 1, @{6, 2}, 10}
+
+> 2.{ double = self * 2; double }; // 4
 
 $n = nil;
 $n.$x = 1;
@@ -93,16 +97,29 @@ $xs = @{1, 2, 3};
 $ys = $xs.{[0] = [2], [2] = [0]};
 
 > @{$xs, $ys}; // @{@{1, 2, 3}, @{3, 2, 1}}
+
+$counts = #{"one": 1};
+$more = $counts.set("two", 2);
+
+> @{$counts.length, $more.keys}; // @{1, @{one, two}}
 ```
 
 Maps normalize keys through their rendered text, so `1` and `"1"` name the same
-entry, and entries iterate in sorted key order.
+entry, and entries iterate in sorted key order. Vectors keep their order; maps
+and vectors never mutate in place, so sharing them between blocks is safe.
 
 The JSON builtins convert between JSON text and data values: `json_parse($text)`
 turns JSON into vectors, maps, strings, numbers, booleans and `nil`, and
 `json_stringify($value)` renders those values back to JSON text; environments,
 functions, tasks and non-finite numbers are not JSON data and raise runtime
 errors.
+
+```frost
+$data = json_parse("{\"name\": \"Frost\", \"items\": [1, true, null]}");
+
+> $data.["name"];       // Frost
+> json_stringify($data); // {"name":"Frost","items":[1,true,null]}
+```
 
 ### Functions, closures and dynamic scope
 
@@ -117,6 +134,12 @@ is itself a callable env, its body can invoke `call(...)` to run the same lambda
 again, so recursive lambdas need no named function or separate recursion form.
 Trailing blocks become lambda arguments, and `$x, $y <- f(a); rest` is sugar for
 `f(a) { $x, $y -> rest }`. Tail calls use constant stack space.
+
+`f($x = initial) => body` defines a function and calls it immediately; each
+parameter defaults to the same-named value in scope, and a recursive call that
+leaves a parameter out carries the caller's current value. At statement start,
+`<= f($x = initial); rest` is the loop form: it takes the rest of the block as
+the function body.
 
 ```frost
 $x = 2;
@@ -188,6 +211,9 @@ describe($n) = if {
 $point = { $x = 2; $y = 3 };
 
 > if $point is { $x, $y = $n, $x + $y = 5 } then $n else 0; // 3
+
+> if @{1, 2, 3} is @{ $first, ..$rest } then @{$first, $rest} else 0;
+// @{1, @{2, 3}}
 
 parity($n) = if {
   $n < 0 then "negative";
@@ -296,10 +322,11 @@ $names = read_dir(".");
 ```
 
 Async operations use explicit continuations. `$value <- op(args); rest` is
-sugar for `op(args) { $value -> rest }`: the evaluator stays synchronous, and
-the continuation runs when the operation completes. A failed operation records
-its reason in the current task's error slot, resumes its continuation with
-`nil`, and lets `why` explain it.
+sugar for `op(args) { $value -> rest }`: the evaluator stays synchronous, the
+operation call answers `nil` immediately, and the continuation runs when the
+operation completes. A failed operation records its reason in the current
+task's error slot, resumes its continuation with `nil`, and lets `why` explain
+it.
 
 ```frost
 > "starting";
@@ -357,6 +384,25 @@ spawned task work, answering the root task's final continuation value. An
 unfinished Frost task with no remaining host work does not keep the evaluation
 alive.
 
+## Standard builtins
+
+Builtins live under their `&` names in the shared builtin table, so a dot call
+`$value.name(...)` passes the receiver as `self`. They take positional
+arguments only; a named argument is a runtime error. [SPEC.md](SPEC.md) section
+9.1 gives the complete contracts and error texts.
+
+| Area | Builtins |
+| --- | --- |
+| Output and failures | `print`, `println`, `fail`, `why` |
+| Values | `str`, `type`, `length`, `is_empty`, `get`, `set`, `contains` |
+| Vectors | `push`, `pop`, `peek`, `concat`, `slice`, `take`, `drop`, `rev`, `join`, `map`, `filter`, `fold`, `each`, `sort`, `sort_by`, `make`, `makei`, `singleton`, `range` |
+| Maps | `remove`, `merge`, `keys`, `values`, `each`, `fold`, `map`, `filter` |
+| Strings | `split`, `trim`, `trim_start`, `trim_end`, `to_upper`, `to_lower`, `has_prefix`, `has_suffix`, `replace`, `replace_all`, `repeat`, `parse_number` |
+| Numbers | `abs`, `ceil`, `floor`, `round`, `trunc`, `sqrt`, `signum`, `is_nan`, `is_inf`, `is_finite`, `min`, `max`, `clamp` |
+| JSON | `json_parse`, `json_stringify` |
+| Files | `read_text`, `write_text`, `exists`, `read_dir` |
+| Async and tasks | `spawn`, `wait`, `wait_any`, `wait_all`, `wait_timeout`, `cancel`, `sleep`, `yield`, `run_process`, `http_get` |
+
 ## Command-line interface
 
 ```text
@@ -367,11 +413,39 @@ frost -h, --help       Show help
 frost -V, --version    Show the version
 ```
 
-`moon run cmd/main --` forwards these arguments. Diagnostics render the source
-line and a caret under the failing column, a `call trace:` of enclosing calls
-when a failure happens inside called functions (with the task id for spawned
-tasks and module ids for module positions), and append the last recoverable
-failure as a `last failure:` line followed by its trace when available.
+`moon run cmd/main --` forwards these arguments. A file runs for its output
+only; `-e` prints a non-`nil` result with the interpreter's display rules.
+Module paths resolve against the file's directory, or the current directory for
+`-` and `-e`: the CLI tries `<spec>.frost` and then `<spec>/<name>.frost`, where
+`name` is the last path segment.
+
+Diagnostics render the source line and a caret under the failing column, a
+`call trace:` of enclosing calls when a failure happens inside called functions
+(with the task id for spawned tasks and module ids for module positions), and
+append the last recoverable failure as a `last failure:` line followed by its
+trace when available. A module load failure renders one `cannot load module`
+boundary per crossed module and quotes the failing module's own source.
+
+## Examples
+
+Every script in [examples/](examples) runs under `moon run cmd/examples`, which
+reports failures and exits non-zero if any script fails. Run one with
+`moon run cmd/main -- examples/<name>.frost`.
+
+- `tour.frost` — a short tour of the language.
+- `fizzbuzz.frost`, `times_table.frost`, `loop.frost` — loops and flat control
+  flow with `<=` labels and `if?`/`if!`.
+- `operators.frost`, `sorting.frost`, `strings.frost`, `lens.frost` — values,
+  hooks, operators, sorting, strings and dot-path lenses.
+- `closures.frost`, `lambda_recursion.frost`, `open_recursion.frost` — closures,
+  recursive lambdas via `call(...)`, and open recursion.
+- `ucs.frost`, `ambient.frost`, `errors.frost` — UCS conditionals, ambient
+  names and recoverable failures.
+- `qsort.frost`, `stream.frost` — quicksort over immutable vectors and lazy
+  streams as envs.
+- `json.frost` — JSON conversion with `json_parse` and `json_stringify`.
+- `async.frost`, `structured_concurrency.frost` — continuations, tasks,
+  structured spawn and cancellation.
 
 ## Hosting Frost
 
@@ -407,17 +481,18 @@ let interpreter = @frost.Interpreter::builder()
   .build()
 ```
 
-**Capabilities.** A builder starts with pure language builtins only. Grant
+**Capabilities.** A builder starts with pure language builtins only; a builtin
+that was not granted behaves as a missing name (`nil`). Grant
 `allow_filesystem()` (unrestricted), `allow_filesystem_in(root)` (restricts paths
 to `root`; existing symbolic links below the root are rejected so a link cannot
 escape), `allow_process()`, `allow_http()` or `allow_all()`.
 `allow_process_commands(commands)` restricts `run_process` to the exact command
 strings listed; `allow_http_hosts(hosts)` restricts `http_get` to `http://` and
 `https://` URLs whose host matches one of `hosts` case-insensitively (port
-ignored, userinfo rejected). A restricted process or HTTP call fails
-recoverably with `nil` and a `why` reason. Filesystem root violations raise a
-runtime error naming the path and root, including when a path traverses a
-symbolic link below the root.
+ignored, userinfo rejected). A later broader grant replaces an allowlist. A
+restricted process or HTTP call fails recoverably with `nil` and a `why` reason.
+Filesystem root violations raise a runtime error naming the path and root,
+including when a path traverses a symbolic link below the root.
 
 **Host functions.** Register synchronous functions with `add_function(name,
 (Array[Value]) -> Result[Value, String])` and asynchronous functions with
@@ -474,15 +549,19 @@ with `moon run cmd/host_demo`.
 
 ## Repository layout and development
 
-- Core interpreter: `token.mbt`, `parser.mbt`, `ast.mbt`, `ir.mbt`, `lower.mbt`
-  and `eval.mbt`; values and environments in `value.mbt` and `env.mbt`; async
-  runtime and builtins in `async.mbt`, `builtins.mbt`, `fs_builtins.mbt`,
-  `process_builtins.mbt` and `http_builtins.mbt`.
+- Core interpreter: `token.mbt`, `position.mbt`, `parser.mbt`, `ast.mbt`,
+  `ir.mbt`, `lower.mbt` and `eval.mbt`; values and environments in `value.mbt`
+  and `env.mbt`.
+- Standard environment: `builtins.mbt`, `json_builtins.mbt`, `fs_builtins.mbt`,
+  `process_builtins.mbt`, `http_builtins.mbt` and the async task runtime in
+  `async.mbt`.
 - Embedding: `host.mbt`, `json.mbt`, `module.mbt` and `error.mbt`.
 - Executables: `cmd/main` (CLI), `cmd/golden` (CLI golden battery),
   `cmd/examples` (examples runner) and `cmd/host_demo` (host embedding demo).
 - Tests: `*_test.mbt` (blackbox) and `*_wbtest.mbt` (whitebox) alongside the
-  root package; `spec_test.mbt` is grouped by specification section.
+  root package; `spec_test.mbt` is grouped by specification section, and
+  `fuzz_wbtest.mbt` and `property_test.mbt` cover parser fuzzing and evaluator
+  properties.
 - Editor support lives in `editors/vscode`, and CI
   (`.github/workflows/stable_check.yml`) checks Linux, macOS and Windows with
   `moon fmt`, `moon check --deny-warn`, `moon test --target all` (debug and

@@ -1,14 +1,33 @@
 # Frost Language Specification
 
-Status: draft, version 0.1.
+Status: draft, version 0.4.0.
 
-This document is the normative description of Frost's observable behavior. The
-MoonBit implementation, the examples and `README.mbt.md` are non-normative
-where they differ from this specification. The executable conformance suite is
-`spec_test.mbt`; its test names are grouped by the section numbers below.
+This document describes Frost's observable behavior. The MoonBit implementation,
+the examples and `README.mbt.md` are non-normative where they differ from this
+specification. The executable conformance suite is `spec_test.mbt`; its test
+names are grouped by the section numbers below.
 
 The key words MUST, MUST NOT, SHOULD and MAY are to be interpreted as described
 in RFC 2119.
+
+The specification is organized as follows. Section 2 defines the lexical
+structure; sections 3 through 8 define values, frames, expressions, bindings,
+functions, calls, dots and modules; section 9 defines the standard environment,
+protocol hooks and recoverable failures; sections 10 through 12 define errors
+and limits, async operations and tasks, and the host embedding interface.
+
+- [1. Conformance](#1-conformance)
+- [2. Lexical Structure](#2-lexical-structure)
+- [3. Values, Types and Representation](#3-values-types-and-representation)
+- [4. Environments and Frames](#4-environments-and-frames)
+- [5. Expressions and Operators](#5-expressions-and-operators)
+- [6. Bindings and Statements](#6-bindings-and-statements)
+- [7. Functions, Calls and Closures](#7-functions-calls-and-closures)
+- [8. Calls, Dots, Paths and Modules](#8-calls-dots-paths-and-modules)
+- [9. Standard Environment and Hooks](#9-standard-environment-and-hooks)
+- [10. Errors, Rendering and Resource Limits](#10-errors-rendering-and-resource-limits)
+- [11. Async Operations and Tasks](#11-async-operations-and-tasks)
+- [12. Host Embedding Interface](#12-host-embedding-interface)
 
 ## 1. Conformance
 
@@ -17,22 +36,24 @@ A conforming implementation MUST:
 - accept the syntax and evaluate the program forms described here, including
   UCS conditionals, patterns, nested splits and module paths;
 - preserve immutability of values and persistent collections;
-- follow the evaluation order and frame rules in sections 3 through 8;
-- report syntax, runtime and module load failures through the public error
-  model in section 10.
+- follow the evaluation order and frame rules of sections 3 through 8;
+- provide the standard environment, hooks and async/task semantics of sections
+  9 and 11;
+- report syntax, runtime and module load failures through the error model of
+  section 10.
 
 A conforming implementation MAY choose its internal representation, evaluation
-strategy and resource limits, provided observable results and errors follow this
-specification. The reference implementation also provides the host embedding
-interface described in section 12.
+strategy and resource limits as long as observable results and errors follow
+this specification. The reference implementation also provides the host
+embedding interface described in section 12.
 
 ## 2. Lexical Structure
 
 ### 2.1 Source text and statements
 
-- `//` starts a line comment that ends at the next newline or end of input.
-- Spaces, tabs, carriage returns and newlines are whitespace. A newline is not a
-  statement separator; it only separates tokens.
+- `//` starts a line comment that ends at the next newline or at end of input.
+- Spaces, tabs, carriage returns and newlines are whitespace. A newline only
+  separates tokens; it is not a statement separator.
 - Statements are separated by `;`. The separator MAY be omitted immediately
   before `}` and at the end of a program or module. Two statements with neither
   `;` nor a closing `}` between them are a syntax error.
@@ -48,8 +69,9 @@ interface described in section 12.
   error.
 - **Plain strings** are delimited by double quotes. The recognized escapes are
   `\n`, `\t`, `\r`, `\\`, `\"` and `\'`; any other escape is a syntax error. An
-  unescaped newline before the closing quote is a syntax error; end of input
-  inside a string is also a syntax error.
+  unescaped newline or end of input before the closing quote is a syntax error
+  reported at the opening quote; the newline form includes a hint to write
+  `\n`.
 - **String expressions** start with a string literal and may continue with any
   number of adjacent string literals or `(expression)` interpolation holes, in
   any order. Adjacent literals concatenate before evaluation (`"a" "b"` is
@@ -109,8 +131,9 @@ interface described in section 12.
   segment MUST be nonempty and MUST NOT be `.` or `..`. Module paths are
   expressions; section 8.4 specifies their evaluation.
 - Lexical errors are syntax errors. Input that ends while a string literal,
-  delimiter, argument list, pattern or other construct can still be completed
-  is also a syntax error; a line comment that reaches end of input is complete.
+  delimiter, argument list, pattern or other construct can still be completed is
+  a syntax error at the end-of-input position (or at the opening quote for an
+  unterminated string). A line comment that reaches end of input is complete.
 
 ## 3. Values, Types and Representation
 
@@ -138,7 +161,7 @@ pure `env` value with that scope.
   `nil.{ ... }`, `nil.name`, `nil.$x`, `nil.f(...)` and `nil.[i]` mean the same
   as the corresponding dot forms on `self`; `self = nil` is `self = self`.
   Attaching names through a nil receiver therefore extends the current subject
-  (at top level, yielding an `env`).
+  (at top level, yielding an `env`). Section 4.1 gives the frame rules.
 - A raw function entry (a plain function or a builtin) is not a data value.
   Reading it as a value wraps it in a callable value over the current payload
   and scope snapshot, with `&call` bound to the function.
@@ -447,15 +470,15 @@ Patterns are:
   An env pattern has at least one field and no `..`: it is always partial, and
   extra bindings of the matched value are ignored. A `nil` matched value does
   not match an env pattern, and its field expressions are not evaluated.
-  Otherwise fields are checked left to right. Let `v` be the matched value;
-  each field's `expr` is evaluated in the frame that `v.{ expr }` would open
-  (the value's scope overlay, `v` as subject, the caller's ambient, and the
-  shared builtin fallback), and the result is matched against `pattern`. Missing
-  names read as `nil` by ordinary lookup, so `{ $x }` matches an absent field as
-  `nil` while `$x?` requires a non-nil value. Other evaluation errors are
-  runtime errors and MUST NOT be treated as mismatches. Field expressions may
-  call methods and hooks. Captures are bound only after all fields match and do
-  not affect the evaluation of later field expressions; a mismatch stops the
+  Otherwise fields are checked left to right. Let `v` be the matched value; each
+  field's `expr` is evaluated in the frame that `v.{ expr }` would open (the
+  value's scope overlay, `v` as subject, the caller's ambient, and the shared
+  builtin fallback), and the result is matched against `pattern`. Missing names
+  read as `nil` by ordinary lookup, so `{ $x }` matches an absent field as `nil`
+  while `$x?` requires a non-nil value. Other evaluation errors are runtime
+  errors and MUST NOT be treated as mismatches. Field expressions may call
+  methods and hooks. Captures are bound only after all fields match and do not
+  affect the evaluation of later field expressions; a mismatch stops the
   remaining fields. A `{` after `is` begins an env pattern when its top-level
   contents use env-field syntax (a field `expr = pattern`, commas, or a single
   `$x` / `&f` / `$x?` / `&f?` shorthand) and otherwise begins a pattern branch
@@ -471,9 +494,10 @@ Patterns are:
   `p` matches, each default is evaluated left to right in the surrounding frame
   and added as a capture in its slot. A default MUST NOT refer to bindings
   introduced by the same pattern, and a `with` binding MUST NOT name a capture
-  that `p` itself binds or repeat another default; `with` is only valid on an
-  alternative of `|`. Defaults are evaluated only for the selected alternative;
-  an error raised by a default propagates.
+  that `p` itself binds or repeat another default. `with` is valid only on an
+  alternative of `|` itself, never nested inside vector, map or env patterns or
+  another `with`. Defaults are evaluated only for the selected alternative; an
+  error raised by a default propagates.
 
 An or-pattern may appear in any pattern position, including vector elements, map
 values, env field patterns and whole env patterns. Once an alternative matches,
@@ -646,9 +670,11 @@ same way; their right-hand sides read the starting frame/subject.
   the expression as the last argument. `f()` is a syntax error.
 - `$xs.f(args)` evaluates a dot call in a frame on `$xs`; a trailing block is
   appended as the last argument.
-- A call always goes through a name. Calling a name whose value is not callable
-  (no plain function entry and no `&call` scope field, including `nil` for a
-  missing name) is a runtime error naming the value's type
+- A call always goes through a name: an argument list written after an
+  expression that is not a name is a syntax error (`cannot call an expression;
+  give it a name, like `&h = ...`, and call `h``). Calling a name whose value is
+  not callable (no plain function entry and no `&call` scope field, including
+  `nil` for a missing name) is a runtime error naming the value's type
   (`cannot call a value of type ...`).
 - The callee name is resolved before the arguments are evaluated; arguments are
   evaluated left to right.
@@ -708,10 +734,10 @@ path.
   file candidate wins when both exist. A candidate that exists but is not a
   regular file, a directory without the expected entry, and a missing module are
   reported as runtime errors naming the tried paths. The CLI preloads module
-  sources using `module_paths(source)` and resolves the loader from
-  a table keyed by base directory and path, because its filesystem API is
-  asynchronous while evaluation is synchronous. The entry base directory is a
-  script's directory, or the current directory for `-e` and standard input.
+  sources using `module_paths(source)` and resolves the loader from a table
+  keyed by base directory and path, because its filesystem API is asynchronous
+  while evaluation is synchronous. The entry base directory is a script's
+  directory, or the current directory for `-e` and standard input.
 - A successfully evaluated module is cached per interpreter by canonical id and
   evaluated once; the cached value (of any type) is shared by later requests. A
   module id already on the evaluation stack is a circular import: a runtime
@@ -726,16 +752,18 @@ path.
   base directory resolves path expressions nested inside it.
 - A syntax or runtime failure while parsing or evaluating a module is reported
   as `ModuleError(ModuleFailure)` located in the failing module's own source
-  position. Each `ModuleFailure` crossed records `spec` (the
-  importing path expression as written), the resolved canonical `module_id`, the
-  importing path expression's `position`, and the `cause` (possibly another
-  `ModuleError`). Rendering emits one ``cannot load module `<spec>` (`<id>`) at
-  line L`` line per crossed module (with `` in module `<name>` `` when the
-  importing path expression is inside a module), followed by the cause's own
-  diagnostic, source snippet and preserved call trace; `FrostError::message`
-  summarizes the chain on one line. Incomplete input has no source position and
-  renders without a module snippet. Loader failures and circular imports remain
-  runtime errors reported at the importing path expression.
+  position. Each `ModuleFailure` crossed records `spec` (the importing path
+  expression as written), the resolved canonical `module_id`, the importing path
+  expression's `position`, and the `cause` (possibly another `ModuleError`).
+  Rendering emits one ``cannot load module `<spec>` (`<id>`) at line L`` line
+  per crossed module (with `` in module `<name>` `` when the importing path
+  expression is inside a module), followed by the cause's own diagnostic, source
+  snippet and preserved call trace; `FrostError::message` summarizes the chain
+  on one line. An unfinished source construct is a syntax error at its
+  end-of-input position (or at the opening quote for an unterminated string),
+  reported in the module's own source like any other syntax error. Loader
+  failures and circular imports remain runtime errors reported at the importing
+  path expression.
 - An interpreter created without a loader reports that module paths are
   unavailable (``cannot load module `<spec>`: this interpreter has no module
   loader``). A host installs one with `Interpreter::with_loader` and sets the
@@ -769,38 +797,44 @@ only; a named argument is a runtime error.
   `map`, `env`, `task`); `length` and `is_empty` work on strings, vectors and
   maps; equality and ordering are the operators of section 5.2.
 - **Vectors**: `get`, `set`, `push`, `pop`, `peek`, `concat`, `slice`, `take`,
-  `drop`, `rev`, `map`, `filter`, `fold`, `each`, `sort`, `sort_by`, `contains`,
-  `make`, `makei`, `singleton` and `range`. `get` accepts any integer index and
-  answers `nil` when it is negative or out of range; `set` and `slice` require
-  non-negative, in-bounds indices; `take`/`drop` clip; `pop`/`peek` answer `nil`
-  on an empty vector; `map` and `filter` call their callback with the element;
-  `fold` calls `f($acc, $item)`; `each` answers `nil`; `sort` orders by section
-  3.3 and is stable; `sort_by` evaluates its key function once per element and
-  is stable; `contains` uses `==` (including an env's `&key`); `make($n, $x)`
-  repeats `$x`, `makei($n, &f)` calls `f($i)`, `singleton($x)` makes a
-  one-element vector, and `range($start, $end)` is an integer vector from
-  `$start` (inclusive) to `$end` (exclusive). `make`, `makei` and `range` refuse
-  more than the documented item limit with a runtime error.
+  `drop`, `rev`, `join`, `map`, `filter`, `fold`, `each`, `sort`, `sort_by`,
+  `contains`, `make`, `makei`, `singleton` and `range`. `get` accepts any integer
+  index and answers `nil` when it is negative or out of range; `set` and `slice`
+  require non-negative, in-bounds indices; `push($x)` appends one element and
+  `concat($other)` concatenates another vector, both answering a new vector;
+  `pop` answers the vector without its last element and `peek` answers its last
+  element, both `nil` on an empty vector; `take`/`drop` clip; `rev` reverses;
+  `join($separator)` joins the vector's string elements; `map` and `filter` call
+  their callback with the element; `fold` calls `f($acc, $item)`; `each` runs
+  its callback for its effects and answers `nil`; `sort` orders by section 3.3
+  and is stable; `sort_by` evaluates its key
+  function once per element and is stable; `contains` uses `==` (including an
+  env's `&key`); `make($n, $x)` repeats `$x`, `makei($n, &f)` calls `f($i)`,
+  `singleton($x)` makes a one-element vector, and `range($start, $end)` is an
+  integer vector from `$start` (inclusive) to `$end` (exclusive). `make`, `makei`
+  and `range` refuse more than the documented item limit with a runtime error.
 - **Maps**: `get`, `set`, `remove`, `merge`, `keys`, `values`, `contains`,
   `is_empty`, `length`, `each`, `fold`, `map` and `filter`. Keys are normalized
   as in section 3.2 and iterate in sorted key order (`keys` answers the string
-  keys); `get` answers `nil` for a missing key; `merge($other)` lets `$other`'s
+  keys); `get` answers `nil` for a missing key; `set` answers the updated map;
+  `remove` answers the map without the key; `merge($other)` lets `$other`'s
   entries win; `map` and `filter` call their callback with `f($key, $value)` (the
   key is a string) and keep the same key set or the matching entries; `fold`
-  calls `f($acc, $key, $value)`; `each` answers `nil`.
-- Vector and map `each` run their callback for its effects and answer `nil`.
+  calls `f($acc, $key, $value)`; `each` answers `nil`; `contains` tests whether a
+  key is present after normalization.
 - **Strings**: `length`, `get`, `slice`, `take`, `drop`, `rev`, `concat`,
-  `split`, `join`, `trim`, `trim_start`, `trim_end`, `to_upper`, `to_lower`,
+  `split`, `trim`, `trim_start`, `trim_end`, `to_upper`, `to_lower`,
   `has_prefix`, `has_suffix`, `replace`, `replace_all`, `repeat`, `contains` and
   `parse_number`. String lengths, indices and slices count code points; `get`
   answers a one-character string or `nil` when out of range (or negative);
   `slice` requires an in-bounds range `0 <= start <= end <= length`; `take` and
   `drop` clip; `rev` reverses; `concat` (like `+`) concatenates two strings;
   `split` splits on a separator (an empty separator splits into code points);
-  `join` joins a vector of strings; `replace` replaces the first occurrence and
-  `replace_all` every occurrence; `repeat` takes a non-negative integer;
-  `parse_number` ignores surrounding whitespace and answers a number or `nil` on
-  failure; `contains` is a substring test.
+  `trim`, `trim_start`, `trim_end`, `to_upper` and `to_lower` transform the
+  receiver; `has_prefix` and `has_suffix` test affixes; `replace` replaces the
+  first occurrence and `replace_all` every occurrence; `repeat` takes a
+  non-negative integer; `parse_number` ignores surrounding whitespace and answers
+  a number or `nil` on failure; `contains` is a substring test.
 - **Numbers**: arithmetic, `abs`, `ceil`, `floor`, `round`, `trunc`, `sqrt`,
   `signum`, `is_nan`, `is_inf`, `is_finite`, `min`, `max` and `clamp`. Numeric
   methods take numbers and validate their argument shapes.
@@ -941,23 +975,23 @@ The public error model has three cases:
 Positions are one-based line and column values and also record which source they
 belong to: the top-level source of an `eval_async`, or a registered module source.
 `FrostError::message` produces a one-line summary: `syntax error: line L, column
-C: ...` or `runtime error: line L: ...`.
-`FrostError::render(source)` adds the quoted source line and a caret under the
-column for a position in the top-level source, then the error's `call trace:`
-section when its trace has frames; a module position renders as its message and
-trace without a source snippet. `FrostError::call_trace()` returns the trace
-attached to a runtime error, or `CallTrace::empty()` for errors without one.
-A `ModuleError`'s `message` summarizes the crossed modules and its cause on one
-line; `render(source)` renders one module header per boundary followed by the
-cause's own rendering and trace (without module source snippets), and
-`Interpreter::render_error` resolves each module source, quoting the failing
-line under its module id. `Interpreter::render_error(error, source)` renders an
-error against the source it belongs to, quoting a registered module's own source
-with its canonical id above the snippet. For a runtime or module error, when the
-interpreter's failure slot holds a record, `render_error` appends a line
-`last failure: <text>` after the rendered diagnostic, followed by
-`last failure trace:` when that failure's trace has frames; `message` does not
-read the slot. `FrostError` implements `Show` with the same text as `message`.
+C: ...` or `runtime error: line L: ...`. `FrostError::render(source)` adds the
+quoted source line and a caret under the column for a position in the top-level
+source, then the error's `call trace:` section when its trace has frames; a
+module position renders as its message and trace without a source snippet.
+`FrostError::render` for a `ModuleError` emits one module header per boundary
+followed by the cause's own rendering and trace (without module source snippets).
+`FrostError::call_trace()` returns the trace attached to a runtime error (the
+cause's trace for a module error), or `CallTrace::empty()` for errors without
+one. A `ModuleError`'s `message` summarizes the crossed modules and its cause on
+one line. `Interpreter::render_error(error, source)` renders an error against the
+source it belongs to, quoting a registered module's own source with its canonical
+id above the snippet and resolving each module source in a module load chain;
+for a runtime or module error, when the interpreter's failure slot holds a
+record, `render_error` appends a line `last failure: <text>` after the rendered
+diagnostic, followed by `last failure trace:` when that failure's trace has
+frames; `message` does not read the slot. `FrostError` implements `Show` with the
+same text as `message`.
 
 A `CallTrace` holds `frames` (the active calls from the innermost frame
 outward), `omitted` (outer frames beyond the trace limit), and `task` (the
@@ -1052,14 +1086,15 @@ register asynchronous host functions through the embedding API (section 12).
 - A task completes only after its body result is recorded with `k` and all of
   its children have completed. With no unfinished children it completes
   immediately. A body that returns without calling `k` leaves the task
-  running (a failing child can still fail it). A body that finishes with `nil`
-  while its own error slot holds text, or raises a runtime error, fails the
+  running (a failing child can still fail it). A body that records `nil` through
+  `k` while its own error slot holds text, or raises a runtime error, fails the
   task at once and cancels its unfinished children with `task cancelled`. If
   any child fails, its failure reason is transferred to the parent, which
   cancels its remaining children and fails in turn (even if its body already
   called `k`), propagating to its own parent. A cancelled child counts as an
   ordinary completion and does not fail its parent. Spawning a child after the
-  task's callback ran or after it finished is a runtime error.
+  task's callback ran or after it finished is a runtime error
+  (`spawn` cannot add a child after its task stopped accepting them).
 - The task method `$task.wait` waits for the task and resumes its continuation
   with the result, usually written `$result <- $task.wait; rest`. A task that
   finishes with `nil` while its own error slot holds text, or raises a runtime
@@ -1089,9 +1124,9 @@ register asynchronous host functions through the embedding API (section 12).
   failed, the wait still waits for every task, then resumes with `nil` and
   transfers the failure reason of the first failed entry in input order to the
   waiting task's error slot. Non-task elements are runtime errors.
-- A task whose completion callback has run, or that has finished, does not
-  register further waits or continuations; wait operations called from such a
-  task answer `nil` without waiting.
+- A task whose body has run its completion callback, or that has finished, does
+  not register further waits or continuations; wait operations called from such
+  a task answer `nil` without waiting.
 - Every interpreter includes callback-style async operations in the shared
   builtin table; they take the continuation as their last Frost argument, and
   wrong argument shapes and operational failures resume with `nil` and set the
@@ -1139,6 +1174,9 @@ applications. This section specifies the reference embedding API.
   - `build()`.
 - Capability availability is fixed when the interpreter is built. A builtin not
   granted by the builder behaves as a missing name (`nil`).
+- `module_paths(source)` returns the module path tokens written in `source`, in
+  order of appearance, raising `FrostError` on a lexical error; a host that
+  preloads module sources uses it to find every module a source can reach.
 - `allow_filesystem_in(root)` normalizes separators and `.`/`..` and checks
   lexical containment; a path outside the root raises a runtime error
   `` `<name>` path `<path>` is outside the allowed filesystem root `<root>` ``.
@@ -1156,7 +1194,8 @@ applications. This section specifies the reference embedding API.
   records the reason `` `http_get` URL `<url>` is not allowed by this
   interpreter ``.
 - Calling `allow_process()` or `allow_http()` after a restricted allowlist
-  restores unrestricted access; `allow_all()` does the same for both.
+  restores unrestricted access; `allow_all()` does the same for both and for
+  filesystem access.
 
 ### 12.2 Host functions
 
@@ -1211,10 +1250,11 @@ applications. This section specifies the reference embedding API.
   interpreter, running any `&str` hook and raising if it fails;
   `Interpreter::render_error(error, source)` renders an error with the source
   line and caret, the error's attached call trace, and the `last failure` line
-  and trace (section 10). `FrostError::call_trace()` reads the trace on a
-  runtime error; `Interpreter::last_trace()` returns the `CallTrace` recorded
-  for the most recent runtime failure (including recoverable failures) of the
-  current evaluation, empty when there is none.
+  and trace (section 10). `FrostError::call_trace()` reads the trace attached to
+  a runtime error, or returns `CallTrace::empty()` for errors without one.
+- `Interpreter::last_trace()` returns the `CallTrace` recorded for the most
+  recent runtime failure (including recoverable failures) of the current
+  evaluation, or `CallTrace::empty()` when there is none.
 - `Interpreter::cancel()` requests cooperative cancellation of the current
   evaluation; the next evaluation step raises `evaluation cancelled`.
 - Budgets bound one evaluation and raise runtime errors when exceeded:
@@ -1222,9 +1262,10 @@ applications. This section specifies the reference embedding API.
     `evaluation step budget exceeded` at the node being evaluated.
   - `timeout_ms(ms)` limits wall-clock time, covering evaluator steps and
     pending asynchronous host operations; exceeding it reports
-    `evaluation timed out after N ms`. The error is anchored at the last
-    evaluated node of the root task, or its pending wait/async operation when
-    the timeout interrupts a suspended operation.
+    `evaluation timed out after N ms` and cancels pending asynchronous host
+    operations. The error is anchored at the last evaluated node of the root
+    task, or at its pending wait or async operation when the timeout interrupts
+    a suspended operation.
   - `output_limit(characters)` limits buffered `print`/`println` output and
     reports `output limit of N character(s) exceeded` at the printing call.
   - A negative limit removes that budget; each `eval_async` resets the step,
