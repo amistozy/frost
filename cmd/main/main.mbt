@@ -12,6 +12,8 @@ fn usage() -> String {
     $|  frost FILE             Run a source file
     $|  frost -                Run a program read from standard input
     $|  frost -e SOURCE        Evaluate SOURCE and print its value
+    $|  frost check FILE       Check a program's syntax without running it
+    $|  frost check -          Check a program read from standard input
     $|  frost -h, --help       Show this help
     $|  frost -V, --version    Show the version
     $|
@@ -387,9 +389,101 @@ async fn run_file(path : String) -> Unit {
 }
 
 ///|
-/// The command line: `frost [-e SOURCE] [FILE|-]`, plus `--help` and
-/// `--version`. `@argparse` parses the arguments; the two informational flags
-/// are answered before parsing so the text stays Frost's own.
+/// Parse the arguments of `frost check`: an optional `--json` and one input,
+/// a file path or `-` for standard input.
+fn parse_check_args(args : ArrayView[String]) -> (String, Bool)? {
+  let mut json = false
+  let mut input : String? = None
+  for arg in args {
+    if arg == "--json" {
+      json = true
+    } else if input is None && (arg == "-" || !arg.has_prefix("-")) {
+      input = Some(arg)
+    } else {
+      return None
+    }
+  }
+  input.map(path => (path, json))
+}
+
+///|
+/// The JSON object `frost check --json` prints when the source is valid.
+fn check_ok_json() -> String {
+  let object : Map[String, Json] = Map([])
+  object.set("ok", Json::boolean(true))
+  Json::object(object).stringify()
+}
+
+///|
+/// The JSON object `frost check --json` prints for a syntax error.
+fn check_error_json(error : @frost.FrostError) -> String {
+  let object : Map[String, Json] = Map([])
+  object.set("ok", Json::boolean(false))
+  match error {
+    @frost.SyntaxError(position, message) => {
+      object.set("kind", Json::string("syntax"))
+      object.set("line", Json::number(position.line().to_double()))
+      object.set("column", Json::number(position.column().to_double()))
+      object.set("message", Json::string(message))
+    }
+    other => {
+      object.set("kind", Json::string("error"))
+      object.set("line", Json::number(1.0))
+      object.set("column", Json::number(1.0))
+      object.set("message", Json::string(other.message()))
+    }
+  }
+  Json::object(object).stringify()
+}
+
+///|
+/// Check one source and answer its report and whether it was valid. The JSON
+/// report is one object for editors; the human report is the rendered error,
+/// empty on success.
+fn check_outcome(source : String, json~ : Bool) -> (String, Bool) {
+  @frost.check_source(source) catch {
+    error =>
+      return (
+        if json {
+          check_error_json(error)
+        } else {
+          error.render(source)
+        },
+        false,
+      )
+  }
+  (if json { check_ok_json() } else { "" }, true)
+}
+
+///|
+/// Run `frost check [--json] FILE|-`: parse only, never evaluate or rewrite.
+async fn run_check(path : String, json~ : Bool) -> Unit {
+  let source = if path == "-" {
+    read_stdin()
+  } else {
+    @fs.read_text(path) catch {
+      error => {
+        report_error("\{error}")
+        @env.exit(1)
+      }
+    }
+  }
+  let (report, ok) = check_outcome(source, json~)
+  if json {
+    write_stdout("\{report}\n")
+  } else if !ok {
+    report_error(report)
+  }
+  if !ok {
+    @env.exit(1)
+  }
+}
+
+///|
+/// The command line: `frost [-e SOURCE] [FILE|-]`, `frost check [--json]
+/// FILE|-`, plus `--help` and `--version`. `@argparse` parses the program
+/// arguments; the informational flags and `check` are answered before parsing
+/// so their text stays Frost's own.
 fn main {
   let args = @env.args()[1:]
   if args is ["--help" | "-h", ..] {
@@ -398,6 +492,16 @@ fn main {
   }
   if args is ["--version" | "-V", ..] {
     write_stdout("frost \{version()}\n")
+    return
+  }
+  if args is ["check", .. rest] {
+    match parse_check_args(rest) {
+      Some((path, json)) => run_check(path, json~)
+      None => {
+        report_error("usage: frost check [--json] FILE|-")
+        @env.exit(1)
+      }
+    }
     return
   }
   let command = @argparse.Command(

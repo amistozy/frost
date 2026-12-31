@@ -31,6 +31,8 @@ test "cli path helpers and usage text" {
   let help = usage()
   assert_true(help.contains("Frost 0.4.0"))
   assert_true(help.contains("Usage:"))
+  assert_true(help.contains("frost check FILE"))
+  assert_true(help.contains("frost check -"))
   assert_eq(path_dir("file.frost"), ".")
   assert_eq(path_dir("dir/file.frost"), "dir")
   assert_eq(path_dir("dir\\file.frost"), "dir")
@@ -192,4 +194,36 @@ async test "cli evaluation, display and output helpers" {
   }
   assert_true(display_result(interpreter, failing) is None)
   assert_false(show_value(interpreter, failing))
+}
+
+///|
+async test "cli check parses syntax and reports json and text outcomes" {
+  let (report, ok) = check_outcome("1 + 2", json=true)
+  assert_true(ok)
+  assert_eq(report, "{\"ok\":true}")
+  let (bad, ok2) = check_outcome("$x = ", json=true)
+  assert_false(ok2)
+  assert_true(bad.contains("\"ok\":false"))
+  assert_true(bad.contains("\"kind\":\"syntax\""))
+  assert_true(bad.contains("\"line\":1"))
+  assert_true(bad.contains("\"column\":"))
+  assert_true(bad.contains("\"message\":"))
+  let (rendered, ok3) = check_outcome("$x = ", json=false)
+  assert_false(ok3)
+  assert_true(rendered.contains("syntax error: line 1"))
+  assert_true(rendered.contains("$x = "))
+  // Checking parses only: dividing by zero is a syntax-valid program.
+  let (quiet, ok4) = check_outcome("1 / 0", json=false)
+  assert_true(ok4)
+  assert_eq(quiet, "")
+  let json_stdin : Array[String] = ["--json", "-"]
+  assert_true(parse_check_args(json_stdin[:]) is Some(("-", true)))
+  let file_args : Array[String] = ["a.frost"]
+  assert_true(parse_check_args(file_args[:]) is Some(("a.frost", false)))
+  let empty : Array[String] = []
+  assert_true(parse_check_args(empty[:]) is None)
+  let two_files : Array[String] = ["a.frost", "b.frost"]
+  assert_true(parse_check_args(two_files[:]) is None)
+  let help_flag : Array[String] = ["--help"]
+  assert_true(parse_check_args(help_flag[:]) is None)
 }

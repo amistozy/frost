@@ -1252,6 +1252,8 @@ applications. This section specifies the reference embedding API.
   line and caret, the error's attached call trace, and the `last failure` line
   and trace (section 10). `FrostError::call_trace()` reads the trace attached to
   a runtime error, or returns `CallTrace::empty()` for errors without one.
+- `check_source(source)` checks that `source` is lexically and syntactically
+  valid without evaluating it, raising `SyntaxError` on the first problem.
 - `Interpreter::last_trace()` returns the `CallTrace` recorded for the most
   recent runtime failure (including recoverable failures) of the current
   evaluation, or `CallTrace::empty()` when there is none.

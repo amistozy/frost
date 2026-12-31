@@ -149,6 +149,13 @@ fn parse_program(source : StringView) -> Array[Stmt] raise FrostError {
 }
 
 ///|
+/// Check that `source` is lexically and syntactically valid Frost without
+/// evaluating it, raising `SyntaxError` at the first problem.
+pub fn check_source(source : String) -> Unit raise FrostError {
+  ignore(parse_program(source[:]))
+}
+
+///|
 /// Parse a program whose positions carry the registered source number
 /// `source`: 0 for the top-level source, or a module's source number.
 fn parse_program_at(

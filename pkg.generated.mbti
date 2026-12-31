@@ -6,6 +6,8 @@ import {
 }
 
 // Values
+pub fn check_source(String) -> Unit raise FrostError
+
 pub fn module_paths(String) -> Array[String] raise FrostError
 
 // Errors

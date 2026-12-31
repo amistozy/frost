@@ -1,7 +1,7 @@
 {
   "name": "frost-language",
   "displayName": "Frost",
-  "description": "Syntax highlighting and brackets for Frost, a small language with first-class environments and immutable data.",
+  "description": "Syntax highlighting, comments, brackets and diagnostics for Frost, a small language with first-class environments and immutable data.",
   "version": "0.1.0",
   "publisher": "amistozy",
   "license": "Apache-2.0",
@@ -11,7 +11,29 @@
   "categories": [
     "Programming Languages"
   ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:frost"
+  ],
   "contributes": {
+    "configuration": {
+      "title": "Frost",
+      "properties": {
+        "frost.executable": {
+          "type": "string",
+          "default": "frost",
+          "description": "Path or command name of the frost CLI used to check syntax. It is run as `<executable> check --json -` with the document on stdin."
+        },
+        "frost.arguments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra arguments placed before `check --json -`, for example [\"run\", \"cmd/main\", \"--\"] with \"frost.executable\" set to \"moon\"."
+        }
+      }
+    },
     "languages": [
       {
         "id": "frost",

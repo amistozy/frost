@@ -409,6 +409,8 @@ arguments only; a named argument is a runtime error. [SPEC.md](SPEC.md) section
 frost FILE             Run a source file
 frost -                Run a program read from standard input
 frost -e SOURCE        Evaluate SOURCE and print its value
+frost check FILE       Check a program's syntax without running it
+frost check -          Check a program read from standard input
 frost -h, --help       Show help
 frost -V, --version    Show the version
 ```
@@ -419,12 +421,25 @@ Module paths resolve against the file's directory, or the current directory for
 `-` and `-e`: the CLI tries `<spec>.frost` and then `<spec>/<name>.frost`, where
 `name` is the last path segment.
 
+`frost check` parses the source only: it never evaluates the program or writes
+a file. `frost check --json FILE|-` prints one object on standard output:
+`{"ok":true}`, or a failure object such as
+`{"ok":false,"kind":"syntax","line":1,"column":6,"message":"..."}`, and exits
+non-zero on a syntax error. Without `--json`, a failure prints the usual
+rendered diagnostic on standard error and success is silent.
+
 Diagnostics render the source line and a caret under the failing column, a
 `call trace:` of enclosing calls when a failure happens inside called functions
 (with the task id for spawned tasks and module ids for module positions), and
 append the last recoverable failure as a `last failure:` line followed by its
 trace when available. A module load failure renders one `cannot load module`
 boundary per crossed module and quotes the failing module's own source.
+
+The VS Code extension in `editors/vscode` runs `frost check --json -` and
+publishes syntax errors as diagnostics; it never edits the document. Point
+`frost.executable` at a built `frost` CLI, or set `frost.executable` to `moon`
+and `frost.arguments` to `["run", "cmd/main", "--"]` to launch it through
+MoonBit.
 
 ## Examples
 
@@ -529,7 +544,9 @@ pending operation of the root task. `timeout_ms` also cancels pending
 asynchronous host operations.
 
 **Evaluating and rendering.** `eval_async(source)` evaluates a program and
-returns the root task's final value or raises `FrostError`. A runtime
+returns the root task's final value or raises `FrostError`.
+`check_source(source)` validates lexing and parsing without evaluating the
+program and raises `FrostError` on the first syntax error. A runtime
 `FrostError` (`RuntimeError(position, message, trace)`) carries its bounded
 `CallTrace` (at most 32 innermost frames; `frames` innermost first, `omitted`
 outer count and `task` id); `FrostError::call_trace()` reads it and
@@ -562,8 +579,9 @@ with `moon run cmd/host_demo`.
   root package; `spec_test.mbt` is grouped by specification section, and
   `fuzz_wbtest.mbt` and `property_test.mbt` cover parser fuzzing and evaluator
   properties.
-- Editor support lives in `editors/vscode`, and CI
-  (`.github/workflows/stable_check.yml`) checks Linux, macOS and Windows with
+- Editor support lives in `editors/vscode` (syntax highlighting, comments and
+  diagnostics), and CI (`.github/workflows/stable_check.yml`) checks Linux,
+  macOS and Windows with
   `moon fmt`, `moon check --deny-warn`, `moon test --target all` (debug and
   release), the golden battery, examples and the host demo.
 

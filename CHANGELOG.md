@@ -6,6 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Added `frost check [--json] FILE|-`, which parses a program without
+  evaluating or rewriting it; `--json` prints `{"ok":true}` or a syntax error's
+  kind, line, column and message for editors. Added `check_source(source)` to the
+  host API.
+- The VS Code extension publishes diagnostics from `frost check --json -`
+  (configurable with `frost.executable` and `frost.arguments`).
+
+### Fixed
+
+- VS Code extension: `Ctrl+/` now toggles `//` line comments on `.frost` files.
+
 ## [0.4.0]
 
 ### Added
