@@ -105,9 +105,38 @@ jobs:
           path: ${{ steps.package.outputs.asset }}
           if-no-files-found: error
 
+  package-extension:
+    name: package VS Code extension
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Package VSIX
+        working-directory: editors/vscode
+        run: |
+          set -euo pipefail
+          mkdir -p ../../dist
+          version="$(node -p "require('./package.json').version")"
+          npx --yes @vscode/vsce@3 package --no-dependencies --out "../../dist/frost-language-${version}.vsix"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frost-language-vsix
+          path: dist/frost-language-*.vsix
+          if-no-files-found: error
+
   release:
     name: attach release assets
-    needs: build
+    needs: [build, package-extension]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

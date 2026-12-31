@@ -10,8 +10,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Added a release workflow: pushing a `v*` tag builds the native `frost` CLI
   on Linux, macOS and Windows and attaches the archives plus `SHA256SUMS.txt`
-  to the GitHub Release. The workflow can also be run manually for an
-  existing tag.
+  to the GitHub Release. The workflow also packages the VS Code extension as
+  `frost-language-<version>.vsix` and attaches it. The workflow can also be
+  run manually for an existing tag.
 
 ## [0.4.1]
 
