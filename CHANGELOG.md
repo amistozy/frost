@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Added a release workflow: pushing a `v*` tag builds the native `frost` CLI
+  on Linux, macOS and Windows and attaches the archives plus `SHA256SUMS.txt`
+  to the GitHub Release. The workflow can also be run manually for an
+  existing tag.
+
 ## [0.4.1]
 
 ### Added

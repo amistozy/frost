@@ -60,7 +60,11 @@ moon build cmd/main --target native --release
 
 The native executable is written to
 `_build/native/release/build/cmd/main/main.exe` on Windows and to the matching
-`main` path on other systems.
+`main` path on other systems. Tagged releases publish prebuilt archives
+(`frost-<version>-linux-x64.tar.gz`, `frost-<version>-macos-arm64.tar.gz`,
+`frost-<version>-windows-x64.zip`) and `SHA256SUMS.txt` on the
+[Releases](https://github.com/amistozy/frost/releases) page, so users can
+download a CLI without building from source.
 
 ## Language guide
 
@@ -490,7 +494,8 @@ configured executable as `<executable> check --json -` with the buffer on
 standard input, and publishes syntax errors as Problems entries and wavy
 underlines. It never edits the document.
 
-Build the native CLI once:
+Build the native CLI once, or download a prebuilt archive from the
+[Releases](https://github.com/amistozy/frost/releases) page:
 
 ```text
 moon build cmd/main --target native --release
@@ -668,6 +673,10 @@ the next step with `evaluation cancelled`. A runnable embedding example is
 - CI: `.github/workflows/stable_check.yml` checks Linux, macOS and Windows with
   `moon fmt`, `moon check --deny-warn`, `moon test --target all` (debug and
   release), the golden battery, examples and the host demo.
+  `.github/workflows/release.yml` builds the native CLI on Linux, macOS and
+  Windows for every `v*` tag and attaches the archives plus `SHA256SUMS.txt`
+  to the GitHub Release; it can also be dispatched manually for an existing
+  tag.
 
 Useful validation commands:
 

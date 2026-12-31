@@ -1,0 +1,163 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and attach assets to (for example v0.4.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build:
+    name: build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: moon version
+        run: moon version --all
+
+      # The toolchain does not ship the package registry index.
+      - name: moon update
+        run: moon update
+
+      # Bundled core async fs and moonbitlang/x/fs bind the same native runtime
+      # symbol with different buffer types; GCC 15 rejects the mismatch. Use
+      # the same wrapper as the check workflow.
+      - name: Work around GCC 15 pointer-type error
+        if: runner.os == 'Linux'
+        run: |
+          cat > "$RUNNER_TEMP/moon-cc-wrapper" <<'EOF'
+          #!/bin/sh
+          compiler="$1"
+          shift
+          exec "$compiler" "$@" -Wno-error=incompatible-pointer-types
+          EOF
+          chmod +x "$RUNNER_TEMP/moon-cc-wrapper"
+          echo "MOON_CC_WRAPPER=$RUNNER_TEMP/moon-cc-wrapper" >> "$GITHUB_ENV"
+
+      - name: Build native CLI
+        run: moon build cmd/main --target native --release
+
+      - name: Package CLI
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          case "$(uname -s)" in
+            Linux*) platform=linux ;;
+            Darwin*) platform=macos ;;
+            MINGW*|MSYS*|CYGWIN*) platform=windows ;;
+            *) echo "unsupported platform $(uname -s)"; exit 1 ;;
+          esac
+          case "$(uname -m)" in
+            x86_64|amd64) arch=x64 ;;
+            arm64|aarch64) arch=arm64 ;;
+            *) arch="$(uname -m)" ;;
+          esac
+          binary="_build/native/release/build/cmd/main/main"
+          if [ ! -f "$binary" ] && [ -f "$binary.exe" ]; then
+            binary="$binary.exe"
+          fi
+          if [ ! -f "$binary" ]; then
+            echo "built CLI not found under _build/native/release/build/cmd/main"
+            ls -la _build/native/release/build/cmd/main || true
+            exit 1
+          fi
+          asset="frost-${version}-${platform}-${arch}"
+          if [ "$platform" = windows ]; then
+            cp "$binary" frost.exe
+            asset="${asset}.zip"
+            powershell -NoProfile -Command "Compress-Archive -Path frost.exe -DestinationPath '$asset' -Force"
+          else
+            cp "$binary" frost
+            chmod +x frost
+            asset="${asset}.tar.gz"
+            tar -czf "$asset" frost
+          fi
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+          ls -l "$asset"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.asset }}
+          path: ${{ steps.package.outputs.asset }}
+          if-no-files-found: error
+
+  release:
+    name: attach release assets
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frost-*
+          merge-multiple: true
+          path: dist
+
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum frost-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          cd ..
+
+      - name: Create release and upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            version="${tag#v}"
+            awk -v header="## [$version]" '
+              { sub(/\r$/, "") }
+              $0 == header { found = 1; next }
+              found && /^## \[/ { exit }
+              found { print }
+            ' CHANGELOG.md > release-notes.md
+            if [ -s release-notes.md ]; then
+              gh release create "$tag" \
+                --title "Frost $version" \
+                --notes-file release-notes.md \
+                --verify-tag
+            else
+              gh release create "$tag" \
+                --title "Frost $version" \
+                --generate-notes \
+                --verify-tag
+            fi
+          fi
+          gh release upload "$tag" dist/* --clobber
