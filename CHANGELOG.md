@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.1]
+
 ### Added
 
 - Added `frost check [--json] FILE|-`, which parses a program without
@@ -159,7 +161,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - VS Code syntax highlighting and cross-platform CI for Linux, macOS and
   Windows.
 
-[Unreleased]: https://github.com/amistozy/frost/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/amistozy/frost/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/amistozy/frost/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/amistozy/frost/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/amistozy/frost/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/amistozy/frost/compare/v0.3.0...v0.3.1

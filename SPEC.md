@@ -1,6 +1,6 @@
 # Frost Language Specification
 
-Status: draft, version 0.4.0.
+Status: draft, version 0.4.1.
 
 This document specifies the observable behavior of Frost and the reference host
 interface. The MoonBit implementation, the programs in `examples/` and
