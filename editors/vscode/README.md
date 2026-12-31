@@ -15,9 +15,9 @@ dynamically typed language with first-class environments and immutable data.
   reachable through relative module paths; missing modules, module syntax
   errors and circular imports are reported at the import expression. It never
   edits the document.
-- Module path expressions such as `./math` are document links to the resolved
-  module file (`math.frost` or `math/math.frost`), using the same resolution
-  rules as the CLI.
+- Module path expressions such as `./math` can be opened with Go to Definition
+  (`F12` or Ctrl+click) to the resolved module file (`math.frost` or
+  `math/math.frost`), using the same resolution rules as the CLI.
 - `Frost: Run File` (the play button in the editor title, the editor context
   menu or the command palette) and `Frost: Run Selection` (editor context menu
   or command palette) run the current buffer or the selected text as

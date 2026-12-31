@@ -496,14 +496,15 @@ crossed module and quotes the failing module's own source.
 
 The VS Code extension in [editors/vscode](editors/vscode) provides TextMate
 syntax highlighting, bracket and quote pairing, `Ctrl+/` toggling of `//` line
-comments, syntax and module diagnostics, clickable module path links, and
-commands to run the current file or the selected text. It checks the active
-document by running the configured executable as
+comments, syntax and module diagnostics, Go to Definition navigation for
+module paths, and commands to run the current file or the selected text. It
+checks the active document by running the configured executable as
 `<executable> check --json -` with the buffer on standard input from the Frost
 file's directory, and publishes syntax errors plus missing, invalid or circular
 modules as Problems entries and wavy underlines at the import expression.
-Module paths such as `./math` link to the resolved `math.frost` or
-`math/math.frost` file. `Frost: Run File` and `Frost: Run Selection` run
+Go to Definition (`F12` or Ctrl+click) on a module path such as `./math` opens
+the resolved `math.frost` or `math/math.frost` file.
+`Frost: Run File` and `Frost: Run Selection` run
 `<executable> -` on the buffer or selection (without saving it) and stream the
 output to a `Frost Run` output channel; the working directory is the Frost
 file's directory, or the workspace folder for untitled documents. The extension

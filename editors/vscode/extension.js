@@ -341,46 +341,44 @@ function scanModulePaths(text) {
   return tokens;
 }
 
-function offsetPosition(text, offset) {
+function offsetAtPosition(text, position) {
+  let offset = 0;
   let line = 0;
-  let lineStart = 0;
-  for (let index = 0; index < offset; index += 1) {
-    if (text.charCodeAt(index) === 10) {
-      line += 1;
-      lineStart = index + 1;
+  while (line < position.line && offset < text.length) {
+    const next = text.indexOf('\n', offset);
+    if (next < 0) {
+      return text.length;
     }
+    offset = next + 1;
+    line += 1;
   }
-  return { line, character: offset - lineStart };
+  return Math.min(offset + position.character, text.length);
 }
 
-function moduleLinks(document) {
+function moduleDefinition(document, position) {
   if (!document || document.languageId !== 'frost') {
-    return [];
+    return null;
   }
   const baseDir = documentDirectory(document);
   if (!baseDir) {
-    return [];
+    return null;
   }
   const text = document.getText();
-  const links = [];
+  const offset = offsetAtPosition(text, position);
   for (const token of scanModulePaths(text)) {
-    const target = resolveModuleTarget(baseDir, token.spec);
-    if (!target) {
+    if (offset < token.start || offset > token.end) {
       continue;
     }
-    const start = offsetPosition(text, token.start);
-    const end = offsetPosition(text, token.end);
-    const range = new vscode.Range(
-      start.line,
-      start.character,
-      end.line,
-      end.character
+    const target = resolveModuleTarget(baseDir, token.spec);
+    if (!target) {
+      return null;
+    }
+    return new vscode.Location(
+      vscode.Uri.file(target),
+      new vscode.Position(0, 0)
     );
-    const link = new vscode.DocumentLink(range, vscode.Uri.file(target));
-    link.tooltip = 'Open module ' + target;
-    links.push(link);
   }
-  return links;
+  return null;
 }
 
 function spawnErrorMessage(executable, error) {
@@ -514,9 +512,12 @@ function activate(context) {
     vscode.commands.registerCommand('frost.runSelection', runEditorSelection)
   );
   context.subscriptions.push(
-    vscode.languages.registerDocumentLinkProvider(
+    vscode.languages.registerDefinitionProvider(
       { language: 'frost' },
-      { provideDocumentLinks: document => moduleLinks(document) }
+      {
+        provideDefinition: (document, position) =>
+          moduleDefinition(document, position),
+      }
     )
   );
 

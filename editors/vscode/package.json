@@ -1,7 +1,7 @@
 {
   "name": "frost-language",
   "displayName": "Frost",
-  "description": "Syntax highlighting, comments, brackets, diagnostics, module links and running for Frost, a small language with first-class environments and immutable data.",
+  "description": "Syntax highlighting, comments, brackets, diagnostics, module navigation and running for Frost, a small language with first-class environments and immutable data.",
   "version": "0.4.1",
   "publisher": "amistozy",
   "license": "Apache-2.0",
