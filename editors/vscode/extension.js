@@ -355,6 +355,18 @@ function offsetAtPosition(text, position) {
   return Math.min(offset + position.character, text.length);
 }
 
+function positionAtOffset(text, offset) {
+  let line = 0;
+  let lineStart = 0;
+  for (let index = 0; index < offset; index += 1) {
+    if (text.charCodeAt(index) === 10) {
+      line += 1;
+      lineStart = index + 1;
+    }
+  }
+  return { line, character: offset - lineStart };
+}
+
 function moduleDefinition(document, position) {
   if (!document || document.languageId !== 'frost') {
     return null;
@@ -373,10 +385,23 @@ function moduleDefinition(document, position) {
     if (!target) {
       return null;
     }
-    return new vscode.Location(
-      vscode.Uri.file(target),
-      new vscode.Position(0, 0)
+    const start = positionAtOffset(text, token.start);
+    const end = positionAtOffset(text, token.end);
+    const originSelectionRange = new vscode.Range(
+      start.line,
+      start.character,
+      end.line,
+      end.character
     );
+    const targetRange = new vscode.Range(0, 0, 0, 0);
+    return [
+      {
+        originSelectionRange,
+        targetUri: vscode.Uri.file(target),
+        targetRange,
+        targetSelectionRange: targetRange,
+      },
+    ];
   }
   return null;
 }
