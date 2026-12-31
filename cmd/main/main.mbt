@@ -181,6 +181,83 @@ fn path_last_segment(spec : String) -> String {
 }
 
 ///|
+/// Append the segments of `text` from `start` to `stack`, dropping `.` and
+/// collapsing `..` where possible. A rooted path never keeps a leading `..`.
+fn push_path_segments(
+  text : String,
+  start : Int32,
+  rooted : Bool,
+  stack : Array[String],
+) -> Unit {
+  let length = text.length()
+  let mut segment_start = start
+  let mut index = start
+  while index <= length {
+    let separator = if index == length {
+      true
+    } else {
+      let character = text.get_char(index).unwrap_or('/')
+      character == '/' || character == '\\'
+    }
+    if separator {
+      if index > segment_start {
+        let part = text[segment_start:index].to_owned()
+        if part == "." {
+          ()
+        } else if part == ".." {
+          if !stack.is_empty() && stack[stack.length() - 1] != ".." {
+            ignore(stack.pop())
+          } else if !rooted {
+            stack.push(part)
+          }
+        } else {
+          stack.push(part)
+        }
+      }
+      segment_start = index + 1
+    }
+    index += 1
+  }
+}
+
+///|
+/// Join a base directory and a `/`-separated relative path, using the base's
+/// separator style and removing `.` segments and redundant separators.
+fn join_module_path(base : String, relative : String) -> String {
+  let sep = if base.contains("\\") { "\\" } else { "/" }
+  let stack : Array[String] = []
+  let mut prefix : String = ""
+  let mut base_start = 0
+  let mut rooted = false
+  if base.length() >= 2 &&
+    base.get_char(1) is Some(character) &&
+    character == ':' {
+    prefix = "\{base[:2]}\{sep}"
+    base_start = 2
+    rooted = true
+  } else if base.has_prefix("\\\\") || base.has_prefix("//") {
+    prefix = "\{sep}\{sep}"
+    base_start = 2
+    rooted = true
+  } else if base.has_prefix("/") || base.has_prefix("\\") {
+    prefix = sep
+    base_start = 1
+    rooted = true
+  }
+  push_path_segments(base, base_start, rooted, stack)
+  push_path_segments(relative, 0, rooted, stack)
+  if stack.is_empty() {
+    if rooted {
+      prefix
+    } else {
+      "."
+    }
+  } else {
+    "\{prefix}\{stack.join(sep)}"
+  }
+}
+
+///|
 /// The key one loader request is preloaded under.
 fn module_key(base_dir : String, spec : String) -> String {
   "\{base_dir}\u{0}\{spec}"
@@ -242,7 +319,7 @@ async fn probe_module_file(spec : String, chosen : String) -> Probe {
 /// Resolve `spec` relative to `base_dir`: try `<spec>.frost` first, then the
 /// directory entry `<spec>/<name>.frost` where `name` is the last segment.
 async fn resolve_module(base_dir : String, spec : String) -> Probe {
-  let file_path = "\{base_dir}/\{spec}.frost"
+  let file_path = join_module_path(base_dir, "\{spec}.frost")
   match module_candidate_kind(file_path) {
     RegularFile => return probe_module_file(spec, file_path)
     NotRegular =>
@@ -252,8 +329,8 @@ async fn resolve_module(base_dir : String, spec : String) -> Probe {
     Missing => ()
   }
   let name = path_last_segment(spec)
-  let dir_path = "\{base_dir}/\{spec}"
-  let dir_file = "\{dir_path}/\{name}.frost"
+  let dir_path = join_module_path(base_dir, spec)
+  let dir_file = join_module_path(dir_path, "\{name}.frost")
   match module_candidate_kind(dir_file) {
     RegularFile => probe_module_file(spec, dir_file)
     NotRegular =>

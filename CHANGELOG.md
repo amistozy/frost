@@ -31,7 +31,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `check --json` reports module failures as kind `module` at the import
   expression. The VS Code extension resolves module paths with Go to Definition
   (`F12` or Ctrl+click) to the resolved module file and runs module-aware
-  diagnostics relative to the active file's directory. Added
+  diagnostics relative to the active file's directory. Module load errors now
+  report normalized paths using the base directory's separator style. Added
   `module_path_locations(source)` to the host API.
 
 ## [0.4.1]

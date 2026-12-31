@@ -42,6 +42,20 @@ test "cli path helpers and usage text" {
   assert_eq(path_last_segment("./lib/math"), "math")
   assert_eq(path_last_segment("math"), "math")
   assert_eq(module_key("base", "./math"), "base\u{0}./math")
+  assert_eq(
+    join_module_path("C:\\Users\\lenovo\\proj", "./foo.frost"),
+    "C:\\Users\\lenovo\\proj\\foo.frost",
+  )
+  assert_eq(
+    join_module_path("/home/user/proj", "../shared/util.frost"),
+    "/home/user/shared/util.frost",
+  )
+  assert_eq(
+    join_module_path(".frost_cli_test_resolve", "./nope/./x.frost"),
+    ".frost_cli_test_resolve/nope/x.frost",
+  )
+  assert_eq(join_module_path("/", "./a"), "/a")
+  assert_eq(join_module_path(".", "../a"), "../a")
 }
 
 ///|
@@ -102,6 +116,9 @@ async test "cli resolve_module covers every candidate outcome" {
   assert_true(empty_dir.contains("tried"))
   let missing = cli_resolve_failure(base, "./nope")
   assert_true(missing.has_prefix("cannot find module `./nope`: tried"))
+  assert_true(missing.contains("\{base}/nope.frost`"))
+  assert_true(missing.contains("\{base}/nope/nope.frost`"))
+  assert_false(missing.contains("/./"))
   clean_cli_fixtures(base)
 }
 
