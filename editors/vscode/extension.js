@@ -2,11 +2,15 @@
 
 const vscode = require('vscode');
 const cp = require('child_process');
+const path = require('path');
 
 const CHECK_TIMEOUT_MS = 5000;
 const DEBOUNCE_MS = 200;
 
 let diagnostics;
+let output;
+let activeRun;
+let runGeneration = 0;
 const timers = new Map();
 const generations = new Map();
 const children = new Map();
@@ -213,9 +217,164 @@ function scheduleCheck(document) {
   }, DEBOUNCE_MS));
 }
 
+function stopActiveRun() {
+  const child = activeRun;
+  activeRun = undefined;
+  if (child !== undefined) {
+    try {
+      child.kill();
+    } catch (error) {
+      // The child may have exited just before the kill.
+    }
+  }
+}
+
+function documentDirectory(document) {
+  if (
+    document.uri &&
+    document.uri.scheme === 'file' &&
+    typeof document.uri.fsPath === 'string' &&
+    document.uri.fsPath.length > 0
+  ) {
+    const directory = path.dirname(document.uri.fsPath);
+    if (directory && directory !== '.') {
+      return directory;
+    }
+  }
+  const folder = firstWorkspaceFolder();
+  return folder ? folder.uri.fsPath : undefined;
+}
+
+function spawnErrorMessage(executable, error) {
+  return (
+    "Frost: cannot run '" +
+    executable +
+    "': " +
+    (error && error.message ? error.message : String(error)) +
+    ". Set 'frost.executable' to a built frost CLI (and 'frost.arguments' when launching through 'moon')."
+  );
+}
+
+function runText(document, source) {
+  const settings = configuration();
+  const executable = expandVariables(String(settings.get('executable', 'frost')));
+  const prefix = stringArray(settings.get('arguments', []));
+  stopActiveRun();
+  const generation = ++runGeneration;
+  const channel = output || (output = vscode.window.createOutputChannel('Frost Run'));
+  channel.clear();
+  channel.show(true);
+
+  const options = { windowsHide: true };
+  const cwd = documentDirectory(document);
+  if (cwd) {
+    options.cwd = cwd;
+  }
+  let child;
+  try {
+    child = cp.spawn(executable, prefix.concat(['-']), options);
+  } catch (error) {
+    const message = spawnErrorMessage(executable, error);
+    channel.appendLine(message);
+    vscode.window.showErrorMessage(message);
+    return;
+  }
+
+  activeRun = child;
+  let finished = false;
+  const cleanup = () => {
+    if (activeRun === child) {
+      activeRun = undefined;
+    }
+  };
+  const append = chunk => {
+    if (generation === runGeneration && !finished) {
+      channel.append(chunk.toString());
+    }
+  };
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stdout.on('data', append);
+  child.stderr.on('data', append);
+  child.on('error', error => {
+    if (finished) {
+      return;
+    }
+    finished = true;
+    cleanup();
+    if (generation !== runGeneration) {
+      return;
+    }
+    const message = spawnErrorMessage(executable, error);
+    channel.appendLine(message);
+    vscode.window.showErrorMessage(message);
+  });
+  child.on('close', (code, signal) => {
+    if (finished) {
+      return;
+    }
+    finished = true;
+    cleanup();
+    if (generation !== runGeneration) {
+      return;
+    }
+    if (code === 0) {
+      return;
+    }
+    if (code === null) {
+      if (signal) {
+        channel.appendLine('');
+        channel.appendLine('[Frost terminated by signal ' + signal + ']');
+      }
+      return;
+    }
+    channel.appendLine('');
+    channel.appendLine('[Frost exited with code ' + code + ']');
+  });
+  child.stdin.on('error', () => {});
+  child.stdin.end(source);
+}
+
+function activeFrostEditor() {
+  const editor = vscode.window.activeTextEditor;
+  if (!editor || !editor.document || editor.document.languageId !== 'frost') {
+    vscode.window.showWarningMessage('Frost: open a Frost file to run.');
+    return undefined;
+  }
+  return editor;
+}
+
+function runEditorFile() {
+  const editor = activeFrostEditor();
+  if (!editor) {
+    return;
+  }
+  runText(editor.document, editor.document.getText());
+}
+
+function runEditorSelection() {
+  const editor = activeFrostEditor();
+  if (!editor) {
+    return;
+  }
+  const selection = editor.selection;
+  const source = selection ? editor.document.getText(selection) : '';
+  if (source.length === 0) {
+    vscode.window.showInformationMessage('Frost: select some code to run.');
+    return;
+  }
+  runText(editor.document, source);
+}
+
 function activate(context) {
   diagnostics = vscode.languages.createDiagnosticCollection('frost');
   context.subscriptions.push(diagnostics);
+  output = vscode.window.createOutputChannel('Frost Run');
+  context.subscriptions.push(output);
+  context.subscriptions.push(
+    vscode.commands.registerCommand('frost.runFile', runEditorFile),
+    vscode.commands.registerCommand('frost.runSelection', runEditorSelection)
+  );
 
   context.subscriptions.push(
     vscode.workspace.onDidOpenTextDocument(document => checkDocument(document)),
@@ -242,6 +401,8 @@ function activate(context) {
 }
 
 function deactivate() {
+  runGeneration += 1;
+  stopActiveRun();
   for (const timer of timers.values()) {
     clearTimeout(timer);
   }
@@ -254,6 +415,10 @@ function deactivate() {
     }
   }
   children.clear();
+  if (output) {
+    output.dispose();
+    output = undefined;
+  }
   if (diagnostics) {
     diagnostics.dispose();
     diagnostics = undefined;

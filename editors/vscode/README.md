@@ -12,11 +12,20 @@ dynamically typed language with first-class environments and immutable data.
   extension runs the configured Frost CLI as
   `<executable> check --json -` with the current buffer on standard input and
   never edits the document.
+- `Frost: Run File` (the play button in the editor title, the editor context
+  menu or the command palette) and `Frost: Run Selection` (editor context menu
+  or command palette) run the current buffer or the selected text as
+  `<executable> -`, stream output and standard error to the `Frost Run`
+  output channel, and append the exit code on failure. The buffer is sent on
+  standard input, so it does not need to be saved first. The working directory
+  is the Frost file's directory (or the workspace folder for untitled
+  documents), matching a file run's relative module resolution.
 
 ## Requirements
 
 Syntax diagnostics require a `frost` CLI whose `check` command supports
-`--json`. A native CLI can be built from the Frost repository:
+`--json`; the run commands require a CLI that reads a program from standard
+input with `-`. A native CLI can be built from the Frost repository:
 
 ```text
 moon build cmd/main --target native --release
@@ -33,10 +42,10 @@ Tagged Frost releases also attach prebuilt native CLI archives
 - `frost.executable`: path or command name of the Frost CLI. The default is
   `frost`. Set it to the absolute path of the built native CLI (for example
   `_build/native/release/build/cmd/main/main.exe` on Windows).
-- `frost.arguments`: extra arguments placed before `check --json -`. Leave
-  this empty for the native CLI. When the workspace root is the Frost
-  repository, `frost.executable` can be set to `moon` and `frost.arguments`
-  to `["run", "cmd/main", "--"]`.
+- `frost.arguments`: extra arguments placed before `check --json -`
+  (diagnostics) or `-` (running). Leave this empty for the native CLI. When
+  the workspace root is the Frost repository, `frost.executable` can be set to
+  `moon` and `frost.arguments` to `["run", "cmd/main", "--"]`.
 
 Use the Extensions view's `...` menu and `Install from VSIX...` to install a
 downloaded extension package.

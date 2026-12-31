@@ -20,6 +20,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   workflow, and `.github/workflows/retry_unassigned.yml` retries once when
   every failed job in a macOS run was cancelled before a runner started. The
   release workflows can also be run manually for an existing tag.
+- The VS Code extension can run the current Frost buffer (`Frost: Run File`)
+  or the selected text (`Frost: Run Selection`). The source is piped to the
+  configured CLI as `<executable> -` with the Frost file's directory as the
+  working directory, so the buffer does not need to be saved first; output and
+  stderr stream to a `Frost Run` output channel.
 
 ## [0.4.1]
 

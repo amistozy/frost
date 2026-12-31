@@ -490,10 +490,14 @@ crossed module and quotes the failing module's own source.
 
 The VS Code extension in [editors/vscode](editors/vscode) provides TextMate
 syntax highlighting, bracket and quote pairing, `Ctrl+/` toggling of `//` line
-comments, and syntax diagnostics. It checks the active document by running the
-configured executable as `<executable> check --json -` with the buffer on
-standard input, and publishes syntax errors as Problems entries and wavy
-underlines. It never edits the document.
+comments, syntax diagnostics, and commands to run the current file or the
+selected text. It checks the active document by running the configured
+executable as `<executable> check --json -` with the buffer on standard input
+and publishes syntax errors as Problems entries and wavy underlines.
+`Frost: Run File` and `Frost: Run Selection` run `<executable> -` on the buffer
+or selection (without saving it) and stream the output to a `Frost Run` output
+channel; the working directory is the Frost file's directory, or the workspace
+folder for untitled documents. The extension never edits the document.
 
 Install the extension from a release's `frost-language-<version>.vsix` asset
 (Extensions → `...` → Install from VSIX), or run it from this repository.

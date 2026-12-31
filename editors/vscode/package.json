@@ -1,7 +1,7 @@
 {
   "name": "frost-language",
   "displayName": "Frost",
-  "description": "Syntax highlighting, comments, brackets and diagnostics for Frost, a small language with first-class environments and immutable data.",
+  "description": "Syntax highlighting, comments, brackets, diagnostics and running for Frost, a small language with first-class environments and immutable data.",
   "version": "0.4.1",
   "publisher": "amistozy",
   "license": "Apache-2.0",
@@ -17,7 +17,9 @@
   ],
   "main": "./extension.js",
   "activationEvents": [
-    "onLanguage:frost"
+    "onLanguage:frost",
+    "onCommand:frost.runFile",
+    "onCommand:frost.runSelection"
   ],
   "contributes": {
     "configuration": {
@@ -26,7 +28,7 @@
         "frost.executable": {
           "type": "string",
           "default": "frost",
-          "description": "Path or command name of the frost CLI used to check syntax (prefer the native CLI built with `moon build cmd/main --target native --release`). It is run as `<executable> check --json -` with the document on stdin."
+          "description": "Path or command name of the frost CLI used for diagnostics and running Frost code (prefer the native CLI built with `moon build cmd/main --target native --release`). Diagnostics run `<executable> check --json -` and Run File/Run Selection run `<executable> -`, both with the source on standard input."
         },
         "frost.arguments": {
           "type": "array",
@@ -34,9 +36,53 @@
             "type": "string"
           },
           "default": [],
-          "description": "Extra arguments placed before `check --json -`, for example [\"run\", \"cmd/main\", \"--\"] with \"frost.executable\" set to \"moon\"."
+          "description": "Extra arguments placed before `check --json -` (diagnostics) or `-` (running), for example [\"run\", \"cmd/main\", \"--\"] with \"frost.executable\" set to \"moon\"."
         }
       }
+    },
+    "commands": [
+      {
+        "command": "frost.runFile",
+        "title": "Run File",
+        "category": "Frost",
+        "icon": "$(play)"
+      },
+      {
+        "command": "frost.runSelection",
+        "title": "Run Selection",
+        "category": "Frost"
+      }
+    ],
+    "menus": {
+      "editor/title/run": [
+        {
+          "command": "frost.runFile",
+          "when": "editorLangId == frost",
+          "group": "navigation@1"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "frost.runFile",
+          "when": "editorLangId == frost",
+          "group": "navigation@1"
+        },
+        {
+          "command": "frost.runSelection",
+          "when": "editorLangId == frost && editorHasSelection",
+          "group": "navigation@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "frost.runFile",
+          "when": "editorLangId == frost"
+        },
+        {
+          "command": "frost.runSelection",
+          "when": "editorLangId == frost"
+        }
+      ]
     },
     "languages": [
       {
