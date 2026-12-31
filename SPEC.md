@@ -1189,8 +1189,10 @@ applications. This section specifies the reference embedding API.
 - Capability availability is fixed when the interpreter is built. A builtin not
   granted by the builder behaves as a missing name (`nil`).
 - `module_paths(source)` returns the module path tokens written in `source`, in
-  order of appearance, raising `FrostError` on a lexical error; a host that
-  preloads module sources uses it to find every module a source can reach.
+  order of appearance, raising `FrostError` on a lexical error;
+  `module_path_locations(source)` returns the same tokens paired with the
+  `Position` where each path starts. A host that preloads module sources uses
+  them to find every module a source can reach.
 - `allow_filesystem_in(root)` normalizes separators and `.`/`..` and checks
   lexical containment; a path outside the root raises the runtime error
   `` `<name>` path `<path>` is outside the allowed filesystem root `<root>` ``.

@@ -8,10 +8,16 @@ dynamically typed language with first-class environments and immutable data.
 - TextMate syntax highlighting for Frost source files (`.frost`).
 - Bracket, quote and comment configuration, including `Ctrl+/` toggling of
   `//` line comments.
-- Syntax diagnostics in the Problems panel and as wavy underlines. The
-  extension runs the configured Frost CLI as
-  `<executable> check --json -` with the current buffer on standard input and
-  never edits the document.
+- Syntax and module diagnostics in the Problems panel and as wavy underlines.
+  The extension runs the configured Frost CLI as
+  `<executable> check --json -` with the current buffer on standard input from
+  the Frost file's directory, so it checks the active file and every module
+  reachable through relative module paths; missing modules, module syntax
+  errors and circular imports are reported at the import expression. It never
+  edits the document.
+- Module path expressions such as `./math` are document links to the resolved
+  module file (`math.frost` or `math/math.frost`), using the same resolution
+  rules as the CLI.
 - `Frost: Run File` (the play button in the editor title, the editor context
   menu or the command palette) and `Frost: Run Selection` (editor context menu
   or command palette) run the current buffer or the selected text as

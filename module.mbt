@@ -59,13 +59,29 @@ fn no_module_loader(_base_dir : String, spec : String) -> ModuleLoad {
 }
 
 ///|
+/// The module path expressions written in `source`, in order of appearance,
+/// paired with the position where each path starts. Used by a host that needs
+/// to point at a path expression while checking or preloading modules.
+pub fn module_path_locations(
+  source : String,
+) -> Array[(String, Position)] raise FrostError {
+  tokenize(source[:])
+  .iter()
+  .filter_map(token => {
+    if token.kind is Path(path) {
+      Some((path, token.position()))
+    } else {
+      None
+    }
+  })
+  .collect()
+}
+
+///|
 /// The module path expressions written in `source`, in order of appearance.
 /// Used by a host to preload every module a source can reach.
 pub fn module_paths(source : String) -> Array[String] raise FrostError {
-  tokenize(source[:])
-  .iter()
-  .filter_map(token => if token.kind is Path(path) { Some(path) } else { None })
-  .collect()
+  module_path_locations(source).iter().map(entry => entry.0).collect()
 }
 
 ///|

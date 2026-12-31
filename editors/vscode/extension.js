@@ -3,6 +3,7 @@
 const vscode = require('vscode');
 const cp = require('child_process');
 const path = require('path');
+const fs = require('fs');
 
 const CHECK_TIMEOUT_MS = 5000;
 const DEBOUNCE_MS = 200;
@@ -121,10 +122,10 @@ function checkDocument(document) {
   const settings = configuration();
   const executable = expandVariables(String(settings.get('executable', 'frost')));
   const prefix = stringArray(settings.get('arguments', []));
-  const folder = firstWorkspaceFolder();
+  const cwd = documentDirectory(document);
   const options = { windowsHide: true };
-  if (folder) {
-    options.cwd = folder.uri.fsPath;
+  if (cwd) {
+    options.cwd = cwd;
   }
   let child;
   try {
@@ -243,6 +244,143 @@ function documentDirectory(document) {
   }
   const folder = firstWorkspaceFolder();
   return folder ? folder.uri.fsPath : undefined;
+}
+
+function statFile(candidate) {
+  try {
+    return fs.statSync(candidate);
+  } catch (error) {
+    return undefined;
+  }
+}
+
+function resolveModuleTarget(baseDir, spec) {
+  const fileCandidate = path.resolve(baseDir, spec + '.frost');
+  const fileStat = statFile(fileCandidate);
+  if (fileStat) {
+    return fileStat.isFile() ? fileCandidate : undefined;
+  }
+  const name = spec.slice(spec.lastIndexOf('/') + 1);
+  const dirFile = path.resolve(baseDir, spec, name + '.frost');
+  const dirStat = statFile(dirFile);
+  if (dirStat && dirStat.isFile()) {
+    return dirFile;
+  }
+  return undefined;
+}
+
+function isModulePathChar(code) {
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 95 ||
+    code === 46 ||
+    code === 47 ||
+    code === 45
+  );
+}
+
+function scanModulePaths(text) {
+  const tokens = [];
+  let index = 0;
+  while (index < text.length) {
+    const character = text[index];
+    if (character === '/' && text[index + 1] === '/') {
+      index += 2;
+      while (index < text.length && text[index] !== '\n') {
+        index += 1;
+      }
+      continue;
+    }
+    if (character === '"') {
+      index += 1;
+      while (index < text.length) {
+        const inner = text[index];
+        if (inner === '\\') {
+          index += 2;
+          continue;
+        }
+        if (inner === '"') {
+          index += 1;
+          break;
+        }
+        if (inner === '\n') {
+          break;
+        }
+        index += 1;
+      }
+      continue;
+    }
+    if (
+      character === '.' &&
+      (text[index + 1] === '/' ||
+        (text[index + 1] === '.' && text[index + 2] === '/'))
+    ) {
+      const start = index;
+      let end = index;
+      while (end < text.length && isModulePathChar(text.charCodeAt(end))) {
+        end += 1;
+      }
+      const spec = text.slice(start, end);
+      const name = spec.slice(spec.lastIndexOf('/') + 1);
+      if (
+        !spec.endsWith('/') &&
+        !spec.endsWith('.frost') &&
+        name.length > 0 &&
+        name !== '.' &&
+        name !== '..'
+      ) {
+        tokens.push({ spec, start, end });
+      }
+      index = end;
+      continue;
+    }
+    index += 1;
+  }
+  return tokens;
+}
+
+function offsetPosition(text, offset) {
+  let line = 0;
+  let lineStart = 0;
+  for (let index = 0; index < offset; index += 1) {
+    if (text.charCodeAt(index) === 10) {
+      line += 1;
+      lineStart = index + 1;
+    }
+  }
+  return { line, character: offset - lineStart };
+}
+
+function moduleLinks(document) {
+  if (!document || document.languageId !== 'frost') {
+    return [];
+  }
+  const baseDir = documentDirectory(document);
+  if (!baseDir) {
+    return [];
+  }
+  const text = document.getText();
+  const links = [];
+  for (const token of scanModulePaths(text)) {
+    const target = resolveModuleTarget(baseDir, token.spec);
+    if (!target) {
+      continue;
+    }
+    const start = offsetPosition(text, token.start);
+    const end = offsetPosition(text, token.end);
+    const range = new vscode.Range(
+      start.line,
+      start.character,
+      end.line,
+      end.character
+    );
+    const link = new vscode.DocumentLink(range, vscode.Uri.file(target));
+    link.tooltip = 'Open module ' + target;
+    links.push(link);
+  }
+  return links;
 }
 
 function spawnErrorMessage(executable, error) {
@@ -374,6 +512,12 @@ function activate(context) {
   context.subscriptions.push(
     vscode.commands.registerCommand('frost.runFile', runEditorFile),
     vscode.commands.registerCommand('frost.runSelection', runEditorSelection)
+  );
+  context.subscriptions.push(
+    vscode.languages.registerDocumentLinkProvider(
+      { language: 'frost' },
+      { provideDocumentLinks: document => moduleLinks(document) }
+    )
   );
 
   context.subscriptions.push(

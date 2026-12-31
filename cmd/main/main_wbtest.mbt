@@ -227,3 +227,74 @@ async test "cli check parses syntax and reports json and text outcomes" {
   let help_flag : Array[String] = ["--help"]
   assert_true(parse_check_args(help_flag[:]) is None)
 }
+
+///|
+async test "cli check follows modules and reports module failures" {
+  let base = ".frost_cli_check_modules"
+  clean_cli_fixtures(base)
+  write_cli_fixture("\{base}/good.frost", "$v = 41;\n")
+  write_cli_fixture("\{base}/bad.frost", "$x = ;\n")
+  write_cli_fixture("\{base}/nested.frost", "$b = ./bad;\n")
+  write_cli_fixture("\{base}/mod/mod.frost", "$v = 2;\n")
+
+  // Valid file and directory modules pass with the regular check reports.
+  let (json_ok, ok) = check_with_modules(
+    base,
+    "$m = ./good; $d = ./mod;",
+    json=true,
+  )
+  assert_true(ok)
+  assert_eq(json_ok, "{\"ok\":true}")
+  let (quiet, ok2) = check_with_modules(base, "$m = ./good;", json=false)
+  assert_true(ok2)
+  assert_eq(quiet, "")
+
+  // A syntax error in a nested module names the chain and the entry import
+  // position in JSON, and renders module headers plus the module snippet in
+  // text mode.
+  let (bad_json, ok3) = check_with_modules(base, "$n = ./nested;", json=true)
+  assert_false(ok3)
+  assert_true(bad_json.contains("\"ok\":false"))
+  assert_true(bad_json.contains("\"kind\":\"module\""))
+  assert_true(bad_json.contains("\"line\":1"))
+  assert_true(bad_json.contains("\"column\":6"))
+  assert_true(bad_json.contains("cannot load module `./nested`"))
+  assert_true(bad_json.contains("cannot load module `./bad`"))
+  assert_true(bad_json.contains("syntax error: line 1, column 6"))
+  let (bad_text, ok4) = check_with_modules(base, "$n = ./nested;", json=false)
+  assert_false(ok4)
+  assert_true(bad_text.contains("cannot load module `./nested`"))
+  assert_true(bad_text.contains("in module `"))
+  assert_true(bad_text.contains("syntax error: line 1, column 6"))
+  assert_true(bad_text.contains("$x = ;"))
+
+  // Missing modules report the loader message at the import expression.
+  let (missing_json, ok5) = check_with_modules(
+    base,
+    "$m = ./missing;",
+    json=true,
+  )
+  assert_false(ok5)
+  assert_true(missing_json.contains("\"kind\":\"module\""))
+  assert_true(missing_json.contains("cannot find module `./missing`"))
+  let (missing_text, ok6) = check_with_modules(
+    base,
+    "$m = ./missing;",
+    json=false,
+  )
+  assert_false(ok6)
+  assert_true(
+    missing_text.contains(
+      "runtime error: line 1: cannot find module `./missing`",
+    ),
+  )
+
+  // Circular module imports are reported instead of recursing forever.
+  write_cli_fixture("\{base}/a.frost", "$b = ./b;\n")
+  write_cli_fixture("\{base}/b.frost", "$a = ./a;\n")
+  let (cycle_json, ok7) = check_with_modules(base, "$a = ./a;", json=true)
+  assert_false(ok7)
+  assert_true(cycle_json.contains("circular module import"))
+
+  clean_cli_fixtures(base)
+}

@@ -708,6 +708,15 @@ async test "spec 12.1 module_paths" {
     @frost.module_paths("$a = ./math; $b = ../shared/util; 1").join(","),
     "./math,../shared/util",
   )
+  let locations = @frost.module_path_locations(
+    "$a = ./math; $b = ../shared/util; 1",
+  )
+  assert_eq(locations.length(), 2)
+  assert_eq(locations[0].0, "./math")
+  assert_eq(locations[0].1.line(), 1)
+  assert_eq(locations[0].1.column(), 6)
+  assert_eq(locations[1].0, "../shared/util")
+  assert_eq(locations[1].1.column(), 19)
 }
 
 ///|

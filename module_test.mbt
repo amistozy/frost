@@ -205,6 +205,19 @@ async test "module path syntax and module_paths" {
     @frost.module_paths("$a = ./one; if! ../two is { $x }; @{./sub/three}"),
     ["./one", "../two", "./sub/three"],
   )
+  let locations = @frost.module_path_locations(
+    "$a = ./one;\nif! ../two is { $x }; @{./sub/three}",
+  )
+  assert_eq(locations.length(), 3)
+  assert_eq(locations[0].0, "./one")
+  assert_eq(locations[0].1.line(), 1)
+  assert_eq(locations[0].1.column(), 6)
+  assert_eq(locations[1].0, "../two")
+  assert_eq(locations[1].1.line(), 2)
+  assert_eq(locations[1].1.column(), 5)
+  assert_eq(locations[2].0, "./sub/three")
+  assert_eq(locations[2].1.line(), 2)
+  assert_eq(locations[2].1.column(), 25)
 }
 
 ///|

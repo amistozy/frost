@@ -458,7 +458,7 @@ section 9.1 specifies every contract and error text.
 frost FILE             Run a source file
 frost -                Run a program read from standard input
 frost -e SOURCE        Evaluate SOURCE and print its value
-frost check FILE       Check a program's syntax without running it
+frost check FILE       Check a program and its modules without execution
 frost check -          Check a program read from standard input
 frost -h, --help       Show help
 frost -V, --version    Show the version
@@ -472,12 +472,18 @@ for `-`, `-e` and `frost check -`. The reference CLI loader tries
 `<spec>.frost` first and then `<spec>/<name>.frost`, where `name` is the last
 path segment.
 
-`frost check` parses the source only: it never evaluates the program and never
-writes a file. `frost check --json FILE|-` prints one JSON object on standard
+`frost check` parses the source and every module reachable through its module
+path expressions, resolving them like a file run, and never evaluates the
+program or writes a file. A missing module, a syntax error in a module or a
+circular module import is reported like a runtime module failure. With
+`--json`, `frost check --json FILE|-` prints one JSON object on standard
 output — `{"ok":true}`, or on failure an object with `ok`, `kind`, `line`,
-`column` and `message` fields — and exits non-zero when the source has a syntax
-error. Without `--json`, a failure prints the usual rendered diagnostic on
-standard error and success is silent.
+`column` and `message` fields — and exits non-zero when the source or a module
+has an error. Entry syntax errors use kind `syntax`; module errors use kind
+`module` with `line` and `column` at the import expression in the checked
+source and `message` summarizing the module chain and its cause. Without
+`--json`, a failure prints the usual rendered diagnostic on standard error and
+success is silent.
 
 Diagnostics quote the source line with a caret under the failing column, add a
 `call trace:` of enclosing calls for failures inside called functions (with the
@@ -490,14 +496,18 @@ crossed module and quotes the failing module's own source.
 
 The VS Code extension in [editors/vscode](editors/vscode) provides TextMate
 syntax highlighting, bracket and quote pairing, `Ctrl+/` toggling of `//` line
-comments, syntax diagnostics, and commands to run the current file or the
-selected text. It checks the active document by running the configured
-executable as `<executable> check --json -` with the buffer on standard input
-and publishes syntax errors as Problems entries and wavy underlines.
-`Frost: Run File` and `Frost: Run Selection` run `<executable> -` on the buffer
-or selection (without saving it) and stream the output to a `Frost Run` output
-channel; the working directory is the Frost file's directory, or the workspace
-folder for untitled documents. The extension never edits the document.
+comments, syntax and module diagnostics, clickable module path links, and
+commands to run the current file or the selected text. It checks the active
+document by running the configured executable as
+`<executable> check --json -` with the buffer on standard input from the Frost
+file's directory, and publishes syntax errors plus missing, invalid or circular
+modules as Problems entries and wavy underlines at the import expression.
+Module paths such as `./math` link to the resolved `math.frost` or
+`math/math.frost` file. `Frost: Run File` and `Frost: Run Selection` run
+`<executable> -` on the buffer or selection (without saving it) and stream the
+output to a `Frost Run` output channel; the working directory is the Frost
+file's directory, or the workspace folder for untitled documents. The extension
+never edits the document.
 
 Install the extension from a release's `frost-language-<version>.vsix` asset
 (Extensions → `...` → Install from VSIX), or run it from this repository.
@@ -598,8 +608,9 @@ receives a base directory and a path expression. Return
 `ModuleLoaded(ModuleSource::new(id, base_dir, source))` or
 `ModuleFailed(message)`. `set_base_dir(dir)` / `with_base_dir(dir)` set the
 entry directory; `module_paths(source)` lists the module path tokens written in
-a source text (raising `FrostError` on a lexical error) so a host can preload
-module sources before evaluating.
+a source text (raising `FrostError` on a lexical error) and
+`module_path_locations(source)` pairs each token with its `Position`, so a host
+can preload module sources before evaluating.
 
 **Host functions.** Register synchronous functions with
 `add_function(name, (Array[Value]) -> Result[Value, String])` and asynchronous

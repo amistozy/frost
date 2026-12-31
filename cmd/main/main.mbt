@@ -12,7 +12,7 @@ fn usage() -> String {
     $|  frost FILE             Run a source file
     $|  frost -                Run a program read from standard input
     $|  frost -e SOURCE        Evaluate SOURCE and print its value
-    $|  frost check FILE       Check a program's syntax without running it
+    $|  frost check FILE       Check a program and its modules without execution
     $|  frost check -          Check a program read from standard input
     $|  frost -h, --help       Show this help
     $|  frost -V, --version    Show the version
@@ -465,10 +465,28 @@ async fn run_check(path : String, json~ : Bool) -> Unit {
       error => {
         report_error("\{error}")
         @env.exit(1)
+        return
       }
     }
   }
+  let base_dir = check_base_dir(path) catch {
+    error => {
+      report_error("\{error}")
+      @env.exit(1)
+      return
+    }
+  }
   let (report, ok) = check_outcome(source, json~)
+  if !ok {
+    if json {
+      write_stdout("\{report}\n")
+    } else {
+      report_error(report)
+    }
+    @env.exit(1)
+    return
+  }
+  let (report, ok) = check_with_modules(base_dir, source, json~)
   if json {
     write_stdout("\{report}\n")
   } else if !ok {
@@ -545,5 +563,309 @@ fn main {
   } else {
     report_error("missing input; pass FILE, `-`, or `-e SOURCE`")
     @env.exit(1)
+  }
+}
+
+///|
+/// One loaded module boundary in a failed recursive module check.
+priv struct CheckBoundary {
+  spec : String
+  module_id : String
+  position : @frost.Position
+  importer_id : String?
+}
+
+///|
+/// What ended a recursive module check.
+priv enum CheckModuleCause {
+  CheckResolveFailure(String, @frost.Position, String)
+  CheckSyntaxFailure(@frost.FrostError, String, String)
+  CheckCycleFailure(String, @frost.Position, String)
+}
+
+///|
+/// The first failure found while checking a module graph.
+priv struct CheckProblem {
+  boundaries : Array[CheckBoundary]
+  cause : CheckModuleCause
+}
+
+///|
+fn clone_check_boundaries(
+  boundaries : Array[CheckBoundary],
+) -> Array[CheckBoundary] {
+  let copy : Array[CheckBoundary] = []
+  for boundary in boundaries {
+    copy.push(boundary)
+  }
+  copy
+}
+
+///|
+fn find_check_problem(
+  base_dir : String,
+  source : String,
+  table : ModuleTable,
+  stack : Array[String],
+  checked : Array[String],
+  boundaries : Array[CheckBoundary],
+) -> CheckProblem? {
+  let locations = @frost.module_path_locations(source) catch {
+    _ => return None
+  }
+  let importer_id = if stack.is_empty() {
+    None
+  } else {
+    Some(stack[stack.length() - 1])
+  }
+  for entry in locations {
+    let spec = entry.0
+    let position = entry.1
+    let key = module_key(base_dir, spec)
+    let load = match module_table_get(table, key) {
+      Some(load) => load
+      None =>
+        return Some({
+          boundaries: clone_check_boundaries(boundaries),
+          cause: CheckResolveFailure(
+            "cannot load module `\{spec}`: the module was not preloaded",
+            position,
+            source,
+          ),
+        })
+    }
+    match load {
+      @frost.ModuleFailed(message) =>
+        return Some({
+          boundaries: clone_check_boundaries(boundaries),
+          cause: CheckResolveFailure(message, position, source),
+        })
+      @frost.ModuleLoaded(info) => {
+        if stack.contains(info.id) {
+          let message = "circular module import: \{stack.join(" -> ")} -> \{info.id}"
+          return Some({
+            boundaries: clone_check_boundaries(boundaries),
+            cause: CheckCycleFailure(message, position, source),
+          })
+        }
+        if checked.contains(info.id) {
+          continue
+        }
+        boundaries.push({ spec, module_id: info.id, position, importer_id, })
+        let mut syntax_problem : CheckProblem? = None
+        @frost.check_source(info.source) catch {
+          error =>
+            syntax_problem = Some({
+              boundaries: clone_check_boundaries(boundaries),
+              cause: CheckSyntaxFailure(error, info.source, info.id),
+            })
+        }
+        if syntax_problem is Some(problem) {
+          return Some(problem)
+        }
+        stack.push(info.id)
+        let child = find_check_problem(
+          info.base_dir,
+          info.source,
+          table,
+          stack,
+          checked,
+          boundaries,
+        )
+        ignore(stack.pop())
+        match child {
+          Some(problem) => return Some(problem)
+          None => {
+            checked.push(info.id)
+            ignore(boundaries.pop())
+          }
+        }
+      }
+    }
+  }
+  None
+}
+
+///|
+fn check_report_position(problem : CheckProblem) -> @frost.Position {
+  if !problem.boundaries.is_empty() {
+    return problem.boundaries[0].position
+  }
+  match problem.cause {
+    CheckResolveFailure(_, position, _) | CheckCycleFailure(_, position, _) =>
+      position
+    CheckSyntaxFailure(error, _, _) =>
+      match error {
+        @frost.SyntaxError(position, _) => position
+        _ => @frost.Position::new(1, 1)
+      }
+  }
+}
+
+///|
+fn check_problem_summary(problem : CheckProblem) -> String {
+  let parts : Array[String] = []
+  for boundary in problem.boundaries {
+    parts.push("cannot load module `\{boundary.spec}`")
+  }
+  match problem.cause {
+    CheckResolveFailure(message, position, _)
+    | CheckCycleFailure(message, position, _) =>
+      parts.push("runtime error: line \{position.line()}: \{message}")
+    CheckSyntaxFailure(error, _, _) => parts.push(error.message())
+  }
+  parts.join(": ")
+}
+
+///|
+fn check_snippet(source : String, line : Int32, column : Int32) -> String? {
+  let index = line - 1
+  guard source.split("\n").nth(index) is Some(text) else { return None }
+  let text = text.strip_suffix("\r").unwrap_or(text)
+  let digits = line.to_string().length()
+  let caret = StringBuilder()
+  caret.write_string("  \{" ".repeat(digits)} | ")
+  for character in text[:column - 1] {
+    caret.write_char(if character == '\t' { character } else { ' ' })
+  }
+  caret.write_char('^')
+  Some("  \{line} | \{text}\n\{caret}")
+}
+
+///|
+fn check_with_module_label(rendered : String, module_id : String) -> String {
+  let out = StringBuilder()
+  let mut first = true
+  for line in rendered.split("\n") {
+    if first {
+      out.write_string(line.to_owned())
+      out.write_string("\nin module `\{module_id}`:")
+      first = false
+    } else {
+      out.write_char('\n')
+      out.write_string(line.to_owned())
+    }
+  }
+  out.to_string()
+}
+
+///|
+fn render_check_cause_runtime(
+  message : String,
+  position : @frost.Position,
+  source : String,
+  importer_id : String?,
+) -> String {
+  let summary = "runtime error: line \{position.line()}: \{message}"
+  match check_snippet(source, position.line(), position.column()) {
+    Some(snippet) =>
+      match importer_id {
+        Some(id) => "\{summary}\nin module `\{id}`:\n\{snippet}"
+        None => "\{summary}\n\{snippet}"
+      }
+    None => summary
+  }
+}
+
+///|
+fn check_problem_importer_id(problem : CheckProblem) -> String? {
+  if problem.boundaries.is_empty() {
+    None
+  } else {
+    Some(problem.boundaries[problem.boundaries.length() - 1].module_id)
+  }
+}
+
+///|
+fn check_problem_render(problem : CheckProblem) -> String {
+  let out = StringBuilder()
+  for boundary in problem.boundaries {
+    let location = match boundary.importer_id {
+      Some(id) => "line \{boundary.position.line()} in module `\{id}`"
+      None => "line \{boundary.position.line()}"
+    }
+    out.write_string(
+      "cannot load module `\{boundary.spec}` (`\{boundary.module_id}`) at \{location}\n",
+    )
+  }
+  match problem.cause {
+    CheckSyntaxFailure(error, module_source, module_id) => {
+      let rendered = error.render(module_source)
+      out.write_string(check_with_module_label(rendered, module_id))
+    }
+    CheckResolveFailure(message, position, source) =>
+      out.write_string(
+        render_check_cause_runtime(
+          message,
+          position,
+          source,
+          check_problem_importer_id(problem),
+        ),
+      )
+    CheckCycleFailure(message, position, source) =>
+      out.write_string(
+        render_check_cause_runtime(
+          message,
+          position,
+          source,
+          check_problem_importer_id(problem),
+        ),
+      )
+  }
+  out.to_string()
+}
+
+///|
+fn check_problem_json(problem : CheckProblem) -> String {
+  let object : Map[String, Json] = Map([])
+  object.set("ok", Json::boolean(false))
+  object.set("kind", Json::string("module"))
+  let position = check_report_position(problem)
+  object.set("line", Json::number(position.line().to_double()))
+  object.set("column", Json::number(position.column().to_double()))
+  object.set("message", Json::string(check_problem_summary(problem)))
+  Json::object(object).stringify()
+}
+
+///|
+/// Check a syntax-valid program and every module reachable through its module
+/// path expressions. Resolution uses `base_dir` like a file run; modules are
+/// read and parsed but never evaluated.
+async fn check_with_modules(
+  base_dir : String,
+  source : String,
+  json~ : Bool,
+) -> (String, Bool) {
+  let table : ModuleTable = []
+  let visited : Array[String] = []
+  preload_source(base_dir, source, table, visited)
+  let stack : Array[String] = []
+  let checked : Array[String] = []
+  let boundaries : Array[CheckBoundary] = []
+  match
+    find_check_problem(base_dir, source, table, stack, checked, boundaries) {
+    None => (if json { check_ok_json() } else { "" }, true)
+    Some(problem) =>
+      (
+        if json {
+          check_problem_json(problem)
+        } else {
+          check_problem_render(problem)
+        },
+        false,
+      )
+  }
+}
+
+///|
+async fn check_base_dir(path : String) -> String {
+  if path == "-" {
+    @env.current_dir().unwrap_or(".")
+  } else {
+    let resolved = @fs.realpath(path) catch {
+      @os_error.OsError(_, ..) => path
+      error => raise error
+    }
+    path_dir(resolved)
   }
 }
