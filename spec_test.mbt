@@ -168,7 +168,7 @@ async test "spec 5 expressions and operators" {
 }
 
 ///|
-async test "spec 6 binding lists evaluate values in the starting frame" {
+async test "spec 6.2 binding lists evaluate values in the starting frame" {
   assert_eq(spec_run("$x = 10; { $x = 1, $y = $x; $y }"), "=> 10")
   assert_eq(spec_run("$x = 0; $x += 1, $x += 10; $x"), "=> 10")
   assert_eq(spec_run("$x = 1, $x = 2; $x"), "=> 2")
@@ -195,7 +195,7 @@ async test "spec 6 binding lists evaluate values in the starting frame" {
 }
 
 ///|
-async test "spec 6 subject and index writes compose" {
+async test "spec 6.2 subject and index writes compose" {
   assert_eq(spec_run("$xs = @{1, 2}; $xs.{[0] = 9, [1] = 8}"), "=> @{9, 8}")
   assert_eq(spec_run("$xs = @{1, 2}; $xs.{[0] = [1], [1] = [0]}"), "=> @{2, 1}")
   assert_eq(
@@ -253,7 +253,7 @@ async test "spec 7 functions parameters and dynamic scope" {
 }
 
 ///|
-async test "spec 8 dot forms and path wiring" {
+async test "spec 8.2 and 8.3 dot forms and path wiring" {
   assert_eq(
     spec_run(
       "note($w) = { println($w); 0 }; note(\"recv\").{ ^note(\"body\") }",
@@ -275,7 +275,7 @@ async test "spec 8 dot forms and path wiring" {
 }
 
 ///|
-async test "spec 9 control flow and blocks" {
+async test "spec 5.3 control flow and blocks" {
   assert_eq(spec_run("if false then \"yes\""), "=> nil")
   assert_eq(spec_run("1.{ if? true then self; 2 }"), "=> 1")
   assert_eq(spec_run("1.{ if! false; 2 }"), "=> nil")
@@ -313,7 +313,7 @@ async test "spec 9 control flow and blocks" {
 }
 
 ///|
-async test "spec 9 hooks and callable values" {
+async test "spec 9.2 hooks and callable values" {
   assert_eq(
     spec_run(
       "$p = { $x = 1; str = \"p(\"($x)\")\"; add($o) = $x + $o; key = $x }; @{$p, $p + 1, $p == 1, $p < 2}",
@@ -350,14 +350,14 @@ async test "spec 10 errors and diagnostics" {
 }
 
 ///|
-async test "spec host evaluation keeps top-level bindings" {
+async test "spec 4.2 host evaluation keeps top-level bindings" {
   let interpreter = @frost.Interpreter::new()
   ignore(interpreter.eval_async("$x = 1"))
   assert_eq(interpreter.display(interpreter.eval_async("$x + 1")), "2")
 }
 
 ///|
-async test "spec 9 string builtins" {
+async test "spec 9.1 string builtins" {
   assert_eq(spec_run("\"héllo\".length"), "=> 5")
   assert_eq(spec_run("\"héllo\".get(1)"), "=> é")
   assert_eq(spec_run("\"abc\".get(3)"), "=> nil")
@@ -378,7 +378,7 @@ async test "spec 9 string builtins" {
 }
 
 ///|
-async test "spec 9 map and number builtins" {
+async test "spec 9.1 map and number builtins" {
   assert_eq(spec_run("#{\"a\": 1}.set(\"b\", 2)"), "=> #{a: 1, b: 2}")
   assert_eq(
     spec_run("#{\"a\": 1, \"b\": 2}.map { $key, $value -> $value * 2 }"),
@@ -427,7 +427,7 @@ async test "spec 5.3 UCS conditionals and patterns" {
 }
 
 ///|
-async test "spec 9 protocol hook contracts" {
+async test "spec 9.2 protocol hook contracts" {
   // `str` renders in the language, must answer a string, and its render chain
   // is bounded; a non-callable hook slot reports the hook.
   assert_eq(
@@ -615,10 +615,126 @@ async test "spec 9 protocol hook contracts" {
 }
 
 ///|
-async test "spec 9 recoverable failure slot" {
+async test "spec 9.3 recoverable failure slot" {
   assert_eq(spec_run("why"), "=> nil")
   assert_eq(spec_run("fail(\"nope\")"), "=> nil")
   assert_eq(spec_run("fail(\"nope\"); why"), "=> nope")
   assert_eq(spec_run("fail(\"nope\"); 42; why"), "=> nope")
   assert_eq(spec_run("fail(\"nope\"); why; 1"), "=> 1")
+}
+
+///|
+async test "spec 8.4 module paths" {
+  let loader : @frost.ModuleLoader = (base_dir, spec) => {
+    ignore(base_dir)
+    match spec {
+      "./math" =>
+        @frost.ModuleLoaded(
+          @frost.ModuleSource::new(
+            "math", ".", "$pi = 3; add($a, $b) = $a + $b",
+          ),
+        )
+      _ => @frost.ModuleFailed("missing module")
+    }
+  }
+  let interpreter = @frost.Interpreter::with_loader(loader)
+  let value = interpreter.eval_async("$m = ./math; @{$m.$pi, $m.add(2, 3)}") catch {
+    error => fail("unexpected module error: \{error.message()}")
+  }
+  assert_eq(interpreter.display(value), "@{3, 5}")
+  let plain = @frost.Interpreter::new()
+  let mut message = ""
+  ignore(
+    plain.eval_async("$m = ./math") catch {
+      @frost.RuntimeError(_, text, _) => {
+        message = text
+        @frost.Value::nil()
+      }
+      error => fail("expected a runtime error, got \{error.message()}")
+    },
+  )
+  assert_true(message.contains("has no module loader"))
+}
+
+///|
+async test "spec 9.1 json builtins" {
+  assert_eq(spec_run("json_parse(\"[1, true, null]\")"), "=> @{1, true, nil}")
+  assert_eq(
+    spec_run("json_parse(\"{\\\"a\\\": 1, \\\"b\\\": \\\"x\\\"}\").keys"),
+    "=> @{a, b}",
+  )
+  assert_eq(
+    spec_run("json_stringify(#{ \"b\": 2, \"a\": 1 })"),
+    "=> {\"a\":1,\"b\":2}",
+  )
+  assert_true(
+    spec_runtime_error("json_parse(\"{\")").contains("`json_parse` failed"),
+  )
+  assert_true(
+    spec_runtime_error("json_stringify({ $x = 1 })").contains(
+      "`json_stringify` expects JSON data",
+    ),
+  )
+}
+
+///|
+async test "spec 11 async operations and tasks" {
+  assert_eq(
+    spec_run("$t = spawn { &k -> <- yield; k(21 * 2) }; $v <- $t.wait; $v"),
+    "=> 42",
+  )
+  assert_eq(
+    spec_run(
+      "$a = spawn { &k -> k(1) }; $b = spawn { &k -> k(2) }; $vs <- wait_all(@{$a, $b}); $vs",
+    ),
+    "=> @{1, 2}",
+  )
+  assert_eq(spec_run("$vs <- wait_all(@{}); $vs"), "=> @{}")
+  assert_eq(
+    spec_run("$a = spawn { &k -> k(\"first\") }; $v <- wait_any(@{$a}); $v"),
+    "=> first",
+  )
+  assert_eq(
+    spec_run(
+      "$t = spawn { &k -> fail(\"bad\"); k(nil) }; $v <- $t.wait; $v || why",
+    ),
+    "=> bad",
+  )
+}
+
+///|
+async test "spec 12.1 module_paths" {
+  assert_eq(
+    @frost.module_paths("$a = ./math; $b = ../shared/util; 1").join(","),
+    "./math,../shared/util",
+  )
+}
+
+///|
+async test "spec 12.4 check_source" {
+  @frost.check_source("")
+  @frost.check_source("$x = 1; if $x is 1 then 2 else 3")
+  // Checking parses only; evaluation errors such as division by zero are not
+  // raised.
+  @frost.check_source("1 / 0")
+  let mut line = 0
+  let mut column = 0
+  let mut message = ""
+  @frost.check_source("$x = ") catch {
+    @frost.SyntaxError(position, text) => {
+      line = position.line()
+      column = position.column()
+      message = text
+    }
+    error => fail("expected a syntax error, got \{error.message()}")
+  }
+  assert_eq(line, 1)
+  assert_eq(column, 6)
+  assert_true(!message.is_empty())
+  let mut later_line = 0
+  @frost.check_source("$x = 1;\n$x +\n") catch {
+    @frost.SyntaxError(position, _) => later_line = position.line()
+    error => fail("expected a syntax error, got \{error.message()}")
+  }
+  assert_true(later_line >= 2)
 }
