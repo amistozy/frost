@@ -16,6 +16,10 @@ permissions:
   actions: read
 
 jobs:
+  # Linux and Windows gate the release. GitHub-hosted macOS runners can be
+  # capacity-constrained and a queued job that never gets a runner is cancelled
+  # after about 15 minutes, so macOS runs separately and does not block the
+  # release assets.
   build:
     name: build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -23,10 +27,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15, windows-latest]
-    env:
+        os: [ubuntu-latest, windows-latest]
+    env: &release-env
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-    steps:
+    steps: &build-steps
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
@@ -105,16 +109,24 @@ jobs:
           path: ${{ steps.package.outputs.asset }}
           if-no-files-found: error
 
+  build-macos:
+    name: build (macos-15)
+    runs-on: macos-15
+    timeout-minutes: 30
+    env: *release-env
+    steps: *build-steps
+
   package-extension:
     name: package VS Code extension
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          # Package the extension from the commit that defines this workflow
+          # (main when dispatched), so a backfilled tag still gets the current
+          # extension metadata.
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-node@v4
         with:
@@ -155,14 +167,6 @@ jobs:
           merge-multiple: true
           path: dist
 
-      - name: Checksums
-        run: |
-          set -euo pipefail
-          cd dist
-          sha256sum frost-* > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-          cd ..
-
       - name: Create release and upload assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -190,3 +194,65 @@ jobs:
             fi
           fi
           gh release upload "$tag" dist/* --clobber
+
+      - name: Refresh SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rm -rf assets
+          mkdir assets
+          gh release download "$RELEASE_TAG" --pattern 'frost-*' --dir assets
+          cd assets
+          shopt -s nullglob
+          files=(frost-*)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "release $RELEASE_TAG has no assets to hash" >&2
+            exit 1
+          fi
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$RELEASE_TAG" SHA256SUMS.txt --clobber
+
+  attach-macos:
+    name: attach macOS asset
+    needs: [release, build-macos]
+    if: ${{ always() && needs.release.result == 'success' && needs.build-macos.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frost-*-macos-*
+          merge-multiple: true
+          path: dist
+
+      - name: Upload macOS archive and refresh SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(dist/frost-*)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "no macOS artifact was downloaded" >&2
+            exit 1
+          fi
+          gh release upload --repo "$GITHUB_REPOSITORY" "$RELEASE_TAG" "${files[@]}" --clobber
+          rm -rf assets
+          mkdir assets
+          gh release download --repo "$GITHUB_REPOSITORY" "$RELEASE_TAG" --pattern 'frost-*' --dir assets
+          cd assets
+          files=(frost-*)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "release $RELEASE_TAG has no assets to hash" >&2
+            exit 1
+          fi
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload --repo "$GITHUB_REPOSITORY" "$RELEASE_TAG" SHA256SUMS.txt --clobber

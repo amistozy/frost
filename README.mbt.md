@@ -679,8 +679,11 @@ the next step with `evaluation cancelled`. A runnable embedding example is
   release), the golden battery, examples and the host demo.
   `.github/workflows/release.yml` builds the native CLI on Linux, macOS and
   Windows for every `v*` tag, packages the VS Code extension as a VSIX, and
-  attaches the archives plus `SHA256SUMS.txt` to the GitHub Release; it can
-  also be dispatched manually for an existing tag.
+  attaches the archives plus `SHA256SUMS.txt` to the GitHub Release; Linux and
+  Windows gate the release, while the macOS build runs separately and its
+  archive is attached when a hosted macOS runner is available. The workflow
+  can also be dispatched manually for an existing tag. The VS Code extension
+  version in `editors/vscode/package.json` matches the Frost release version.
 
 Useful validation commands:
 
