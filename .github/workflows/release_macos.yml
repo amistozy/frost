@@ -58,6 +58,9 @@ jobs:
             *) arch="$(uname -m)" ;;
           esac
           binary="_build/native/release/build/cmd/main/main"
+          if [ ! -f "$binary" ] && [ -f "$binary.exe" ]; then
+            binary="$binary.exe"
+          fi
           if [ ! -f "$binary" ]; then
             echo "built CLI not found under _build/native/release/build/cmd/main"
             ls -la _build/native/release/build/cmd/main || true
