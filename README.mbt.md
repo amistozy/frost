@@ -674,16 +674,20 @@ the next step with `evaluation cancelled`. A runnable embedding example is
   `fuzz_wbtest.mbt` and `property_test.mbt` cover parser fuzzing and evaluator
   properties.
 - Editor: `editors/vscode` (grammar, language configuration and diagnostics).
-- CI: `.github/workflows/stable_check.yml` checks Linux, macOS and Windows with
+- CI: `.github/workflows/stable_check.yml` checks Linux and Windows with
   `moon fmt`, `moon check --deny-warn`, `moon test --target all` (debug and
-  release), the golden battery, examples and the host demo.
-  `.github/workflows/release.yml` builds the native CLI on Linux, macOS and
+  release), the golden battery, examples and the host demo, and
+  `.github/workflows/check_macos.yml` runs the same checks on macOS as a
+  separate workflow. `.github/workflows/retry_unassigned.yml` re-runs a failed
+  macOS run once when every failed job was cancelled before a runner started
+  it. `.github/workflows/release.yml` builds the native CLI on Linux and
   Windows for every `v*` tag, packages the VS Code extension as a VSIX, and
-  attaches the archives plus `SHA256SUMS.txt` to the GitHub Release; Linux and
-  Windows gate the release, while the macOS build runs separately and its
-  archive is attached when a hosted macOS runner is available. The workflow
-  can also be dispatched manually for an existing tag. The VS Code extension
-  version in `editors/vscode/package.json` matches the Frost release version.
+  attaches the archives plus `SHA256SUMS.txt` to the GitHub Release;
+  `.github/workflows/release_macos.yml` builds the macOS archive in parallel
+  and attaches it (refreshing `SHA256SUMS.txt`) when a hosted macOS runner is
+  available. Both release workflows can also be dispatched manually for an
+  existing tag. The VS Code extension version in `editors/vscode/package.json`
+  matches the Frost release version.
 
 Useful validation commands:
 

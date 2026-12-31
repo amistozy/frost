@@ -1,0 +1,101 @@
+name: release macOS
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and attach assets to (for example v0.4.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  # GitHub-hosted macOS runners can be capacity-constrained and a queued job
+  # that never gets one is cancelled after about 15 minutes, so the macOS
+  # archive is built in this separate workflow rather than blocking
+  # release.yml. retry_unassigned retries this workflow once when every failed
+  # job was cancelled before acquiring a runner.
+  release-macos:
+    name: build and attach macOS CLI
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: moon version
+        run: moon version --all
+
+      # The toolchain does not ship the package registry index.
+      - name: moon update
+        run: moon update
+
+      - name: Build native CLI
+        run: moon build cmd/main --target native --release
+
+      - name: Package and attach macOS CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          case "$(uname -m)" in
+            arm64|aarch64) arch=arm64 ;;
+            x86_64|amd64) arch=x64 ;;
+            *) arch="$(uname -m)" ;;
+          esac
+          binary="_build/native/release/build/cmd/main/main"
+          if [ ! -f "$binary" ]; then
+            echo "built CLI not found under _build/native/release/build/cmd/main"
+            ls -la _build/native/release/build/cmd/main || true
+            exit 1
+          fi
+          asset="frost-${version}-macos-${arch}.tar.gz"
+          cp "$binary" frost
+          chmod +x frost
+          tar -czf "$asset" frost
+          ls -l "$asset"
+
+          # release.yml creates the release for the same tag; wait briefly for
+          # it so the macOS archive can be attached afterwards.
+          ready=0
+          for _ in $(seq 1 30); do
+            if gh release view --repo "$GITHUB_REPOSITORY" "$RELEASE_TAG" >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 10
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "release $RELEASE_TAG was not created within 5 minutes" >&2
+            exit 1
+          fi
+
+          gh release upload --repo "$GITHUB_REPOSITORY" "$RELEASE_TAG" "$asset" --clobber
+
+          rm -rf assets
+          mkdir assets
+          gh release download --repo "$GITHUB_REPOSITORY" "$RELEASE_TAG" --pattern 'frost-*' --dir assets
+          cd assets
+          shopt -s nullglob
+          files=(frost-*)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "release $RELEASE_TAG has no assets to hash" >&2
+            exit 1
+          fi
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload --repo "$GITHUB_REPOSITORY" "$RELEASE_TAG" SHA256SUMS.txt --clobber

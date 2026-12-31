@@ -9,13 +9,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Added a release workflow: pushing a `v*` tag builds the native `frost` CLI
-  on Linux, macOS and Windows and attaches the archives plus `SHA256SUMS.txt`
+  on Linux, Windows and macOS and attaches the archives plus `SHA256SUMS.txt`
   to the GitHub Release. The workflow also packages the VS Code extension as
   `frost-language-<version>.vsix` and attaches it; the extension version now
-  matches the release version. Linux and Windows gate the release, while the
-  macOS build runs separately and its archive is attached when a hosted macOS
+  matches the release version. Linux and Windows gate the release in
+  `.github/workflows/release.yml`, while `.github/workflows/release_macos.yml`
+  builds the macOS archive separately and attaches it when a hosted macOS
   runner is available, so macOS capacity shortages do not block the other
-  assets. The workflow can also be run manually for an existing tag.
+  assets. `.github/workflows/check_macos.yml` runs macOS checks as a separate
+  workflow, and `.github/workflows/retry_unassigned.yml` retries once when
+  every failed job in a macOS run was cancelled before a runner started. The
+  release workflows can also be run manually for an existing tag.
 
 ## [0.4.1]
 

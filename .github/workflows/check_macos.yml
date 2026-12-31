@@ -1,0 +1,71 @@
+name: check macOS
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+# A push that supersedes a running build makes that build obsolete.
+# Keep the group distinct from stable_check.yml so the two workflows do not
+# cancel each other.
+concurrency:
+  group: check-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+# Every step only reads the checkout.
+permissions:
+  contents: read
+
+# GitHub-hosted macOS runners can be capacity-constrained, and a job that
+# waits about 15 minutes without one is cancelled. Keeping macOS in its own
+# workflow leaves the Linux and Windows `check` workflow green; retry_unassigned
+# retries this workflow once when every failed job never acquired a runner.
+jobs:
+  check:
+    name: check (macos-15)
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: moon version
+        run: moon version --all
+
+      # The toolchain does not ship the package registry index.
+      - name: moon update
+        run: moon update
+
+      - name: moon check --deny-warn
+        run: moon check --deny-warn
+
+      # `moon fmt` rewrites every source in place; anything left over is a
+      # formatting error. Comparing through git keeps a CRLF checkout from
+      # reporting a diff that is only line endings.
+      - name: moon fmt
+        run: |
+          moon fmt
+
+          git diff --exit-code
+
+      - name: moon test --target all
+        run: moon test --target all
+
+      - name: moon test --target all --release
+        run: moon test --target all --release
+
+      # The tests stop at the interpreter; replay the CLI battery as well, which
+      # pins the output and the diagnostics of `frost -e`.
+      - name: golden CLI battery
+        run: moon run cmd/golden
+
+      # The tests stop at the library; run every `examples/*.frost` script.
+      - name: run examples
+        run: moon run cmd/examples
+
+      - name: run host embedding demo
+        run: moon run cmd/host_demo
