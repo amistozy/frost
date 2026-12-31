@@ -9,6 +9,7 @@ const DEBOUNCE_MS = 200;
 let diagnostics;
 const timers = new Map();
 const generations = new Map();
+const children = new Map();
 let warnedMissing = false;
 
 function configuration() {
@@ -44,9 +45,22 @@ function clearTimer(uri) {
   }
 }
 
+function stopChild(key) {
+  const child = children.get(key);
+  if (child !== undefined) {
+    children.delete(key);
+    try {
+      child.kill();
+    } catch (error) {
+      // The child may have exited just before the kill.
+    }
+  }
+}
+
 function clearDocument(uri) {
   const key = uri.toString();
   clearTimer(uri);
+  stopChild(key);
   generations.set(key, (generations.get(key) || 0) + 1);
   if (diagnostics) {
     diagnostics.delete(uri);
@@ -98,6 +112,7 @@ function checkDocument(document) {
   const generation = (generations.get(key) || 0) + 1;
   generations.set(key, generation);
   clearTimer(document.uri);
+  stopChild(key);
 
   const settings = configuration();
   const executable = expandVariables(String(settings.get('executable', 'frost')));
@@ -115,13 +130,19 @@ function checkDocument(document) {
     return;
   }
 
+  children.set(key, child);
   let stdout = '';
   let stderr = '';
   let finished = false;
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
-    child.kill();
+    try {
+      child.kill();
+    } catch (error) {
+      // The timeout still clears the stale diagnostic below.
+    }
+    finish(false);
   }, CHECK_TIMEOUT_MS);
 
   function finish(failure) {
@@ -130,6 +151,9 @@ function checkDocument(document) {
     }
     finished = true;
     clearTimeout(timer);
+    if (children.get(key) === child) {
+      children.delete(key);
+    }
     if (generations.get(key) !== generation) {
       return;
     }
@@ -222,6 +246,14 @@ function deactivate() {
     clearTimeout(timer);
   }
   timers.clear();
+  for (const child of children.values()) {
+    try {
+      child.kill();
+    } catch (error) {
+      // Best effort while the extension host shuts down.
+    }
+  }
+  children.clear();
   if (diagnostics) {
     diagnostics.dispose();
     diagnostics = undefined;

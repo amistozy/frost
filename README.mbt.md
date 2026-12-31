@@ -436,10 +436,13 @@ trace when available. A module load failure renders one `cannot load module`
 boundary per crossed module and quotes the failing module's own source.
 
 The VS Code extension in `editors/vscode` runs `frost check --json -` and
-publishes syntax errors as diagnostics; it never edits the document. Point
-`frost.executable` at a built `frost` CLI, or set `frost.executable` to `moon`
-and `frost.arguments` to `["run", "cmd/main", "--"]` to launch it through
-MoonBit.
+publishes syntax errors as diagnostics; it never edits the document. Build the
+native CLI once with `moon build cmd/main --target native --release`, point
+`frost.executable` at `_build/native/release/build/cmd/main/main.exe` (with
+your own absolute path) and leave `frost.arguments` empty; the command is fast
+and independent of the opened workspace. Alternatively set `frost.executable`
+to `moon` and `frost.arguments` to `["run", "cmd/main", "--"]` when the
+workspace root is this repository.
 
 ## Examples
 

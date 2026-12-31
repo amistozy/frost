@@ -22,7 +22,7 @@
         "frost.executable": {
           "type": "string",
           "default": "frost",
-          "description": "Path or command name of the frost CLI used to check syntax. It is run as `<executable> check --json -` with the document on stdin."
+          "description": "Path or command name of the frost CLI used to check syntax (prefer the native CLI built with `moon build cmd/main --target native --release`). It is run as `<executable> check --json -` with the document on stdin."
         },
         "frost.arguments": {
           "type": "array",
