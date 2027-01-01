@@ -13,8 +13,10 @@ dynamically typed language with first-class environments and immutable data.
   `<executable> check --json -` with the current buffer on standard input from
   the Frost file's directory, so it checks the active file and every module
   reachable through relative module paths; missing modules, module syntax
-  errors and circular imports are reported at the import expression. It never
-  edits the document.
+  errors and circular imports are reported at the import expression. Open
+  Frost documents are rechecked when any `.frost` file is saved, created,
+  changed or deleted, so fixing a module clears the importer's diagnostic
+  automatically. It never edits the document.
 - Module path expressions such as `./math` can be opened with Go to Definition
   (`F12` or Ctrl+click) to the resolved module file (`math.frost` or
   `math/math.frost`), using the same resolution rules as the CLI.

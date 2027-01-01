@@ -502,8 +502,9 @@ checks the active document by running the configured executable as
 `<executable> check --json -` with the buffer on standard input from the Frost
 file's directory, and publishes syntax errors plus missing, invalid or circular
 modules as Problems entries and wavy underlines at the import expression.
-Go to Definition (`F12` or Ctrl+click) on a module path such as `./math` opens
-the resolved `math.frost` or `math/math.frost` file.
+Open Frost documents are rechecked when any `.frost` file is saved, created,
+changed or deleted. Go to Definition (`F12` or Ctrl+click) on a module path
+such as `./math` opens the resolved `math.frost` or `math/math.frost` file.
 `Frost: Run File` and `Frost: Run Selection` run
 `<executable> -` on the buffer or selection (without saving it) and stream the
 output to a `Frost Run` output channel; the working directory is the Frost

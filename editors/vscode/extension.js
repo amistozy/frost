@@ -12,6 +12,7 @@ let diagnostics;
 let output;
 let activeRun;
 let runGeneration = 0;
+let openChecksTimer;
 const timers = new Map();
 const generations = new Map();
 const children = new Map();
@@ -216,6 +217,20 @@ function scheduleCheck(document) {
     timers.delete(key);
     checkDocument(document);
   }, DEBOUNCE_MS));
+}
+
+function scheduleOpenChecks() {
+  if (openChecksTimer !== undefined) {
+    clearTimeout(openChecksTimer);
+  }
+  openChecksTimer = setTimeout(() => {
+    openChecksTimer = undefined;
+    for (const document of vscode.workspace.textDocuments) {
+      if (document.languageId === 'frost') {
+        checkDocument(document);
+      }
+    }
+  }, DEBOUNCE_MS);
 }
 
 function stopActiveRun() {
@@ -549,7 +564,11 @@ function activate(context) {
   context.subscriptions.push(
     vscode.workspace.onDidOpenTextDocument(document => checkDocument(document)),
     vscode.workspace.onDidChangeTextDocument(event => scheduleCheck(event.document)),
-    vscode.workspace.onDidSaveTextDocument(document => checkDocument(document)),
+    vscode.workspace.onDidSaveTextDocument(document => {
+      if (document.languageId === 'frost') {
+        scheduleOpenChecks();
+      }
+    }),
     vscode.workspace.onDidCloseTextDocument(document => clearDocument(document.uri)),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (event.affectsConfiguration('frost')) {
@@ -563,6 +582,14 @@ function activate(context) {
     })
   );
 
+  const watcher = vscode.workspace.createFileSystemWatcher('**/*.frost');
+  context.subscriptions.push(watcher);
+  context.subscriptions.push(
+    watcher.onDidCreate(() => scheduleOpenChecks()),
+    watcher.onDidChange(() => scheduleOpenChecks()),
+    watcher.onDidDelete(() => scheduleOpenChecks())
+  );
+
   for (const document of vscode.workspace.textDocuments) {
     if (document.languageId === 'frost') {
       checkDocument(document);
@@ -573,6 +600,10 @@ function activate(context) {
 function deactivate() {
   runGeneration += 1;
   stopActiveRun();
+  if (openChecksTimer !== undefined) {
+    clearTimeout(openChecksTimer);
+    openChecksTimer = undefined;
+  }
   for (const timer of timers.values()) {
     clearTimeout(timer);
   }
