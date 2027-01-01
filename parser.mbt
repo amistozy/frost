@@ -1480,7 +1480,7 @@ fn Parser::parse_if_head(
     return UcsTermSplit(self.parse_term_branch_block())
   }
   let first = self.parse_expression()
-  if self.check_word("is") {
+  if self.check(Is) {
     self.advance()
     if self.check(LBrace) && !self.looks_like_env_pattern() {
       let split = self.parse_pattern_branch_block()
@@ -1810,28 +1810,6 @@ fn bang_chain_at(
 }
 
 ///|
-fn Parser::check_word(self : Parser, word : String) -> Bool {
-  match self.current().kind {
-    Ident(found) => found == word
-    _ => false
-  }
-}
-
-///|
-fn Parser::expect_word(
-  self : Parser,
-  word : String,
-  what : String,
-) -> Token raise FrostError {
-  let token = self.current()
-  match token.kind {
-    Ident(found) if found == word => self.advance_token()
-    Eof => raise self.incomplete("expected \{what}, found end of input")
-    _ => raise self.error("expected \{what}, found \{token.kind.describe()}")
-  }
-}
-
-///|
 fn Parser::at_dot_dot(self : Parser) -> Bool {
   self.check(Dot) && self.next_kind() is Dot
 }
@@ -1867,7 +1845,7 @@ fn Parser::parse_condition_unit(
   self : Parser,
   expression : Node,
 ) -> ConditionPart raise FrostError {
-  if self.check_word("is") {
+  if self.check(Is) {
     self.advance()
     if self.check(LBrace) && !self.looks_like_env_pattern() {
       let split = self.parse_pattern_branch_block()
@@ -1894,7 +1872,7 @@ fn Parser::parse_condition_tail(
   atoms : Array[Node],
 ) -> UcsTail raise FrostError {
   for ;; {
-    if !self.check_word("and") {
+    if !self.check(And) {
       break
     }
     if self.next_kind() is LBrace {
@@ -1909,7 +1887,7 @@ fn Parser::parse_condition_tail(
       ConditionNested(nested) => return UcsNested(nested)
     }
   }
-  ignore(self.expect_word("then", "`then` after a condition"))
+  self.expect(Then, "`then` after a condition")
   UcsResult(self.parse_required_branch_body("`then`"))
 }
 
@@ -1921,7 +1899,7 @@ fn Parser::parse_bang_condition(
   let first = self.parse_expression()
   steps.push(self.parse_bang_step(first))
   for ;; {
-    if !self.check_word("and") {
+    if !self.check(And) {
       break
     }
     self.advance()
@@ -1941,7 +1919,7 @@ fn Parser::parse_bang_step(
   self : Parser,
   expression : Node,
 ) -> BangStep raise FrostError {
-  if self.check_word("is") {
+  if self.check(Is) {
     self.advance()
     if self.check(LBrace) && !self.looks_like_env_pattern() {
       raise self.error(
@@ -2256,7 +2234,7 @@ fn Parser::parse_parenthesized_pattern(
 ) -> Pattern raise FrostError {
   self.advance()
   let mut inner = self.parse_pattern()
-  if self.check_word("with") {
+  if self.check(With) {
     self.advance()
     inner = PWith(inner, self.parse_pattern_defaults(inner))
   }
@@ -2318,7 +2296,7 @@ fn Parser::parse_pattern_defaults(
 /// One alternative of an or-pattern: a primary pattern and any `as` aliases.
 fn Parser::parse_pattern_alternative(self : Parser) -> Pattern raise FrostError {
   let mut pattern = self.parse_pattern_primary()
-  while self.check_word("as") {
+  while self.check(As) {
     self.advance()
     let token = self.current()
     match token.kind {

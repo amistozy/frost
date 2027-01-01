@@ -16,6 +16,11 @@ priv enum TokenKind {
   AmpName(String)
   If
   Else
+  Is
+  And
+  Then
+  As
+  With
   True
   False
   Nil
@@ -102,6 +107,11 @@ fn TokenKind::describe(self : TokenKind) -> String {
     AmpName(name) => "`&` name `&\{name}`"
     If => "`if`"
     Else => "`else`"
+    Is => "`is`"
+    And => "`and`"
+    Then => "`then`"
+    As => "`as`"
+    With => "`with`"
     True => "`true`"
     False => "`false`"
     Nil => "`nil`"
@@ -165,6 +175,11 @@ fn TokenKind::is_same(self : TokenKind, other : TokenKind) -> Bool {
   match (self, other) {
     (If, If)
     | (Else, Else)
+    | (Is, Is)
+    | (And, And)
+    | (Then, Then)
+    | (As, As)
+    | (With, With)
     | (True, True)
     | (False, False)
     | (Nil, Nil)
@@ -293,6 +308,11 @@ fn Lexer::scan_ident(self : Lexer) -> TokenKind {
   match text {
     "if" => If
     "else" => Else
+    "is" => Is
+    "and" => And
+    "then" => Then
+    "as" => As
+    "with" => With
     "true" => True
     "false" => False
     "nil" => Nil

@@ -38,6 +38,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The UCS and pattern words `is`, `and`, `then`, `as` and `with` are now
+  reserved keywords rather than contextual identifiers and can no longer be
+  used as bare names.
 - UCS split points now put their own `else` inside braces as a final `; else`
   clause (`if { ...; else e }`, `and { ...; else e }`,
   `expr is { ...; else e }`); a trailing `else` after the outermost split is

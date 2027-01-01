@@ -125,9 +125,10 @@ interface of section 12.
   except for keywords.
 - Identifiers start with an ASCII letter or `_` and continue with ASCII
   letters, digits or `_`.
-- The keywords are `if`, `else`, `true`, `false`, `nil` and `self`. The words
-  `is`, `and`, `then`, `as` and `with` are contextual identifiers recognized by
-  condition and pattern syntax, not lexical keywords; `env` is not a keyword.
+- The keywords are `if`, `else`, `is`, `and`, `then`, `as`, `with`, `true`,
+  `false`, `nil` and `self`. They are reserved tokens and cannot be used as bare
+  identifiers; `$is` and `&is` are still valid names because the sigil forms
+  are distinct tokens. `env` is not a keyword.
 - Operators and punctuation are `(`, `)`, `{`, `}`, `[`, `]`, `,`, `;`, `:`,
   `.`, `=`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `+`, `-`, `*`, `/`, `%`, `!`,
   `&&`, `||`, `$`, `^`, `?`, `|`, `->`, `=>`, `<-`, `.=`, and the augmented

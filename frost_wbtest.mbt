@@ -1114,6 +1114,28 @@ test "an augmented binding desugars to `$x = $x op value`" {
 }
 
 ///|
+test "UCS and pattern words are reserved tokens" {
+  let tokens = tokenize("is and then as with") catch {
+    error => fail(error.message())
+  }
+  let expected : Array[TokenKind] = [
+    TokenKind::Is,
+    TokenKind::And,
+    TokenKind::Then,
+    TokenKind::As,
+    TokenKind::With,
+  ]
+  assert_eq(tokens.length(), expected.length() + 1)
+  for index in 0..<expected.length() {
+    assert_true(tokens[index].kind.is_same(expected[index]))
+  }
+  // Names with a sigil are still ordinary names.
+  let named = tokenize("$is &is") catch { error => fail(error.message()) }
+  assert_true(named[0].kind is DollarName("is"))
+  assert_true(named[1].kind is AmpName("is"))
+}
+
+///|
 test "the lexer reads exponent notation" {
   let tokens = tokenize("1e3 1E3 1e+3 1e-3 2.5e2 0.5") catch {
     error => fail(error.message())
@@ -1162,6 +1184,11 @@ test "punctuation tokens match themselves and nothing else" {
   let kinds : Array[TokenKind] = [
     TokenKind::If,
     TokenKind::Else,
+    TokenKind::Is,
+    TokenKind::And,
+    TokenKind::Then,
+    TokenKind::As,
+    TokenKind::With,
     TokenKind::True,
     TokenKind::False,
     TokenKind::Nil,
@@ -2099,6 +2126,11 @@ test "every token kind describes itself" {
     (TokenKind::AmpName("x"), "`&` name `&x`"),
     (TokenKind::If, "`if`"),
     (TokenKind::Else, "`else`"),
+    (TokenKind::Is, "`is`"),
+    (TokenKind::And, "`and`"),
+    (TokenKind::Then, "`then`"),
+    (TokenKind::As, "`as`"),
+    (TokenKind::With, "`with`"),
     (TokenKind::True, "`true`"),
     (TokenKind::False, "`false`"),
     (TokenKind::Nil, "`nil`"),
