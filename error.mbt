@@ -249,7 +249,7 @@ fn Interpreter::module_id_at(
   position : Position,
 ) -> String? {
   guard position.source != 0 else { return None }
-  self.sources.get(position.source).map(entry => entry.id)
+  self.source_file(position.source).map(entry => entry.id)
 }
 
 ///|
@@ -449,7 +449,7 @@ fn Interpreter::render_error_body(
   match error {
     SyntaxError(position, _) | RuntimeError(position, _, _) =>
       if position.source_id() != 0 {
-        if self.sources.get(position.source_id()) is Some(entry) {
+        if self.source_file(position.source_id()) is Some(entry) {
           error.render_at(entry.source, position, Some(entry.id))
         } else {
           error.append_trace(error.message())

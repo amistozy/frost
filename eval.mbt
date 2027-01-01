@@ -66,14 +66,13 @@ struct Interpreter {
   /// module being evaluated.
   mut module_base : String
   /// Modules already evaluated, keyed by their canonical id.
-  mut modules : EnvTable
+  modules : Map[String, Value]
   /// Canonical ids currently being evaluated, outermost first, for cycles.
   module_stack : Array[String]
-  /// Module sources registered for position resolution, keyed by source number;
-  /// source 0 is the top-level source passed to `eval_async`.
-  mut sources : SourceTable
-  /// The next module source number to hand out.
-  mut next_source : Int32
+  /// Module sources registered for position resolution, indexed by source
+  /// number; slot 0 is unused so module sources start at 1 (source 0 is the
+  /// top-level source passed to `eval_async`).
+  sources : Array[SourceFile?]
   /// Shared async task group and root-task state.
   runtime : AsyncRuntime
   /// The filesystem root paths are restricted to, or `None` when unrestricted.
@@ -147,10 +146,9 @@ fn Interpreter::make_with(
     pair_depth: 0,
     loader,
     module_base,
-    modules: empty_env_table,
+    modules: Map([]),
     module_stack: [],
-    sources: @sorted_map.SortedMap::empty(),
-    next_source: 1,
+    sources: [None],
     runtime: AsyncRuntime::new(),
     fs_root,
     step_limit,

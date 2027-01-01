@@ -8,9 +8,6 @@ priv struct SourceFile {
 }
 
 ///|
-/// Module sources registered by an interpreter, keyed by the number a position
-/// carries.
-type SourceTable = @sorted_map.SortedMap[Int32, SourceFile]
 
 ///|
 /// The module source a loader resolved: its canonical id (the cache and cycle
@@ -104,13 +101,26 @@ fn module_failure(
 }
 
 ///|
+/// The registered source for `source_id`, when it names a module source.
+fn Interpreter::source_file(
+  self : Interpreter,
+  source_id : Int32,
+) -> SourceFile? {
+  if source_id >= 0 && source_id < self.sources.length() {
+    self.sources[source_id]
+  } else {
+    None
+  }
+}
+
+///|
 /// The module directory of the code at `pos`: the host's entry directory for
 /// top-level source, or the base directory registered for that module source.
 fn Interpreter::module_base_at(self : Interpreter, pos : Position) -> String {
   if pos.source_id() == 0 {
     self.module_base
   } else {
-    match self.sources.get(pos.source_id()) {
+    match self.source_file(pos.source_id()) {
       Some(entry) => entry.base_dir
       None => self.module_base
     }
@@ -138,13 +148,10 @@ fn Interpreter::load_module(
     let message = circular_module_message(self.module_stack, info.id)
     raise eval_error(pos, message)
   }
-  let source_id = self.next_source
-  self.next_source += 1
-  self.sources = self.sources.insert(source_id, {
-    id: info.id,
-    source: info.source,
-    base_dir: info.base_dir,
-  })
+  let source_id = self.sources.length()
+  self.sources.push(
+    Some({ id: info.id, source: info.source, base_dir: info.base_dir, }),
+  )
   let statements = parse_program_at(info.source, source_id) catch {
     error => raise module_failure(pos, spec, info, error)
   }
@@ -161,6 +168,6 @@ fn Interpreter::load_module(
   let value = eval_core(self, frame, program) catch {
     error => raise module_failure(pos, spec, info, error)
   }
-  self.modules = self.modules.insert(info.id, value)
+  self.modules.set(info.id, value)
   value
 }
