@@ -418,17 +418,14 @@ An `if` evaluates its condition chain; when a branch matches its body runs, and
 otherwise the expression's fallback runs, or the conditional answers `nil` when
 no fallback is written.
 
-A condition is a chain of condition atoms joined by `and`, evaluated left to
-right. An atom is either:
-
-- an ordinary expression, tested by truthiness; or
-- `expr is pattern`, which evaluates `expr` once and matches the result against
-  `pattern`.
-
-Captures from a successful atom extend the environment for later atoms and the
-branch body. `expr is $x` is an irrefutable capture usable as a binding;
-`expr is _` evaluates the expression for its effects without binding. A failed
-atom fails the branch, leaks no captures and prevents later atoms from running.
+A condition chain is a sequence of expressions joined by `and`, evaluated left
+to right and tested by truthiness. An `is` split `expr is pattern` evaluates
+`expr` once, matches the result against `pattern`, and binds captures for the
+remaining conditions and the branch body. `expr is $x` is an irrefutable
+capture usable as a binding; `expr is _` evaluates the expression for its
+effects without binding. Captures are bound only on the success path; a failed
+condition or match fails the branch, leaks no captures and prevents later
+conditions from running.
 
 `if`, `is` and `and` are split points and nest arbitrarily. Each has a braced
 form and a single-branch shorthand:

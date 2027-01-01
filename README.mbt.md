@@ -196,11 +196,11 @@ $version = 1;
 
 ### Patterns and UCS conditionals
 
-`if`, `is` and `and` are split points that nest freely. A condition chain joins
-condition atoms with `and` evaluated left to right; an atom is an expression
-tested by truthiness or `expr is pattern`, which evaluates `expr` once and
-binds captures for the rest of the chain and the branch body. Captures bind
-only on success, and a failed atom prevents later atoms from running.
+`if`, `is` and `and` are split points that nest freely. Conditions are
+expressions joined by `and` and tested by truthiness left to right. The `is`
+split evaluates `expr` once, matches `pattern`, and binds captures for the
+remaining conditions and the branch body. Captures bind only on success, and a
+failed condition or match prevents later conditions from running.
 
 Each split has a braced form and a single-branch shorthand:
 
