@@ -375,14 +375,14 @@ fn lower_expr(expr : Expr) -> CoreExpr {
     Prepared(index) => CPrepared(index)
     PathRef => abort("a path read is lowered by the write it belongs to")
     Ucs(ucs) =>
-      match simple_if_parts(ucs) {
+      match simple_if_parts(ucs.split, ucs.fallback) {
         Some((condition, then_node, else_node)) =>
           CIf(
             lower_node(condition),
             lower_node(then_node),
             lower_node(else_node),
           )
-        None => CUcs(lower_ucs(ucs))
+        None => CUcs(lower_ucs(ucs.split), ucs.fallback.map(lower_node))
       }
     Block(_) => abort("a block is lowered by lower_node")
     Unary(op, operand) => CUnary(op, lower_node(operand))
@@ -1051,15 +1051,23 @@ fn lower_pattern(pattern : Pattern) -> CorePattern {
 
 ///|
 /// The condition, then expression and else expression of a simple
-/// `if cond then a else b`, when the split is exactly that shape.
-fn simple_if_parts(ucs : UcsExpr) -> (Node, Node, Node)? {
+/// `if cond then a else b`, when the split is exactly that shape. The split's
+/// own `else` wins over the expression-level fallback.
+fn simple_if_parts(ucs : UcsExpr, fallback : Node?) -> (Node, Node, Node)? {
   guard ucs is UcsTermSplit(split) else { return None }
   guard split.branches.length() == 1 else { return None }
-  guard split.else_branch is Some(else_node) else { return None }
   guard split.branches[0].kind is UcsTermBranch(atoms, UcsResult(then_node)) else {
     return None
   }
   guard atoms.length() == 1 else { return None }
+  let else_node = match split.else_branch {
+    Some(node) => node
+    None =>
+      match fallback {
+        Some(node) => node
+        None => return None
+      }
+  }
   Some((atoms[0], then_node, else_node))
 }
 

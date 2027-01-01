@@ -686,11 +686,15 @@ fn eval_core(
       } else {
         eval_core(interp, env, else_node)
       }
-    CUcs(ucs) =>
+    CUcs(ucs, fallback) =>
       match eval_ucs(interp, env, ucs, false) {
         UcsDone(value) => value
         UcsDeferred => abort("a non-tail conditional deferred a call")
-        UcsMiss => Value::nil()
+        UcsMiss =>
+          match fallback {
+            Some(node) => eval_core(interp, env, node)
+            None => Value::nil()
+          }
       }
     CUnary(Neg, operand) => {
       let value = eval_operand(interp, env, operand)
@@ -998,11 +1002,15 @@ fn eval_core_tail(
       eval_ambient_call(interp, env, name, argument_nodes, node.pos)
       None
     }
-    CUcs(ucs) =>
+    CUcs(ucs, fallback) =>
       match eval_ucs(interp, env, ucs, true) {
         UcsDone(value) => Some(value)
         UcsDeferred => None
-        UcsMiss => Some(Value::nil())
+        UcsMiss =>
+          match fallback {
+            Some(node) => eval_core_tail(interp, env, node)
+            None => Some(Value::nil())
+          }
       }
     CIf(condition, then_node, else_node) =>
       if eval_condition(interp, env, condition) {

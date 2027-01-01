@@ -236,11 +236,11 @@ $version = 1;
 condition evaluates `expr` once and binds captures for later conditions and the
 branch body. Branches of `if { ... }` are tried in order; a nested split with
 no `else` falls through to the next enclosing branch, and an `if` that matches
-nothing and has no `else` answers `nil`. An `if` split keeps its `else` after
-its closing brace; an `is` or `and` split takes an optional final `else` inside
-its braces, and its brace-less single-branch shorthand takes no `else` of its
-own (a following `else` belongs to the enclosing `if`). `if? <branch>; rest`
-keeps a matching branch inline with `rest` as the fallback, while
+nothing and has no `else` answers `nil`. Each split's own `else` is written as
+a final `; else` clause inside its braces; an `else` after the whole outermost
+split is the expression-level fallback. Brace-less single-branch shorthands
+carry no `else` of their own. `if? <branch>; rest` keeps a matching branch
+inline with `rest` as the fallback, while
 `if! <condition> [else fallback]; rest` runs `rest` on success with condition
 captures in scope.
 
@@ -269,7 +269,7 @@ $point = { $x = 2; $y = 3 };
 
 parity($n) = if {
   $n < 0 then "negative";
-  $n % 2 is { 0 then "even" else "odd" }
+  $n % 2 is { 0 then "even"; else "odd" }
 };
 
 > @{parity(-1), parity(0), parity(3)}; // @{negative, even, odd}

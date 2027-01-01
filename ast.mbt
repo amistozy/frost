@@ -97,9 +97,9 @@ priv enum Expr {
   /// binding, so this node only says where the read goes; lowering replaces it
   /// with the read of the last step.
   PathRef
-  /// A UCS-style conditional split: a term split or a pattern split over one
-  /// scrutinee. `if` with a branch block, `if?` and `if!` lower to this form.
-  Ucs(UcsExpr)
+  /// A UCS conditional: its outermost split plus the optional fallback written
+  /// after the whole expression.
+  Ucs(Ucs)
   Block(Array[Stmt])
   Unary(UnOp, Node)
   Binary(BinOp, Node, Node)
@@ -426,7 +426,8 @@ priv struct UcsBranch {
 }
 
 ///|
-/// A sequence of branches plus an optional default branch outside its braces.
+/// A sequence of branches plus an optional default branch written inside its
+/// braces.
 priv struct UcsSplit {
   branches : Array[UcsBranch]
   else_branch : Node?
@@ -434,9 +435,17 @@ priv struct UcsSplit {
 }
 
 ///|
-/// A top-level UCS expression: a term split, or a pattern split whose scrutinee
-/// is evaluated once before its pattern branches run.
+/// A UCS split: a term split, or a pattern split whose scrutinee is evaluated
+/// once before its pattern branches run.
 priv enum UcsExpr {
   UcsTermSplit(UcsSplit)
   UcsPatternSplit(Node, UcsSplit)
+}
+
+///|
+/// A UCS expression: the outermost split and the optional fallback written
+/// after the whole expression.
+priv struct Ucs {
+  split : UcsExpr
+  fallback : Node?
 }

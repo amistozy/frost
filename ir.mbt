@@ -65,10 +65,10 @@ priv enum CoreExpr {
   /// A call of the named value; an env callee dispatches to its `&call` field.
   CCall(String, CoreArguments)
   CWith(CoreNode, Array[CoreNode], CoreNode)
-  /// A UCS conditional split lowered from `if`/`if?`/`if!` branches. The
-  /// evaluator tries branches in order, binding pattern captures only for the
-  /// success path of the branch that matched.
-  CUcs(CoreUcs)
+  /// A UCS conditional lowered from `if`/`if?`/`if!` branches and its optional
+  /// expression-level fallback. The evaluator tries branches in order, binding
+  /// pattern captures only for the success path of the branch that matched.
+  CUcs(CoreUcs, CoreNode?)
   /// `$x = value; body`, or `value; body` when the name is absent: the value is
   /// evaluated for its effects and `body` runs in the same frame.
   CLet(String?, CoreNode, CoreNode)
@@ -165,14 +165,15 @@ priv struct CoreBranch {
 }
 
 ///|
-/// A lowered split: branches in order plus an optional default branch.
+/// A lowered split: branches in order plus an optional default branch inside
+/// its braces.
 priv struct CoreSplit {
   branches : Array[CoreBranch]
   else_branch : CoreNode?
 }
 
 ///|
-/// A lowered top-level UCS expression.
+/// A lowered UCS split.
 priv enum CoreUcs {
   CTermSplit(CoreSplit)
   CPatternSplit(CoreNode, CoreSplit)

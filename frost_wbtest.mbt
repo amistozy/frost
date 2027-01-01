@@ -2497,3 +2497,21 @@ test "render_error handles unknown module sources in module failures" {
   )
   assert_true(rendered.contains("runtime error: line 3: module boom"))
 }
+
+///|
+test "UCS if scrutinee is parses as an outer pattern split" {
+  let program = parse_program("if $x is { 0 then 1; else 2 } else 3") catch {
+    error => fail(error.message())
+  }
+  assert_eq(program.length(), 1)
+  let node = match program[0] {
+    Stmt::Eval(node) => node
+    _ => fail("expected an expression statement")
+  }
+  guard node.expr is Ucs(ucs) else { fail("expected a UCS expression") }
+  guard ucs.split is UcsPatternSplit(_, split) else {
+    fail("expected a pattern split at the root")
+  }
+  assert_true(ucs.fallback is Some(_))
+  assert_true(split.else_branch is Some(_))
+}

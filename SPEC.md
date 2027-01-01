@@ -430,12 +430,12 @@ branch body. `expr is $x` is an irrefutable capture usable as a binding;
 `expr is _` evaluates the expression for its effects without binding. A failed
 atom fails the branch, leaks no captures and prevents later atoms from running.
 
-- A **branch block** `if { branch; ... } [else expr]` tries branches in order. A
-  **pattern block** `scrutinee is { pattern-branch; ... [else expr] }`
-  evaluates its scrutinee once and tries pattern branches in order. An `else`
-  clause of an `if` split is written after its closing brace; an `else` clause
-  of an `is` or `and` split is written inside that split's braces as its last
-  clause. Branch forms are `condition [and condition ...] then expr` and
+- A **branch block** `if { branch; ... [; else expr] }` tries branches in order.
+  A **pattern block** `scrutinee is { pattern-branch; ... [; else expr] }` evaluates
+  its scrutinee once and tries pattern branches in order. A split's optional
+  `else expr` clause is written inside its braces as the last clause, separated
+  from the preceding branch by `;`. Branch forms are
+  `condition [and condition ...] then expr` and
   `pattern [and condition ...] then expr`; a pattern branch binds its pattern
   captures before evaluating its conditions and body. Temporary bindings inside
   such a block are written `expr is $x`, not as standalone clauses.
@@ -444,21 +444,23 @@ atom fails the branch, leaks no captures and prevents later atoms from running.
   split may appear wherever a condition chain reaches its tail, inside term or
   pattern branch blocks alike. A nested pattern split evaluates its scrutinee
   once after preceding conditions succeed. Each split point's brace-less form is
-  a single-branch shorthand of its brace form: `if condition then expr [else
-  expr]` is `if { condition then expr } [else expr]`, `expr is pattern [and
-  condition ...] then expr` is `expr is { pattern [and condition ...] then expr }`,
-  and `and condition [and condition ...] then expr` is `and { condition [and
-  condition ...] then expr }`. Brace-less `is` and `and` shorthands take no
-  `else` of their own; an `else` after them belongs to the enclosing `if`.
-  Without `else`, a nested split with no matching branch falls through to the
-  next branch of the enclosing split. A nested split with `else` is full and
-  absorbs fallthrough. The outermost `if` with no matching branch and no `else`
-  answers `nil`.
+  a single-branch shorthand of its brace form: `if condition then expr` is
+  `if { condition then expr }`, `expr is pattern [and condition ...] then expr`
+  is `expr is { pattern [and condition ...] then expr }`, and `and condition
+  [and condition ...] then expr` is `and { condition [and condition ...] then
+  expr }`. A UCS expression may end with `else expr` after its outermost split;
+  that fallback belongs to the whole expression. The split's own `else` wins
+  when both are present; the expression-level fallback is then unreachable but
+  allowed. Without `else`, a nested split with no matching branch falls through
+  to the next branch of the enclosing split. A nested split with `else` is full
+  and absorbs fallthrough. The outermost `if` with no matching branch and no
+  `else` (own or expression-level) answers `nil`.
 - `if?` keeps its matching branch inline and uses the rest of the enclosing
-  block (or program) as fallback: `if? <condition> then inline; rest`,
-  `if? { ... }; rest`, and `if? scrutinee is { ... }; rest` are accepted. Every
-  `if?` branch contains `then expr`; `then` and its expression are mandatory,
-  and `if?` does not take an `else`. `if?` is statement-only.
+  block (or program) as the expression-level fallback: `if? <condition> then
+  inline; rest`, `if? { ... }; rest`, and `if? scrutinee is { ... }; rest` are
+  accepted. Every `if?` branch contains `then expr`; `then` and its expression
+  are mandatory, and `if?` does not take a trailing `else`. A braced `if?` block
+  may still contain its own final `; else` clause. `if?` is statement-only.
 - `if! <condition> else fallback; rest` keeps the failure branch inline and runs
   `rest` on success with condition captures in scope; the `else fallback` clause
   may be omitted as `if! <condition>; rest`, which answers `nil` when the
