@@ -374,15 +374,15 @@ fn lower_expr(expr : Expr) -> CoreExpr {
       CWith(lower_node(receiver), values.map(lower_node), lower_node(body))
     Prepared(index) => CPrepared(index)
     PathRef => abort("a path read is lowered by the write it belongs to")
-    Ucs(ucs) =>
-      match simple_if_parts(ucs.split, ucs.fallback) {
+    Ucs(split, fallback) =>
+      match simple_if_parts(split, fallback) {
         Some((condition, then_node, else_node)) =>
           CIf(
             lower_node(condition),
             lower_node(then_node),
             lower_node(else_node),
           )
-        None => CUcs(lower_ucs(ucs.split), ucs.fallback.map(lower_node))
+        None => CUcs(lower_ucs(split), fallback.map(lower_node))
       }
     Block(_) => abort("a block is lowered by lower_node")
     Unary(op, operand) => CUnary(op, lower_node(operand))

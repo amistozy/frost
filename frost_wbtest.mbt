@@ -2508,10 +2508,14 @@ test "UCS if scrutinee is parses as an outer pattern split" {
     Stmt::Eval(node) => node
     _ => fail("expected an expression statement")
   }
-  guard node.expr is Ucs(ucs) else { fail("expected a UCS expression") }
-  guard ucs.split is UcsPatternSplit(_, split) else {
-    fail("expected a pattern split at the root")
+  let (split, fallback) = match node.expr {
+    Ucs(split, fallback) => (split, fallback)
+    _ => fail("expected a UCS expression")
   }
-  assert_true(ucs.fallback is Some(_))
-  assert_true(split.else_branch is Some(_))
+  let pattern_split = match split {
+    UcsPatternSplit(_, split) => split
+    _ => fail("expected a pattern split at the root")
+  }
+  assert_true(fallback is Some(_))
+  assert_true(pattern_split.else_branch is Some(_))
 }

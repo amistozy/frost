@@ -1466,7 +1466,7 @@ fn Parser::parse_if(self : Parser) -> Node raise FrostError {
   } else {
     None
   }
-  { expr: Ucs({ split, fallback, }), pos, }
+  { expr: Ucs(split, fallback), pos, }
 }
 
 ///|
@@ -1733,11 +1733,10 @@ fn single_branch_split(kind : UcsBranchKind, pos : Position) -> UcsSplit {
 ///|
 fn finish_flat_if(head : FlatIfHead, rest : Node) -> Node {
   match head {
-    FlatQuestion(split, pos) =>
-      { expr: Ucs({ split, fallback: Some(rest), }), pos, }
+    FlatQuestion(split, pos) => { expr: Ucs(split, Some(rest)), pos, }
     FlatBang(steps, fallback, pos) => {
       let split = bang_split(steps, rest, pos)
-      { expr: Ucs({ split, fallback: Some(fallback), }), pos, }
+      { expr: Ucs(split, Some(fallback)), pos, }
     }
   }
 }

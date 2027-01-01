@@ -99,7 +99,7 @@ priv enum Expr {
   PathRef
   /// A UCS conditional: its outermost split plus the optional fallback written
   /// after the whole expression.
-  Ucs(Ucs)
+  Ucs(UcsExpr, Node?)
   Block(Array[Stmt])
   Unary(UnOp, Node)
   Binary(BinOp, Node, Node)
@@ -440,12 +440,4 @@ priv struct UcsSplit {
 priv enum UcsExpr {
   UcsTermSplit(UcsSplit)
   UcsPatternSplit(Node, UcsSplit)
-}
-
-///|
-/// A UCS expression: the outermost split and the optional fallback written
-/// after the whole expression.
-priv struct Ucs {
-  split : UcsExpr
-  fallback : Node?
 }
