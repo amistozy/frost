@@ -420,3 +420,31 @@ async test "structured module failures chain causes and preserve traces" {
   let missing = raised_module_error(interpreter, "$x = ./missing;")
   assert_true(missing is @frost.RuntimeError(_, _, _))
 }
+
+///|
+async test "module paths in module functions use the defining module base" {
+  let seen : Array[String] = []
+  let loader : @frost.ModuleLoader = (base_dir, spec) => {
+    seen.push("\{base_dir}|\{spec}")
+    match (base_dir, spec) {
+      ("/entry", "./sub/B") =>
+        @frost.ModuleLoaded(
+          @frost.ModuleSource::new("B", "/entry/sub", "get_c($x) = ./C;"),
+        )
+      ("/entry/sub", "./C") =>
+        @frost.ModuleLoaded(@frost.ModuleSource::new("C", "/entry/sub", "41"))
+      _ =>
+        @frost.ModuleFailed("cannot find module `\{spec}` from `\{base_dir}`")
+    }
+  }
+  let interpreter = @frost.Interpreter::with_loader(loader)
+  interpreter.set_base_dir("/entry")
+  let value = interpreter.eval_async("$b = ./sub/B; $b.get_c(1) + 1") catch {
+    error => fail("unexpected error: \{error.message()}")
+  }
+  let displayed = interpreter.display(value) catch {
+    error => fail("unexpected display error: \{error.message()}")
+  }
+  assert_eq(displayed, "42")
+  assert_eq(seen, ["/entry|./sub/B", "/entry/sub|./C"])
+}

@@ -1,9 +1,10 @@
 ///|
-/// A module source registered for position resolution: its canonical id and
-/// text.
+/// A module source registered for position resolution: its canonical id,
+/// text and the directory its relative module paths resolve against.
 priv struct SourceFile {
   id : String
   source : String
+  base_dir : String
 }
 
 ///|
@@ -103,8 +104,22 @@ fn module_failure(
 }
 
 ///|
-/// Resolve and evaluate one module path expression in the interpreter's current
-/// module directory. A module is cached by canonical id after its first
+/// The module directory of the code at `pos`: the host's entry directory for
+/// top-level source, or the base directory registered for that module source.
+fn Interpreter::module_base_at(self : Interpreter, pos : Position) -> String {
+  if pos.source_id() == 0 {
+    self.module_base
+  } else {
+    match self.sources.get(pos.source_id()) {
+      Some(entry) => entry.base_dir
+      None => self.module_base
+    }
+  }
+}
+
+///|
+/// Resolve and evaluate one module path expression relative to the module
+/// holding that expression. A module is cached by canonical id after its first
 /// successful evaluation; a second request for an id already being evaluated is
 /// a circular import.
 fn Interpreter::load_module(
@@ -112,7 +127,7 @@ fn Interpreter::load_module(
   spec : String,
   pos : Position,
 ) -> Value raise FrostError {
-  let info = match (self.loader)(self.module_base, spec) {
+  let info = match (self.loader)(self.module_base_at(pos), spec) {
     ModuleLoaded(info) => info
     ModuleFailed(message) => raise eval_error(pos, message)
   }
@@ -128,6 +143,7 @@ fn Interpreter::load_module(
   self.sources = self.sources.insert(source_id, {
     id: info.id,
     source: info.source,
+    base_dir: info.base_dir,
   })
   let statements = parse_program_at(info.source, source_id) catch {
     error => raise module_failure(pos, spec, info, error)
@@ -135,15 +151,12 @@ fn Interpreter::load_module(
   let program = lower_block(statements, Position::with_source(1, 1, source_id))
   let saved_captured = self.captured_env
   let saved_prepared = self.prepared
-  let saved_base = self.module_base
   self.module_stack.push(info.id)
   defer {
     ignore(self.module_stack.pop())
     self.captured_env = saved_captured
     self.prepared = saved_prepared
-    self.module_base = saved_base
   }
-  self.module_base = info.base_dir
   let frame = Env::new(empty_env_table, Value::env(empty_env_table))
   let value = eval_core(self, frame, program) catch {
     error => raise module_failure(pos, spec, info, error)

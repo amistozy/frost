@@ -36,6 +36,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   directory's separator style. Added `module_path_locations(source)` to the
   host API.
 
+### Fixed
+
+- Module path expressions inside functions and lambdas defined in a module now
+  resolve against the defining module's base directory when called later from
+  another module, matching the loader preload table and `frost check`.
+
 ## [0.4.1]
 
 ### Added

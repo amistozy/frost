@@ -317,3 +317,38 @@ async test "cli check follows modules and reports module failures" {
 
   clean_cli_fixtures(base)
 }
+
+///|
+async test "cli preloaded functions keep their module base" {
+  let base = ".frost_cli_module_base"
+  clean_cli_fixtures(base)
+  write_cli_fixture("\{base}/sub/B.frost", "get_c($x) = ./C;\n")
+  write_cli_fixture("\{base}/sub/C.frost", "41\n")
+  let source = "$b = ./sub/B; $b.get_c(1)"
+  let table : ModuleTable = []
+  let visited : Array[String] = []
+  preload_source(base, source, table, visited)
+  let interpreter = interpreter_for(base, table)
+  let (value, error_message) = eval_capture(interpreter, source)
+  assert_true(error_message.is_empty())
+  let displayed = match value {
+    Some(result) => interpreter.display(result) catch { _ => "display failed" }
+    None => "missing value"
+  }
+  assert_eq(displayed, "41")
+
+  // A missing C resolves relative to B's directory, not the entry directory;
+  // a C next to the entry file must not be picked up.
+  write_cli_fixture("\{base}/C.frost", "99\n")
+  @fs.remove("\{base}/sub/C.frost", allow_missing=true)
+  let table2 : ModuleTable = []
+  let visited2 : Array[String] = []
+  preload_source(base, source, table2, visited2)
+  let interpreter2 = interpreter_for(base, table2)
+  let (_, error_message2) = eval_capture(interpreter2, source)
+  assert_false(error_message2.is_empty())
+  assert_true(error_message2.contains("cannot find module `./C`"))
+  assert_true(error_message2.contains("C.frost"))
+  assert_false(error_message2.contains("not preloaded"))
+  clean_cli_fixtures(base)
+}

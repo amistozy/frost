@@ -612,7 +612,9 @@ receives a base directory and a path expression. Return
 entry directory; `module_paths(source)` lists the module path tokens written in
 a source text (raising `FrostError` on a lexical error) and
 `module_path_locations(source)` pairs each token with its `Position`, so a host
-can preload module sources before evaluating.
+can preload module sources before evaluating. Module paths inside a function or
+lambda resolve against the base directory of the module that defines the code,
+even when the function is called later from another module.
 
 **Host functions.** Register synchronous functions with
 `add_function(name, (Array[Value]) -> Result[Value, String])` and asynchronous

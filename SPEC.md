@@ -739,8 +739,10 @@ path.
 
 - The host loader resolves the path against the directory of the code holding
   the expression: the entry program's directory at top level (or the
-  interpreter's base directory set by the host), and the module's own base
-  directory while a module is evaluated.
+  interpreter's base directory set by the host), and the base directory of the
+  module that defines the code. That base belongs to the code itself: a
+  function or lambda defined in a module resolves its module paths against the
+  defining module's base directory even when called later from another module.
 - The loader receives `(base_dir, spec)` and returns `ModuleLoaded(ModuleSource)`
   with a canonical module id, the module's base directory and its source, or
   `ModuleFailed(message)`. A `ModuleFailed` message is reported as-is as a

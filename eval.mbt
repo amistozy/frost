@@ -179,10 +179,12 @@ pub fn Interpreter::with_loader(loader : ModuleLoader) -> Interpreter {
 }
 
 ///|
-/// The directory a relative module path in the next `eval_async` resolves against.
+/// The directory relative module paths in top-level `eval_async` source
+/// resolve against.
 ///
-/// The interpreter switches the base directory to a module's own directory
-/// while that module is evaluated and restores it afterwards.
+/// Module sources carry their own base directory in the interpreter's source
+/// table, so code from a module keeps resolving against its module's directory
+/// even when a function defined there is called later from another module.
 pub fn Interpreter::set_base_dir(self : Interpreter, base_dir : String) -> Unit {
   self.module_base = base_dir
 }
