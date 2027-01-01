@@ -144,24 +144,18 @@ priv enum CorePattern {
 }
 
 ///|
-/// One condition atom of a lowered UCS branch.
-priv enum CoreCond {
-  CCondTerm(CoreNode)
-  CCondIs(CoreNode, CorePattern)
-}
-
-///|
-/// What a UCS branch does after its condition atoms succeed.
+/// What a UCS branch does after its condition expressions succeed.
 priv enum CoreTail {
   CTailResult(CoreNode)
   CTailNested(CoreUcs)
 }
 
 ///|
-/// One lowered branch with the position its clause starts at.
+/// One lowered branch. Condition expressions are evaluated left to right;
+/// pattern tests lower to nested pattern splits.
 priv enum CoreBranchKind {
-  CTermBranch(Array[CoreCond], CoreTail)
-  CPatternBranch(CorePattern, Array[CoreCond], CoreTail)
+  CTermBranch(Array[CoreNode], CoreTail)
+  CPatternBranch(CorePattern, Array[CoreNode], CoreTail)
 }
 
 ///|

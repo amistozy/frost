@@ -431,10 +431,11 @@ branch body. `expr is $x` is an irrefutable capture usable as a binding;
 atom fails the branch, leaks no captures and prevents later atoms from running.
 
 - A **branch block** `if { branch; ... } [else expr]` tries branches in order. A
-  **pattern block** `if scrutinee is { pattern-branch; ... } [else expr]`
-  evaluates its scrutinee once and tries pattern branches in order. `else` is
-  always written outside the braces of the split it belongs to. Branch forms are
-  `condition [and condition ...] then expr` and
+  **pattern block** `scrutinee is { pattern-branch; ... [else expr] }`
+  evaluates its scrutinee once and tries pattern branches in order. An `else`
+  clause of an `if` split is written after its closing brace; an `else` clause
+  of an `is` or `and` split is written inside that split's braces as its last
+  clause. Branch forms are `condition [and condition ...] then expr` and
   `pattern [and condition ...] then expr`; a pattern branch binds its pattern
   captures before evaluating its conditions and body. Temporary bindings inside
   such a block are written `expr is $x`, not as standalone clauses.
@@ -442,11 +443,17 @@ atom fails the branch, leaks no captures and prevents later atoms from running.
   split. `if`, `is` and `and` are split points and nest arbitrarily: a nested
   split may appear wherever a condition chain reaches its tail, inside term or
   pattern branch blocks alike. A nested pattern split evaluates its scrutinee
-  once after preceding conditions succeed. A nested split's optional `else`
-  follows its own closing brace; without `else`, a nested split with no matching
-  branch falls through to the next branch of the enclosing split. A nested split
-  with `else` is full and absorbs fallthrough. The outermost `if` with no
-  matching branch and no `else` answers `nil`.
+  once after preceding conditions succeed. Each split point's brace-less form is
+  a single-branch shorthand of its brace form: `if condition then expr [else
+  expr]` is `if { condition then expr } [else expr]`, `expr is pattern [and
+  condition ...] then expr` is `expr is { pattern [and condition ...] then expr }`,
+  and `and condition [and condition ...] then expr` is `and { condition [and
+  condition ...] then expr }`. Brace-less `is` and `and` shorthands take no
+  `else` of their own; an `else` after them belongs to the enclosing `if`.
+  Without `else`, a nested split with no matching branch falls through to the
+  next branch of the enclosing split. A nested split with `else` is full and
+  absorbs fallthrough. The outermost `if` with no matching branch and no `else`
+  answers `nil`.
 - `if?` keeps its matching branch inline and uses the rest of the enclosing
   block (or program) as fallback: `if? <condition> then inline; rest`,
   `if? { ... }; rest`, and `if? scrutinee is { ... }; rest` are accepted. Every
@@ -455,9 +462,11 @@ atom fails the branch, leaks no captures and prevents later atoms from running.
 - `if! <condition> else fallback; rest` keeps the failure branch inline and runs
   `rest` on success with condition captures in scope; the `else fallback` clause
   may be omitted as `if! <condition>; rest`, which answers `nil` when the
-  condition fails. Its condition is a single condition chain; nested splits and
-  `and { ... }` are not allowed in an `if!` condition. Both flat forms are
-  statement-only; a written `else` always carries an expression.
+  condition fails. `if!` is shorthand for `if <condition> then rest else
+  fallback` (or `if <condition> then rest` when no fallback is written). Its
+  condition is a single condition chain; nested splits and `and { ... }` are not
+  allowed in an `if!` condition. Both flat forms are statement-only; a written
+  `else` always carries an expression.
 - Pattern captures are bound only on the success path; a failed branch or
   condition chain leaks no bindings. Literal, vector and map patterns are pure
   structural checks and MUST NOT invoke hooks such as `&key`, `&str` or `&get`.

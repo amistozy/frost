@@ -402,16 +402,8 @@ priv enum PatternKey {
 }
 
 ///|
-/// One atom of a UCS condition chain: an ordinary truthy expression or an
-/// `expr is pattern` test.
-priv enum CondAtom {
-  CondTerm(Node)
-  CondIs(Node, Pattern)
-}
-
-///|
-/// How a UCS branch continues once its condition atoms succeed: return an
-/// expression, or run a nested split (a term split after `and`, or a pattern
+/// How a UCS branch continues once its condition expressions succeed: return
+/// an expression, or run a nested split (a term split after `and`, or a pattern
 /// split after `is`).
 priv enum UcsTail {
   UcsResult(Node)
@@ -419,10 +411,11 @@ priv enum UcsTail {
 }
 
 ///|
-/// One branch of a UCS split.
+/// One branch of a UCS split. Condition expressions are evaluated left to
+/// right; pattern tests are nested single-branch pattern splits.
 priv enum UcsBranchKind {
-  UcsTermBranch(Array[CondAtom], UcsTail)
-  UcsPatternBranch(Pattern, Array[CondAtom], UcsTail)
+  UcsTermBranch(Array[Node], UcsTail)
+  UcsPatternBranch(Pattern, Array[Node], UcsTail)
 }
 
 ///|

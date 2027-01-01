@@ -1060,8 +1060,7 @@ fn simple_if_parts(ucs : UcsExpr) -> (Node, Node, Node)? {
     return None
   }
   guard atoms.length() == 1 else { return None }
-  guard atoms[0] is CondTerm(condition) else { return None }
-  Some((condition, then_node, else_node))
+  Some((atoms[0], then_node, else_node))
 }
 
 ///|
@@ -1081,11 +1080,11 @@ fn lower_ucs_split(split : UcsSplit) -> CoreSplit {
   let branches = split.branches.map(branch => {
     let kind = match branch.kind {
       UcsTermBranch(atoms, tail) =>
-        CTermBranch(atoms.map(lower_cond_atom), lower_ucs_tail(tail))
+        CTermBranch(atoms.map(lower_node), lower_ucs_tail(tail))
       UcsPatternBranch(pattern, atoms, tail) =>
         CPatternBranch(
           lower_pattern(pattern),
-          atoms.map(lower_cond_atom),
+          atoms.map(lower_node),
           lower_ucs_tail(tail),
         )
     }
@@ -1095,14 +1094,6 @@ fn lower_ucs_split(split : UcsSplit) -> CoreSplit {
   })
   ignore(split.pos)
   { branches, else_branch: split.else_branch.map(lower_node), }
-}
-
-///|
-fn lower_cond_atom(atom : CondAtom) -> CoreCond {
-  match atom {
-    CondTerm(node) => CCondTerm(lower_node(node))
-    CondIs(node, pattern) => CCondIs(lower_node(node), lower_pattern(pattern))
-  }
 }
 
 ///|

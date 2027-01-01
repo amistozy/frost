@@ -1459,30 +1459,33 @@ fn Parser::parse_map_literal(self : Parser) -> Node raise FrostError {
 fn Parser::parse_if(self : Parser) -> Node raise FrostError {
   let start = self.expect_token(If, "`if`")
   let pos = start.position()
-  let ucs = if self.check(LBrace) {
-    UcsTermSplit(self.parse_term_branch_block())
-  } else {
-    let first = self.parse_expression()
-    if self.check_word("is") {
-      self.advance()
-      if self.check(LBrace) && !self.looks_like_env_pattern() {
-        UcsPatternSplit(first, self.parse_pattern_branch_block())
-      } else {
-        let pattern = self.parse_pattern()
-        let atoms : Array[CondAtom] = []
-        let tail = self.parse_condition_tail(atoms)
-        UcsPatternSplit(
-          first,
-          single_branch_split(UcsPatternBranch(pattern, atoms, tail), pos),
-        )
-      }
-    } else {
-      let atoms : Array[CondAtom] = [CondTerm(first)]
+  let ucs = self.parse_if_head(pos)
+  self.finish_ucs_node(ucs, pos)
+}
+
+///|
+/// The split after `if` or `if?`: a branch block or a single branch. The
+/// caller attaches an `else` after the head when the form allows one.
+fn Parser::parse_if_head(
+  self : Parser,
+  pos : Position,
+) -> UcsExpr raise FrostError {
+  if self.check(LBrace) {
+    return UcsTermSplit(self.parse_term_branch_block(false))
+  }
+  let first = self.parse_expression()
+  let (atoms, tail) = match self.parse_condition_unit(first) {
+    ConditionAtom(atom) => {
+      let atoms : Array[Node] = [atom]
       let tail = self.parse_condition_tail(atoms)
-      UcsTermSplit(single_branch_split(UcsTermBranch(atoms, tail), pos))
+      (atoms, tail)
+    }
+    ConditionNested(nested) => {
+      let atoms : Array[Node] = []
+      (atoms, UcsNested(nested))
     }
   }
-  self.finish_ucs_node(ucs, pos)
+  UcsTermSplit(single_branch_split(UcsTermBranch(atoms, tail), pos))
 }
 
 ///|
@@ -1522,7 +1525,7 @@ fn Parser::parse_flat_if_head(self : Parser) -> FlatIfHead raise FrostError {
     self.expect(Semicolon, "`;` after `if?` header")
     FlatQuestion(ucs, token.position())
   } else {
-    let atoms = self.parse_bang_condition()
+    let steps = self.parse_bang_condition()
     let fallback : Node = if self.check(Else) {
       self.advance()
       self.parse_required_branch_body("`else`")
@@ -1534,7 +1537,7 @@ fn Parser::parse_flat_if_head(self : Parser) -> FlatIfHead raise FrostError {
       raise self.error("expected `else` or `;` after `if!` condition")
     }
     self.expect(Semicolon, "`;` after `if!` condition or fallback")
-    FlatBang(atoms, fallback, token.position())
+    FlatBang(steps, fallback, token.position())
   }
 }
 
@@ -1697,7 +1700,17 @@ fn label_text(src : StringView, start : Int32, end : Int32) -> String {
 /// of the enclosing block and turns it into the other branch.
 priv enum FlatIfHead {
   FlatQuestion(UcsExpr, Position)
-  FlatBang(Array[CondAtom], Node, Position)
+  FlatBang(Array[BangStep], Node, Position)
+}
+
+///|
+/// One step of a flat `if!` condition: an ordinary expression or an
+/// `expr is pattern` test. `if!` is shorthand for an ordinary `if`, so the
+/// steps become branch atoms and nested pattern splits once the rest of the
+/// block (the successful body) is known.
+priv enum BangStep {
+  BangAtom(Node)
+  BangIs(Node, Pattern)
 }
 
 ///|
@@ -1728,15 +1741,45 @@ fn finish_flat_if(head : FlatIfHead, rest : Node) -> Node {
       let ucs = attach_ucs_else(ucs, rest)
       { expr: Ucs(ucs), pos, }
     }
-    FlatBang(atoms, fallback, pos) => {
-      let split = single_branch_split(
-        UcsTermBranch(atoms, UcsResult(rest)),
-        pos,
-      )
+    FlatBang(steps, fallback, pos) => {
+      let (atoms, tail) = bang_chain_at(steps, 0, rest, pos)
+      let split = single_branch_split(UcsTermBranch(atoms, tail), pos)
       let split = with_split_else(split, Some(fallback))
       { expr: Ucs(UcsTermSplit(split)), pos, }
     }
   }
+}
+
+///|
+/// Fold the flat condition steps of `if!` into the split chain of an ordinary
+/// `if`: leading expressions become branch atoms and each `expr is pattern`
+/// wraps the remaining steps in a single-branch pattern split.
+fn bang_chain_at(
+  steps : Array[BangStep],
+  start : Int32,
+  body : Node,
+  pos : Position,
+) -> (Array[Node], UcsTail) {
+  let atoms : Array[Node] = []
+  for index in start..<steps.length() {
+    match steps[index] {
+      BangAtom(node) => atoms.push(node)
+      BangIs(scrutinee, pattern) => {
+        let (inner_atoms, inner_tail) = bang_chain_at(
+          steps,
+          index + 1,
+          body,
+          pos,
+        )
+        let split = single_branch_split(
+          UcsPatternBranch(pattern, inner_atoms, inner_tail),
+          pos,
+        )
+        return (atoms, UcsNested(UcsPatternSplit(scrutinee, split)))
+      }
+    }
+  }
+  (atoms, UcsResult(body))
 }
 
 ///|
@@ -1809,18 +1852,18 @@ fn Parser::parse_required_branch_body(
 }
 
 ///|
-/// One condition unit: a plain condition atom, or a nested pattern split when
-/// `is { ... }` opens a pattern branch block in a condition chain.
+/// One condition unit: an ordinary expression, or a nested pattern split for
+/// `expr is ...`.
 priv enum ConditionPart {
-  ConditionAtom(CondAtom)
+  ConditionAtom(Node)
   ConditionNested(UcsExpr)
 }
 
 ///|
 /// Parse one condition unit from an already parsed expression. After `is`, a
-/// `{ ... }` that is not an env pattern opens a nested pattern branch block,
-/// which ends the enclosing branch's condition chain; its optional `else`
-/// follows its closing brace.
+/// `{ ... }` that is not an env pattern opens a pattern branch block whose
+/// optional `else` is inside its braces; otherwise the pattern branch is the
+/// single-branch shorthand of that split and takes no `else` of its own.
 fn Parser::parse_condition_unit(
   self : Parser,
   expression : Node,
@@ -1829,21 +1872,27 @@ fn Parser::parse_condition_unit(
     self.advance()
     if self.check(LBrace) && !self.looks_like_env_pattern() {
       let split = self.parse_pattern_branch_block()
-      let split = self.finish_split_else(split)
       return ConditionNested(UcsPatternSplit(expression, split))
     }
-    return ConditionAtom(CondIs(expression, self.parse_pattern()))
+    let pattern = self.parse_pattern()
+    let atoms : Array[Node] = []
+    let tail = self.parse_condition_tail(atoms)
+    let split = single_branch_split(
+      UcsPatternBranch(pattern, atoms, tail),
+      expression.pos,
+    )
+    return ConditionNested(UcsPatternSplit(expression, split))
   }
-  ConditionAtom(CondTerm(expression))
+  ConditionAtom(expression)
 }
 
 ///|
 /// Parse the `and ...` continuation of a branch, then its `then` result or a
-/// nested split: `and { ... }` is a term split and `... is { ... }` is a pattern
-/// split. A nested split's optional `else` follows its own closing brace.
+/// nested split: `and { ... }` is a term split with an optional `else` inside
+/// its braces, and `... is { ... }` is a pattern split.
 fn Parser::parse_condition_tail(
   self : Parser,
-  atoms : Array[CondAtom],
+  atoms : Array[Node],
 ) -> UcsTail raise FrostError {
   for ;; {
     if !self.check_word("and") {
@@ -1851,8 +1900,7 @@ fn Parser::parse_condition_tail(
     }
     if self.next_kind() is LBrace {
       self.advance()
-      let split = self.parse_term_branch_block()
-      let split = self.finish_split_else(split)
+      let split = self.parse_term_branch_block(true)
       return UcsNested(UcsTermSplit(split))
     }
     self.advance()
@@ -1869,16 +1917,10 @@ fn Parser::parse_condition_tail(
 ///|
 fn Parser::parse_bang_condition(
   self : Parser,
-) -> Array[CondAtom] raise FrostError {
-  let atoms : Array[CondAtom] = []
+) -> Array[BangStep] raise FrostError {
+  let steps : Array[BangStep] = []
   let first = self.parse_expression()
-  match self.parse_condition_unit(first) {
-    ConditionAtom(atom) => atoms.push(atom)
-    ConditionNested(_) =>
-      raise self.error(
-        "`if!` takes one condition chain; write nested branches with `if`",
-      )
-  }
+  steps.push(self.parse_bang_step(first))
   for ;; {
     if !self.check_word("and") {
       break
@@ -1890,33 +1932,68 @@ fn Parser::parse_bang_condition(
       )
     }
     let expression = self.parse_expression()
-    match self.parse_condition_unit(expression) {
-      ConditionAtom(atom) => atoms.push(atom)
-      ConditionNested(_) =>
-        raise self.error(
-          "`if!` takes one condition chain; write nested branches with `if`",
-        )
-    }
+    steps.push(self.parse_bang_step(expression))
   }
-  atoms
+  steps
 }
 
 ///|
-fn Parser::parse_term_branch_block(self : Parser) -> UcsSplit raise FrostError {
+fn Parser::parse_bang_step(
+  self : Parser,
+  expression : Node,
+) -> BangStep raise FrostError {
+  if self.check_word("is") {
+    self.advance()
+    if self.check(LBrace) && !self.looks_like_env_pattern() {
+      raise self.error(
+        "`if!` takes one condition chain; write nested branches with `if`",
+      )
+    }
+    return BangIs(expression, self.parse_pattern())
+  }
+  BangAtom(expression)
+}
+
+///|
+/// Parse a term branch block. `and { ... }` allows an `else expr` clause as
+/// its last item inside the braces; the `if { ... }` block keeps its `else`
+/// after the closing brace and passes `false`.
+fn Parser::parse_term_branch_block(
+  self : Parser,
+  allow_inside_else : Bool,
+) -> UcsSplit raise FrostError {
   let start = self.expect_token(LBrace, "`{`")
   let branches : Array[UcsBranch] = []
+  let mut else_branch : Node? = None
   while !self.check(RBrace) {
     if self.check(Eof) {
       raise self.incomplete("unclosed branch block; expected `}`")
     }
     if self.check(Else) {
-      raise self.error(
-        "`else` belongs after the closing `}` of its branch block",
-      )
+      if !allow_inside_else {
+        raise self.error(
+          "`else` belongs after the closing `}` of its branch block",
+        )
+      }
+      if branches.is_empty() {
+        raise self.error("expected a branch before `else`")
+      }
+      self.advance()
+      else_branch = Some(self.parse_required_branch_body("`else`"))
+      if self.check(Semicolon) {
+        self.advance()
+      }
+      if !self.check(RBrace) {
+        if self.check(Eof) {
+          raise self.incomplete("unclosed branch block; expected `}`")
+        }
+        raise self.error("`else` must be the last clause in a branch block")
+      }
+      break
     }
     let pos = self.current().position()
     let expression = self.parse_expression()
-    let atoms : Array[CondAtom] = []
+    let atoms : Array[Node] = []
     let tail = match self.parse_condition_unit(expression) {
       ConditionAtom(atom) => {
         atoms.push(atom)
@@ -1928,7 +2005,7 @@ fn Parser::parse_term_branch_block(self : Parser) -> UcsSplit raise FrostError {
     branches.push(branch)
     if self.check(Semicolon) {
       self.advance()
-    } else if !self.check(RBrace) {
+    } else if !self.check(RBrace) && !self.check(Else) {
       if self.check(Eof) {
         raise self.incomplete("unclosed branch block; expected `}`")
       }
@@ -1936,7 +2013,7 @@ fn Parser::parse_term_branch_block(self : Parser) -> UcsSplit raise FrostError {
     }
   }
   self.expect(RBrace, "`}`")
-  { branches, else_branch: None, pos: start.position(), }
+  { branches, else_branch, pos: start.position(), }
 }
 
 ///|
@@ -1945,18 +2022,33 @@ fn Parser::parse_pattern_branch_block(
 ) -> UcsSplit raise FrostError {
   let start = self.expect_token(LBrace, "`{`")
   let branches : Array[UcsBranch] = []
+  let mut else_branch : Node? = None
   while !self.check(RBrace) {
     if self.check(Eof) {
       raise self.incomplete("unclosed pattern branch block; expected `}`")
     }
     if self.check(Else) {
-      raise self.error(
-        "`else` belongs after the closing `}` of its branch block",
-      )
+      if branches.is_empty() {
+        raise self.error("expected a pattern branch before `else`")
+      }
+      self.advance()
+      else_branch = Some(self.parse_required_branch_body("`else`"))
+      if self.check(Semicolon) {
+        self.advance()
+      }
+      if !self.check(RBrace) {
+        if self.check(Eof) {
+          raise self.incomplete("unclosed pattern branch block; expected `}`")
+        }
+        raise self.error(
+          "`else` must be the last clause in a pattern branch block",
+        )
+      }
+      break
     }
     let pos = self.current().position()
     let pattern = self.parse_pattern()
-    let atoms : Array[CondAtom] = []
+    let atoms : Array[Node] = []
     let tail = self.parse_condition_tail(atoms)
     let branch : UcsBranch = {
       kind: UcsPatternBranch(pattern, atoms, tail),
@@ -1965,7 +2057,7 @@ fn Parser::parse_pattern_branch_block(
     branches.push(branch)
     if self.check(Semicolon) {
       self.advance()
-    } else if !self.check(RBrace) {
+    } else if !self.check(RBrace) && !self.check(Else) {
       if self.check(Eof) {
         raise self.incomplete("unclosed pattern branch block; expected `}`")
       }
@@ -1973,7 +2065,7 @@ fn Parser::parse_pattern_branch_block(
     }
   }
   self.expect(RBrace, "`}`")
-  { branches, else_branch: None, pos: start.position(), }
+  { branches, else_branch, pos: start.position(), }
 }
 
 ///|
@@ -1981,27 +2073,7 @@ fn Parser::parse_question_head(
   self : Parser,
   pos : Position,
 ) -> UcsExpr raise FrostError {
-  if self.check(LBrace) {
-    return UcsTermSplit(self.parse_term_branch_block())
-  }
-  let first = self.parse_expression()
-  if self.check_word("is") {
-    self.advance()
-    if self.check(LBrace) && !self.looks_like_env_pattern() {
-      return UcsPatternSplit(first, self.parse_pattern_branch_block())
-    }
-    let pattern = self.parse_pattern()
-    let atoms : Array[CondAtom] = []
-    let tail = self.parse_condition_tail(atoms)
-    UcsPatternSplit(
-      first,
-      single_branch_split(UcsPatternBranch(pattern, atoms, tail), pos),
-    )
-  } else {
-    let atoms : Array[CondAtom] = [CondTerm(first)]
-    let tail = self.parse_condition_tail(atoms)
-    UcsTermSplit(single_branch_split(UcsTermBranch(atoms, tail), pos))
-  }
+  self.parse_if_head(pos)
 }
 
 ///|

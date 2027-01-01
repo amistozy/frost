@@ -2605,31 +2605,17 @@ fn bind_pattern_bindings(env : Env, bindings : PatternBindings) -> Env {
 }
 
 ///|
-/// Evaluate the condition atoms of one branch left to right. Pattern captures
-/// extend the environment for later atoms and the branch body; `None` means the
-/// chain failed and its bindings are discarded.
+/// Evaluate the condition expressions of one branch left to right; `None`
+/// means the chain failed. Pattern captures live in nested pattern splits.
 fn eval_ucs_atoms(
   interp : Interpreter,
   env : Env,
-  atoms : Array[CoreCond],
+  atoms : Array[CoreNode],
 ) -> Env? raise FrostError {
-  let mut current = env
-  for atom in atoms {
-    match atom {
-      CCondTerm(node) => {
-        guard eval_condition(interp, current, node) else { return None }
-      }
-      CCondIs(expression, pattern) => {
-        let value = eval_operand(interp, current, expression)
-        let bindings : PatternBindings = []
-        guard match_pattern(interp, current, pattern, value, bindings) else {
-          return None
-        }
-        current = bind_pattern_bindings(current, bindings)
-      }
-    }
+  for node in atoms {
+    guard eval_condition(interp, env, node) else { return None }
   }
-  Some(current)
+  Some(env)
 }
 
 ///|
@@ -2653,14 +2639,15 @@ fn eval_ucs_node(
 }
 
 ///|
-/// Try one branch: bind its pattern capture (if any), then its condition atoms,
-/// then either return the branch expression or evaluate its nested split. A miss
-/// returns `UcsMiss` so the caller can try the next branch with the original env.
+/// Try one branch: bind its pattern capture (if any), then its condition
+/// expressions, then either return the branch expression or evaluate its nested
+/// split. A miss returns `UcsMiss` so the caller can try the next branch with
+/// the original env.
 fn eval_ucs_branch(
   interp : Interpreter,
   env : Env,
   matched : (CorePattern, Value)?,
-  atoms : Array[CoreCond],
+  atoms : Array[CoreNode],
   tail : CoreTail,
   tail_position : Bool,
 ) -> UcsOutcome raise FrostError {

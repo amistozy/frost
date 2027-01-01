@@ -220,13 +220,13 @@ async test "UCS condition chains and nested and splits" {
   )
   assert_eq(
     run(
-      "if @{1} is { @{ $a } and { $a > 0 then \"pos\" } else \"zero\"; @{} then \"empty\" } else \"other\"",
+      "if @{1} is { @{ $a } and { $a > 0 then \"pos\" else \"zero\" }; @{} then \"empty\" } else \"other\"",
     ),
     "=> pos",
   )
   assert_eq(
     run(
-      "if @{0} is { @{ $a } and { $a > 0 then \"pos\" } else \"zero\"; @{ .. } then \"fallback\" } else \"other\"",
+      "if @{0} is { @{ $a } and { $a > 0 then \"pos\" else \"zero\" }; @{ .. } then \"fallback\" } else \"other\"",
     ),
     "=> zero",
   )
@@ -238,7 +238,7 @@ async test "UCS condition chains and nested and splits" {
   )
   assert_eq(
     run(
-      "if @{1} is { @{ $a } and { $a > 1 then \"big\"; $a == 1 then \"one\" } else \"zero\" } else \"other\"",
+      "if @{1} is { @{ $a } and { $a > 1 then \"big\"; $a == 1 then \"one\" else \"zero\" } } else \"other\"",
     ),
     "=> one",
   )
@@ -258,7 +258,7 @@ async test "UCS nested pattern splits" {
   )
   assert_eq(run("if true and 67 is { 1 then 3; 67 then 4 }"), "=> 4")
   assert_eq(run("if { 67 is { 1 then 3; 2 then 4 }; true then 9 }"), "=> 9")
-  assert_eq(run("if { 67 is { 1 then 3; 2 then 4 } else 5 }"), "=> 5")
+  assert_eq(run("if { 67 is { 1 then 3; 2 then 4 else 5 } }"), "=> 5")
   assert_eq(
     run(
       "if @{1, 2} is { @{ $a, $b } and $a + $b is { 3 then \"yes\"; 4 then \"no\" } }",
@@ -358,13 +358,13 @@ async test "flat if? and if! with UCS conditions" {
   assert_eq(run("if! 1 > 0 and 2 < 1 else \"bad\"; 8"), "=> bad")
   assert_eq(
     run(
-      "if? @{0} is { @{ $a } and { $a > 0 then \"pos\" } else \"zero\" }; \"fallback\"",
+      "if? @{0} is { @{ $a } and { $a > 0 then \"pos\" else \"zero\" } }; \"fallback\"",
     ),
     "=> zero",
   )
   assert_eq(
     run(
-      "if? @{} is { @{ $a } and { $a > 0 then \"pos\" } else \"zero\" }; \"fallback\"",
+      "if? @{} is { @{ $a } and { $a > 0 then \"pos\" else \"zero\" } }; \"fallback\"",
     ),
     "=> fallback",
   )
@@ -676,7 +676,7 @@ async test "UCS pattern syntax errors and unfinished input" {
   )
   assert_true(
     syntax_error_of("if 1 is { else 2 }").contains(
-      "`else` belongs after the closing `}`",
+      "expected a pattern branch before `else`",
     ),
   )
   assert_true(
@@ -813,4 +813,58 @@ async test "UCS with placement rejects nested patterns inside alternatives and c
     ] {
     assert_true(syntax_error_of(source).contains(message))
   }
+}
+
+///|
+async test "UCS else placement follows the split" {
+  assert_eq(
+    run(
+      "parity($n) = if { $n < 0 then \"negative\"; $n % 2 is { 0 then \"even\" else \"odd\" } }; @{parity(-1), parity(0), parity(3)}",
+    ),
+    "=> @{negative, even, odd}",
+  )
+  assert_eq(
+    run(
+      "parity($n) = if { $n < 0 then \"negative\"; $n % 2 is 0 then \"even\" } else \"odd\"; @{parity(-1), parity(0), parity(3)}",
+    ),
+    "=> @{negative, even, odd}",
+  )
+  assert_eq(run("if @{1} is { @{0} then \"zero\" else \"other\" }"), "=> other")
+  assert_eq(run("if @{0} is { @{0} then \"zero\" else \"other\" }"), "=> zero")
+  assert_eq(run("if true and { false then 1 else 2 }"), "=> 2")
+  assert_eq(run("if true and { true then 1 else 2 }"), "=> 1")
+  assert_eq(run("if false and { false then 1 else 2 } else 3"), "=> 3")
+  assert_eq(run("if false and { true then 1 } else 2"), "=> 2")
+  assert_eq(run("if true and { false then 1 } else 2"), "=> 2")
+  assert_eq(run("if true and { true then 1 } else 2"), "=> 1")
+  assert_eq(run("if true and { false then 1 }"), "=> nil")
+  assert_eq(run("if @{1} is { @{0} then \"zero\" } else \"other\""), "=> other")
+  assert_eq(
+    run("if @{1} is { @{0} then \"zero\" else \"inner\" } else \"outer\""),
+    "=> inner",
+  )
+  assert_eq(run("if false and true then 1 else 2"), "=> 2")
+  assert_eq(run("if! @{1} is @{ $a } and $a > 0 else \"bad\"; $a"), "=> 1")
+  assert_eq(run("if! @{0} is @{ $a } and $a > 0 else \"bad\"; $a"), "=> bad")
+  // Brace-less is/and shorthands do not own an else inside an if block.
+  assert_true(
+    syntax_error_of(
+      "if { $n < 0 then \"negative\"; $n % 2 is 0 then \"even\" else \"odd\" }",
+    ).contains("`else` belongs after the closing `}`"),
+  )
+  assert_true(
+    syntax_error_of("if { true and false then 1 else 2 }").contains(
+      "`else` belongs after the closing `}`",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if { true then 1 else 2 }").contains(
+      "`else` belongs after the closing `}`",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if 1 is { true then 1 else 2; false then 3 }").contains(
+      "`else` must be the last clause in a pattern branch block",
+    ),
+  )
 }

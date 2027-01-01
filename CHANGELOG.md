@@ -36,6 +36,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   directory's separator style. Added `module_path_locations(source)` to the
   host API.
 
+### Changed
+
+- UCS `else` placement now follows the split that owns it: `if` keeps its
+  `else` after the closing brace, while `is` and `and` take a final `else`
+  clause inside their braces (`$n % 2 is { 0 then "even" else "odd" }`). The
+  brace-less `is` and `and` single-branch shorthands take no `else` of their
+  own; an `else` after them belongs to the enclosing `if`, and `if!` is parsed
+  as sugar for an ordinary `if`. Nested `is { ... } else` and
+  `and { ... } else` clauses must move the `else` inside the braces. Removed
+  the internal `CondAtom`/`CondIs` representation.
+
 ### Fixed
 
 - Module path expressions inside functions and lambdas defined in a module now
