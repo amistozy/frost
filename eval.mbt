@@ -70,9 +70,8 @@ struct Interpreter {
   /// Canonical ids currently being evaluated, outermost first, for cycles.
   module_stack : Array[String]
   /// Module sources registered for position resolution, indexed by source
-  /// number; slot 0 is unused so module sources start at 1 (source 0 is the
-  /// top-level source passed to `eval_async`).
-  sources : Array[SourceFile?]
+  /// number; the top-level source passed to `eval_async` uses -1.
+  sources : Array[SourceFile]
   /// Shared async task group and root-task state.
   runtime : AsyncRuntime
   /// The filesystem root paths are restricted to, or `None` when unrestricted.
@@ -148,7 +147,7 @@ fn Interpreter::make_with(
     module_base,
     modules: Map([]),
     module_stack: [],
-    sources: [None],
+    sources: [],
     runtime: AsyncRuntime::new(),
     fs_root,
     step_limit,

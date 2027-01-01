@@ -107,7 +107,7 @@ fn Interpreter::source_file(
   source_id : Int32,
 ) -> SourceFile? {
   if source_id >= 0 && source_id < self.sources.length() {
-    self.sources[source_id]
+    Some(self.sources[source_id])
   } else {
     None
   }
@@ -117,7 +117,7 @@ fn Interpreter::source_file(
 /// The module directory of the code at `pos`: the host's entry directory for
 /// top-level source, or the base directory registered for that module source.
 fn Interpreter::module_base_at(self : Interpreter, pos : Position) -> String {
-  if pos.source_id() == 0 {
+  if pos.source_id() < 0 {
     self.module_base
   } else {
     match self.source_file(pos.source_id()) {
@@ -149,9 +149,11 @@ fn Interpreter::load_module(
     raise eval_error(pos, message)
   }
   let source_id = self.sources.length()
-  self.sources.push(
-    Some({ id: info.id, source: info.source, base_dir: info.base_dir, }),
-  )
+  self.sources.push({
+    id: info.id,
+    source: info.source,
+    base_dir: info.base_dir,
+  })
   let statements = parse_program_at(info.source, source_id) catch {
     error => raise module_failure(pos, spec, info, error)
   }

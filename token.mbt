@@ -649,7 +649,7 @@ fn tokenize_at(
 ///|
 /// Turn Frost source into tokens for the top-level source.
 fn tokenize(src : StringView) -> Array[Token] raise FrostError {
-  tokenize_at(src, 0)
+  tokenize_at(src, -1)
 }
 
 ///|

@@ -248,7 +248,7 @@ fn Interpreter::module_id_at(
   self : Interpreter,
   position : Position,
 ) -> String? {
-  guard position.source != 0 else { return None }
+  guard position.source >= 0 else { return None }
   self.source_file(position.source).map(entry => entry.id)
 }
 
@@ -378,7 +378,7 @@ fn FrostError::append_trace(self : FrostError, text : String) -> String {
 pub fn FrostError::render(self : FrostError, source : String) -> String {
   match self {
     SyntaxError(position, _) | RuntimeError(position, _, _) =>
-      if position.source_id() != 0 {
+      if position.source_id() >= 0 {
         self.append_trace(self.message())
       } else {
         self.render_at(source, position, None)
@@ -448,7 +448,7 @@ fn Interpreter::render_error_body(
 ) -> String {
   match error {
     SyntaxError(position, _) | RuntimeError(position, _, _) =>
-      if position.source_id() != 0 {
+      if position.source_id() >= 0 {
         if self.source_file(position.source_id()) is Some(entry) {
           error.render_at(entry.source, position, Some(entry.id))
         } else {

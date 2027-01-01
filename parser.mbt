@@ -145,7 +145,7 @@ fn Parser::parse_program_body(self : Parser) -> Array[Stmt] raise FrostError {
 /// function definitions extend the interpreter's global environment for later
 /// items and later `eval_async` calls.
 fn parse_program(source : StringView) -> Array[Stmt] raise FrostError {
-  parse_program_at(source, 0)
+  parse_program_at(source, -1)
 }
 
 ///|
@@ -157,7 +157,7 @@ pub fn check_source(source : String) -> Unit raise FrostError {
 
 ///|
 /// Parse a program whose positions carry the registered source number
-/// `source`: 0 for the top-level source, or a module's source number.
+/// `source`: -1 for the top-level source, or a module's source number.
 fn parse_program_at(
   source : StringView,
   source_id : Int32,
