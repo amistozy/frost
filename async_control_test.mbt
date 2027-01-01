@@ -183,14 +183,16 @@ async test "a finished task does not register further waits" {
     #|$a = spawn { &k -> k("a"); $x <- $done.wait; > "bad-a" };
     #|$b = spawn { &k -> k("b"); $x <- $done.wait_timeout(10); > "bad-b" };
     #|$c = spawn { &k -> k("c"); $x <- wait_any(@{$done}); > "bad-c" };
+    #|$d = spawn { &k -> k("d"); $x <- wait_all(@{$done}); > "bad-d" };
     #|$va <- $a.wait;
     #|$vb <- $b.wait;
     #|$vc <- $c.wait;
-    #|@{$va, $vb, $vc}
+    #|$vd <- $d.wait;
+    #|@{$va, $vb, $vc, $vd}
   let value = interpreter.eval_async(source) catch {
     error => fail("unexpected error: \{error.message()}")
   }
-  assert_eq(interpreter.display(value), "@{a, b, c}")
+  assert_eq(interpreter.display(value), "@{a, b, c, d}")
   assert_eq(interpreter.take_output(), "")
 }
 
@@ -455,4 +457,46 @@ async test "a failing descendant fails every ancestor task" {
     },
   )
   assert_eq(interpreter.take_output(), "@{nil, leaf boom}\n")
+}
+
+///|
+async test "spawn after the parent stopped accepting children fails it" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$parent = spawn { &k ->
+    #|  $child = spawn { &k -> <- yield; k("child") };
+    #|  k("parent");
+    #|  $late = spawn { &k -> k("late") }
+    #|};
+    #|$value <- $parent.wait;
+    #|> $value == nil && why.contains("`spawn` cannot add a child after its task stopped accepting them");
+    #|nil
+  ignore(
+    interpreter.eval_async(source) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(interpreter.take_output(), "true\n")
+}
+
+///|
+async test "a waiter that completes before the awaited task ignores the late result" {
+  let interpreter = @frost.Interpreter::new()
+  let source =
+    #|$slow = spawn { &k -> <- yield; k("slow") };
+    #|$parent = spawn { &k ->
+    #|  $child = spawn { &ck -> k("parent done"); ck("child") };
+    #|  $x <- $slow.wait;
+    #|  > "parent resumed";
+    #|  k($x)
+    #|};
+    #|$value <- $parent.wait;
+    #|> @{$value, why};
+    #|nil
+  ignore(
+    interpreter.eval_async(source) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(interpreter.take_output(), "@{parent done, nil}\n")
 }
