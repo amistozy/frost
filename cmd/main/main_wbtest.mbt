@@ -234,9 +234,11 @@ async test "cli check parses syntax and reports json and text outcomes" {
   assert_true(ok4)
   assert_eq(quiet, "")
   let json_stdin : Array[String] = ["--json", "-"]
-  assert_true(parse_check_args(json_stdin[:]) is Some(("-", true)))
-  let file_args : Array[String] = ["a.frost"]
-  assert_true(parse_check_args(file_args[:]) is Some(("a.frost", false)))
+  assert_true(parse_check_args(json_stdin[:]) is Some(("-", true, false)))
+  let local_stdin : Array[String] = ["--json", "--no-modules", "-"]
+  assert_true(parse_check_args(local_stdin[:]) is Some(("-", true, true)))
+  let file_args : Array[String] = ["a.frost", "--no-modules"]
+  assert_true(parse_check_args(file_args[:]) is Some(("a.frost", false, true)))
   let empty : Array[String] = []
   assert_true(parse_check_args(empty[:]) is None)
   let two_files : Array[String] = ["a.frost", "b.frost"]

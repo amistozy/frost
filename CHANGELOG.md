@@ -25,16 +25,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   configured CLI as `<executable> -` with the Frost file's directory as the
   working directory, so the buffer does not need to be saved first; output and
   stderr stream to a `Frost Run` output channel.
-- Module-aware checking and editor navigation: `frost check` now resolves and
+- Module-aware checking and editor navigation: `frost check` resolves and
   parses every module reachable through module path expressions, reporting
-  missing modules, module syntax errors and circular imports, and
-  `check --json` reports module failures as kind `module` at the import
-  expression. The VS Code extension resolves module paths with Go to Definition
-  (`F12` or Ctrl+click) to the resolved module file and runs module-aware
-  diagnostics relative to the active file's directory; open Frost documents
-  are rechecked when `.frost` files are saved, created, changed or deleted.
-  Module load errors now report normalized paths using the base directory's
-  separator style. Added `module_path_locations(source)` to the host API.
+  missing modules, module syntax errors and circular imports; `--no-modules`
+  restricts it to the input source, and `check --json` reports module failures
+  as kind `module` at the import expression. The VS Code extension uses
+  `check --json --no-modules -` for fast per-file live diagnostics and resolves
+  module paths with Go to Definition (`F12` or Ctrl+click) to the resolved
+  module file. Module load errors now report normalized paths using the base
+  directory's separator style. Added `module_path_locations(source)` to the
+  host API.
 
 ## [0.4.1]
 

@@ -28,7 +28,7 @@
         "frost.executable": {
           "type": "string",
           "default": "frost",
-          "description": "Path or command name of the frost CLI used for diagnostics and running Frost code (prefer the native CLI built with `moon build cmd/main --target native --release`). Diagnostics run `<executable> check --json -` and Run File/Run Selection run `<executable> -`, both with the source on standard input."
+          "description": "Path or command name of the frost CLI used for diagnostics and running Frost code (prefer the native CLI built with `moon build cmd/main --target native --release`). Diagnostics run `<executable> check --json --no-modules -` and Run File/Run Selection run `<executable> -`, both with the source on standard input."
         },
         "frost.arguments": {
           "type": "array",
@@ -36,7 +36,7 @@
             "type": "string"
           },
           "default": [],
-          "description": "Extra arguments placed before `check --json -` (diagnostics) or `-` (running), for example [\"run\", \"cmd/main\", \"--\"] with \"frost.executable\" set to \"moon\"."
+          "description": "Extra arguments placed before `check --json --no-modules -` (diagnostics) or `-` (running), for example [\"run\", \"cmd/main\", \"--\"] with \"frost.executable\" set to \"moon\"."
         }
       }
     },

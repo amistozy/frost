@@ -483,7 +483,9 @@ has an error. Entry syntax errors use kind `syntax`; module errors use kind
 `module` with `line` and `column` at the import expression in the checked
 source and `message` summarizing the module chain and its cause. Without
 `--json`, a failure prints the usual rendered diagnostic on standard error and
-success is silent.
+success is silent. `frost check --no-modules FILE|-` checks only the given
+source without reading imported modules, which lets editors run fast per-file
+diagnostics.
 
 Diagnostics quote the source line with a caret under the failing column, add a
 `call trace:` of enclosing calls for failures inside called functions (with the
@@ -496,20 +498,18 @@ crossed module and quotes the failing module's own source.
 
 The VS Code extension in [editors/vscode](editors/vscode) provides TextMate
 syntax highlighting, bracket and quote pairing, `Ctrl+/` toggling of `//` line
-comments, syntax and module diagnostics, Go to Definition navigation for
-module paths, and commands to run the current file or the selected text. It
-checks the active document by running the configured executable as
-`<executable> check --json -` with the buffer on standard input from the Frost
-file's directory, and publishes syntax errors plus missing, invalid or circular
-modules as Problems entries and wavy underlines at the import expression.
-Open Frost documents are rechecked when any `.frost` file is saved, created,
-changed or deleted. Go to Definition (`F12` or Ctrl+click) on a module path
-such as `./math` opens the resolved `math.frost` or `math/math.frost` file.
-`Frost: Run File` and `Frost: Run Selection` run
-`<executable> -` on the buffer or selection (without saving it) and stream the
-output to a `Frost Run` output channel; the working directory is the Frost
-file's directory, or the workspace folder for untitled documents. The extension
-never edits the document.
+comments, per-file syntax diagnostics, Go to Definition navigation for module
+paths, and commands to run the current file or the selected text. It checks
+the active document by running the configured executable as
+`<executable> check --json --no-modules -` with the buffer on standard input
+from the Frost file's directory, so live diagnostics parse only the current
+file and stay fast under auto-save; use `frost check FILE` to check the module
+graph. Go to Definition (`F12` or Ctrl+click) on a module path such as
+`./math` opens the resolved `math.frost` or `math/math.frost` file.
+`Frost: Run File` and `Frost: Run Selection` run `<executable> -` on the buffer
+or selection (without saving it) and stream the output to a `Frost Run` output
+channel; the working directory is the Frost file's directory, or the workspace
+folder for untitled documents. The extension never edits the document.
 
 Install the extension from a release's `frost-language-<version>.vsix` asset
 (Extensions → `...` → Install from VSIX), or run it from this repository.

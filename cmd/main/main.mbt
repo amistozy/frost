@@ -466,21 +466,24 @@ async fn run_file(path : String) -> Unit {
 }
 
 ///|
-/// Parse the arguments of `frost check`: an optional `--json` and one input,
-/// a file path or `-` for standard input.
-fn parse_check_args(args : ArrayView[String]) -> (String, Bool)? {
+/// Parse the arguments of `frost check`: optional `--json` and `--no-modules`
+/// flags and one input, a file path or `-` for standard input.
+fn parse_check_args(args : ArrayView[String]) -> (String, Bool, Bool)? {
   let mut json = false
+  let mut no_modules = false
   let mut input : String? = None
   for arg in args {
     if arg == "--json" {
       json = true
+    } else if arg == "--no-modules" {
+      no_modules = true
     } else if input is None && (arg == "-" || !arg.has_prefix("-")) {
       input = Some(arg)
     } else {
       return None
     }
   }
-  input.map(path => (path, json))
+  input.map(path => (path, json, no_modules))
 }
 
 ///|
@@ -533,8 +536,10 @@ fn check_outcome(source : String, json~ : Bool) -> (String, Bool) {
 }
 
 ///|
-/// Run `frost check [--json] FILE|-`: parse only, never evaluate or rewrite.
-async fn run_check(path : String, json~ : Bool) -> Unit {
+/// Run `frost check [--json] [--no-modules] FILE|-`: parse only, never
+/// evaluate or rewrite. Without `--no-modules` the reachable module graph is
+/// checked as well.
+async fn run_check(path : String, json~ : Bool, no_modules~ : Bool) -> Unit {
   let source = if path == "-" {
     read_stdin()
   } else {
@@ -546,13 +551,6 @@ async fn run_check(path : String, json~ : Bool) -> Unit {
       }
     }
   }
-  let base_dir = check_base_dir(path) catch {
-    error => {
-      report_error("\{error}")
-      @env.exit(1)
-      return
-    }
-  }
   let (report, ok) = check_outcome(source, json~)
   if !ok {
     if json {
@@ -562,6 +560,19 @@ async fn run_check(path : String, json~ : Bool) -> Unit {
     }
     @env.exit(1)
     return
+  }
+  if no_modules {
+    if json {
+      write_stdout("\{report}\n")
+    }
+    return
+  }
+  let base_dir = check_base_dir(path) catch {
+    error => {
+      report_error("\{error}")
+      @env.exit(1)
+      return
+    }
   }
   let (report, ok) = check_with_modules(base_dir, source, json~)
   if json {
@@ -591,9 +602,9 @@ fn main {
   }
   if args is ["check", .. rest] {
     match parse_check_args(rest) {
-      Some((path, json)) => run_check(path, json~)
+      Some((path, json, no_modules)) => run_check(path, json~, no_modules~)
       None => {
-        report_error("usage: frost check [--json] FILE|-")
+        report_error("usage: frost check [--json] [--no-modules] FILE|-")
         @env.exit(1)
       }
     }
