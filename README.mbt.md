@@ -503,8 +503,8 @@ paths, and commands to run the current file or the selected text. It checks
 the active document by running the configured executable as
 `<executable> check --json --no-modules -` with the buffer on standard input
 from the Frost file's directory, so live diagnostics parse only the current
-file and stay fast under auto-save; use `frost check FILE` to check the module
-graph. Go to Definition (`F12` or Ctrl+click) on a module path such as
+buffer and saving does not trigger checks; use `frost check FILE` to check the
+module graph. Go to Definition (`F12` or Ctrl+click) on a module path such as
 `./math` opens the resolved `math.frost` or `math/math.frost` file.
 `Frost: Run File` and `Frost: Run Selection` run `<executable> -` on the buffer
 or selection (without saving it) and stream the output to a `Frost Run` output

@@ -11,9 +11,10 @@ dynamically typed language with first-class environments and immutable data.
 - Per-file syntax diagnostics in the Problems panel and as wavy underlines.
   The extension runs the configured Frost CLI as
   `<executable> check --json --no-modules -` with the current buffer on
-  standard input, so editing or saving a file checks only that buffer and
-  never reads imported modules. Use `frost check FILE` for module-aware
-  checking. It never edits the document.
+  standard input, checking only that buffer on open and after edits
+  (debounced); saving does not trigger checks and imported modules are never
+  read. Use `frost check FILE` for module-aware checking. It never edits the
+  document.
 - Module path expressions such as `./math` can be opened with Go to Definition
   (`F12` or Ctrl+click) to the resolved module file (`math.frost` or
   `math/math.frost`), using the same resolution rules as the CLI.
