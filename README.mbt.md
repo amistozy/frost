@@ -249,7 +249,9 @@ Each split may be written with braces or as a single-branch shorthand:
 A split's own `else` is the last clause inside its braces, preceded by `;`. An
 `else` after the outermost split is the expression-level fallback. If both are
 written, the split's own `else` wins and the expression-level fallback is
-unreachable. Without an `else`, a nested split that matches no branch falls
+unreachable. Prefer the expression-level fallback when it applies to the whole
+conditional; use a split's own `; else` only when the fallback belongs to that
+nested split. Without an `else`, a nested split that matches no branch falls
 through to the next enclosing branch, and the outermost expression answers
 `nil` when nothing matches.
 
@@ -269,9 +271,8 @@ run hooks.
 ```frost
 describe($n) = if {
   $n < 0 then "negative";
-  $n == 0 then "zero";
-  else "positive"
-};
+  $n == 0 then "zero"
+} else "positive";
 
 > @{describe(-1), describe(0), describe(1)};
 // @{negative, zero, positive}
@@ -285,19 +286,16 @@ $point = { $x = 2; $y = 3 };
 
 parity($n) = if {
   $n < 0 then "negative";
-  $n % 2 is { 0 then "even"; else "odd" }
-};
+  $n % 2 is 0 then "even"
+} else "odd";
 
 > @{parity(-1), parity(0), parity(3)}; // @{negative, even, odd}
 
 grade($score) = if {
   $score >= 90 then "A";
-  $score >= 0 and {
-    $score >= 60 then "pass";
-    else "fail"
-  };
-  else "invalid"
-};
+  $score >= 60 then "pass";
+  $score >= 0 then "fail"
+} else "invalid";
 
 > @{grade(95), grade(70), grade(50), grade(-1)};
 // @{A, pass, fail, invalid}
