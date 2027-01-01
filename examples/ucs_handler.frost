@@ -1,0 +1,55 @@
+// UCS split points in one handler: `if!` guards, pattern blocks and nested
+// `and { ... }` splits share captures and fall through naturally.
+handle($user, $req) = {
+  // 1. Flat guard (`if!`): destructure $user and $req, binding $name and $act
+  //    for the rest of the scope.
+  if! $user is { $active = true, $name? }
+    and $req is #{ "action": $act?, .. }
+    else "denied";
+
+  if {
+    // (a) One condition chain: env pattern + map pattern.
+    $user is { $role = "admin" }
+      and $req is #{ "action": "reset", "force": true }
+      then "admin "($name)" forced reset";
+
+    // (b) Match "batch", then split the bound $items vector again. The nested
+    //     split has no else, so values that miss it fall through.
+    $req is #{ "action": "batch", "items": $items, .. }
+      and $items is {
+        @{ $only } then "single item by "($name)": "($only);
+        @{ $first, .., $last } and $items.length <= 4
+          then "small batch: "($first)" .. "($last);
+      };
+
+    // (c) Shared prefix plus an `and { ... }` subtree. Its own `; else`
+    //     absorbs fallthrough.
+    $req is #{ "action": "pay", "amount": $amt, .. }
+      and {
+        $amt <= 0 then "invalid amount";
+        $req.["vip_code"] is $code? and $amt <= 1000
+          then "vip "($name)" paid "($amt)" with "($code);
+        $user is { $balance? } and $balance >= $amt
+          then "user "($name)" paid "($amt);
+        else "insufficient balance"
+      };
+
+    // (d) Or-patterns mixed into literals and env fields.
+    $act is "ping" | "health" then "pong for "($name);
+    $user is { $role = "guest" | "demo" } then "read-only mode for "($name)
+  } else "unhandled"
+};
+
+$alice = { $active = true; $name = "Alice"; $role = "admin"; $balance = 200 };
+$guest = { $active = true; $name = "Guest"; $role = "guest" };
+$bob = { $active = false; $name = "Bob" };
+
+> handle($alice, #{ "action": "reset", "force": true });                 // admin Alice forced reset
+> handle($alice, #{ "action": "health" });                               // pong for Alice
+> handle($alice, #{ "action": "batch", "items": @{ "a", "b", "c" } });   // small batch: a .. c
+> handle($alice, #{ "action": "batch", "items": @{ 1, 2, 3, 4, 5 } });   // unhandled
+> handle($alice, #{ "action": "pay", "amount": 500, "vip_code": "V1" }); // vip Alice paid 500 with V1
+> handle($alice, #{ "action": "pay", "amount": 500 });                   // insufficient balance
+> handle($guest, #{ "action": "edit" });                                 // read-only mode for Guest
+> handle($alice, #{});                                                   // denied
+> handle($bob,   #{ "action": "ping" });                                 // denied
