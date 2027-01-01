@@ -107,7 +107,7 @@
         },
         {
           "name": "keyword.control.frost",
-          "match": "(?<![A-Za-z0-9_$&])(and|is|as)\\b"
+          "match": "(?<![A-Za-z0-9_$&])(and|is|as|with)\\b"
         },
         {
           "name": "constant.language.frost",
