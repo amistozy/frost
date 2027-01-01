@@ -904,3 +904,21 @@ async test "UCS else placement follows the split" {
     syntax_error_of("if { else 2 }").contains("expected a branch before `else`"),
   )
 }
+
+///|
+async test "UCS flat-if adjacency and reserved name edges" {
+  assert_eq(run("if ! true then 1 else 2"), "=> 2")
+  assert_eq(run("if !false then 1 else 2"), "=> 1")
+  assert_eq(run("if!true else \"bad\"; 7"), "=> 7")
+  assert_true(
+    syntax_error_of("if { 67 is { 1 then 3; 2 then 4 } else 5 }").contains(
+      "expected `;` before `else`",
+    ),
+  )
+  assert_eq(
+    run(
+      "$with = 1; $is = 2; $and = 3; $then = 4; $as = 5; $with + $is + $and + $then + $as",
+    ),
+    "=> 15",
+  )
+}

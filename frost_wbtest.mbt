@@ -2549,3 +2549,33 @@ test "UCS if scrutinee is parses as an outer pattern split" {
   assert_true(fallback is Some(_))
   assert_true(pattern_split.else_branch is Some(_))
 }
+
+///|
+test "reserved keywords cannot start bare names" {
+  for word in ["is", "and", "then", "as", "with"] {
+    assert_true(
+      syntax_message("\{word} = 1").contains(
+        "expected an expression, found `\{word}`",
+      ),
+    )
+    let tokens = tokenize("$" + word + " &" + word) catch {
+      error => fail(error.message())
+    }
+    match tokens[0].kind {
+      DollarName(name) => assert_eq(name, word)
+      _ => fail("expected a dollar name")
+    }
+    match tokens[1].kind {
+      AmpName(name) => assert_eq(name, word)
+      _ => fail("expected an amp name")
+    }
+  }
+  assert_true(
+    syntax_message("$e.with(1)").contains(
+      "expected a name after `.`, found `with`",
+    ),
+  )
+  assert_true(
+    syntax_message("$e.is(1)").contains("expected a name after `.`, found `is`"),
+  )
+}
