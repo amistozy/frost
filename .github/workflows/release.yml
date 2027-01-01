@@ -168,10 +168,36 @@ jobs:
           if ! gh release view "$tag" >/dev/null 2>&1; then
             version="${tag#v}"
             awk -v header="## [$version]" '
-              { sub(/\r$/, "") }
+              function flush() {
+                if (buf != "") {
+                  print buf
+                  buf = ""
+                }
+              }
+              { sub(/\r$/, ""); sub(/[ \t]+$/, "") }
               index($0, header) == 1 { found = 1; next }
               found && /^## \[/ { exit }
-              found { print }
+              !found { next }
+              $0 == "" { flush(); next }
+              /^### / {
+                flush()
+                if (seen_heading) print ""
+                print $0
+                seen_heading = 1
+                next
+              }
+              /^- / {
+                flush()
+                buf = $0
+                next
+              }
+              {
+                line = $0
+                sub(/^[ \t]+/, "", line)
+                if (buf != "") buf = buf " " line
+                else buf = line
+              }
+              END { flush() }
             ' CHANGELOG.md > release-notes.md
             if [ -s release-notes.md ]; then
               gh release create "$tag" \
