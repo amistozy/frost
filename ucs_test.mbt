@@ -356,6 +356,10 @@ async test "flat if? and if! with UCS conditions" {
   assert_eq(run("if! false; 7"), "=> nil")
   assert_eq(run("if! 1 > 0 and 2 > 1 else \"bad\"; 8"), "=> 8")
   assert_eq(run("if! 1 > 0 and 2 < 1 else \"bad\"; 8"), "=> bad")
+  assert_eq(run("if! true and 1 is 1 else \"bad\"; 7"), "=> 7")
+  assert_eq(run("if! true and 1 is 2 else \"bad\"; 7"), "=> bad")
+  assert_eq(run("if! 1 is 1 and 2 is 2 else \"bad\"; 7"), "=> 7")
+  assert_eq(run("if! 1 is 2 and 2 is 2 else \"bad\"; 7"), "=> bad")
   assert_eq(
     run(
       "if? @{0} is { @{ $a } and { $a > 0 then \"pos\"; else \"zero\" } }; \"fallback\"",
@@ -756,6 +760,16 @@ async test "UCS pattern syntax errors and unfinished input" {
   )
   assert_true(
     syntax_error_of("if 1 is { 1 then 2;").contains(
+      "unclosed pattern branch block",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if { true then 1; else 2").contains(
+      "unclosed branch block",
+    ),
+  )
+  assert_true(
+    syntax_error_of("if 1 is { 1 then 2; else 3").contains(
       "unclosed pattern branch block",
     ),
   )
