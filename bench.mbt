@@ -108,3 +108,54 @@ test "sorting" (b : @bench.T) {
 test "sorting by a function" (b : @bench.T) {
   bench_source(b, "range(0, 2000).sort_by { $x -> $x * 7919 % 2000 }")
 }
+
+///|
+/// A single-branch pattern split in place of the plain `if` condition in
+/// `calls`: the split lowers to the general UCS path, so this measures what
+/// matching a literal pattern adds over `if $n == 0`.
+test "ucs pattern split" (b : @bench.T) {
+  bench_source(
+    b, "loop($n, $acc) = if $n is 0 then $acc else loop($n - 1, $acc + $n); loop(2000, 0)",
+  )
+}
+
+///|
+/// A pattern block with a literal branch and a capture branch: every step
+/// runs a pattern split, binds `$x`, and recurses through the bound value.
+test "ucs pattern block" (b : @bench.T) {
+  let source =
+    #|loop($n, $acc) = if $n is {
+    #|  0 then $acc;
+    #|  $x then loop($x - 1, $acc + $x)
+    #|};
+    #|loop(2000, 0)
+  bench_source(b, source)
+}
+
+///|
+/// Two conditions joined by the UCS `and` split point. Unlike a
+/// single-condition `if`, which lowers to `CIf`, this stays on the general
+/// split path with two condition atoms.
+test "ucs condition chain" (b : @bench.T) {
+  bench_source(
+    b, "loop($n, $acc) = if $n > 0 and $n != 0 then loop($n - 1, $acc + $n) else $acc; loop(2000, 0)",
+  )
+}
+
+///|
+/// The same two conditions as `ucs condition chain`, written with the
+/// short-circuit `&&` operator so the `if` keeps its `CIf` fast path.
+test "boolean condition chain" (b : @bench.T) {
+  bench_source(
+    b, "loop($n, $acc) = if $n > 0 && $n != 0 then loop($n - 1, $acc + $n) else $acc; loop(2000, 0)",
+  )
+}
+
+///|
+/// A nested `and { ... }` split inside an outer branch condition: each step
+/// passes the outer condition and then evaluates the inner split.
+test "ucs nested and split" (b : @bench.T) {
+  bench_source(
+    b, "loop($n, $acc) = if $n > 0 and { $n % 2 == 0 then loop($n - 1, $acc + $n); else loop($n - 1, $acc + 1) } else $acc; loop(2000, 0)",
+  )
+}
