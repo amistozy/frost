@@ -476,6 +476,9 @@ single condition chain; nested splits and `and { ... }` are not allowed in an
 `if!` condition. Both flat forms are statement-only; a written `else` always
 carries an expression.
 
+The `?` or `!` of `if?`/`if!` MUST immediately follow `if`; `if !cond` is an
+ordinary `if` whose condition is `!cond`.
+
 Pattern captures are bound only on the success path; a failed branch or
 condition chain leaks no bindings. Literal, vector and map patterns are pure
 structural checks and MUST NOT invoke hooks such as `&key`, `&str` or `&get`.

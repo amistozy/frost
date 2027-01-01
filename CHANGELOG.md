@@ -53,6 +53,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `if !cond` is now parsed as an ordinary `if` with unary negation; `if?` and
+  `if!` require `if` and `?`/`!` to be adjacent.
 - Module path expressions inside functions and lambdas defined in a module now
   resolve against the defining module's base directory when called later from
   another module, matching the loader preload table and `frost check`.

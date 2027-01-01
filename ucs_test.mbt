@@ -368,6 +368,10 @@ async test "flat if? and if! with UCS conditions" {
     ),
     "=> fallback",
   )
+  assert_eq(run("if !true then 1 else 2"), "=> 2")
+  assert_eq(run("if !false then 1 else 2"), "=> 1")
+  assert_eq(run("$cond = false; if !$cond then 1 else 2"), "=> 1")
+  assert_eq(run("1.{ if !true then 2 else 3 }"), "=> 3")
 }
 
 ///|

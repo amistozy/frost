@@ -1503,11 +1503,13 @@ fn Parser::parse_if_head(
 /// Whether this statement is a flat `if?` or `if!` branch form: an `if`
 /// keyword followed by one of those markers.
 fn Parser::looks_like_flat_if(self : Parser) -> Bool {
-  guard self.pos + 1 < self.tokens.length() && self.tokens[self.pos].kind is If else {
-    return false
-  }
-  self.tokens[self.pos + 1].kind is Question ||
-  self.tokens[self.pos + 1].kind is Bang
+  guard self.pos + 1 < self.tokens.length() else { return false }
+  let token = self.tokens[self.pos]
+  let next = self.tokens[self.pos + 1]
+  token.kind is If &&
+  token.source == next.source &&
+  token.end == next.start &&
+  (next.kind is Question || next.kind is Bang)
 }
 
 ///|
