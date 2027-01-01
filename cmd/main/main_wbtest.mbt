@@ -27,9 +27,9 @@ async fn cli_resolve_failure(base_dir : String, spec : String) -> String {
 
 ///|
 test "cli path helpers and usage text" {
-  assert_eq(version(), "0.4.1")
+  assert_eq(version(), "0.5.0")
   let help = usage()
-  assert_true(help.contains("Frost 0.4.1"))
+  assert_true(help.contains("Frost 0.5.0"))
   assert_true(help.contains("Usage:"))
   assert_true(help.contains("frost check FILE"))
   assert_true(help.contains("frost check -"))

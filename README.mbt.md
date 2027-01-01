@@ -71,6 +71,8 @@ $marks = @{1, 2, 3}.map { $n -> $n * 10 };
 `$name` reads a value, while `name` calls the callable bound to `&name`.
 `f($x, $y = default) = body` defines a function, `@{}` and `#{}` construct
 vectors and maps, and `> expr` prints a value like `println` and answers `nil`.
+Reserved keywords are `if`, `else`, `is`, `and`, `then`, `as`, `with`, `true`,
+`false`, `nil` and `self`.
 
 ### Values, scopes and frames
 

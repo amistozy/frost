@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
 ### Added
 
 - Added a release workflow: pushing a `v*` tag builds the native `frost` CLI
@@ -35,6 +37,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   module file. Module load errors now report normalized paths using the base
   directory's separator style. Added `module_path_locations(source)` to the
   host API.
+- Added `examples/ucs_handler.frost`, a compact handler showing `if!`, pattern
+  blocks, nested `and` splits, or-patterns and fallthrough.
 
 ### Changed
 
@@ -53,6 +57,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- VS Code extension: single `|` in or-patterns is highlighted as an operator,
+  and `with` is highlighted as a keyword.
 - `if !cond` is now parsed as an ordinary `if` with unary negation; `if?` and
   `if!` require `if` and `?`/`!` to be adjacent.
 - Module path expressions inside functions and lambdas defined in a module now
@@ -214,7 +220,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - VS Code syntax highlighting and cross-platform CI for Linux, macOS and
   Windows.
 
-[Unreleased]: https://github.com/amistozy/frost/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/amistozy/frost/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/amistozy/frost/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/amistozy/frost/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/amistozy/frost/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/amistozy/frost/compare/v0.3.1...v0.3.2
