@@ -414,9 +414,9 @@ name.
 
 Blocks `{ ... }` are ordinary statement blocks. `if` is an expression. Every
 `then` and `else` clause carries an expression; an empty body is a syntax error.
-`if cond then then_expr [else else_expr]` evaluates its condition chain: when it
-holds, the then branch runs; otherwise the else branch runs, or the conditional
-answers `nil` when no `else` is written.
+An `if` evaluates its condition chain; when a branch matches its body runs, and
+otherwise the expression's fallback runs, or the conditional answers `nil` when
+no fallback is written.
 
 A condition is a chain of condition atoms joined by `and`, evaluated left to
 right. An atom is either:
@@ -430,49 +430,58 @@ branch body. `expr is $x` is an irrefutable capture usable as a binding;
 `expr is _` evaluates the expression for its effects without binding. A failed
 atom fails the branch, leaks no captures and prevents later atoms from running.
 
-- A **branch block** `if { branch; ... [; else expr] }` tries branches in order.
-  A **pattern block** `scrutinee is { pattern-branch; ... [; else expr] }` evaluates
-  its scrutinee once and tries pattern branches in order. A split's optional
-  `else expr` clause is written inside its braces as the last clause, separated
-  from the preceding branch by `;`. Branch forms are
-  `condition [and condition ...] then expr` and
-  `pattern [and condition ...] then expr`; a pattern branch binds its pattern
-  captures before evaluating its conditions and body. Temporary bindings inside
-  such a block are written `expr is $x`, not as standalone clauses.
-- `and { ... }` is a nested term split and `expr is { ... }` is a nested pattern
-  split. `if`, `is` and `and` are split points and nest arbitrarily: a nested
-  split may appear wherever a condition chain reaches its tail, inside term or
-  pattern branch blocks alike. A nested pattern split evaluates its scrutinee
-  once after preceding conditions succeed. Each split point's brace-less form is
-  a single-branch shorthand of its brace form: `if condition then expr` is
-  `if { condition then expr }`, `expr is pattern [and condition ...] then expr`
-  is `expr is { pattern [and condition ...] then expr }`, and `and condition
-  [and condition ...] then expr` is `and { condition [and condition ...] then
-  expr }`. A UCS expression may end with `else expr` after its outermost split;
-  that fallback belongs to the whole expression. The split's own `else` wins
-  when both are present; the expression-level fallback is then unreachable but
-  allowed. Without `else`, a nested split with no matching branch falls through
-  to the next branch of the enclosing split. A nested split with `else` is full
-  and absorbs fallthrough. The outermost `if` with no matching branch and no
-  `else` (own or expression-level) answers `nil`.
-- `if?` keeps its matching branch inline and uses the rest of the enclosing
-  block (or program) as the expression-level fallback: `if? <condition> then
-  inline; rest`, `if? { ... }; rest`, and `if? scrutinee is { ... }; rest` are
-  accepted. Every `if?` branch contains `then expr`; `then` and its expression
-  are mandatory, and `if?` does not take a trailing `else`. A braced `if?` block
-  may still contain its own final `; else` clause. `if?` is statement-only.
-- `if! <condition> else fallback; rest` keeps the failure branch inline and runs
-  `rest` on success with condition captures in scope; the `else fallback` clause
-  may be omitted as `if! <condition>; rest`, which answers `nil` when the
-  condition fails. `if!` is shorthand for `if <condition> then rest else
-  fallback` (or `if <condition> then rest` when no fallback is written). Its
-  condition is a single condition chain; nested splits and `and { ... }` are not
-  allowed in an `if!` condition. Both flat forms are statement-only; a written
-  `else` always carries an expression.
-- Pattern captures are bound only on the success path; a failed branch or
-  condition chain leaks no bindings. Literal, vector and map patterns are pure
-  structural checks and MUST NOT invoke hooks such as `&key`, `&str` or `&get`.
-  Env patterns evaluate their field expressions as ordinary code.
+`if`, `is` and `and` are split points and nest arbitrarily. Each has a braced
+form and a single-branch shorthand:
+
+- an `if` split is `if { branch; ... [; else expr] }`, or the shorthand
+  `if condition then expr`;
+- an `is` split is `scrutinee is { pattern-branch; ... [; else expr] }`, or the
+  shorthand `expr is pattern [and condition ...] then expr`;
+- an `and` split is `and { branch; ... [; else expr] }`, or the shorthand
+  `and condition [and condition ...] then expr`.
+
+Branch forms are `condition [and condition ...] then expr` and
+`pattern [and condition ...] then expr`; a pattern branch binds its pattern
+captures before evaluating its conditions and body. Temporary bindings inside
+such a block are written `expr is $x`, not as standalone clauses.
+
+A split's own `else expr` clause is the final clause inside its braces and MUST
+be preceded by `;`. It is that split's fallback; a split with its own `else` is
+full and absorbs fallthrough. An `is` split is a pattern split: it evaluates its
+scrutinee once before trying its pattern branches. An `and` split is a term
+split. A nested split may appear wherever a condition chain reaches its tail,
+inside term or pattern branch blocks alike; a nested pattern split evaluates its
+scrutinee once after preceding conditions succeed. Without its own `else`, a
+nested split with no matching branch falls through to the next branch of the
+enclosing split.
+
+A UCS expression may end with `else expr` after its outermost split; this is the
+expression-level fallback, evaluated when the outermost split has no matching
+branch and no own `else`. If the outermost split has its own `else`, that
+fallback wins and the expression-level `else` is unreachable but still allowed.
+A UCS expression with no matching branch and no fallback at either level answers
+`nil`.
+
+`if?` keeps its matching branch inline and uses the rest of the enclosing block
+(or program) as the expression-level fallback: `if? <condition> then inline;
+rest`, `if? { ... }; rest`, and `if? scrutinee is { ... }; rest` are accepted.
+Every `if?` branch contains `then expr`; `then` and its expression are
+mandatory, and `if?` does not take a trailing `else`. A braced `if?` block may
+contain its own final `; else` clause. `if?` is statement-only.
+
+`if! <condition> else fallback; rest` keeps the failure branch inline and runs
+`rest` on success with condition captures in scope; the `else fallback` clause
+may be omitted as `if! <condition>; rest`, which answers `nil` when the
+condition fails. It is shorthand for `if <condition> then rest else fallback`
+(or `if <condition> then rest` when no fallback is written). Its condition is a
+single condition chain; nested splits and `and { ... }` are not allowed in an
+`if!` condition. Both flat forms are statement-only; a written `else` always
+carries an expression.
+
+Pattern captures are bound only on the success path; a failed branch or
+condition chain leaks no bindings. Literal, vector and map patterns are pure
+structural checks and MUST NOT invoke hooks such as `&key`, `&str` or `&get`.
+Env patterns evaluate their field expressions as ordinary code.
 
 Patterns are:
 

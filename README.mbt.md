@@ -232,17 +232,32 @@ $version = 1;
 
 ### Patterns and UCS conditionals
 
-`if`, `is` and `and` are split points that nest freely. An `expr is pattern`
-condition evaluates `expr` once and binds captures for later conditions and the
-branch body. Branches of `if { ... }` are tried in order; a nested split with
-no `else` falls through to the next enclosing branch, and an `if` that matches
-nothing and has no `else` answers `nil`. Each split's own `else` is written as
-a final `; else` clause inside its braces; an `else` after the whole outermost
-split is the expression-level fallback. Brace-less single-branch shorthands
-carry no `else` of their own. `if? <branch>; rest` keeps a matching branch
-inline with `rest` as the fallback, while
-`if! <condition> [else fallback]; rest` runs `rest` on success with condition
-captures in scope.
+`if`, `is` and `and` are split points that nest freely. A condition chain joins
+condition atoms with `and`, evaluated left to right: an atom is an expression
+tested by truthiness, or `expr is pattern`, which evaluates `expr` once and
+binds captures for the rest of the chain and the branch body. Captures bind
+only on success, and a failed atom prevents later atoms from running.
+
+Each split may be written with braces or as a single-branch shorthand:
+
+- `if { branch; ... [; else expr] }` / `if condition then expr`
+- `expr is { pattern-branch; ... [; else expr] }` /
+  `expr is pattern [and condition ...] then expr`
+- `and { branch; ... [; else expr] }` /
+  `and condition [and condition ...] then expr`
+
+A split's own `else` is the last clause inside its braces, preceded by `;`. An
+`else` after the outermost split is the expression-level fallback. If both are
+written, the split's own `else` wins and the expression-level fallback is
+unreachable. Without an `else`, a nested split that matches no branch falls
+through to the next enclosing branch, and the outermost expression answers
+`nil` when nothing matches.
+
+`if? <branch>; rest` keeps a matching branch inline and uses `rest` as the
+expression-level fallback; a braced `if?` block may still contain its own final
+`; else` clause. `if! <condition> [else fallback]; rest` is shorthand for
+`if <condition> then rest else fallback` and runs `rest` on success with the
+condition captures in scope. Both are statement-only.
 
 Patterns cover literals, `$x`/`&f` captures, non-`nil` captures `$x?`/`&f?`,
 vector patterns with `..$rest`, map patterns with `..`, env patterns
@@ -254,8 +269,9 @@ run hooks.
 ```frost
 describe($n) = if {
   $n < 0 then "negative";
-  $n == 0 then "zero"
-} else "positive";
+  $n == 0 then "zero";
+  else "positive"
+};
 
 > @{describe(-1), describe(0), describe(1)};
 // @{negative, zero, positive}
@@ -273,6 +289,18 @@ parity($n) = if {
 };
 
 > @{parity(-1), parity(0), parity(3)}; // @{negative, even, odd}
+
+grade($score) = if {
+  $score >= 90 then "A";
+  $score >= 0 and {
+    $score >= 60 then "pass";
+    else "fail"
+  };
+  else "invalid"
+};
+
+> @{grade(95), grade(70), grade(50), grade(-1)};
+// @{A, pass, fail, invalid}
 
 sign($n) = {
   if! $n < 0 else "non-negative";
