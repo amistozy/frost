@@ -21,6 +21,10 @@ function configuration() {
   return vscode.workspace.getConfiguration('frost');
 }
 
+function setRunning(running) {
+  vscode.commands.executeCommand('setContext', 'frost.running', running);
+}
+
 function firstWorkspaceFolder() {
   const folders = vscode.workspace.workspaceFolders;
   return folders && folders.length > 0 ? folders[0] : undefined;
@@ -232,6 +236,25 @@ function stopActiveRun() {
       // The child may have exited just before the kill.
     }
   }
+}
+
+function stopRun() {
+  const child = activeRun;
+  if (child === undefined) {
+    vscode.window.showInformationMessage('Frost: no run in progress.');
+    return;
+  }
+  activeRun = undefined;
+  runGeneration += 1;
+  try {
+    child.kill();
+  } catch (error) {
+    // The child may have exited just before the kill.
+  }
+  setRunning(false);
+  const channel = output || (output = vscode.window.createOutputChannel('Frost Run'));
+  channel.appendLine('');
+  channel.appendLine('[Frost stopped]');
 }
 
 function documentDirectory(document) {
@@ -446,10 +469,12 @@ function runText(document, source) {
   }
 
   activeRun = child;
+  setRunning(true);
   let finished = false;
   const cleanup = () => {
     if (activeRun === child) {
       activeRun = undefined;
+      setRunning(false);
     }
   };
   const append = chunk => {
@@ -538,8 +563,10 @@ function activate(context) {
   context.subscriptions.push(output);
   context.subscriptions.push(
     vscode.commands.registerCommand('frost.runFile', runEditorFile),
-    vscode.commands.registerCommand('frost.runSelection', runEditorSelection)
+    vscode.commands.registerCommand('frost.runSelection', runEditorSelection),
+    vscode.commands.registerCommand('frost.stopRun', stopRun)
   );
+  setRunning(false);
   context.subscriptions.push(
     vscode.languages.registerDefinitionProvider(
       { language: 'frost' },

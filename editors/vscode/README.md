@@ -26,6 +26,8 @@ dynamically typed language with first-class environments and immutable data.
   standard input, so it does not need to be saved first. The working directory
   is the Frost file's directory (or the workspace folder for untitled
   documents), matching a file run's relative module resolution.
+- `Frost: Stop Run` stops the active run and appends `[Frost stopped]` to the
+  `Frost Run` channel; its editor actions only appear while a run is active.
 
 ## Requirements
 

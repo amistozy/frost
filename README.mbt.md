@@ -446,10 +446,10 @@ own source.
 The VS Code extension in [editors/vscode](editors/vscode) provides syntax
 highlighting, bracket and quote pairing, `Ctrl+/` comment toggling, per-file
 syntax diagnostics, Go to Definition for module paths, and `Frost: Run File` /
-`Frost: Run Selection` commands. Diagnostics run
-`<executable> check --json --no-modules -` against the current buffer, so saving
-does not trigger checks; Run commands stream output to a `Frost Run` channel.
-The extension never edits the document.
+`Frost: Run Selection` commands plus `Frost: Stop Run` for an active run.
+Diagnostics run `<executable> check --json --no-modules -` against the current
+buffer, so saving does not trigger checks; Run commands stream output to a
+`Frost Run` channel. The extension never edits the document.
 
 Install `frost-language-<version>.vsix` from a release (Extensions → `...` →
 Install from VSIX), or build the native CLI and set `frost.executable` to its

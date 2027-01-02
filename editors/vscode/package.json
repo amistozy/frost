@@ -22,7 +22,8 @@
   "activationEvents": [
     "onLanguage:frost",
     "onCommand:frost.runFile",
-    "onCommand:frost.runSelection"
+    "onCommand:frost.runSelection",
+    "onCommand:frost.stopRun"
   ],
   "contributes": {
     "configuration": {
@@ -54,6 +55,12 @@
         "command": "frost.runSelection",
         "title": "Run Selection",
         "category": "Frost"
+      },
+      {
+        "command": "frost.stopRun",
+        "title": "Stop Run",
+        "category": "Frost",
+        "icon": "$(debug-stop)"
       }
     ],
     "menus": {
@@ -62,6 +69,11 @@
           "command": "frost.runFile",
           "when": "editorLangId == frost",
           "group": "navigation@1"
+        },
+        {
+          "command": "frost.stopRun",
+          "when": "editorLangId == frost && frost.running",
+          "group": "navigation@2"
         }
       ],
       "editor/context": [
@@ -74,6 +86,11 @@
           "command": "frost.runSelection",
           "when": "editorLangId == frost && editorHasSelection",
           "group": "navigation@2"
+        },
+        {
+          "command": "frost.stopRun",
+          "when": "editorLangId == frost && frost.running",
+          "group": "navigation@3"
         }
       ],
       "commandPalette": [
@@ -84,6 +101,10 @@
         {
           "command": "frost.runSelection",
           "when": "editorLangId == frost"
+        },
+        {
+          "command": "frost.stopRun",
+          "when": "frost.running"
         }
       ]
     },

@@ -56,6 +56,7 @@ function createVscode(settings = {}) {
     information: [],
     statusBar: [],
     commands: new Map(),
+    executed: [],
     config: new Map(Object.entries(settings)),
     workspaceFolders: undefined,
     textDocuments: [],
@@ -195,6 +196,10 @@ function createVscode(settings = {}) {
         state.commands.set(name, fn);
         return disposable();
       },
+      executeCommand(command, ...args) {
+        state.executed.push([command, ...args]);
+        return Promise.resolve();
+      },
     },
   };
 
@@ -245,6 +250,12 @@ function loadExtension(ctx) {
   const context = { subscriptions: [] };
   extension.activate(context);
   return extension;
+}
+
+function runningValues(state) {
+  return state.executed
+    .filter(call => call[0] === 'setContext' && call[1] === 'frost.running')
+    .map(call => call[2]);
 }
 
 test('check uses configured command, stdin and document directory for diagnostics', () => {
@@ -479,6 +490,137 @@ test('a new run stops the previous run and ignores its late output', () => {
       calls[1].child.stdout.emit('data', 'fresh');
       calls[1].child.emit('close', 0, null);
       assert.equal(ctx.state.outputChunks.join(''), 'fresh');
+    } finally {
+      extension.deactivate();
+    }
+  });
+});
+test('extension manifest wires Stop Run command and running context menus', () => {
+  const pkg = require('../package.json');
+  assert.ok(pkg.activationEvents.includes('onCommand:frost.stopRun'));
+  const command = pkg.contributes.commands.find(
+    item => item.command === 'frost.stopRun'
+  );
+  assert.ok(command);
+  assert.equal(command.title, 'Stop Run');
+  assert.equal(command.icon, '$(debug-stop)');
+  assert.ok(
+    pkg.contributes.menus['editor/title/run'].some(
+      item => item.command === 'frost.stopRun' && item.when.includes('frost.running')
+    )
+  );
+  assert.ok(
+    pkg.contributes.menus['editor/context'].some(
+      item => item.command === 'frost.stopRun' && item.when.includes('frost.running')
+    )
+  );
+  assert.ok(
+    pkg.contributes.menus.commandPalette.some(
+      item => item.command === 'frost.stopRun' && item.when.includes('frost.running')
+    )
+  );
+});
+
+test('Stop Run stops the active process and ignores late output', () => {
+  const document = makeDocument({
+    fsPath: path.resolve(__dirname, 'app', 'main.frost'),
+    text: '1',
+  });
+  const ctx = createVscode();
+  ctx.state.activeTextEditor = { document };
+
+  withSpawn(calls => {
+    const extension = loadExtension(ctx);
+    try {
+      assert.deepStrictEqual(runningValues(ctx.state), [false]);
+      const runFile = ctx.state.commands.get('frost.runFile');
+      const stopRun = ctx.state.commands.get('frost.stopRun');
+      assert.ok(runFile);
+      assert.ok(stopRun);
+
+      runFile();
+      assert.equal(calls.length, 1);
+      assert.deepStrictEqual(runningValues(ctx.state), [false, true]);
+      const child = calls[0].child;
+
+      stopRun();
+      assert.equal(child.killed, true);
+      assert.deepStrictEqual(runningValues(ctx.state), [false, true, false]);
+      assert.deepStrictEqual(ctx.state.outputLines, ['', '[Frost stopped]']);
+
+      child.stdout.emit('data', 'late');
+      child.stderr.emit('data', 'late error');
+      child.emit('close', null, 'SIGTERM');
+      assert.deepStrictEqual(ctx.state.outputLines, ['', '[Frost stopped]']);
+      assert.equal(ctx.state.outputChunks.join(''), '');
+    } finally {
+      extension.deactivate();
+    }
+  });
+});
+
+test('Stop Run with no active run reports it without spawning', () => {
+  const ctx = createVscode();
+
+  withSpawn(calls => {
+    const extension = loadExtension(ctx);
+    try {
+      const stopRun = ctx.state.commands.get('frost.stopRun');
+      assert.ok(stopRun);
+      stopRun();
+      assert.equal(calls.length, 0);
+      assert.deepStrictEqual(ctx.state.information, [
+        'Frost: no run in progress.',
+      ]);
+      assert.deepStrictEqual(runningValues(ctx.state), [false]);
+    } finally {
+      extension.deactivate();
+    }
+  });
+});
+
+test('a run after Stop Run starts fresh and restores running context', () => {
+  const document = makeDocument({
+    fsPath: path.resolve(__dirname, 'app', 'main.frost'),
+    text: '1',
+  });
+  const ctx = createVscode();
+  ctx.state.activeTextEditor = { document };
+
+  withSpawn(calls => {
+    const extension = loadExtension(ctx);
+    try {
+      const runFile = ctx.state.commands.get('frost.runFile');
+      const stopRun = ctx.state.commands.get('frost.stopRun');
+      assert.ok(runFile);
+      assert.ok(stopRun);
+
+      runFile();
+      const first = calls[0].child;
+      stopRun();
+      assert.equal(first.killed, true);
+      assert.deepStrictEqual(runningValues(ctx.state), [false, true, false]);
+
+      runFile();
+      assert.equal(calls.length, 2);
+      assert.deepStrictEqual(runningValues(ctx.state), [
+        false,
+        true,
+        false,
+        true,
+      ]);
+      assert.deepStrictEqual(ctx.state.outputLines, []);
+
+      calls[1].child.stdout.emit('data', 'fresh');
+      calls[1].child.emit('close', 0, null);
+      assert.equal(ctx.state.outputChunks.join(''), 'fresh');
+      assert.deepStrictEqual(runningValues(ctx.state), [
+        false,
+        true,
+        false,
+        true,
+        false,
+      ]);
     } finally {
       extension.deactivate();
     }
