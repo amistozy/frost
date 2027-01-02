@@ -432,15 +432,35 @@ async fn run_source_at(
   let visited : Array[String] = []
   preload_source(base_dir, source, table, visited)
   let interpreter = interpreter_for(base_dir, table)
-  let (value, error_message) = eval_capture(interpreter, source)
-  flush_output(interpreter)
-  if !error_message.is_empty() {
-    report_error(error_message)
-    @env.exit(1)
-  }
-  if show_result && value is Some(result) && !show_value(interpreter, result) {
-    @env.exit(1)
-  }
+  let queue : @aqueue.Queue[String?] = @aqueue.Queue::Queue(
+    kind=@aqueue.Kind::Unbounded,
+  )
+  interpreter.set_output_sink(
+    Some(fn(text : String) {
+      ignore(queue.try_put(Some(text)) catch { _ => false })
+    }),
+  )
+  @async.with_task_group(async fn(group) {
+    let pump = group.spawn(async fn() {
+      for ;; {
+        match queue.get() {
+          Some(text) => write_stdout(text)
+          None => break
+        }
+      }
+    })
+    let (value, error_message) = eval_capture(interpreter, source)
+    ignore(queue.try_put(None) catch { _ => false })
+    ignore(pump.wait())
+    flush_output(interpreter)
+    if !error_message.is_empty() {
+      report_error(error_message)
+      @env.exit(1)
+    }
+    if show_result && value is Some(result) && !show_value(interpreter, result) {
+      @env.exit(1)
+    }
+  })
 }
 
 ///|

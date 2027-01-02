@@ -295,7 +295,7 @@ async test "builder filesystem capability and root restriction" {
 }
 
 ///|
-async test "host budgets bound steps, time, output and cancellation" {
+async test "host budgets bound steps, time and cancellation" {
   let bounded = @frost.Interpreter::builder().step_limit(100).build()
   assert_true(
     host_runtime_error(bounded, "spin($n) = spin($n + 1); spin(0)").contains(
@@ -313,19 +313,6 @@ async test "host budgets bound steps, time, output and cancellation" {
       "timed out",
     ),
   )
-  let limited_output = @frost.Interpreter::builder().output_limit(5).build()
-  assert_true(
-    host_runtime_error(limited_output, "print(\"123456\")").contains(
-      "output limit of 5 character(s) exceeded",
-    ),
-  )
-  let fitting_output = @frost.Interpreter::builder().output_limit(5).build()
-  ignore(
-    fitting_output.eval_async("print(\"12345\")") catch {
-      error => fail("unexpected error: \{error.message()}")
-    },
-  )
-  assert_eq(fitting_output.take_output(), "12345")
   let holder : Array[@frost.Interpreter?] = [None]
   let cancellable = @frost.Interpreter::builder()
     .add_function("stop", args => {
@@ -741,4 +728,27 @@ async test "recoverable host failures record their caller trace" {
     }
   }
   fail("expected an error, got \{value.display()}")
+}
+
+///|
+async test "host output sink streams print and println chunks" {
+  let chunks : Array[String] = []
+  let interpreter = @frost.Interpreter::new()
+  interpreter.set_output_sink(Some(fn(text : String) { chunks.push(text) }))
+  ignore(
+    interpreter.eval_async(
+      "print(\"a\"); println(\"b\"); > \"c\"; println; print(\"d\")",
+    ) catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(chunks, ["a", "b", "\n", "c", "\n", "\n", "d"])
+  assert_eq(interpreter.take_output(), "")
+  interpreter.set_output_sink(None)
+  ignore(
+    interpreter.eval_async("print(\"e\")") catch {
+      error => fail("unexpected error: \{error.message()}")
+    },
+  )
+  assert_eq(interpreter.take_output(), "e")
 }

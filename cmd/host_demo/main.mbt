@@ -77,7 +77,6 @@ fn demo_interpreter() -> @frost.Interpreter {
   })
   .host_error_mode(@frost.HostErrorMode::Recoverable)
   .step_limit(100_000)
-  .output_limit(10_000)
   .build()
 }
 

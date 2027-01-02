@@ -1,16 +1,14 @@
 import {
   "amistozy/frost",
   "moonbitlang/core/argparse",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/aqueue",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/os_error",
   "moonbitlang/core/async/stdio",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",
 }
-
-import {
-  "moonbitlang/core/async",
-} for "wbtest"
 
 supported_targets = "+native+wasm"
 

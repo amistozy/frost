@@ -56,6 +56,7 @@ pub fn Interpreter::last_trace(Self) -> CallTrace
 pub fn Interpreter::new() -> Self
 pub fn Interpreter::render_error(Self, FrostError, String) -> String
 pub fn Interpreter::set_base_dir(Self, String) -> Unit
+pub fn Interpreter::set_output_sink(Self, ((String) -> Unit)?) -> Unit
 pub fn Interpreter::take_output(Self) -> String
 pub fn Interpreter::with_loader((String, String) -> ModuleLoad) -> Self
 
@@ -73,7 +74,6 @@ pub fn InterpreterBuilder::allow_process(Self) -> Self
 pub fn InterpreterBuilder::allow_process_commands(Self, Array[String]) -> Self
 pub fn InterpreterBuilder::build(Self) -> Interpreter
 pub fn InterpreterBuilder::host_error_mode(Self, HostErrorMode) -> Self
-pub fn InterpreterBuilder::output_limit(Self, Int32) -> Self
 pub fn InterpreterBuilder::step_limit(Self, Int64) -> Self
 pub fn InterpreterBuilder::timeout_ms(Self, Int32) -> Self
 pub fn InterpreterBuilder::with_base_dir(Self, String) -> Self
@@ -140,5 +140,7 @@ pub type HostContextFunction = (HostCall) -> Result[Value, String]
 pub type HostFunction = (Array[Value]) -> Result[Value, String]
 
 pub type ModuleLoader = (String, String) -> ModuleLoad
+
+pub type OutputSink = (String) -> Unit
 
 // Traits

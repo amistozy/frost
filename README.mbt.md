@@ -425,7 +425,9 @@ executes it for its output and does not print its final value; `-e` evaluates
 the source and prints a non-`nil` result. Module paths resolve against the
 script's directory (the current directory for `-`, `-e` and `frost check -`).
 The reference loader tries `<spec>.frost` first, then `<spec>/<name>.frost`
-where `name` is the last path segment.
+where `name` is the last path segment. Printed output streams through an async
+queue while evaluation yields to asynchronous operations; a purely synchronous
+program flushes its output when it finishes.
 
 `frost check` parses the source and every reachable module without evaluating or
 writing files. `--json` prints one object (`{"ok":true}` or an object with
@@ -497,7 +499,6 @@ let interpreter = @frost.Interpreter::builder()
   .host_error_mode(@frost.HostErrorMode::Recoverable)
   .step_limit(1_000_000)
   .timeout_ms(5_000)
-  .output_limit(1_000_000)
   .build()
 ```
 
@@ -528,13 +529,16 @@ let interpreter = @frost.Interpreter::builder()
   the root task's final value; top-level names, cached modules, the error slot
   and buffered output persist across calls on the same interpreter.
   `check_source(source)` validates lexing and parsing without evaluating;
-  `take_output()` returns and clears buffered output. `FrostError` is a
-  `SyntaxError`, `RuntimeError` or `ModuleError`; `render(source)` and
-  `Interpreter::render_error(error, source)` quote the failing source line and
-  add traces, and `FrostError::call_trace()` returns the attached `CallTrace`.
-- **Budgets.** `step_limit`, `timeout_ms`, `output_limit` and
-  `Interpreter::cancel()` bound one evaluation; exceeding a limit raises a
-  runtime error and a timeout cancels pending async host operations.
+  `take_output()` returns and clears buffered output. `set_output_sink(sink)`
+  installs a streaming receiver for `print`/`println` instead: each print call
+  passes one string chunk to `sink`, and `take_output()` stays empty.
+  `FrostError` is a `SyntaxError`, `RuntimeError` or `ModuleError`;
+  `render(source)` and `Interpreter::render_error(error, source)` quote the
+  failing source line and add traces, and `FrostError::call_trace()` returns
+  the attached `CallTrace`.
+- **Budgets.** `step_limit`, `timeout_ms` and `Interpreter::cancel()` bound one
+  evaluation; exceeding a limit raises a runtime error and a timeout cancels
+  pending async host operations.
 
 A runnable example is
 [cmd/host_demo/main.mbt](cmd/host_demo/main.mbt); run it with

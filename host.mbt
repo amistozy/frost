@@ -121,7 +121,6 @@ struct InterpreterBuilder {
   mut error_mode : HostErrorMode
   mut step_limit : Int64?
   mut timeout_ms : Int32?
-  mut output_limit : Int32?
 }
 
 ///|
@@ -146,7 +145,6 @@ pub fn Interpreter::builder() -> InterpreterBuilder {
     error_mode: Raise,
     step_limit: None,
     timeout_ms: None,
-    output_limit: None,
   }
 }
 
@@ -342,17 +340,6 @@ pub fn InterpreterBuilder::timeout_ms(
 }
 
 ///|
-/// Limit buffered `print`/`println` output to `characters` characters. A
-/// negative value removes the limit.
-pub fn InterpreterBuilder::output_limit(
-  self : InterpreterBuilder,
-  characters : Int32,
-) -> InterpreterBuilder {
-  self.output_limit = if characters >= 0 { Some(characters) } else { None }
-  self
-}
-
-///|
 /// Insert one internal host builtin into a builtin table.
 fn insert_host_builtin(
   table : EnvTable,
@@ -439,6 +426,5 @@ pub fn InterpreterBuilder::build(self : InterpreterBuilder) -> Interpreter {
     fs_root,
     self.step_limit,
     self.timeout_ms,
-    self.output_limit,
   )
 }

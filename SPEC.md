@@ -1206,8 +1206,7 @@ applications. This section specifies the reference embedding API.
   - `add_function(name, function)`, `add_async_function(name, function)`,
     `add_context_function(name, function)` and
     `add_async_context_function(name, function)`;
-  - `host_error_mode(mode)`, `step_limit(steps)`, `timeout_ms(ms)`,
-    `output_limit(characters)`;
+  - `host_error_mode(mode)`, `step_limit(steps)`, `timeout_ms(ms)`;
   - `build()`.
 - Capability availability is fixed when the interpreter is built. A builtin not
   granted by the builder behaves as a missing name (`nil`).
@@ -1286,7 +1285,11 @@ applications. This section specifies the reference embedding API.
 - `check_source(source)` checks that `source` is lexically and syntactically
   valid without evaluating it, raising `SyntaxError` on the first problem.
 - `Interpreter::take_output()` returns and clears the text written by `print`
-  and `println`. `Interpreter::display(value)` renders a value in the
+  and `println`. `Interpreter::set_output_sink(sink)` installs or clears a
+  streaming receiver: while installed, each `print`/`println` call passes its
+  rendered text chunk to `sink` (without a newline except for `println`'s own
+  chunk) and `take_output()` answers the empty string.
+  `Interpreter::display(value)` renders a value in the
   interpreter, running any `&str` hook and raising if it fails;
   `Interpreter::render_error(error, source)` renders an error with the source
   line and caret, the error's attached call trace, and the `last failure` line
@@ -1306,8 +1309,6 @@ applications. This section specifies the reference embedding API.
     operations. The error is anchored at the last evaluated node of the root
     task, or at its pending wait or async operation when the timeout interrupts
     a suspended operation.
-  - `output_limit(characters)` limits buffered `print`/`println` output and
-    reports `output limit of N character(s) exceeded` at the printing call.
   - A negative limit removes that budget; each `eval_async` resets the step,
     timeout and cancellation state.
 - `ModuleLoader`, `ModuleLoad`, `ModuleSource`, `FrostError` and all `Value`

@@ -499,12 +499,10 @@ fn builtin_println(call : BuiltinCall) -> Value raise FrostError {
   let { interp, caller, arguments, pos, .. } = call
   let count = arguments.length()
   if count == 0 {
-    interp.write_char('\n')
-    interp.check_output_limit(pos)
+    interp.write_newline()
   } else if count == 1 {
     interp.print_value(caller, arguments[0], pos)
-    interp.write_char('\n')
-    interp.check_output_limit(pos)
+    interp.write_newline()
   } else {
     raise eval_error(pos, "`println` expects 0 or 1 argument(s), got \{count}")
   }

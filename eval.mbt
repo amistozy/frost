@@ -1,4 +1,9 @@
 ///|
+/// Receives one chunk of text written by `print`, `println` or `>` when an
+/// interpreter streams output instead of buffering it.
+pub type OutputSink = (String) -> Unit
+
+///|
 /// A Frost interpreter with its own global environment. Reusing one interpreter
 /// across `eval_async` calls keeps its definitions between them; `new` installs
 /// the builtins and starts from the environment they define.
@@ -19,10 +24,15 @@ struct Interpreter {
   /// same way.
   mut initial_cache_name : String?
   mut initial_cache_value : Value?
-  /// The text `print` and `println` produced since the last `take_output`, in
-  /// the interpreter rather than on the process's standard output so that
-  /// evaluation stays deterministic and the CLI can flush it when it chooses.
+  /// The text `print` and `println` produced since the last `take_output` when
+  /// no output sink is installed, in the interpreter rather than on the
+  /// process's standard output so that evaluation stays deterministic and the
+  /// CLI can flush it when it chooses.
   output : StringBuilder
+  /// Optional streaming receiver for `print`/`println`. When set, rendered
+  /// chunks go to the sink as soon as a print call finishes and `output` stays
+  /// empty.
+  mut output_sink : OutputSink?
   /// The most recent recoverable failure recorded by `fail` or a failed
   /// operation, read by `why` and appended to rendered runtime errors as a
   /// diagnostic. Success does not clear it; only a later failure overwrites it.
@@ -80,8 +90,6 @@ struct Interpreter {
   step_limit : Int64?
   /// Per-evaluation wall-clock timeout in milliseconds, or `None`.
   timeout_ms : Int32?
-  /// Buffered output limit in characters, or `None`.
-  output_limit : Int32?
   /// Remaining evaluation steps for the current evaluation; -1 means unlimited.
   mut steps_left : Int64
   /// Epoch-millisecond deadline for the current evaluation; 0 means none.
@@ -103,15 +111,7 @@ fn Interpreter::make(
   loader : ModuleLoader,
   module_base : String,
 ) -> Interpreter {
-  Interpreter::make_with(
-    loader,
-    module_base,
-    builtin_table,
-    None,
-    None,
-    None,
-    None,
-  )
+  Interpreter::make_with(loader, module_base, builtin_table, None, None, None)
 }
 
 ///|
@@ -124,7 +124,6 @@ fn Interpreter::make_with(
   fs_root : String?,
   step_limit : Int64?,
   timeout_ms : Int32?,
-  output_limit : Int32?,
 ) -> Interpreter {
   {
     global: Env::new(empty_env_table, Value::env(empty_env_table)),
@@ -132,6 +131,7 @@ fn Interpreter::make_with(
     initial_cache_name: None,
     initial_cache_value: None,
     output: StringBuilder(),
+    output_sink: None,
     last_failure: None,
     last_trace_snapshot: None,
     frames: FrameStack::new(),
@@ -152,7 +152,6 @@ fn Interpreter::make_with(
     fs_root,
     step_limit,
     timeout_ms,
-    output_limit,
     steps_left: -1,
     deadline: 0,
     clock_countdown: 0,
@@ -184,6 +183,16 @@ pub fn Interpreter::with_loader(loader : ModuleLoader) -> Interpreter {
 /// even when a function defined there is called later from another module.
 pub fn Interpreter::set_base_dir(self : Interpreter, base_dir : String) -> Unit {
   self.module_base = base_dir
+}
+
+///|
+/// Install or clear the streaming output receiver for `print`/`println`.
+/// While a sink is installed, `take_output()` stays empty.
+pub fn Interpreter::set_output_sink(
+  self : Interpreter,
+  sink : OutputSink?,
+) -> Unit {
+  self.output_sink = sink
 }
 
 ///|
@@ -248,15 +257,18 @@ fn CallRecord::new() -> CallRecord {
 }
 
 ///|
-/// Append one character, the newline `println` ends a line with.
+/// Append the newline `println` ends a line with.
 #inline
-fn Interpreter::write_char(self : Interpreter, c : Char) -> Unit {
-  self.output.write_char(c)
+fn Interpreter::write_newline(self : Interpreter) -> Unit {
+  match self.output_sink {
+    Some(sink) => sink("\n")
+    None => self.output.write_char('\n')
+  }
 }
 
 ///|
-/// Append a value the way `print` and `println` do: the text the interpreter
-/// shows for it, written into the output buffer instead of into a copy.
+/// Print a value the way `print` and `println` do: buffered into `output`, or
+/// handed to the configured sink as one chunk.
 #inline
 fn Interpreter::print_value(
   self : Interpreter,
@@ -264,19 +276,13 @@ fn Interpreter::print_value(
   value : Value,
   pos : Position,
 ) -> Unit raise FrostError {
-  self.write_text(caller, value, self.output, pos)
-  self.check_output_limit(pos)
-}
-
-///|
-/// Refuse output past the configured buffer limit.
-fn Interpreter::check_output_limit(
-  self : Interpreter,
-  pos : Position,
-) -> Unit raise FrostError {
-  guard self.output_limit is Some(limit) else { return }
-  if self.output.to_string().char_length() > limit {
-    raise eval_error(pos, "output limit of \{limit} character(s) exceeded")
+  match self.output_sink {
+    Some(sink) => {
+      let chunk = StringBuilder()
+      self.write_text(caller, value, chunk, pos)
+      sink(chunk.to_string())
+    }
+    None => self.write_text(caller, value, self.output, pos)
   }
 }
 
@@ -494,7 +500,7 @@ pub fn Interpreter::display(
 
 ///|
 /// Take everything written since the last call. The CLI drains this at the end
-/// of a run.
+/// of a run; when an output sink is installed, this answers the empty string.
 pub fn Interpreter::take_output(self : Interpreter) -> String {
   let text = self.output.to_string()
   self.output.reset()
