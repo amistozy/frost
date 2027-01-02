@@ -44,6 +44,18 @@ Tagged Frost releases also attach prebuilt native CLI archives
 (`frost-language-<version>.vsix`) on the
 [Releases](https://github.com/amistozy/frost/releases) page.
 
+## Testing
+
+The extension tests use Node's built-in test runner and need no npm
+dependencies. From the repository root:
+
+```text
+node --test editors/vscode/test/grammar.test.js editors/vscode/test/extension.test.js
+```
+
+The tests validate the TextMate grammar and exercise the check, Run File and
+Run Selection command paths against fake VS Code and child-process objects.
+
 ## Configuration
 
 - `frost.executable`: path or command name of the Frost CLI. The default is

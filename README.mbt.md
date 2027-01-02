@@ -567,14 +567,16 @@ moon test --enable-coverage && moon coverage analyze
 moon run cmd/golden
 moon run cmd/examples
 moon run cmd/host_demo
+node --test editors/vscode/test/grammar.test.js editors/vscode/test/extension.test.js
 moon publish --dry-run
 ```
 
-CI runs formatting, strict checks, tests, the golden battery, examples and the
-host demo on Linux, Windows and macOS. Release workflows build native archives
-for every `v*` tag and attach them, the VS Code extension package and
-`SHA256SUMS.txt` to the GitHub Release. On Linux with GCC 15, native release
-builds may need `-Wno-error=incompatible-pointer-types` because bundled core
+CI runs formatting, strict checks, tests, the golden battery, examples, the
+host demo and the VS Code extension tests on Linux, Windows and macOS.
+Release workflows build native archives for every `v*` tag and attach them,
+the VS Code extension package and `SHA256SUMS.txt` to the GitHub Release. On
+Linux with GCC 15, native release builds may need
+`-Wno-error=incompatible-pointer-types` because bundled core
 async fs and `moonbitlang/x/fs` bind the same runtime symbol with different
 buffer types.
 

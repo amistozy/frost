@@ -16,6 +16,9 @@
     "Programming Languages"
   ],
   "main": "./extension.js",
+  "scripts": {
+    "test": "node --test test/grammar.test.js test/extension.test.js"
+  },
   "activationEvents": [
     "onLanguage:frost",
     "onCommand:frost.runFile",
